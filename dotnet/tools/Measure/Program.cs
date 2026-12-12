@@ -12,8 +12,8 @@ namespace NOPE.Tools.Measure
     /// <summary>
     /// The measurements of docs/testing, each summarized per source file and build region.
     ///
-    ///   Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]
-    ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]
+    ///   Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]
+    ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE]
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
     ///                    [--coverage-differences FILE]
     ///
@@ -38,25 +38,21 @@ namespace NOPE.Tools.Measure
     ///            covered counts, the union's and what only some runs reached (CoverageDifferences). The CI
     ///            gates show them as warnings; they are information and change no comparison.
     ///
-    /// --tests legacy runs only the legacy tests (Assets/Tests/MaybeTests; ResultTests before #65), as
-    /// the audit did; the default is every test of the test project except the kit's self-tests and the
-    /// allocation suite (SuiteFilter). The kit and the analyzers targets run all of their tests.
+    /// Runtime targets run every test of the test project except the kit's self-tests and the allocation
+    /// suite (SuiteFilter). The kit and the analyzers targets run all of their tests.
     /// Raw reports are kept under dotnet/artifacts/measure (not committed).
     /// </summary>
     internal static class Program
     {
-        private const string LegacyFilter = "FullyQualifiedName!~NOPE.Tests.Suite";
-
         /// <summary>
         /// The tests of the runtime: every test of the test project except the kit's self-tests and the allocation
         /// suite (<see cref="ApiScanner.NotTests"/>). They do not count toward the runtime's score (test-architecture.md §9).
         /// </summary>
         internal static readonly string SuiteFilter = string.Join("&", ApiScanner.NotTests.Select(name => "FullyQualifiedName!~" + name + "."));
 
-        /// <summary>The dotnet test filter of a target and a test selection; null runs every test.</summary>
-        internal static string FilterOf(Target target, string tests)
+        /// <summary>The dotnet test filter of a target; null runs every test.</summary>
+        internal static string FilterOf(Target target)
         {
-            if (tests == "legacy") return LegacyFilter;
             return target.IsRuntime ? SuiteFilter : null;
         }
 
@@ -77,7 +73,6 @@ namespace NOPE.Tools.Measure
                         options[args[i]] = "true";
                         break;
                     case "--target":
-                    case "--tests":
                     case "--configuration":
                     case "--runs":
                     case "--mutation-runs":
@@ -98,19 +93,16 @@ namespace NOPE.Tools.Measure
             {
                 var repository = Shell.FindRepositoryRoot(Path.Combine("dotnet", "NOPE.sln"));
                 var target = Target.Named(Option(options, "--target", "unitask"));
-                var tests = Option(options, "--tests", "suite");
-                if (tests != "suite" && tests != "legacy") return Usage("unknown test selection: " + tests);
-                if (tests == "legacy" && !target.IsRuntime) return Usage("only the runtime has legacy tests");
-                var filter = FilterOf(target, tests);
+                var filter = FilterOf(target);
                 var configuration = Option(options, "--configuration", "Debug");
                 var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "20" : "1"), CultureInfo.InvariantCulture);
 
                 switch (args[0])
                 {
                     case "coverage":
-                        return CoverageCommand(repository, target, tests, filter, configuration, runs);
+                        return CoverageCommand(repository, target, filter, configuration, runs);
                     case "mutation":
-                        return MutationCommand(repository, target, tests, filter, options.ContainsKey("--survivors"), Option(options, "--report", null));
+                        return MutationCommand(repository, target, filter, options.ContainsKey("--survivors"), Option(options, "--report", null));
                     case "baseline":
                         if (options.ContainsKey("--only") && (options.ContainsKey("--runs") || options.ContainsKey("--mutation-runs") || options.ContainsKey("--configuration")))
                         {
@@ -135,7 +127,7 @@ namespace NOPE.Tools.Measure
             }
         }
 
-        private static int CoverageCommand(string repository, Target target, string tests, string filter, string configuration, int runs)
+        private static int CoverageCommand(string repository, Target target, string filter, string configuration, int runs)
         {
             if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable and analyzers");
             var sources = SourceMap.Of(repository, target);
@@ -143,7 +135,7 @@ namespace NOPE.Tools.Measure
             var union = new CoverageHits();
             for (var run = 1; run <= runs; run++)
             {
-                var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-" + tests + "-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
+                var directory = Path.Combine(Artifacts(repository), "coverage-" + target.Name + "-suite-" + configuration + "-" + run.ToString(CultureInfo.InvariantCulture));
                 if (run == 1) Console.WriteLine("in dotnet: dotnet " + string.Join(" ", Coverage.Command(target, configuration, filter, directory).Select(Quote)));
                 var hits = Coverage.ReadRun(Coverage.Run(repository, target, configuration, filter, directory), sources, run);
                 results.Add(hits.Counts(sources));
@@ -156,7 +148,7 @@ namespace NOPE.Tools.Measure
 
             Console.WriteLine();
             Console.WriteLine(
-                target.Name + " build, " + tests + " tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture)
+                target.Name + " build, suite tests, " + configuration + ", " + runs.ToString(CultureInfo.InvariantCulture)
                 + " run(s), covered from the lowest to the highest single run; files in " + target.SourceRoot);
             Coverage.Print(results, Console.Out);
             PrintPartial(results, union, sources, Console.Out);
@@ -213,17 +205,17 @@ namespace NOPE.Tools.Measure
             }
         }
 
-        private static int MutationCommand(string repository, Target target, string tests, string filter, bool survivors, string reportPath)
+        private static int MutationCommand(string repository, Target target, string filter, bool survivors, string reportPath)
         {
             var sources = SourceMap.Of(repository, target);
             if (reportPath == null)
             {
-                reportPath = Mutation.Run(repository, target, filter, MutationDirectory(repository, target, tests, 1));
+                reportPath = Mutation.Run(repository, target, filter, MutationDirectory(repository, target, 1));
                 RestoreUnmutatedBuild(repository, target);
             }
 
             Console.WriteLine();
-            Console.WriteLine(target.Name + " build, " + tests + " tests, Stryker.NET " + Mutation.StrykerVersion + ", Release, mutation level Complete; files in " + target.SourceRoot);
+            Console.WriteLine(target.Name + " build, suite tests, Stryker.NET " + Mutation.StrykerVersion + ", Release, mutation level Complete; files in " + target.SourceRoot);
             Mutation.Print(Mutation.Read(reportPath, sources), survivors, Console.Out);
             return 0;
         }
@@ -256,7 +248,7 @@ namespace NOPE.Tools.Measure
             foreach (var target in targets)
             {
                 var sources = SourceMap.Of(repository, target);
-                var filter = FilterOf(target, "suite");
+                var filter = FilterOf(target);
 
                 Build(repository, target);
                 if (target.IsRuntime)
@@ -282,7 +274,7 @@ namespace NOPE.Tools.Measure
                 Console.WriteLine("== " + target.Name + ": mutation, " + mutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s) ==");
                 for (var run = 1; run <= mutationRuns; run++)
                 {
-                    var directory = MutationDirectory(repository, target, "suite", run);
+                    var directory = MutationDirectory(repository, target, run);
                     var report = Path.Combine(directory, "reports", "mutation-report.json");
                     if (reuseMutation && File.Exists(report)) Console.WriteLine("REUSING " + report + " (written " + File.GetLastWriteTime(report).ToString("u", CultureInfo.InvariantCulture) + ")");
                     else report = Mutation.Run(repository, target, filter, directory);
@@ -308,9 +300,9 @@ namespace NOPE.Tools.Measure
             return 0;
         }
 
-        private static string MutationDirectory(string repository, Target target, string tests, int run)
+        private static string MutationDirectory(string repository, Target target, int run)
         {
-            return Path.Combine(Artifacts(repository), "mutation-" + target.Name + "-" + tests + (run == 1 ? string.Empty : "-" + run.ToString(CultureInfo.InvariantCulture)));
+            return Path.Combine(Artifacts(repository), "mutation-" + target.Name + "-suite" + (run == 1 ? string.Empty : "-" + run.ToString(CultureInfo.InvariantCulture)));
         }
 
         /// <summary>Stryker leaves its mutated assembly in the output directory of the test project; a build puts the real one back.</summary>
@@ -350,8 +342,8 @@ namespace NOPE.Tools.Measure
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--tests suite|legacy] [--configuration Debug|Release] [--runs N]");
-            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--tests suite|legacy] [--survivors] [--report FILE]");
+            Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]");
+            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE]");
             Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers] [--output FILE]");
             Console.Error.WriteLine("                        [--coverage-differences FILE]");
             return 2;
