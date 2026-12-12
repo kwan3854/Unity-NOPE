@@ -251,7 +251,8 @@ Unity can destroy a `UnityEngine.Object`.
 
 A project rarely migrates in one commit. The package has an importable sample for the time in between: in the Package
 Manager, select Unity NOPE, then *Samples*, then *Import* next to **CSharpFunctionalExtensions interop**. It adds `ToNope()`
-and `ToCfe()` for `Result<T, E>`, `Result<T>`, `UnitResult<E>`, `Result` and `Maybe<T>`, and turns a `Task` of a CFE
+for `Result<T, E>`, `Result<T>`, `UnitResult<E>`, `Result` and `Maybe<T>`, the way back (`ToCfe()`, `ToCfeResult()` or
+`ToCfeUnitResult()`, by type), and turns a `Task` of a CFE
 result into a `UniTask` of a NOPE result (with `NOPE_UNITASK`).
 
 **Import it only into a project that already has CFE**: without it, the project stops compiling with `CS0246`. Delete
