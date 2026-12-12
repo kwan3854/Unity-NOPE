@@ -129,9 +129,9 @@ namespace NOPE.Tests.Suite.Kit
         /// allocated without a pause, and a test thread that was held up found ever more garbage and collections ahead of
         /// it: on the small heaps of the Mono editors of 2022.3 (20 MB) and 6000.6 (50 MB) the census took a median of
         /// 11 s and 15 s, up to 280 s, and failed at NUnit's timeout of 180 s. With 64 arrays instead of 1024 it was as
-        /// fast, but the other thread stopped between two measurements, and the filtered recorder counted a foreign
-        /// sample in at most 1 of 400 windows. The test thread never waits for this thread and only counts its calls;
-        /// nothing waits on time.
+        /// fast, but the other thread stopped between two measurements, and in the Mono editors the filtered recorder
+        /// then counted a foreign sample in hardly any of the 400 windows. The test thread never waits for this thread
+        /// and only counts its calls; nothing waits on time.
         /// </summary>
         private sealed class Neighbour
         {
