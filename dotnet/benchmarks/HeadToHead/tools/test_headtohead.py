@@ -3203,6 +3203,75 @@ class SizeTests(unittest.TestCase):
         os.remove(link)
         self.assertEqual(H.link_xml_problems(project, "H2HNope"), ["the linker files are none, not Assets/link.xml alone"])
 
+    def test_a_size_projects_sources_root_nothing_but_the_players_entry_points(self):
+        # #224 (Opus N2 of #222): a linker root in the test project's own sources (the harness, the rows, the players,
+        # their build script) could keep NOPE code that no row calls, and High's check only sees a whole assembly kept.
+        project = self.project("nope")
+        assets = os.path.join(project, "Assets", "Regression")
+        main = os.path.join(assets, "Player", "Runtime", "PlayerMain.cs")
+        h2h = os.path.join(assets, H.PLAYER_H2H_FOLDER, "HeadToHeadPlayer.cs")
+        self.write(main, "class PlayerMain {\n  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]\n"
+                         "  static void OnLoad() {}\n}\n")
+        self.write(h2h, "class HeadToHeadPlayer { [UnityEngine.RuntimeInitializeOnLoadMethodAttribute] static void OnLoad() {} }\n")
+        # A comment or a string is not a root; csc.rsp files as players.py writes them are fine.
+        self.write(os.path.join(assets, "Harness", "Notes.cs"), '// [Preserve] here would keep it\n'
+                                                               'class Notes { string s = "DynamicDependency"; }\n')
+        self.write(os.path.join(assets, "Harness", "NOPE.Regression.Harness.asmdef"), "{}")
+        self.write(os.path.join(assets, "Harness", "csc.rsp"), "-langversion:9.0\n")
+        variant = os.path.join(assets, "Variants", "H2HNope")
+        self.write(os.path.join(variant, "NOPE.Regression.H2HNope.asmdef"), "{}")
+        self.write(os.path.join(variant, "csc.rsp"), "-define:NOPE_UNITASK\n-langversion:9.0\n")
+        self.assertEqual(H.size_source_problems(project), [])
+        self.assertEqual(H.size_project_problems("nope", project, {}), [])
+
+        self.write(os.path.join(variant, "Nope", "Keep.cs"),
+                   'class Keep {\n  [DynamicDependency(DynamicallyAccessedMemberTypes.All, "NOPE.Runtime.Core.Result.Result`2",'
+                   ' "NOPE.Runtime")]\n  static void K() {}\n}\n')
+        self.write(os.path.join(assets, "Player", "Editor", "Links.cs"),
+                   "class Links : IUnityLinkerProcessor { }\n")
+        self.write(main, read(main, False) + "class Late { [RuntimeInitializeOnLoadMethod] static void L() {} }\n")
+        self.write(os.path.join(assets, "Harness", "Interpolated.cs"),
+                   'class I { string s = $"{nameof(PreserveAttribute)}"; }\n')
+        self.write(os.path.join(assets, "Harness", "Broken.cs"), "class Broken {\n")
+        self.write(os.path.join(variant, "csc.rsp"), "-define:NOPE_UNITASK\n-resource:link.xml\n")
+        self.write(os.path.join(project, "Assets", "csc.rsp"), "-define:X\n")
+        self.write(os.path.join(assets, "Harness", "mcs.rsp"), "-define:X\n")
+        package = os.path.join(self.tmp, "Unity-NOPE")
+        self.write(os.path.join(package, "Runtime", "Kept.cs"), "[Preserve] class Kept { }\n")
+        self.write(os.path.join(package, "Samples~", "Sample.cs"), "[Preserve] class Sample { }\n")  # Unity skips it
+        self.write(os.path.join(package, "Runtime", ".hidden", "Kept.cs"), "[Preserve] class Hidden { }\n")
+        with mock.patch.object(H, "NOPE_PACKAGE_DIR", package):
+            problems = H.size_source_problems(project)
+            measured = H.size_project_problems("nope", project, {})
+        self.assertEqual(measured[-len(problems):], problems)
+        self.assertEqual([p.split(":")[0] for p in problems], [
+            "Assets/Regression/Harness/Broken.cs", "Assets/Regression/Harness/mcs.rsp",
+            "Assets/Regression/Variants/H2HNope/csc.rsp", "Assets/csc.rsp",
+            # NOPE's package, outside the repository here: by its path (repo_path), which sorts first.
+            os.path.join(package, "Runtime", "Kept.cs") + " line 1 names Preserve",
+            "Assets/Regression/Harness/Interpolated.cs line 1 names Preserve",
+            "Assets/Regression/Player/Editor/Links.cs line 1 names IUnityLinkerProcessor",
+            "Assets/Regression/Player/Runtime/PlayerMain.cs line 2, 5 names RuntimeInitializeOnLoadMethod",
+            "Assets/Regression/Variants/H2HNope/Nope/Keep.cs line 2 names DynamicDependency"])
+        self.assertIn("(the entry point holds 1, this file 2)", problems[7])
+        self.assertIn("('-resource:link.xml')", problems[2])
+        self.assertIn("could add a reference or a linker descriptor", problems[3])
+
+    def test_the_repositorys_test_sources_root_nothing_but_the_entry_points(self):
+        # #224: the sources sizes-setup copies into a size project (Scenarios/, Harness/, Player/ of both suites) hold the
+        # roots SIZE_LINKER_ROOTS allows and no other, so a new one fails here before a size build does.
+        copies = {os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"): "Assets/Regression/Player/Runtime/PlayerMain.cs",
+                  os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"):
+                      "Assets/Regression/{}/HeadToHeadPlayer.cs".format(H.PLAYER_H2H_FOLDER)}
+        found = {}
+        for top in (os.path.join(H.SUITE, "Scenarios"), H.PLAYER_H2H_SRC, os.path.dirname(P.HARNESS_PROJECT), P.PLAYER_SRC):
+            for path in glob.glob(os.path.join(top, "**", "*.cs"), recursive=True):
+                with open(path, encoding="utf-8-sig") as fh:
+                    for _, root in H.cs_source.linker_roots(fh.read()):
+                        key = (copies.get(path, path), root)
+                        found[key] = found.get(key, 0) + 1
+        self.assertEqual(found, H.SIZE_LINKER_ROOTS)
+
     def test_the_high_players_must_have_stripped_nope_runtime(self):
         # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
         # (run 48793002576: 153,088 B), High strips what the call sites do not reach (14,336 B).

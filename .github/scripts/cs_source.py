@@ -361,6 +361,25 @@ def all_tokens(tokens):
             yield from all_tokens(hole)
 
 
+# The names that make Unity's linker keep code (#83): attributes, with or without their Attribute suffix, and the
+# interface of a build callback that hands the linker a link.xml of its own. release.py package-check refuses them in
+# NOPE's package; headtohead.py's code-size gate refuses them in a size project's own sources, but for the players'
+# two entry points (#224).
+LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
+                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
+                "RuntimeInitializeOnLoadMethod")
+LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
+LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+
+
+def linker_roots(text):
+    """[(line, name)]: each code token of text that is one of LINKER_ROOT_NAMES (a comment or a string does not count;
+    the code of an interpolation hole does). CsSyntaxError for a source lex() refuses."""
+    tokens, lexer = lex(text)
+    return [(lexer.line(tok.start), tok.text) for tok in all_tokens(tokens)
+            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES]
+
+
 def code_view(text, keep_strings=False):
     """The text with comments, directive lines and (unless keep_strings) the contents of string and char
     literals replaced by spaces; interpolation holes stay code. Offsets and line breaks are kept."""

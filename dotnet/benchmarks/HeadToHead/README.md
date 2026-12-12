@@ -478,6 +478,13 @@ stripping level and reads it back. The configuration's project defines come from
   `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
   smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48875565940: 160,768 B at
   Minimal, 14,336 B at High).
+  - The sources the project compiles are read too (#224): its own (the harness, the rows, the players and their build
+    script) and NOPE's package. Read with the source gates' lexer (`.github/scripts/cs_source.py`), they may name no
+    linker root, such as `[DynamicDependency(..., "NOPE.Runtime")]`, `[Preserve]` or an `IUnityLinkerProcessor`. The
+    exceptions are the two `[RuntimeInitializeOnLoadMethod]` entry points of the players (`SIZE_LINKER_ROOTS`).
+  - The only response files allowed are the `csc.rsp` files `players.py` writes beside an assembly definition, holding
+    `-define:` and `-langversion:` lines. A root or a response file could keep NOPE code that no row calls. The High
+    check above sees only a whole assembly kept.
 - **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
   the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
   as a size build's smoke run (every row, frame-sliced, checksums, no crash line). It writes `stripped-nope.json`, and

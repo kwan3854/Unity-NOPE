@@ -78,6 +78,8 @@ SUITE = os.path.dirname(TOOLS)
 sys.path.insert(0, os.path.join(os.path.dirname(SUITE), "Regression", "tools"))
 import regression as R  # noqa: E402
 import players as P  # noqa: E402
+sys.path.insert(0, os.path.join(R.REPO, ".github", "scripts"))
+import cs_source  # noqa: E402  (the C# lexer of the source gates: the size projects' linker roots, #224)
 
 DOTNET = R.DOTNET
 REPO = R.REPO
@@ -4345,9 +4347,79 @@ def link_xml_problems(project, variant):
     return out
 
 
+# The linker roots a size project's own sources hold (#224; Opus N2 of #222): the players' two entry points, which Unity
+# calls at start-up. Each roots its own method, in an assembly that never references NOPE.Runtime. Any other root in
+# the sources the project compiles (the harness, the variant's rows, the players, their build script), such as a
+# [DynamicDependency(..., "NOPE.Runtime")] or an IUnityLinkerProcessor that hands the linker a link.xml during the
+# build, could keep NOPE code that no row calls; High's check (stripped_build_problems) only sees a whole assembly kept.
+SIZE_LINKER_ROOTS = {
+    ("Assets/Regression/Player/Runtime/PlayerMain.cs", "RuntimeInitializeOnLoadMethod"): 1,
+    ("Assets/Regression/{}/HeadToHeadPlayer.cs".format(PLAYER_H2H_FOLDER), "RuntimeInitializeOnLoadMethod"): 1,
+}
+# What players.py writes in a size project's response files (write_assembly): a csc.rsp beside an assembly definition
+# with its defines and language version. A response file can also hand the compiler references (-r:) or resources
+# (-resource:, a linker descriptor among them), and Unity reads one at the root of Assets, or an mcs.rsp, for every
+# assembly; NOPE's package holds none (release.py package-check).
+SIZE_RSP_LINE = re.compile(r"-define:[A-Za-z_][A-Za-z0-9_]*|-langversion:[A-Za-z0-9.]+")
+
+
+def unity_compiles(rel):
+    """Whether Unity imports a path of a project or a package: it skips a file or folder whose name starts with "." or
+    ends with "~"."""
+    return not any(part.startswith(".") or part.endswith("~") for part in rel.replace(os.sep, "/").split("/"))
+
+
+def size_source_problems(project):
+    """#224: the C# sources and response files a size project compiles, its own (Assets) and NOPE's package's: no
+    linker root but SIZE_LINKER_ROOTS (cs_source.linker_roots, so a comment or a string does not count), and no response
+    file but players.py's csc.rsp beside an assembly definition, of defines and a language version."""
+    out = []
+    roots = {}
+    places = [(os.path.join(project, "Assets"), lambda rel: "Assets/" + rel),
+              (os.path.join(project, "Packages"), lambda rel: "Packages/" + rel),
+              (NOPE_PACKAGE_DIR, lambda rel: repo_path(os.path.join(NOPE_PACKAGE_DIR, rel)))]
+    for top, name in places:
+        for path in sorted(glob.glob(os.path.join(glob.escape(top), "**", "*"), recursive=True)):
+            rel = os.path.relpath(path, top).replace(os.sep, "/")
+            if not os.path.isfile(path) or not unity_compiles(rel):
+                continue
+            where = name(rel)
+            lower = rel.lower()
+            if lower.endswith(".cs"):
+                try:
+                    with open(path, encoding="utf-8-sig") as fh:
+                        found = cs_source.linker_roots(fh.read())
+                except (OSError, UnicodeDecodeError, cs_source.CsSyntaxError) as e:
+                    out.append("{}: cannot be read for linker roots: {}".format(where, e))
+                    continue
+                for line, root in found:
+                    key = (where, root[:-len("Attribute")] if root.endswith("Attribute") and root != "Attribute"
+                           else root)
+                    roots.setdefault(key, []).append(line)
+            elif lower.endswith(".rsp"):
+                folder = os.path.dirname(path)
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    lines = [x.strip() for x in fh.read().splitlines() if x.strip()]
+                bad = [x for x in lines if not SIZE_RSP_LINE.fullmatch(x)]
+                if (not where.startswith("Assets/Regression/") or os.path.basename(path) != "csc.rsp"
+                        or len(glob.glob(os.path.join(glob.escape(folder), "*.asmdef"))) != 1 or bad):
+                    out.append("{}: a response file gives the compiler more than players.py's defines and language "
+                               "version beside an assembly definition{}: it could add a reference or a linker "
+                               "descriptor".format(where, " ({})".format(", ".join(repr(x) for x in bad[:3]))
+                                                   if bad else ""))
+    for (where, root), lines in sorted(roots.items()):
+        allowed = SIZE_LINKER_ROOTS.get((where, root), 0)
+        if len(lines) > allowed:
+            out.append("{} line {} names {}: the linker would keep what it roots, which no row calls{}".format(
+                where, ", ".join(str(n) for n in lines), root,
+                "" if not allowed else " (the entry point holds {}, this file {})".format(allowed, len(lines))))
+    return out
+
+
 def size_project_problems(config, project, record):
     """The size project after its builds: manifest.json as sizes-setup wrote it (besides Unity's build toolchain), the
-    lock (size_lock_problems), and its linker files (link_xml_problems). Records build_toolchain and the lock."""
+    lock (size_lock_problems), its linker files (link_xml_problems), and its sources' linker roots and response files
+    (size_source_problems, #224). Records build_toolchain and the lock."""
     out = []
     want = size_manifest(config, project)["dependencies"]
     got = load(os.path.join(project, "Packages", "manifest.json")).get("dependencies", {})
@@ -4359,6 +4431,7 @@ def size_project_problems(config, project, record):
     out += size_lock_problems(project, got, extra, record)
     record["build_toolchain"] = extra
     out += link_xml_problems(project, SIZE_CONFIGS[config]["variant"])
+    out += size_source_problems(project)
     return out
 
 
@@ -5485,6 +5558,8 @@ GATE_INPUTS = (
     "dotnet/global.json", "dotnet/NuGet.config",
     "dotnet/build/",
     ".github/workflows/code-size.yml",
+    # The lexer size_source_problems reads the size projects' sources with (#224).
+    ".github/scripts/cs_source.py",
 )
 # MSBuild reads these from every folder above a project it evaluates (#222 review): the three imports, and
 # Directory.Build.rsp, the response file whose switches (-p:DefineConstants=..., say) `dotnet msbuild` takes as its own.

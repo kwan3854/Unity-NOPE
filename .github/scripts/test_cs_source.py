@@ -25,6 +25,19 @@ class LexerTests(unittest.TestCase):
         self.assertEqual(self.strings(r'a("x\"y"); b(@"p""q"); c($"r{d("s")}t"); e($@"{{u}}{f}""v");'),
                          ['x\\"y', 'p""q', "rt", "s", '{{u}}""v'])
 
+    def test_linker_roots_are_code_tokens_only(self):
+        # #83, #224: the names release.py package-check and the code-size gate refuse. A comment or a string is not a
+        # root; the code of an interpolation hole is, and so is a name with its Attribute suffix.
+        text = ('// [Preserve]\n[Preserve] class A {\n  string s = "DynamicDependency";\n'
+                '  string t = $"{nameof(RequireDerivedAttribute)}";\n'
+                '  [UnityEngine.Scripting.AlwaysLinkAssembly] void M() { }\n}\nclass B : IUnityLinkerProcessor { }\n')
+        self.assertEqual(cs.linker_roots(text), [(2, "Preserve"), (4, "RequireDerivedAttribute"),
+                                                 (5, "AlwaysLinkAssembly"), (7, "IUnityLinkerProcessor")])
+        self.assertIn("RuntimeInitializeOnLoadMethodAttribute", cs.LINKER_ROOT_NAMES)
+        self.assertNotIn("Attribute", cs.LINKER_ROOT_NAMES)
+        with self.assertRaises(cs.CsSyntaxError):
+            cs.linker_roots("class A { [Preserve void M() { } }")
+
     def test_interpolation_holes_are_code(self):
         tokens = cs.lex('var s = $"{a,5:F2} and {b ? "y" : "n"} and {(c ? 1 : 2)}";')[0]
         hole_idents = [t.text for t in cs.all_tokens(tokens) if t.kind == "ident"]
