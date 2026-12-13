@@ -434,6 +434,8 @@ suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest)
     and took 7 minutes a launch).
 - **No threads, no probes.** A browser gives a player no threads, so the thread-affinity probes are skipped
   (`probe: skipped`), and the tables say why. A desktop run that skipped them is refused.
+- **No collector off.** Setting `GarbageCollector.GCMode` throws in a WebGL player, so "Heap B/op, GC off" is withheld,
+  as for Unity 7's CoreCLR player, and the report says why. "Heap growth", with the collector running, is measured.
 - **What the run records.**
   - The browser: version, headless, Puppeteer's version, the flags, and what the page saw (user agent, logical
     processors, WebGL renderer, cross-origin isolation).
@@ -448,7 +450,7 @@ suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest)
 - **On the page.** A WebGL series (`player-6000.0.85f2-il2cpp-release-webgl`) is a series of its own, published by the
   same rules from two dispatched runs on one CPU model, which must also share the browser (version, headless,
   Puppeteer, flags). Its heading and the header name the browser, the runner's CPU and what the page saw. Its ratios
-  are never set against a desktop series'.
+  are never set against a desktop series', and the README's charts leave it out.
 
 A build from CI can be run again on any machine with Node, for trying the pipeline (another Chrome: not for numbers):
 
@@ -815,8 +817,9 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    a dispatch without `players` for a player series and without `sizes` for the sizes.
 7. Regenerate the README's charts (#232) in the same commit: `python3 dotnet/benchmarks/HeadToHead/tools/charts.py`
    writes `docs/benchmarks/charts/` from the committed tables, by the page's rules (a ratio only when it is
-   reproduced). The *Docs* workflow runs `charts.py --check` on every PR and fails while a chart differs from the
-   tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
+   reproduced). A WebGL series is left out: the charts are of the desktop runs the READMEs describe, and the WebGL
+   series has its own section on the page. The *Docs* workflow runs `charts.py --check` on every PR and fails while a
+   chart differs from the tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
    against the new page (CONTRIBUTING.md, *The README's charts and numbers*).
 
 ### A new CFE version
