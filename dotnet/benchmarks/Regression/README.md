@@ -678,10 +678,11 @@ In one frame, A2 and A3 measured UniTask's allocation too (about 660 and 300 ns 
 their frame-sliced time), so a slowdown of NOPE's code showed as a smaller ratio: 15% of A2's frame-sliced time is
 11.4% of its tight-loop time. The runner was a Xeon Platinum 8573C (IL2CPP) and an AMD
 EPYC 9V74 (Mono); a second frame-sliced pass on the same runner gave the same figures (A2 2,134 ns, A3 1,116 ns; the
-other rows 0.993 to 1.115). One row of IL2CPP moved by more than 1.2%: P1.closure, which allocates a closure per call,
-1.119 (360 against 322 ns; 1.115 in the second pass, 1.118 at 4,096 per frame), so the floor is measured in the mode the
+other rows 0.993 to 1.115). One row of IL2CPP moved by more than 2.1%: P1.closure, which allocates a closure per call,
+1.119 (360 against 322 ns; 1.115 in the second pass, 1.066 at 4,096 per frame), so the floor is measured in the mode the
 gate compares. Slices of 4,096 and 1,024 operations removed the allocation as well, but moved the other rows more
-(medians 1.004 and 1.011; S4 and S6.params up to 1.256 at 1,024). A Linux player that runs frames needs an X display,
+(medians 1.004 and 1.011; at 4,096 S1.100 reached 1.118, and at 1,024 S6.params reached 1.146, S4 1.222 and P1.closure
+1.256). A Linux player that runs frames needs an X display,
 even with `-nographics`: without one both head-to-head players crashed in their first frame (SIGSEGV, run
 48651046428). Since #192 that holds for `--tight` too, which runs a few frames before it quits (below). So
 `players.py run` starts each player under `xvfb-run --auto-servernum` on Linux when there is no `DISPLAY` and
@@ -967,7 +968,7 @@ verify (2 processes: 12 s on Mono, 33 s on IL2CPP) and 24 mixed processes (about
 CoreCLR). Those figures are of the tight loop. Frame-sliced (#202), the run step of the A/A runs 49109307542,
 49109314559 and 49109321373 took 8.1 to 8.8 minutes on Mono and 9.0 to 10.5 on IL2CPP *Release*; on one runner each,
 run 49089834997 measured verify at 68 s against 13 s in the tight loop (Mono) and 115 s against 34 s (IL2CPP), and
-mixed mode at 414 s against 383 s and 476 s against 381 s: about 1.5 to 2 more runner minutes per player job. The job timeout is 120 minutes. #188 adds *Time failures to confirm* (under a minute) to every run with
+mixed mode at 414 s against 383 s and 476 s against 381 s: about 1.4 to 2.9 more runner minutes per player job. The job timeout is 120 minutes. #188 adds *Time failures to confirm* (under a minute) to every run with
 IL2CPP *Release*, and a confirmation, one more IL2CPP *Release* player job (about 17 minutes), to a run whose player
 job has a time failure to confirm; in the runs of the same code above that would have been none.
 
