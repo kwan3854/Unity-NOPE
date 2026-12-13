@@ -210,6 +210,51 @@ class StrayTests(unittest.TestCase):
         self.assertEqual(["A", '"B"', "C"], c.declared_labels('labels: [A, "B",\n   C]\nnext: 1\n'))
         self.assertEqual([], c.declared_labels("guid: 1\nPluginImporter:\n  platformData:\n  - first:\n"))
 
+    def test_a_label_escaped_in_another_layout_fails(self):
+        # The layouts of the review of PR #154 (#165): a comment on the line of the key, a flow sequence on the
+        # next line, a nested one, a bracket inside a quoted label, a quoted key, and an alias.
+        for labels, written in (('labels: # the analyzer\n  - "Roslyn\\x41nalyzer"\n', 'escape'),
+                                ('labels:\n  ["Roslyn\\x41nalyzer"]\n', 'escape'),
+                                ('labels:\n  [Texture,\n   ["Roslyn\\x41nalyzer"]]\n', 'escape'),
+                                ('labels: ["]",\n  "Roslyn\\x41nalyzer"]\n', 'escape'),
+                                ('labels:\n- - "Roslyn\\x41nalyzer"\n', 'escape'),
+                                ('"labels": ["Roslyn\\x41nalyzer"]\n', 'escape'),
+                                ("'labels':\n- \"R\\x6fslynAnalyzer\"\n", 'escape'),
+                                ('name: &n "Roslyn\\x41nalyzer"\nlabels: [*n]\n', 'alias')):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, labels).encode())
+            problems = self.problems()
+            self.assertEqual(1, len(problems), (labels, problems))
+            self.assertIn("Result.cs.meta carries the label", problems[0])
+            self.assertIn("an escape" if written == "escape" else "an alias", problems[0])
+
+    def test_a_plugin_importer_in_another_yaml_spelling_fails(self):
+        # A flow mapping on the line of the key, and a quoted key (#165): Unity writes neither, a YAML reader reads both.
+        for importer in ("PluginImporter: {externalObjects: {}, isPreloaded: 0}\n", '"PluginImporter":\n  isPreloaded: 0\n',
+                         "PluginImporter :\n  isPreloaded: 0\n"):
+            self.write("Runtime/Native.cpp.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("b" * 32, importer).encode())
+            problems = self.problems()
+            self.assertEqual(1, len(problems), (importer, problems))
+            self.assertIn("Native.cpp.meta is a PluginImporter .meta", problems[0])
+
+    def test_declared_labels_reads_nested_commented_and_next_line_values(self):
+        self.assertEqual(["A"], c.declared_labels("labels: # the label\n- A # its comment\n"))
+        self.assertEqual(["A", "'B'"], c.declared_labels("labels:\n  [A, 'B']\nnext: 1\n"))
+        self.assertEqual(["A", "B", '"C"'], c.declared_labels('labels: [A, [B, "C"]]\n'))
+        self.assertEqual(['"a, b # c"', "d"], c.declared_labels('labels: ["a, b # c", d] # e\n'))
+        self.assertEqual(["A", "B"], c.declared_labels("labels:\n- - A\n  - B\n"))
+        self.assertEqual(["don't", "x"], c.declared_labels("labels: [don't, x]\n"))
+        self.assertEqual(["A"], c.declared_labels("  labels:\n  - A\n\n  # a comment\n  next: 1\n  - B\n"))
+        self.assertEqual(["A#B"], c.declared_labels("labels: A#B\nother: C\n"))
+        self.assertEqual(['"say \\"hi\\", x"'], c.declared_labels('labels: ["say \\"hi\\", x"]\n'))
+
+    def test_other_keys_and_spellings_are_fine(self):
+        # Not a label: another key that ends in "labels", a value of another key that mentions labels, an importer
+        # named in a value or in a longer key.
+        for meta in ("mylabels: [\"a\\x41\"]\n", "userData: 'labels: [\"a\\\\x41\"]'\n", "importer: PluginImporter\n",
+                     "NotAPluginImporter:\n  x: 1\n"):
+            self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, meta).encode())
+            self.assertEqual([], self.problems(), meta)
+
     def test_a_native_source_plugin_fails_by_its_meta(self):
         self.write("Runtime/Native.cpp", b"int f() { return 1; }\n")
         self.write("Runtime/Native.cpp.meta", b"fileFormatVersion: 2\nguid: " + b"b" * 32 + b"\nPluginImporter:\n  externalObjects: {}\n")

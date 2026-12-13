@@ -128,35 +128,100 @@ def meta_problems(meta):
     return problems
 
 
+# The importer of a plugin, in any YAML spelling of the key: "PluginImporter:" with its settings below it (as
+# Unity writes it), "PluginImporter: {...}" with them on the same line, or the key quoted. The check of the
+# analyzer's own .meta (meta_problems) keeps to Unity's spelling: there it accepts, here it refuses.
+PLUGIN_IMPORTER = re.compile(r"""^[ \t]*(?:PluginImporter|"PluginImporter"|'PluginImporter')[ \t]*:""", re.M)
+
 # The label as a word of its own, in any case and in any YAML spelling that keeps the word in the file:
 # "- RoslynAnalyzer", "  - RoslynAnalyzer", "- 'RoslynAnalyzer'", "labels: [Other, RoslynAnalyzer]".
 LABEL_WORD = re.compile(r"(?<![A-Za-z0-9_]){}(?![A-Za-z0-9_])".format(LABEL), re.I)
 
 
+# The key labels, also quoted: a YAML reader sees the same key in "labels" and 'labels'.
+LABELS_KEY = re.compile(r"""^(\s*)(?:labels|"labels"|'labels')\s*:(.*)$""")
+
+
+class _Scalars:
+    """The scalars of a YAML value, fed line by line, each as it is written (quotes and escapes kept).
+
+    It reads block sequences ("- A", also "- - A") and flow sequences ("[A, [B]]") nested at any depth and
+    over several lines, and leaves out comments: a '#' at the start of a line or after a space, outside a
+    quoted string. A quote opens a string only at the start of a scalar, as in YAML ("don't" is plain).
+    """
+
+    def __init__(self):
+        self.items = []
+        self.current = ""
+        self.quote = None
+        self.depth = 0
+
+    def open(self):
+        """True inside a flow sequence or a quoted string: the value goes on, whatever the next line's indent."""
+        return self.quote is not None or self.depth > 0
+
+    def feed(self, line):
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if self.quote:
+                self.current += ch
+                if self.quote == '"' and ch == "\\" and i + 1 < len(line):
+                    self.current += line[i + 1]
+                    i += 2
+                    continue
+                if ch == self.quote:
+                    self.quote = None
+            elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+                break
+            elif ch in "'\"" and not self.current.strip():
+                self.quote = ch
+                self.current += ch
+            elif ch in "[],":
+                self.depth = max(0, self.depth + {"[": 1, "]": -1}.get(ch, 0))
+                self.end()
+            elif ch == "-" and not self.current.strip() and line[i + 1:i + 2] in ("", " ", "\t"):
+                self.end()
+            else:
+                self.current += ch
+            i += 1
+        if self.open():
+            self.current += " "
+        else:
+            self.end()
+
+    def end(self):
+        if self.current.strip():
+            self.items.append(self.current.strip())
+        self.current = ""
+
+
 def declared_labels(meta):
-    """The labels a .meta declares, each as it is written, in block style (indented or not) and in flow style."""
+    """The labels a .meta declares, each as it is written.
+
+    Block style (indented or not, nested), flow style (on the line of the key or below it, over several lines,
+    nested), and both after a comment on the line of the key. The value ends at the first line, outside a flow
+    sequence and a quoted string, that is indented less than the key, or as much and is not a "- " item.
+    """
     labels = []
     lines = meta.splitlines()
     for i, line in enumerate(lines):
-        m = re.match(r"^\s*labels\s*:\s*(.*)$", line)
+        m = LABELS_KEY.match(line)
         if not m:
             continue
-        rest = m.group(1).strip()
-        if rest.startswith("["):
-            j = i
-            while "]" not in rest and j + 1 < len(lines):
-                j += 1
-                rest += " " + lines[j].strip()
-            labels += [item.strip() for item in rest.strip("[] ").split(",") if item.strip()]
-        elif rest:
-            labels.append(rest)
-        else:
-            for follow in lines[i + 1:]:
-                item = re.match(r"^\s*-\s*(.*)$", follow)
-                if item:
-                    labels.append(item.group(1).strip())
-                elif follow.strip() and not follow.lstrip().startswith("#"):
+        indent = len(m.group(1))
+        scalars = _Scalars()
+        scalars.feed(m.group(2))
+        for follow in lines[i + 1:]:
+            if not scalars.open():
+                stripped = follow.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                depth = len(follow) - len(follow.lstrip())
+                if depth < indent or (depth == indent and not re.match(r"-(\s|$)", stripped)):
                     break
+            scalars.feed(follow)
+        labels += scalars.items
     return labels
 
 
@@ -168,6 +233,9 @@ def stray_label_problem(meta):
         # A double-quoted YAML string can spell the word without holding it ("Roslyn\x41nalyzer").
         if "\\" in label:
             return "carries the label {}, written with an escape, which may spell {}".format(label, LABEL)
+        # An alias stands for a value written elsewhere in the file, which this check does not follow.
+        if label.startswith("*"):
+            return "carries the label {}, an alias of a value written elsewhere, which may spell {}".format(label, LABEL)
     return None
 
 
@@ -207,7 +275,7 @@ def stray_problems(package_dir, rels):
         if rel.lower().endswith(".meta"):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 meta = fh.read()
-            if re.search(r"^PluginImporter:\s*$", meta, re.M):
+            if PLUGIN_IMPORTER.search(meta):
                 problems.append("{} is a PluginImporter .meta: Unity imports the file next to it as a plugin. The only "
                                 "plugin of the package is {}".format(shown, ALLOWED))
             label = stray_label_problem(meta)
