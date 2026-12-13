@@ -1018,6 +1018,168 @@ class ThreadHopTests(Repo):
             "  var map = new Dictionary<string, SynchronizationContext> { };\n}"
         ), [])
 
+    def run_files(self, extra, rel, text, use, needles):
+        """Adds extra and the file rel (USE in text replaced by use), plain and with use in Unity-only code, and checks
+        that shape reports each needle."""
+        for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+            with self.subTest(text=text, use=use, wrap=wrap):
+                self.tearDown()
+                self.setUp()
+                for extra_rel, content in extra.items():
+                    self.add(extra_rel, content)
+                self.add(rel, text.replace("USE", wrap.format(use)))
+                problems = c.check_shape(self.root)
+                for needle in needles:
+                    self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+    def test_issue_283_chained_and_namespace_scoped_aliases_resolve_to_a_fixpoint(self):
+        # Delta review of PR #292 (B1): an alias is looked up in the namespace body around the name (a sibling body's
+        # alias of the same name never applies), and an alias that names another alias is followed to the end, in the
+        # file that uses a type and in the file that declares it.
+        smoke = {"Assets/Tests/Suite/UnitySmoke/X.cs": (
+            "namespace NOPE.Tests.Suite { "
+            "public class ZProbeSmokeCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } "
+            "public class ZProbeSmokeTask : System.Threading.Tasks.Task { public ZProbeSmokeTask() : base(() => { }) { } } }")}
+        missing = "derives from SynchronizationContext without overriding Post, Send, CreateCopy"
+        exempt = "Suite/UnitySmoke is exempt from gate 7"
+        chained = ("using System.Threading;\nusing A = NOPE.Tests.Suite.ZProbeSmokeCtx;\n"
+                   "namespace NOPE.Tests.Suite\n{\n    using B = A;\n    internal sealed class T\n    {\nUSE\n    }\n}\n")
+        for use, needles in (
+            ("private sealed class Leaf : B { }", ["`Leaf` " + missing]),
+            ("[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new B { Tag = 1 }); }",
+             ["new B{", exempt]),
+            ("[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new B()); }", ["new B(", exempt]),
+            ("[Test] public void X() { _ = typeof(B); }", ["typeof(B)"]),
+        ):
+            self.run_files(smoke, "Assets/Tests/Suite/A.cs", chained, use, needles)
+        self.run_files(smoke, "Assets/Tests/Suite/A.cs",
+                       "using A = NOPE.Tests.Suite.ZProbeSmokeTask;\n"
+                       "namespace NOPE.Tests.Suite\n{\n    using B = A;\nUSE\n}\n",
+                       "internal sealed class BadTask : B { }",
+                       ["`BadTask : B` (the alias `B` stands for `ZProbeSmokeTask`, via `Task`)"])
+        # Three hops over three nested scopes.
+        self.run_files(smoke, "Assets/Tests/Suite/A.cs",
+                       "using A = NOPE.Tests.Suite.ZProbeSmokeCtx;\nnamespace NOPE\n{\n    using B = A;\n"
+                       "    namespace Tests.Suite\n    {\n        using C = B;\nUSE\n    }\n}\n",
+                       "internal sealed class Leaf : C { }", ["`Leaf` " + missing])
+        # A sibling namespace body declaring an alias of the same name, after or before the one that applies.
+        for decoy_first in (False, True):
+            decoy = "namespace NOPE.Tests.Suite.ZProbeDecoy\n{\n    using H = System.Object;\n}\n"
+            real = ("namespace NOPE.Tests.Suite\n{\n    using System.Threading;\n"
+                    "    using H = NOPE.Tests.Suite.ZProbeSmokeCtx;\nUSE\n}\n")
+            text = decoy + real if decoy_first else real + decoy
+            self.run_files(smoke, "Assets/Tests/Suite/A.cs", text, "internal sealed class Leaf : H { }",
+                           ["`Leaf` " + missing])
+            self.run_files(smoke, "Assets/Tests/Suite/A.cs", text,
+                           "internal static class Make { public static object X() => new H { Tag = 1 }; }",
+                           ["new H{", exempt])
+        # A chained alias in the file that declares the context hides it from the cross-file closure no more.
+        self.run_files({"Assets/Tests/Suite/UnitySmoke/X.cs": (
+                            "using A = System.Threading.SynchronizationContext;\n"
+                            "namespace NOPE.Tests.Suite { using B = A; public class ZProbeChainedDerived : B { } }")},
+                       "Assets/Tests/Suite/A.cs", SOURCE.format(body="USE"),
+                       "[Test] public void X() { System.Threading.SynchronizationContext.SetSynchronizationContext("
+                       "new ZProbeChainedDerived()); }",
+                       ["new ZProbeChainedDerived(", exempt])
+
+        # Green: an alias applies only in its own scope. An inner alias shadows an outer one of the same name, and a
+        # sibling body's alias of a context does not make this body's alias of object a context.
+        self.tearDown()
+        self.setUp()
+        for rel, content in smoke.items():
+            self.add(rel, content)
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using H = NOPE.Tests.Suite.ZProbeSmokeCtx;\n"
+                 "namespace NOPE.Tests.Suite.Plain\n{\n    using H = System.Object;\n"
+                 "    internal sealed class Inner : H { }\n"
+                 "    internal static class Make { public static object X() => new H(); }\n}\n"
+                 "namespace NOPE.Tests.Suite.Other\n{\n    using K = System.Object;\n"
+                 "    internal sealed class Sibling : K { }\n}\n"
+                 "namespace NOPE.Tests.Suite.Third\n{\n    using K = NOPE.Tests.Suite.ZProbeSmokeCtx;\n}\n")
+        self.assertEqual(c.check_shape(self.root), [])
+
+    def test_issue_283_type_arguments_of_a_qualifier_hide_no_nested_type(self):
+        # Delta review of PR #292 (B2): the type arguments of a qualifier are skipped, balanced, by the one skipper
+        # (qualified_type) that type_name and the `new` rules share: Outer<int>.Inner names Inner, in an alias and in
+        # `new ... { }` or `new ...()`.
+        tokens = lambda text: c.cs_source.lex(text)[0]  # noqa: E731
+        for text, name in (("Task<int>?", "Task"), ("System.Collections.Generic.List<Thread>", "List"),
+                           ("Outer<int>.Inner", "Inner"), ("global::NS.Outer<List<int>>.Inner<string>[]", "Inner"),
+                           ("ref readonly Task", "Task"), ("(int, Task)", None)):
+            with self.subTest(type_name=text):
+                self.assertEqual(c.type_name(tokens(text)), name)
+
+        smoke = {"Assets/Tests/Suite/UnitySmoke/X.cs": (
+            "namespace NOPE.Tests.Suite { public class ZProbeSmokeOuter<T> { "
+            "public class ZProbeNestedCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } } }")}
+        exempt = "Suite/UnitySmoke is exempt from gate 7"
+        aliased = ("using System.Threading;\nusing H = NOPE.Tests.Suite.ZProbeSmokeOuter<int>.ZProbeNestedCtx;\n"
+                   + SOURCE.format(body="USE"))
+        plain = "using System.Threading;\n" + SOURCE.format(body="USE")
+        for text, use, needles in (
+            (aliased, "private sealed class Leaf : H { }",
+             ["`Leaf` derives from SynchronizationContext without overriding Post, Send, CreateCopy"]),
+            (aliased, "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new H { Tag = 1 }); }",
+             ["new H{", exempt]),
+            (aliased, "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new H()); }",
+             ["new H(", exempt]),
+            (aliased, "[Test] public void X() { _ = typeof(H); }", ["typeof(H)"]),
+            (plain, "[Test] public void X() { SynchronizationContext.SetSynchronizationContext("
+                    "new ZProbeSmokeOuter<int>.ZProbeNestedCtx { Tag = 1 }); }",
+             ["new ZProbeSmokeOuter<int>.ZProbeNestedCtx{", exempt]),
+            (plain, "[Test] public void X() { SynchronizationContext.SetSynchronizationContext("
+                    "new ZProbeSmokeOuter<int>.ZProbeNestedCtx()); }",
+             ["new ZProbeSmokeOuter<int>.ZProbeNestedCtx(", exempt]),
+            (plain, "[Test] public void X() { SynchronizationContext.SetSynchronizationContext("
+                    "new global::NOPE.Tests.Suite.ZProbeSmokeOuter<System.Collections.Generic.List<int>>.ZProbeNestedCtx()); }",
+             ["new global::NOPE.Tests.Suite.ZProbeSmokeOuter<System.Collections.Generic.List<int>>.ZProbeNestedCtx(",
+              exempt]),
+        ):
+            self.run_files(smoke, "Assets/Tests/Suite/A.cs", text, use, needles)
+
+        # Green: a creation is read by the type it creates, not by its type arguments or its outer type.
+        self.tearDown()
+        self.setUp()
+        for rel, content in smoke.items():
+            self.add(rel, content)
+        self.add("Assets/Tests/Suite/A.cs", "using System.Collections.Generic;\n" + SOURCE.format(
+            body="[Test] public void X() {\n"
+                 "  var e = new List<int>.Enumerator();\n"
+                 "  var d = new Dictionary<int, ZProbeSmokeOuter<int>.ZProbeNestedCtx>();\n"
+                 "  var o = new ZProbeSmokeOuter<int>();\n}"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+    def test_issue_283_typeof_reads_every_name_an_alias_stands_for(self):
+        # Delta review of PR #292 (B3): in typeof(...) an alias stands for every name on its right-hand side, type
+        # arguments included, followed through aliases of aliases. Base lists and `new` keep the type the alias names,
+        # so a list of contexts is no context.
+        smoke = {"Assets/Tests/Suite/UnitySmoke/X.cs": (
+            "namespace NOPE.Tests.Suite { "
+            "public class ZProbeSmokeCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } }")}
+        use = ("[Test] public void X() { var ctx = (System.Threading.SynchronizationContext)System.Activator"
+               ".CreateInstance(typeof(L).GetGenericArguments()[0]); }")
+        for text in (
+            "using L = System.Collections.Generic.List<NOPE.Tests.Suite.ZProbeSmokeCtx>;\n"
+            + SOURCE.format(body="USE"),
+            "using L = System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<"
+            "NOPE.Tests.Suite.ZProbeSmokeCtx>>;\n" + SOURCE.format(body="USE"),
+            "using NUnit.Framework;\nusing A = NOPE.Tests.Suite.ZProbeSmokeCtx;\nnamespace NOPE.Tests.Suite\n{\n"
+            "    using L = System.Collections.Generic.List<A>;\n    public sealed class T\n    {\nUSE\n    }\n}\n",
+        ):
+            self.run_files(smoke, "Assets/Tests/Suite/A.cs", text, use, ["typeof(L)"])
+
+        # Green: the same alias in a base list and in `new`, and typeof of an alias of a list of int.
+        self.tearDown()
+        self.setUp()
+        for rel, content in smoke.items():
+            self.add(rel, content)
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using L = System.Collections.Generic.List<NOPE.Tests.Suite.ZProbeSmokeCtx>;\n"
+                 "using I = System.Collections.Generic.List<int>;\n" + SOURCE.format(
+                     body="private sealed class Items : L { }\n"
+                          "[Test] public void X() { _ = new L { }; _ = new L(); _ = typeof(I); }"))
+        self.assertEqual(c.check_shape(self.root), [])
+
     def test_issue_283_activator_timed_waits_and_indirect_reflection(self):
         # #283: Activator generic/multi-arg/CreateInstanceFrom, timed/multi-handle waits, Thread.CurrentThread,
         # Type.GetType / Assembly.GetType, and typeof(...) mentioning banned types (including arrays and generics).

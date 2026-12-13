@@ -34,9 +34,11 @@
         - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
           or `typeof(...)`, and no type declaration deriving (directly or across files, including via Suite/UnitySmoke)
           from a banned type (such as Task, TaskScheduler, TaskCompletionSource, Thread, Timer, WaitHandle, Time or
-          Assert), outside Suite/UnitySmoke (#181, #283). A file-local `using` alias is resolved wherever a written
-          type name is looked up (base lists, `new`, `typeof`), in the file that declares a type and in the file that
-          uses it (#283);
+          Assert), outside Suite/UnitySmoke (#181, #283). A `using` alias is resolved wherever a written type name is
+          looked up (base lists, `new`, `typeof`), in the file that declares a type and in the file that uses it, as
+          C# reads it: in the namespace body where the name is written, through an alias of an alias, and past the
+          type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias counts every name on
+          its right-hand side, type arguments included (#283);
         - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
           an argument whose parameter another file declares); the one exception is the constructor constraint of
           a type parameter, `where T : ..., new()` with nothing between the parentheses;
@@ -332,13 +334,18 @@ ASYNC_TYPES = ("Task", "ValueTask", "UniTask", "UniTaskVoid", "Awaitable")
 
 
 def type_name(tokens):
-    """The simple name of a type written as tokens: Task for global::System.Threading.Tasks.Task<int>?."""
+    """The simple name of a type written as tokens: Task for global::System.Threading.Tasks.Task<int>?, and Inner for
+    Outer<int>.Inner (qualified_type reads past the type arguments of each part, #283)."""
     name = None
-    for tok in tokens:
-        if tok.kind == "punct" and tok.text in ("<", "?", "[", "("):
+    i = 0
+    while i < len(tokens):
+        if tokens[i].kind == "ident":
+            last, i = qualified_type(tokens, i)
+            name = last.text
+        elif tokens[i].kind == "punct" and tokens[i].text in ("<", "?", "[", "("):
             break
-        if tok.kind == "ident":
-            name = tok.text
+        else:
+            i += 1
     return name
 
 
@@ -378,6 +385,32 @@ def type_arguments_end(tokens, k):
         elif not (tok.kind == "ident" or tok.kind == "punct" and tok.text in TYPE_ARGUMENT_PUNCT):
             return None
     return None
+
+
+def skip_type_arguments(tokens, j):
+    """The index after the type argument list that opens at tokens[j], balanced at any depth (`<int>` in
+    Outer<int>.Inner, `<List<int>>`); j when none opens there. The one skipper of type arguments: type_name and
+    smoke_instantiation_sites read type names through qualified_type, which uses it (#283)."""
+    if j < len(tokens) and tokens[j].is_("<"):
+        close = type_arguments_end(tokens, j)
+        if close is not None:
+            return close + 1
+    return j
+
+
+def qualified_type(tokens, j):
+    """(Token, index after the type) for the type name that starts at tokens[j], read through its qualifiers and the
+    type arguments of every part: the token Inner for global::NS.Outer<int>.Inner<string>, with the index after
+    <string>. (None, j) when no name starts at tokens[j]."""
+    last = None
+    while j < len(tokens) and tokens[j].kind == "ident":
+        last = tokens[j]
+        j = skip_type_arguments(tokens, j + 1)
+        if j < len(tokens) and tokens[j].kind == "punct" and tokens[j].text in (".", "::"):
+            j += 1
+            continue
+        break
+    return last, j
 
 
 def creation_follows(tok):
@@ -457,15 +490,18 @@ def target_typed_new_sites(tokens):
 def banned_typeof_sites(tokens, code, extra_types=(), aliases=None):
     """[(offset, construct, why)] for typeof(...) mentioning any identifier in BANNED_TYPEOF_TYPES or extra_types
     (including arrays, nullable types, generic type arguments, cross-file SynchronizationContext/banned-base
-    subclasses, and a file-local `using` alias of one of them, #181/#283)."""
+    subclasses, and a file-local `using` alias of one of them, #181/#283). Every name inside typeof(...) is read, type
+    arguments included, so nothing is skipped here; an alias stands for every name on its right-hand side, type
+    arguments included (`using L = List<Ctx>;` makes typeof(L) mention Ctx, #283)."""
     banned_names = set(BANNED_TYPEOF_TYPES) | set(extra_types)
-    aliases = aliases or {}
+    if aliases is None:
+        aliases = UsingAliases(tokens)
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
             if tok.is_("typeof") and k + 1 < len(tl) and tl[k + 1].is_("("):
                 end = closing(tl, k + 1)
-                if any(t.kind == "ident" and any(n in banned_names for n in alias_names(t.text, aliases))
+                if any(t.kind == "ident" and any(n in banned_names for n in aliases.names(t, every_name=True))
                        for t in tl[k + 2:end]):
                     sites.append((tok.start, construct(code[tok.start:tl[end].end]), REFLECTION_TYPEOF))
     return sites
@@ -508,33 +544,21 @@ def activator_sites(tokens, code):
 
 def smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases=None):
     """[(offset, construct, why)] for `new <SmokeDerived>(...)` or `new <SmokeDerived> { ... }` instantiating a
-    SynchronizationContext or banned-base subclass declared inside exempt Suite/UnitySmoke, also through a file-local
-    `using` alias (#283)."""
+    SynchronizationContext or banned-base subclass declared inside exempt Suite/UnitySmoke, also as a nested type of a
+    generic type (`new Outer<int>.Ctx()`) and through a file-local `using` alias (#283)."""
     if not smoke_derived_names:
         return []
-    aliases = aliases or {}
+    if aliases is None:
+        aliases = UsingAliases(tokens)
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
             if not tok.is_("new"):
                 continue
-            j = k + 1
-            last = None
-            while j < len(tl):
-                if tl[j].kind == "ident":
-                    last = tl[j]
-                    j += 1
-                    if j < len(tl) and tl[j].kind == "punct" and tl[j].text in (".", "::"):
-                        j += 1
-                        continue
-                break
-            if last is not None and any(n in smoke_derived_names for n in alias_names(last.text, aliases)):
-                if j < len(tl) and tl[j].is_("<"):
-                    close = type_arguments_end(tl, j)
-                    if close is not None:
-                        j = close + 1
-                if j < len(tl) and creation_follows(tl[j]):
-                    sites.append((tok.start, construct(code[tok.start:tl[j].end]), UNITY_SMOKE_REF))
+            last, j = qualified_type(tl, k + 1)
+            if (last is not None and any(n in smoke_derived_names for n in aliases.names(last))
+                    and j < len(tl) and creation_follows(tl[j])):
+                sites.append((tok.start, construct(code[tok.start:tl[j].end]), UNITY_SMOKE_REF))
     return sites
 
 
@@ -542,7 +566,7 @@ def banned_sites(code, tokens, extra_typeof_types=(), smoke_derived_names=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
     Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations
     (`new X(...)` or `new X { ... }`, also through a file-local alias), and every target-typed new(."""
-    aliases = using_aliases(tokens)
+    aliases = UsingAliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
     sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
@@ -622,40 +646,81 @@ def base_type_tokens(decl, tokens):
     return out
 
 
-def using_aliases(tokens):
-    """{alias_name: target_simple_name} for file-local `using Alias = ...;` directives."""
-    aliases = {}
-    for k, tok in enumerate(tokens):
-        if not tok.is_("using"):
-            continue
-        j = k + 1
-        if j < len(tokens) and tokens[j].is_("unsafe"):
-            j += 1
-        if not (j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].is_("=")):
-            continue
-        alias = tokens[j].text
-        end = j + 2
-        while end < len(tokens) and not tokens[end].is_(";"):
-            end += 1
-        target = type_name(tokens[j + 2:end])
-        if target:
-            aliases[alias] = target
-    return aliases
+class UsingAliases:
+    """The `using Alias = ...;` directives of one file, each in the scope that declares it: the compilation unit or a
+    namespace body (a file-scoped namespace runs to the end of the file). Every check that looks a written type name up
+    in a set of names goes through names(), in the file that declares a type and in the file that uses it, so an alias
+    hides nothing (#283). A name is looked up as C# does: the innermost scope around it that declares an alias of that
+    name decides (it shadows the aliases of outer scopes; a sibling namespace body never applies), and the right-hand
+    side of an alias is read in the scope around the one that declares it. An alias that names another alias is
+    followed to a fixpoint, each alias once: `using A = Ctx;`, then `namespace N { using B = A; }`, makes B read as
+    Ctx inside N."""
 
+    def __init__(self, tokens):
+        # (start offset, end offset, {alias: (type name, [every name of the right-hand side])}); 0 is the compilation unit.
+        self.scopes = [(-1, float("inf"), {})]
+        for k, tok in enumerate(tokens):
+            if tok.is_("namespace"):
+                b = k + 1
+                while b < len(tokens) and not (tokens[b].is_("{") or tokens[b].is_(";")):
+                    b += 1
+                if b < len(tokens):
+                    end = tokens[closing(tokens, b)].end if tokens[b].is_("{") else float("inf")
+                    self.scopes.append((tokens[b].start, end, {}))
+        self.parents = [self.scope_at(start) for start, _, _ in self.scopes]
+        for k, tok in enumerate(tokens):
+            if not tok.is_("using"):
+                continue
+            j = k + 1
+            if j < len(tokens) and tokens[j].is_("unsafe"):
+                j += 1
+            if not (j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].is_("=")):
+                continue  # a using directive of a namespace, a using static directive, a using statement or declaration
+            end = j + 2
+            while end < len(tokens) and not tokens[end].is_(";"):
+                end += 1
+            right = tokens[j + 2:end]
+            target = type_name(right)
+            if target:
+                every = [t.text for t in right if t.kind == "ident"]
+                self.scopes[self.scope_at(tok.start)][2][tokens[j].text] = (target, every)
 
-def alias_names(name, aliases):
-    """The names a simple name written in a file can stand for: itself and, when a file-local `using` alias of that
-    file has this name, the simple name of the alias's target (`using H = NOPE.Tests.Suite.Hidden;` makes `H` read as
-    `Hidden` too, #283). Every check that looks a written type name up in a set of names goes through here, in the file
-    that declares a type and in the file that uses it, so an alias hides nothing."""
-    target = aliases.get(name)
-    return (name,) if target is None or target == name else (target, name)
+    def scope_at(self, offset):
+        """The innermost scope around offset; None for the start of the compilation unit, which no scope is around."""
+        inner = None
+        for i, (start, end, _) in enumerate(self.scopes):
+            if start < offset < end and (inner is None or start > self.scopes[inner][0]):
+                inner = i
+        return inner
+
+    def names(self, tok, every_name=False):
+        """The names the name written at tok can stand for, the written name last: [Ctx, A, B] for B above. An alias
+        stands for the type it names (List for `using L = List<Ctx>;`): what `class X : L` derives from and `new L()`
+        creates. With every_name, it stands for every name on its right-hand side, type arguments included (List and
+        Ctx): what typeof(L) mentions."""
+        out = []
+        self.follow(tok.text, self.scope_at(tok.start), every_name, out, set())
+        return out[::-1]
+
+    def follow(self, name, scope, every_name, out, seen):
+        if name not in out:
+            out.append(name)
+        while scope is not None:
+            directive = self.scopes[scope][2].get(name)
+            if directive is not None:
+                if (scope, name) not in seen:
+                    seen.add((scope, name))
+                    target, every = directive
+                    for named in every if every_name else [target]:
+                        self.follow(named, self.parents[scope], every_name, out, seen)
+                return
+            scope = self.parents[scope]
 
 
 def resolved_base_names(decl, tokens, aliases):
-    """[(Token, name)] of the simple names in a type declaration's base list, with each name that a file-local `using`
-    alias stands for: `class Leaf : H` with `using H = Hidden;` gives (H, Hidden) and (H, H)."""
-    return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in alias_names(tok.text, aliases)]
+    """[(Token, name)] of the simple names in a type declaration's base list, with each name that a `using` alias in
+    scope stands for: `class Leaf : H` with `using H = Hidden;` gives (H, Hidden) and (H, H)."""
+    return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in aliases.names(tok)]
 
 
 def collect_derived_types(root, parsed_suite):
@@ -672,7 +737,7 @@ def collect_derived_types(root, parsed_suite):
                 declarations, parser = cs_source.parse(read(root, rel))
             except cs_source.CsSyntaxError:
                 continue  # check_shape fails on it anyway: the RS0030 suppression scan reads all of SUPPRESSION_SCOPE
-        aliases = using_aliases(parser.tokens)
+        aliases = UsingAliases(parser.tokens)
         is_smoke = rel.startswith(SMOKE_DIR)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and decl.name:
@@ -706,7 +771,7 @@ def banned_base_sites(declarations, tokens, banned_base_map=None):
     name the alias stands for, or the name as written."""
     if banned_base_map is None:
         banned_base_map = {name: name for name in BANNED_BASE_TYPES}
-    aliases = using_aliases(tokens)
+    aliases = UsingAliases(tokens)
     sites = []
     for decl in cs_source.walk(declarations):
         if decl.kind != "type":
@@ -723,7 +788,7 @@ def sync_context_subclasses(declarations, tokens, known_sync_context_names=None)
     """Type declarations deriving from SynchronizationContext directly or through another type in the file or another
     file of the suite/smoke/regression scope (#181, #283)."""
     types = [decl for decl in cs_source.walk(declarations) if decl.kind == "type"]
-    aliases = using_aliases(tokens)
+    aliases = UsingAliases(tokens)
     bases = {id(decl): {name for _, name in resolved_base_names(decl, tokens, aliases)} for decl in types}
     derived_names = set(known_sync_context_names) if known_sync_context_names else {"SynchronizationContext"}
     derived = []
