@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- A setup check in the Editor. Scripting define symbols are stored per build target, so a project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and until now it found out from compiler errors on its async calls. When scripts load, and again after a build-target switch, NOPE now logs one warning when UniTask (`com.cysharp.unitask`) is installed but the active build target defines neither `NOPE_UNITASK` nor `NOPE_AWAITABLE`, or when either symbol is defined for other build targets but not for the active one. The warning names the targets, says where to add the symbol, and says how to turn the check off: define `NOPE_NO_SETUP_WARNING` for that build target. The check is a new Editor-only assembly, `NOPE.Editor` (`Editor/`, not referenced automatically), so players and their code size do not change. NOPE still does not detect UniTask: what it compiles depends on the defines alone, as before; detecting UniTask would change what compiles in projects that define neither symbol (`docs/design/03-packaging-and-assemblies.md`, K-1) (#104).
 
 ## [1.7.0] - 2026-12-12
 ### Added

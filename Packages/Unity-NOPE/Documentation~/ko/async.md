@@ -7,7 +7,7 @@
 **`NOPE_UNITASK`**를 정의하면 Map/Bind/등에 대한 `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` 오버로드가 추가됩니다.  
 **`NOPE_AWAITABLE`**(Unity6+)를 정의하면 `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` 오버로드가 추가됩니다.
 
-스크립팅 심볼은 빌드 타깃마다 따로 저장됩니다(Player Settings → *Other Settings* → *Scripting Define Symbols*). Standalone에 `NOPE_UNITASK`를 정의한 프로젝트는 Android로 전환하면 비동기 오버로드를 잃고, 빌드가 비동기 호출에서 컴파일 오류로 멈춥니다. 출시하는 모든 빌드 타깃에 심볼을 정의하세요([K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
+스크립팅 심볼은 빌드 타깃마다 따로 저장됩니다(Player Settings → *Other Settings* → *Scripting Define Symbols*). Standalone에 `NOPE_UNITASK`를 정의한 프로젝트는 Android로 전환하면 비동기 오버로드를 잃고, 빌드가 비동기 호출에서 컴파일 오류로 멈춥니다. 출시하는 모든 빌드 타깃에 심볼을 정의하세요([K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)). 다른 빌드 타깃에는 정의된 심볼이 활성 빌드 타깃에 없으면 에디터가 경고합니다([심볼 정의](getting-started.md#심볼-정의)).
 
 ## 두 심볼을 함께 정의하기
 

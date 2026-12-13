@@ -7,7 +7,7 @@
 If you define **`NOPE_UNITASK`**, we add `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` overloads for Map/Bind/etc.  
 If you define **`NOPE_AWAITABLE`** (Unity6+), we add `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` overloads.
 
-Scripting define symbols are stored per build target (Player Settings → *Other Settings* → *Scripting Define Symbols*). A project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and its build stops with compiler errors on the async calls. Define the symbol for every build target you ship ([K-1](../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
+Scripting define symbols are stored per build target (Player Settings → *Other Settings* → *Scripting Define Symbols*). A project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and its build stops with compiler errors on the async calls. Define the symbol for every build target you ship ([K-1](../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)). The Editor warns when the active build target lacks a symbol that another target defines ([Defines](getting-started.md#defines)).
 
 ## Using both defines
 

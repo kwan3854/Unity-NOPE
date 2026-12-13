@@ -517,6 +517,50 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
             self.assertNotIn("Samples~", out)
 
+    def test_the_package_assemblies_are_known_and_the_editor_one_stays_in_the_editor(self):
+        # #104: NOPE.Editor (the setup warning) never reaches a player, so the code-size gate need not measure it.
+        editor = {"name": "NOPE.Editor", "references": [], "includePlatforms": ["Editor"], "excludePlatforms": []}
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+            repo.commit("the two assemblies")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            for platforms, said in (({"includePlatforms": []}, 'includePlatforms [] and excludePlatforms []'),
+                                    ({"includePlatforms": ["Editor", "LinuxStandalone64"]},
+                                     'includePlatforms ["Editor", "LinuxStandalone64"]'),
+                                    ({"excludePlatforms": ["Android"]}, 'excludePlatforms ["Android"]'),
+                                    ({"includePlatforms": None}, "includePlatforms null")):
+                with self.subTest(platforms=platforms):
+                    self.asmdef(repo, "Editor/NOPE.Editor.asmdef", dict(editor, **platforms), "3" * 32)
+                    repo.commit("NOPE.Editor on more than the Editor")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Editor/NOPE.Editor.asmdef' must compile for the Editor only", out)
+                    self.assertIn(said, out)
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+
+            for ref in ("NOPE.Editor", "GUID:" + "3" * 32):
+                with self.subTest(ref=ref):
+                    self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=["UniTask", ref]),
+                                "1" * 32)
+                    repo.commit("the runtime references the Editor assembly")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Runtime/NOPE.Runtime.asmdef' references the Editor-only [{}]: a player assembly "
+                                  "cannot".format(json.dumps(ref)), out)
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+
+            repo.write("Packages/Unity-NOPE/Integrations.meta", META.format("4" * 32))
+            self.asmdef(repo, "Integrations/NOPE.R3.asmdef", {"name": "NOPE.R3", "references": ["NOPE.Runtime"]}, "5" * 32)
+            repo.commit("an assembly the gate does not know")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("Integrations/NOPE.R3.asmdef' defines the assembly \"NOPE.R3\", which is not one of the "
+                          "package's assemblies (NOPE.Editor, NOPE.Runtime): add it to PACKAGE_ASSEMBLIES", out)
+
     def test_references_and_precompiled_references_that_are_not_lists(self):
         with TempRepo() as repo:
             for precompiled in ("", None, {}, 0, "Newtonsoft.Json.dll"):

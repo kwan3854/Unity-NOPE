@@ -744,6 +744,12 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
 # cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
+# The package's assemblies, by name, and where Unity compiles each one (#104). NOPE.Runtime goes into players.
+# NOPE.Editor (the setup warning of K-1) must stay Editor only: includePlatforms exactly ["Editor"]. Unity then never
+# builds it into a player, and the code-size gate, which measures what NOPE adds to a player, does not have to see it.
+# A player assembly may not reference an Editor-only one. A new assembly is added here on purpose, with its rule.
+PLAYER, EDITOR_ONLY = "player", "editor"
+PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY}
 LINKER_ROOTS = cs_source.LINKER_ROOTS
 LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
 LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES
@@ -768,7 +774,8 @@ def check_dependencies(data):
 def check_assembly_definitions(files):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
-    sources to one of the package's own assemblies (#83)."""
+    sources to one of the package's own assemblies (#83). Each assembly is one of PACKAGE_ASSEMBLIES, and an
+    Editor-only one compiles for the Editor alone, with no player assembly referencing it (#104)."""
     errors = []
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
     asmdefs = [f for f in compiled if has_extension(f, ".asmdef")]
@@ -789,8 +796,27 @@ def check_assembly_definitions(files):
         m = GUID_RE.search(meta.read_text(encoding="utf-8", errors="replace")) if meta.exists() else None
         if m:
             own.add("GUID:" + m.group(1))
-        parsed.append((f, data))
-    for f, data in parsed:
+        parsed.append((f, data, "GUID:" + m.group(1) if m else None))
+    editor_only = {key for f, data, guid in parsed if PACKAGE_ASSEMBLIES.get(data["name"]) == EDITOR_ONLY
+                   for key in (data["name"], guid) if key}
+    for f, data, _ in parsed:
+        kind = PACKAGE_ASSEMBLIES.get(data["name"])
+        if kind is None:
+            errors.append("'{}' defines the assembly {}, which is not one of the package's assemblies ({}): add it to "
+                          "PACKAGE_ASSEMBLIES in .github/scripts/release.py, with where it compiles (#104)".format(
+                              f, json.dumps(data["name"]), ", ".join(sorted(PACKAGE_ASSEMBLIES))))
+        elif kind == EDITOR_ONLY and (data.get("includePlatforms") != ["Editor"]
+                                      or data.get("excludePlatforms") not in (None, [])):
+            errors.append("'{}' must compile for the Editor only (includePlatforms [\"Editor\"], no excludePlatforms), "
+                          "has includePlatforms {} and excludePlatforms {}: it would reach players, which the code-size "
+                          "gate does not measure (#104)".format(f, json.dumps(data.get("includePlatforms")),
+                                                                 json.dumps(data.get("excludePlatforms"))))
+        elif kind == PLAYER and isinstance(data.get("references"), list):
+            into_editor = [ref for ref in data["references"] if isinstance(ref, str) and ref in editor_only]
+            if into_editor:
+                errors.append("'{}' references the Editor-only {}: a player assembly cannot (#104)".format(
+                    f, json.dumps(into_editor)))
+    for f, data, _ in parsed:
         precompiled = data.get("precompiledReferences", [])
         if not isinstance(precompiled, list) or precompiled:
             errors.append("'{}' has precompiledReferences {}: the package references no DLL (#83)".format(
