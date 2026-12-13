@@ -13,7 +13,7 @@
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
 | [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）和 `NOPE002`（吞掉取消的 catch）：报告什么、严重级别、抑制 |
 | [示例](examples.md) | 前后对比和简短的用法 |
-| [性能](performance.md) | 完整的 head-to-head 数字，以及比选择哪个库影响更大的设置 |
+| [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
 | [CSharpFunctionalExtensions 更合适的情况](when-cfe-is-better.md) | CFE 相当或更好的每一种情况及其数字 |
 | [从 CSharpFunctionalExtensions 迁移（英文）](../migrating-from-csharpfunctionalextensions.md) | CFE 的每个方法系列在 NOPE 中对应什么，以及会改变的行为 |
 
@@ -54,7 +54,7 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state。
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 用于同步→异步桥接的重载
 

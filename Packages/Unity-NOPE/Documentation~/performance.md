@@ -71,3 +71,57 @@ Settings and patterns that change the numbers more than the choice of library do
 - **Managed stripping and code size.** At *Minimal*, referencing NOPE added 53 KB of native code with nothing called, and compiling in its 121 UniTask overloads added 575 KB more (446 KB for the 121 `Awaitable` overloads instead). At *High*, the unused package cost 64 bytes (IL2CPP, *Faster runtime*; [A-10](../../../docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
 - **`IEquatable<T>` on struct payloads and errors.** `==` and `Equals` on a result box a struct `T` or `E` that does not implement `IEquatable<T>`. A million comparisons of a `Result` with a 48-byte struct payload took 193.4 ns each with 1,551 garbage collections in a Mono player, 99.8 ns with 623 in an IL2CPP player, and 196.2 ns with 78 in a Unity 7000.0.0a23 (alpha) CoreCLR player, against 0.4 to 13.7 ns and none for a `Result<int, ErrorCode>` with an enum error ([P-7](../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)). Implement `IEquatable<T>` on such structs. NOPE's own `Unit` implements it since 1.7.0 (#102).
 - **`Awaitable` has no allocation-free fast path.** `Awaitable<T>` has no public factory for a completed value, so NOPE's `Awaitable` overloads remain plain `async` methods and cannot skip that work when every step has already completed, as the UniTask backend does ([A-4](../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). Where the cost per call matters, use the UniTask backend, or `awaitable.AsUniTask()` at the boundary.
+
+## Burst
+
+**Types yes, operators no.**
+
+With unmanaged type arguments (primitives, enums, and unmanaged structs), `Result<T, E>` and `Maybe<T>` are unmanaged structs and compile under Unity Burst (`[BurstCompile]`):
+
+- **Works inside Burst:** constructing (`Success`, `Failure`, implicit conversions, `Maybe<T>.From`, `Maybe<T>.None`), branching (`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), reading (`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct` (including positional patterns), and `GetValueOrDefault`. In a Burst player build, reading `Value` on a failure or `Error` on a success aborts the application instead of throwing, because Burst turns a `throw` into an abort; prefer `TryGetValue` and `TryGetError` inside jobs.
+- **Does not work inside Burst:** NOPE's pipeline operators (`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check`, and their state-passing overloads). Each of these operators takes a managed delegate (`Func<>` or `Action<>`), which Burst rejects with `BC1016` (`The managed function ... is not supported`). A single `BC1016` makes Burst fall back to managed code for every entry point in that assembly, and fails Burst AOT player builds. `Equals`, `==` and `!=` (they call `EqualityComparer<T>.Default`: `BC1016`, whatever `T` and `E` are) and `ToString()` (allocates a `string`) are also not Burst-compatible; compare with `TryGetValue` / `TryGetError` and the payloads' own `==`.
+
+Inside a Burst job, use `Result<T, E>` and `Maybe<T>` as data and branch by hand instead of chaining operators:
+
+```csharp
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+
+public enum StepError { None, OutOfRange, InvalidWeight }
+
+[BurstCompile]
+public struct ComputeScoreJob : IJob
+{
+    public int Input;
+    public NativeArray<int> Output;
+    public NativeArray<StepError> Error;
+
+    public void Execute()
+    {
+        Result<int, StepError> step = Validate(Input);
+        if (!step.TryGetValue(out int valid))
+        {
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
+            return;
+        }
+
+        Maybe<int> bonus = valid > 10 ? Maybe<int>.From(valid * 2) : Maybe<int>.None;
+        Output[0] = bonus.TryGetValue(out int b) ? b : valid;
+        Error[0] = StepError.None;
+    }
+
+    private static Result<int, StepError> Validate(int value)
+    {
+        if (value <= 0) return Result<int, StepError>.Failure(StepError.OutOfRange);
+        if (value > 1000) return Result<int, StepError>.Failure(StepError.InvalidWeight);
+        return Result<int, StepError>.Success(value);
+    }
+}
+```
+
+With `NOPE_UNITASK` defined, a Burst assembly that calls NOPE extension methods such as `GetValueOrDefault` must also reference `UniTask` in its `.asmdef` (otherwise C# overload resolution fails with `CS0012`), as any assembly using NOPE under the UniTask backend must.
+
+NOPE does not ship Burst-compatible pipeline operators. Delegate-free struct-functor operators (`MapF<..., TFunc>`) compile under Burst, but were measured no faster than a cached delegate on IL2CPP or Mono, require explicit type arguments at every call site, and cannot take lambdas ([positioning, 4.7](../../../docs/design/positioning.md#47-unity-semantics-and-burst), [6.3](../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)). If Burst operators are requested, they belong in their own separate assembly rather than `NOPE.Runtime`. The shipped package `com.kwanjoong.nope` does not depend on `com.unity.burst`; the repository's Unity CI verifies type-level Burst compilation with `Assets/Tests/Burst` (`NOPE.Tests.Burst`).

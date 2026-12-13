@@ -24,7 +24,10 @@ What makes that safe:
 --slot names a slot that must have an artifact; --pattern takes every slot it matches in full (none is an error only
 for --slot). Each artifact is downloaded into DIR/<its name>/ (gh run download), as actions/download-artifact lays out
 several; with --flat (one --slot, no --pattern) into DIR itself, as download-artifact puts the one artifact it is named.
-Exit 1, with an ::error annotation, when the run, a slot or an artifact is not as above or a download fails.
+Exit 1, with an ::error annotation, when the run, a slot or an artifact is not as above or a download fails. A
+problem found before the downloads downloads nothing and writes no summary (#249): two artifacts of one name make
+`gh run download --name` ambiguous, and a step that goes on after a failure (the tracking issue's continue-on-error)
+must not read some of the slots as if they were all.
 """
 import argparse
 import json
@@ -209,15 +212,17 @@ def main(argv=None):
                                          args.head_sha, tuple(args.slot), pattern)
         for n in notes:
             print("note: " + n)
+        if problems:  # nothing downloaded (#249)
+            for problem in problems:
+                print("::error title={}::{}".format(TITLE, problem))
+            return 1
         for slot, a in sorted(chosen.items()):
             print("{}: {} (id {}) -> {}".format(slot, a["name"], a["id"],
                                                 download(args.repo, args.run_id, a, args.out, args.flat)))
         if args.summary and chosen:
             with open(args.summary, "a", encoding="utf-8") as fh:
                 fh.write("\n".join(summary_lines(chosen, args.attempt)) + "\n")
-        for problem in problems:
-            print("::error title={}::{}".format(TITLE, problem))
-        return 1 if problems else 0
+        return 0
     except GateError as e:
         print("::error title={}::{}".format(TITLE, str(e).splitlines()[0]))
         print(str(e), file=sys.stderr)

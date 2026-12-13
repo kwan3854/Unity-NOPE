@@ -13,7 +13,7 @@
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
 | [분석기](analyzers.md) | `NOPE001`(버려진 Result)과 `NOPE002`(취소를 삼키는 catch): 보고하는 것, 심각도, 억제 |
 | [예제](examples.md) | 이전과 이후, 그리고 짧은 레시피 |
-| [성능](performance.md) | head-to-head 숫자 전체, 그리고 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정 |
+| [성능](performance.md) | head-to-head 숫자 전체, 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정, 그리고 Burst(타입만) |
 | [CSharpFunctionalExtensions가 더 나은 경우](when-cfe-is-better.md) | CFE가 대등하거나 더 나은 모든 경우와 그 숫자 |
 | [CSharpFunctionalExtensions에서 옮겨 오기 (영어)](../migrating-from-csharpfunctionalextensions.md) | CFE의 각 메서드 계열이 NOPE에서 무엇이 되는지, 그리고 바뀌는 동작 |
 
@@ -54,7 +54,7 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)).
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.8.0부터 **Map**, **Bind**, **Tap**, **Ensure**, **Match**는 비동기 파이프라인에서도 state를 받습니다.
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 동기→비동기 브리징을 위한 오버로드.
 

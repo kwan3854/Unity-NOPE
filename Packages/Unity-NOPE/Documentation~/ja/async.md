@@ -65,3 +65,29 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 これにより、同期ステップを非同期ステップにシームレスにチェーンできます。同様に、**asyncResult + sync transform**オーバーロードもあります。
+
+## メインスレッド外のエラーハンドラー（NOPE_AWAITABLE）
+
+NOPEはスレッドを代わりに切り替えません。`NOPE_AWAITABLE`では、コールバックが`Awaitable`を返す`*Safe`メソッドと`Result.Of`のエラーハンドラーは次の場所で実行されます（#196）:
+
+| メソッド | エラーハンドラーが実行される場所 |
+|---|---|
+| `MapSafe`、`BindSafe` | 呼び出しを開始したスレッドの種類（メインまたはバックグラウンド）。待機中の`Awaitable<Result>`レシーバーなら、レシーバーが呼び出しを再開したスレッドの種類 |
+| `TapSafe`、`Result.Of` | コールバックの`Awaitable`が完了する場所。ワーカースレッドが`AwaitableCompletionSource`を完了すると、そのワーカー |
+
+どちらの場合も、`await`の後のコードは呼び出しを開始したスレッドの種類で実行されます。Unity APIの大部分はメインスレッドでしか呼び出せず、それ以外では`UnityException`を投げます。そのため`TapSafe`や`Result.Of`のハンドラーではUnityを使わず、`await`の後で使ってください:
+
+```csharp
+// LoadOnWorkerは、ワーカースレッドが完了しうるAwaitable<string>を返します。
+var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // ハンドラーはそのワーカーで実行されうる
+var shown = text.TapError(error => label.text = error);        // 呼び出しをメインスレッドで開始したなら、再びメインスレッド
+```
+
+または、コールバックを`async`メソッドにしてください。するとUnityは、コールバックを呼び出したスレッドの種類でハンドラーを実行します。
+
+```csharp
+Func<Awaitable<string>> load = async () => await LoadOnWorker();
+var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Message; });
+```
+
+`NOPE_UNITASK`では、すべてのハンドラーは待機したタスクが完了する場所で実行されます（[メインスレッドに戻る](when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき)）。オーバーロードごとの規則: [動作契約 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
