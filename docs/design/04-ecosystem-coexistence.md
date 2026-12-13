@@ -150,11 +150,35 @@ line. Container misconfiguration is a programming error, and exceptions are the 
 **Recommendation.** No integration assembly. Keep VContainer in the sample, where it shows how use cases that
 return `Result` are registered and injected (#108).
 
+### E-8. MemoryPack
+
+MemoryPack (`com.cysharp.memorypack` + `MemoryPack` NuGet) cannot read `Result<T, E>` or `Maybe<T>` directly
+when either type argument holds a reference, because `NOPE.Runtime` cannot carry `[MemoryPackable]` without
+taking a dependency. An optional assembly `NOPE.MemoryPack` (`Integrations/MemoryPack/NOPE.MemoryPack.asmdef`,
+gated by `versionDefines` on `com.cysharp.memorypack >= 1.21.0` and `defineConstraints`) ships internal
+formatters behind a 2-method public API: `NopeMemoryPack.RegisterResult<T, TError>()` and `RegisterMaybe<T>()`.
+
+- **Registration.** Explicit static registration only (element formatter + `ArrayFormatter` + `ListFormatter`),
+  with zero reflection, `MakeGenericType`, `[Preserve]`, or `[RuntimeInitializeOnLoadMethod]`. No JIT-only
+  `RegisterGenericType` helper is shipped so missing registrations fail consistently in Editor and IL2CPP.
+- **Wire format.** Reference-containing instantiations use a 1-byte tag (`0` = failure/`None`, `1` =
+  success/`Some`) plus payload (1 B for `Maybe<T>.None`; `default(Result<T, TError>)` is a failure; invalid tag
+  bytes and `Maybe` tag `1` with `null` throw `MemoryPackSerializationException`). Unmanaged instantiations
+  follow MemoryPack's `NullableFormatter<T>` (`DangerousWriteUnmanaged`/`DangerousReadUnmanaged`), because
+  MemoryPack's top-level serializer, array writers, and source generator bypass formatters for every unmanaged
+  struct. Direct reference-containing `[MemoryPackable]` fields require `[MemoryPackAllowSerialize]`.
+- **StructLayout & floor.** `Result<T, E>` and `Maybe<T>` keep their existing sequential layout (no `StructLayout`
+  change); `MemoryPackLayoutProbeTests` and committed .NET golden `.bytes` files verify identical sizes and
+  offsets on 64-bit .NET, Unity Mono, and Unity IL2CPP. The version floor is `1.21.0`: `1.21.0` is the oldest
+  version NOPE tests (`NOPE.MemoryPack.Floor`); versions before `1.20.0` are the source package with asmdef
+  `MemoryPack`.
+
 ## 4.3 Summary
 
 | Library | Collisions | Integration | Target |
 |---|---|---|---|
 | UniTask | none | In the core. Add cancellation opt-in and `SuppressCancellationThrow` bridge. | 1.5 / 1.6 |
 | R3 | `Unit`, `Result` (alias; smoke test) | `NOPE.R3` assembly: split, lift, consume, convert | 1.6 |
+| MemoryPack | none | `NOPE.MemoryPack` assembly: explicit IL2CPP-safe formatters (`RegisterResult`, `RegisterMaybe`) | 1.8 |
 | MessagePipe | none | Sample only; assembly when a concrete helper is requested | 1.6 (sample) |
 | VContainer | none | Sample only | 1.6 (sample) |

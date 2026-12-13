@@ -35,6 +35,9 @@ PACKAGES_PROPS = "dotnet/Directory.Packages.props"
 R3_ASMDEF = "Packages/Unity-NOPE/Integrations/R3/NOPE.R3.asmdef"
 R3_FLOOR_PROPS = "dotnet/src/NOPE.R3.Floor/Directory.Packages.props"
 R3_FLOOR_LOCK = "dotnet/src/NOPE.R3.Floor/packages.lock.json"
+MEMORYPACK_ASMDEF = "Packages/Unity-NOPE/Integrations/MemoryPack/NOPE.MemoryPack.asmdef"
+MEMORYPACK_FLOOR_PROPS = "dotnet/src/NOPE.MemoryPack.Floor/Directory.Packages.props"
+MEMORYPACK_FLOOR_LOCK = "dotnet/src/NOPE.MemoryPack.Floor/packages.lock.json"
 DOC_GLOBS = ("README*.md", "Packages/Unity-NOPE/Documentation~/**/*.md")
 API_GLOB = "dotnet/api/*/PublicAPI.*.txt"
 
@@ -42,11 +45,13 @@ API_GLOB = "dotnet/api/*/PublicAPI.*.txt"
 SAME_VERSION = {
     "R3": ("org.nuget.r3", "com.cysharp.r3"),
     "MessagePipe": ("com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer"),
+    "MemoryPack": ("com.cysharp.memorypack",),
 }
 UNITASK = "com.cysharp.unitask"
 # The libraries of the smoke test in the coexistence manifest: each must be an exact version.
 LIBRARIES = (UNITASK, "org.nuget.r3", "com.cysharp.r3", "jp.hadashikick.vcontainer",
-             "com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer")
+             "com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer",
+             "com.cysharp.memorypack")
 EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 ALIAS = re.compile(r"^\s*(?:>\s*)*using\s+(?!static\b)(\w+)\s*=\s*([\w.]+(?:<[^;]*>)?)\s*;")
@@ -229,12 +234,65 @@ def check_r3_floor(root):
     return problems
 
 
+def check_memorypack_floor(root):
+    """The MemoryPack floor in NOPE.MemoryPack.asmdef must equal the pinned NuGet version compiled by NOPE.MemoryPack.Floor (#88)."""
+    problems = []
+    try:
+        asmdef = json.loads(read(root, MEMORYPACK_ASMDEF))
+    except (OSError, ValueError) as e:
+        return ["{}: cannot read: {}".format(MEMORYPACK_ASMDEF, e)]
+    defines = [d for d in asmdef.get("versionDefines", []) if d.get("name") == "com.cysharp.memorypack"]
+    if len(defines) != 1:
+        return ["{}: expected one versionDefines entry for com.cysharp.memorypack (found {})".format(
+            MEMORYPACK_ASMDEF, len(defines))]
+    floor = defines[0].get("expression", "")
+    if not EXACT_VERSION.match(floor):
+        return ["{}: com.cysharp.memorypack expression is {!r}, not an exact version (x.y.z)".format(
+            MEMORYPACK_ASMDEF, floor)]
+
+    try:
+        tree = ET.fromstring(read(root, MEMORYPACK_FLOOR_PROPS))
+    except (OSError, ET.ParseError) as e:
+        return ["{}: cannot read: {}".format(MEMORYPACK_FLOOR_PROPS, e)]
+    props_versions = [
+        e.get("Version")
+        for e in tree.iter()
+        if e.tag.endswith("PackageVersion") and (e.get("Update") == "MemoryPack" or e.get("Include") == "MemoryPack")
+    ]
+    if props_versions != [floor]:
+        problems.append(
+            "{}: MemoryPack floor is {!r}, expected {} to match {}".format(
+                MEMORYPACK_FLOOR_PROPS, props_versions, floor, MEMORYPACK_ASMDEF
+            )
+        )
+
+    try:
+        lock = json.loads(read(root, MEMORYPACK_FLOOR_LOCK))
+    except (OSError, ValueError) as e:
+        problems.append("{}: cannot read: {}".format(MEMORYPACK_FLOOR_LOCK, e))
+        return problems
+    resolved = sorted({
+        (entry.get("resolved"), bool(entry.get("contentHash")))
+        for deps in lock.get("dependencies", {}).values()
+        for name, entry in deps.items()
+        if name == "MemoryPack"
+    })
+    if resolved != [(floor, True)]:
+        problems.append(
+            "{}: resolves MemoryPack as {!r}, expected {} with a contentHash to match {}".format(
+                MEMORYPACK_FLOOR_LOCK, resolved, floor, MEMORYPACK_ASMDEF
+            )
+        )
+    return problems
+
+
 def check(root):
     aliases, problems = documented_aliases(root)
     problems += check_aliases(root, aliases)
     problems += check_namespaces(root, nope_namespaces(root))
     problems += check_versions(root)
     problems += check_r3_floor(root)
+    problems += check_memorypack_floor(root)
     return problems, aliases
 
 

@@ -89,3 +89,7 @@ using Unit = NOPE.Runtime.Core.Unit;
 ```
 
 When `com.cysharp.r3` (1.0.4+) is installed, the optional `NOPE.R3` assembly compiles automatically with operators for `Observable<Result<T, E>>` and `Maybe<T>` streams ([R3 adapter guide](r3.md)).
+
+## Using NOPE with MemoryPack
+
+When `com.cysharp.memorypack` (1.21.0+) is installed alongside MemoryPack's NuGet assemblies, the optional `NOPE.MemoryPack` assembly compiles automatically with IL2CPP-safe formatters for `Result<T, E>` and `Maybe<T>`. Call `NopeMemoryPack.RegisterResult<T, TError>()` and `NopeMemoryPack.RegisterMaybe<T>()` once at startup for each closed type you serialize, and add `[MemoryPackAllowSerialize]` on direct reference-containing `Result`/`Maybe` fields in `[MemoryPackable]` types ([MemoryPack adapter guide](memorypack.md)).
