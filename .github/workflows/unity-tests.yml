@@ -663,8 +663,11 @@ jobs:
 
       - name: Every public type, extension family and static method used; foreign calls bound alike with and without NOPE
         # tools/ApiCoverage --coexistence on Library/ScriptAssemblies, which the test step leaves in the checkout: the
-        # runtime and the smoke assembly as Unity compiled them, with this flavor's define.
-        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        # runtime and the smoke assembly as Unity compiled them, with this flavor's define. Skipped when Unity did not
+        # compile the smoke assembly: the test step's log names the compiler errors.
+        if: >-
+          ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
+          && hashFiles('dotnet/tests/NOPE.Coexistence/Unity/Library/ScriptAssemblies/NOPE.Coexistence.dll') != '' }}
         run: |
           dotnet build dotnet/tools/ApiCoverage/ApiCoverage.csproj -c Release --nologo -v q
           assemblies="$PROJECT/Library/ScriptAssemblies"
