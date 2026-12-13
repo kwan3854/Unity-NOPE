@@ -248,8 +248,8 @@ All commands run in `dotnet/`. Raw reports go to `dotnet/artifacts/measure` (not
 | What | Command | Time |
 |---|---|---|
 | Public members without a test reference | `dotnet run -c Release --project tools/ApiCoverage -- tests/NOPE.Tests/bin/Release/net9.0/NOPE.Runtime.dll tests/NOPE.Tests/bin/Release/net9.0/NOPE.Tests.dll --by-file` (after a Release build; `NOPE.Tests.Awaitable` for the other flavor) | seconds |
-| Line and branch coverage | `dotnet run -c Release --project tools/Measure -- coverage --target unitask\|awaitable [--runs 5] [--tests legacy]`: each run's totals, then per file the covered counts from the lowest to the highest single run, and what only some runs reached, with the union of the runs as information | 1 min per run |
-| Mutation score, runtime | `dotnet run -c Release --project tools/Measure -- mutation --target unitask\|awaitable [--survivors] [--tests legacy]` | minutes |
+| Line and branch coverage | `dotnet run -c Release --project tools/Measure -- coverage --target unitask\|awaitable [--runs 5]`: each run's totals, then per file the covered counts from the lowest to the highest single run, and what only some runs reached, with the union of the runs as information | 1 min per run |
+| Mutation score, runtime | `dotnet run -c Release --project tools/Measure -- mutation --target unitask\|awaitable [--survivors]` | minutes |
 | Coverage and mutation score, analyzers | `dotnet run -c Release --project tools/Measure -- coverage --target analyzers` and `-- mutation --target analyzers [--survivors]` (mutates `NOPE.Analyzers`, runs `NOPE.Analyzers.Tests` on the Roslyn 3.8.0 host) | 1 min each |
 | Mutation score, kit | `dotnet run -c Release --project tools/Measure -- mutation --target kit --survivors` (mutates `NOPE.TestKit`, runs only `Suite/Kit`). `NOPE.TestKit` is built with `NOPE_UNITASK` only, so this is the score of the UniTask kit: `AwaitableKit.cs`, `AwaitableEquivalence.cs` and the `Awaitable` double are not mutation-measured. | minutes |
 | Behavior mutants | `dotnet run -c Release --project tools/BehaviorMutants -- [--tests suite\|alloc] [--rev COMMIT] [--only A01,B07]` | 3 to 11 min (`alloc`: 1 min) |

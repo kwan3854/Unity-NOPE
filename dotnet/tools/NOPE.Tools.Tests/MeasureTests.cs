@@ -568,10 +568,38 @@ namespace NOPE.Tools.Tests
         [Test]
         public void FilterOf_OnlyTheRuntimeLeavesTestsOut()
         {
-            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.UniTask, "suite"), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
-            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Awaitable, "suite"), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
-            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Kit, "suite"), Is.Null);
-            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Analyzers, "suite"), Is.Null);
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.UniTask), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Awaitable), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Kit), Is.Null);
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Analyzers), Is.Null);
+        }
+
+        [Test]
+        public void Main_RejectsRemovedTestsOption()
+        {
+            var previousError = Console.Error;
+            try
+            {
+                foreach (var args in new[]
+                {
+                    new[] { "coverage", "--tests", "legacy" },
+                    new[] { "mutation", "--tests", "legacy" },
+                    new[] { "coverage", "--tests", "suite" },
+                })
+                {
+                    using var error = new StringWriter();
+                    Console.SetError(error);
+
+                    var exitCode = NOPE.Tools.Measure.Program.Main(args);
+
+                    Assert.That(exitCode, Is.EqualTo(2), string.Join(" ", args));
+                    Assert.That(error.ToString(), Does.StartWith("unknown option: --tests"), string.Join(" ", args));
+                }
+            }
+            finally
+            {
+                Console.SetError(previousError);
+            }
         }
 
         private static List<SourceKey> Kept(IEnumerable<SourceKey> keys, Target removed)
