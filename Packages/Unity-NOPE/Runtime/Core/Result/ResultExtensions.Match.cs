@@ -134,7 +134,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncResult, onSuccess, onFailure);
+            if (!completed) return MatchCore<T, E, TResult>(asyncResult, onSuccess, onFailure);
             return new UniTask<TResult>(outcome);
         }
 
@@ -244,7 +244,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncResult, state, onSuccess, onFailure);
+            if (!completed) return MatchCore<T, E, TResult, TState>(asyncResult, state, onSuccess, onFailure);
             return new UniTask<TResult>(outcome);
         }
 

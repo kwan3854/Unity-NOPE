@@ -61,7 +61,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncResult, fallbackFunc);
+            if (!completed) return OrElseCore<T, E>(asyncResult, fallbackFunc);
             return new UniTask<Result<T, E>>(outcome);
         }
 

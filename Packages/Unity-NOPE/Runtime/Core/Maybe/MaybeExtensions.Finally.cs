@@ -63,7 +63,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            if (!completed) return FinallyCore(asyncMaybe, finalAction);
+            if (!completed) return FinallyCore<T>(asyncMaybe, finalAction);
             return new UniTask<Maybe<T>>(outcome);
         }
 

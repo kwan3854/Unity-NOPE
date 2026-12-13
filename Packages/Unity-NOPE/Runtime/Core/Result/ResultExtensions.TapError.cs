@@ -82,7 +82,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapErrorCore(asyncResult, action);
+            if (!completed) return TapErrorCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 

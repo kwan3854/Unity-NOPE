@@ -194,7 +194,7 @@ The file now has `using Cysharp.Threading.Tasks;` and `using UnityEngine;` in th
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapErrorCore(asyncResult, action);
+            if (!completed) return TapErrorCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 

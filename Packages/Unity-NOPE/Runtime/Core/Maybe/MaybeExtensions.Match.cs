@@ -114,7 +114,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncMaybe, onValue, onNone);
+            if (!completed) return MatchCore<T, TResult>(asyncMaybe, onValue, onNone);
             return new UniTask<TResult>(outcome);
         }
 

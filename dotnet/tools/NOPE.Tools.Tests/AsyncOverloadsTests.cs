@@ -89,7 +89,7 @@ namespace NOPE.Tools.Tests
                 "                return UniTask.FromException<Result<TNew, E>>(ex);",
                 "            }",
                 string.Empty,
-                "            if (!completed) return MapCore(asyncResult, selector);",
+                "            if (!completed) return MapCore<T, TNew, E>(asyncResult, selector);",
                 "            return new UniTask<Result<TNew, E>>(outcome);",
                 "        }",
                 string.Empty,
@@ -117,6 +117,26 @@ namespace NOPE.Tools.Tests
                 "            return result.Map(selector);",
                 "        }",
             }));
+        }
+
+        [Test]
+        public void Expand_FastPath_CallsItsCoreWithItsTypeArguments_EvenOneThatOnlyTheReturnTypeUses_Issue272()
+        {
+            // TNew appears in the return type only: inference cannot find it (CS0411), and next to a TapError<T, E> core with the
+            // same parameters the call would bind to that one. The entry names every type argument, as the method declares them.
+            var template = Parse(
+                "@fastpath",
+                "        public static async $Task<Result<TNew, E>> TapError<T, TNew, E>(",
+                "            this $Task<Result<T, E>> asyncResult,",
+                "            Action<E> action)",
+                "        {",
+                "            return default;",
+                "        }");
+
+            var expanded = template.Expand(0, Backend.UniTask);
+
+            Assert.That(expanded, Does.Contain("            if (!completed) return TapErrorCore<T, TNew, E>(asyncResult, action);"));
+            Assert.That(expanded, Does.Contain("        private static async UniTask<Result<TNew, E>> TapErrorCore<T, TNew, E>("));
         }
 
         [Test]
