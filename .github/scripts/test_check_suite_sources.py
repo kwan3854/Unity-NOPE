@@ -1253,68 +1253,67 @@ class ExclusionTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("UnityRegionAllowedFiles declaration is missing", problems[0])
 
-    # #255 delta 3 B2: SuppressMessage scan is scoped to files compiled by analyzed projects. Files outside
-    # analyzed projects (docs templates, unrelated tools, unreferenced build files) are not flagged; files inside
-    # analyzed projects (project dir, UnityTestFolder, or explicit Compile Include) must still be flagged.
-    def test_suppress_message_scan_scopes_to_analyzed_projects(self):
+    # #255 delta 4 B1: repo-wide SuppressMessage scan excludes only docs/ (uncompiled audit/doc templates such as
+    # CallSites.cs) and fails closed on every other tracked *.cs file under dotnet/ or Assets/, including the
+    # reviewer's seeded $(MSBuildProjectDirectory) Compile case in NOPE.BannedApis.targets.
+    def test_suppress_message_scan_excludes_only_docs_and_catches_seeded_targets_case(self):
         self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void Ok() { }"))
         self.add("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n", meta=False)
-        self.add("dotnet/build/NOPE.BannedApis.targets",
-                 '<Project>\n  <ItemGroup>\n'
-                 '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
-                 '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
-                 '  </ItemGroup>\n</Project>\n', meta=False)
-        suite_targets = (
+        banned_targets = (
             '<Project>\n  <ItemGroup>\n'
-            '    <Compile Include="$(NopeTestsDir)Suite/**/*.cs" />\n'
-            '  </ItemGroup>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
         )
-        self.add("dotnet/build/NOPE.Suite.targets", suite_targets, meta=False)
-        self.add("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
-                 '<Project Sdk="Microsoft.NET.Sdk">\n'
-                 '  <ItemGroup><UnityTestFolder Include="Regression" /></ItemGroup>\n'
-                 '  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n', meta=False)
-        self.add("dotnet/tools/Measure/Measure.csproj", '<Project Sdk="Microsoft.NET.Sdk" />\n', meta=False)
+        self.add("dotnet/build/NOPE.BannedApis.targets", banned_targets, meta=False)
+        self.add("dotnet/build/NOPE.Suite.targets",
+                 '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n', meta=False)
+        self.add("dotnet/tests/NOPE.TestKit/NOPE.TestKit.csproj",
+                 '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.BannedApis.targets" />\n</Project>\n',
+                 meta=False)
 
-        # Files OUTSIDE analyzed projects: docs template with invalid C# syntax ($Sites) plus SuppressMessage
-        # files in docs/, an unrelated tool project, and an unreferenced build file must NOT be flagged.
+        # Uncompiled docs/ templates (including CallSites.cs with $Sites placeholders) stay green.
         suppress = (
             'using System.Diagnostics.CodeAnalysis;\n'
-            '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.Tests")]\n'
+            '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n'
         )
         self.add("docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs",
                  "$Using\nstatic class CallSites { $Sites }\n", meta=False)
         self.add("docs/probe/Suppressed.cs", suppress, meta=False)
-        self.add("dotnet/tools/Measure/Suppressed.cs", suppress, meta=False)
-        self.add("dotnet/build/Uncompiled.cs", suppress, meta=False)
         self.assertEqual(c.check_shape(self.root), [])
 
-        # Files INSIDE analyzed projects MUST still be flagged:
-        # 1) inside analyzed project directory (SDK default compile glob);
-        self.add("dotnet/tests/NOPE.Tests/Shims/Suppressed.cs", suppress, meta=False)
-        problems = c.check_shape(self.root)
-        self.assertEqual(len(problems), 1, problems)
-        self.assertIn("dotnet/tests/NOPE.Tests/Shims/Suppressed.cs:2: SuppressMessage", problems[0])
-
-        # 2) inside UnityTestFolder (Assets/Tests/Regression/);
-        subprocess.run(["git", "-C", self.root, "rm", "-qf", "dotnet/tests/NOPE.Tests/Shims/Suppressed.cs"], check=True)
-        self.add("Assets/Tests/Regression/Suppressed.cs", suppress)
-        problems = c.check_shape(self.root)
-        self.assertEqual(len(problems), 1, problems)
-        self.assertIn("Assets/Tests/Regression/Suppressed.cs:2: SuppressMessage", problems[0])
-
-        # 3) explicitly compiled into an analyzed project via <Compile Include=...> in a watched targets file.
-        subprocess.run(["git", "-C", self.root, "rm", "-qf", "Assets/Tests/Regression/Suppressed.cs",
-                        "Assets/Tests/Regression/Suppressed.cs.meta"], check=True)
-        self.add("dotnet/build/SuiteSuppressions.cs", suppress, meta=False)
-        self.add("dotnet/build/NOPE.Suite.targets",
-                 suite_targets.replace(
-                     "</ItemGroup>",
-                     '    <Compile Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" />\n  </ItemGroup>'),
+        # Reviewer's exact seeded case (red on ce40817, green now): NOPE.BannedApis.targets adds a Compile via
+        # $(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs pointing to dotnet/Assets/...
+        self.add("dotnet/build/NOPE.BannedApis.targets",
+                 banned_targets.replace(
+                     "</Project>",
+                     '  <ItemGroup>\n'
+                     '    <Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs"'
+                     ' Link="TestKit/KitSuppressions.cs" />\n'
+                     '  </ItemGroup>\n</Project>\n'),
+                 meta=False)
+        self.add("dotnet/Assets/Tests/TestKit/KitSuppressions.cs",
+                 '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030", '
+                 'Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n',
                  meta=False)
         problems = c.check_shape(self.root)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("dotnet/build/SuiteSuppressions.cs:2: SuppressMessage", problems[0])
+        self.assertIn("dotnet/Assets/Tests/TestKit/KitSuppressions.cs:1: SuppressMessage", problems[0])
+
+        # SuppressMessage anywhere else under dotnet/ or Assets/ is also flagged regardless of build-file wiring.
+        subprocess.run(["git", "-C", self.root, "rm", "-qf", "dotnet/Assets/Tests/TestKit/KitSuppressions.cs"], check=True)
+        for rel, meta in (
+            ("dotnet/build/SuiteSuppressions.cs", False),
+            ("dotnet/tests/NOPE.Tests/Shims/Suppressed.cs", False),
+            ("Assets/Tests/Regression/Suppressed.cs", True),
+        ):
+            with self.subTest(rel=rel):
+                self.add(rel, suppress, meta=meta)
+                problems = c.check_shape(self.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(rel + ":2: SuppressMessage", problems[0])
+                to_rm = [rel] + ([rel + ".meta"] if meta else [])
+                subprocess.run(["git", "-C", self.root, "rm", "-qf"] + to_rm, check=True)
 
 
 class LinqTests(Repo):

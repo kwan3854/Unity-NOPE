@@ -382,6 +382,7 @@ class LooseningTests(Repo):
             '  <ItemGroup><Compile\n    Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
             '  <ItemGroup><Compile Include="$(UnknownDir)SuiteSuppressions.cs" /></ItemGroup>\n',
             '  <ItemGroup><Compile Include="$(NopeTestsDir)Suite/../../Outside.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs" /></ItemGroup>\n',
         ):
             with self.subTest(compile_snippet=snippet.strip()):
                 git(self.root, "checkout", "-q", "--", ".")

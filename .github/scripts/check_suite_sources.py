@@ -39,8 +39,8 @@
           <comment>` (a /* */ comment on the line, a name with '@' or a \\u escape, another token or pragma: the
           compiler may read RS0030 there); no SuppressMessage or UnconditionalSuppressMessage that names RS0030, whose
           diagnostic is not a string literal, or whose diagnostic string contains a backslash escape (\\u / \\x), in
-          the *.cs files compiled by the analyzed projects (derived from BannedApiAnalyzers / BannedSymbols.txt
-          references, matching Ratchet's watched build-file scope); no
+          any tracked *.cs file outside docs/ (an assembly-level one compiled into a test project reaches the whole
+          project; docs/ holds documentation and audit templates that no project compiles); no
           .editorconfig but the one at the root, no .globalconfig outside
           dotnet/build/NOPE.Runtime.globalconfig and Assets/Tests/AnalyzerProbe/, and no *.ruleset or *.rsp outside
           Assets/Tests/AnalyzerProbe/ and docs/.
@@ -100,13 +100,11 @@ Exit code 0 when the gate passes, 1 when it fails, 2 for a wrong command line. S
 import argparse
 import json
 import os
-import posixpath
 import re
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_ratchet  # noqa: E402
 import cs_source  # noqa: E402
 
 SUITE_DIRS = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/")
@@ -582,6 +580,11 @@ PRAGMA_WARNING = re.compile(r"#[ \t]*pragma[ \t]+warning[ \t]+(disable|restore)"
 SUPPRESSION_SCOPE = SUITE_DIRS + ("Assets/Tests/Regression/", "dotnet/tests/")
 ALLOWED_GLOBALCONFIG = "dotnet/build/NOPE.Runtime.globalconfig"
 ALLOWED_PROBE_OR_DOC_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
+# Explicit allowlist of paths excluded from Gate 7's repo-wide SuppressMessage scan (#161 / #255 delta 4):
+# docs/ holds documentation and audit templates (e.g. docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs
+# with $Sites placeholders) that no project compiles. Every other tracked *.cs file in the repository is scanned so
+# Gate 7 fails closed without depending on MSBuild path resolution.
+SUPPRESS_SCAN_EXEMPT_PREFIXES = ("docs/",)
 
 
 def pragma_warning(line):
@@ -649,101 +652,19 @@ def suppress_message_sites(text):
     return sites
 
 
-def _glob_to_regex(pattern):
-    """Converts a POSIX MSBuild Compile Include glob (supporting **/, *, ?) to a compiled regex."""
-    out = ["^"]
-    i, n = 0, len(pattern)
-    while i < n:
-        if pattern.startswith("**/", i):
-            out.append("(?:.*/)?")
-            i += 3
-        elif pattern.startswith("**", i):
-            out.append(".*")
-            i += 2
-        elif pattern[i] == "*":
-            out.append("[^/]*")
-            i += 1
-        elif pattern[i] == "?":
-            out.append("[^/]")
-            i += 1
-        else:
-            out.append(re.escape(pattern[i]))
-            i += 1
-    out.append("$")
-    return re.compile("".join(out))
-
-
-def analyzed_compiled_cs_files(root):
-    """Tracked *.cs files compiled by projects that run BannedApiAnalyzers (#161 / #255 delta 3 B2).
-
-    Derives the analyzed projects and their watched build files via check_ratchet.watched_build_files, then includes:
-      - every *.cs under SUITE_DIRS (Assets/Tests/Suite/, Assets/Tests/TestKit/);
-      - every *.cs under each analyzed project's directory (SDK default compile glob);
-      - every *.cs matched by <Compile Include=...> or <UnityTestFolder Include=...> in watched build files.
-    When the tree has no .csproj referencing BannedApiAnalyzers or BannedSymbols.txt (synthetic unit-test repos),
-    falls back to SUPPRESSION_SCOPE."""
-    all_tracked = set(git_files(root, ["."]))
-    all_cs = sorted(p for p in all_tracked if p.endswith(".cs"))
-
-    def reader(rel):
-        path = os.path.join(root, rel)
-        if not os.path.isfile(path):
-            return None
-        with open(path, encoding="utf-8-sig") as fh:
-            return fh.read()
-
-    watched_ms, _, analyzed_projects = check_ratchet.watched_build_files(
-        all_tracked, reader, "working tree", require_non_empty=False,
-    )
-    if not analyzed_projects:
-        return [p for p in all_cs if p.startswith(SUPPRESSION_SCOPE)]
-
-    prefixes = set(SUITE_DIRS)
-    for csproj in analyzed_projects:
-        d = posixpath.dirname(csproj)
-        prefixes.add(d + "/" if d else "")
-
-    exact = set()
-    globs = []
-    for bf in sorted(watched_ms):
-        txt = reader(bf)
-        if txt is None:
-            continue
-        raw_code = check_ratchet.strip_xml_comments(txt, bf)
-        for tag, attrs in check_ratchet.xml_start_tags(raw_code):
-            if tag == "compile" and "include" in attrs:
-                for item in attrs["include"].split(";"):
-                    resolved = check_ratchet.resolve_msbuild_path(bf, item, all_tracked)
-                    if not resolved:
-                        continue
-                    if any(ch in resolved for ch in "*?"):
-                        globs.append(_glob_to_regex(resolved))
-                    else:
-                        exact.add(resolved)
-            elif tag == "unitytestfolder" and "include" in attrs:
-                for folder in attrs["include"].split(";"):
-                    f = folder.strip().strip("/\\")
-                    if f:
-                        prefixes.add("Assets/Tests/" + f + "/")
-
-    return [rel for rel in all_cs
-            if rel in exact or any(rel.startswith(p) for p in prefixes) or any(g.match(rel) for g in globs)]
-
-
 def check_analyzer_switches(root, suite_sources, pragmas=None):
     """pragmas: {file: lines of the `#pragma warning disable RS0030` that check_shape found right before the statement
     of a line of THREAD_HOPS, with its restore right after it}."""
     pragmas = pragmas or {}
     suite_set = set(suite_sources)
     problems = []
-    try:
-        suppression_cs = analyzed_compiled_cs_files(root)
-    except check_ratchet.CannotRead as e:
-        return ["Gate 7 cannot determine analyzed project sources: {}".format(e)]
-    for rel in suppression_cs:
+    suppression_set = set(f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs"))
+    all_cs = [f for f in git_files(root, ["."])
+              if f.endswith(".cs") and not f.startswith(SUPPRESS_SCAN_EXEMPT_PREFIXES)]
+    for rel in all_cs:
         text = read(root, rel)
         try:
-            p_sites = pragma_sites(text)
+            p_sites = pragma_sites(text) if rel in suppression_set else []
             s_sites = suppress_message_sites(text)
         except cs_source.CsSyntaxError as e:
             if rel not in suite_set:

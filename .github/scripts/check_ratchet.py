@@ -703,13 +703,16 @@ def resolve_msbuild_path(owner_path, raw_expr, paths=None):
             d = posixpath.dirname(d)
 
     owner_prefix = owner_dir + "/" if owner_dir else ""
-    macros = (
+    macros = [
         ("$(MSBuildThisFileDirectory)", owner_prefix),
-        ("$(MSBuildProjectDirectory)", owner_prefix),
         ("$(RepoRoot)", ""),
         ("$(NopeTestsDir)", "Assets/Tests/"),
         ("$(NopeRuntimeDir)", "Packages/Unity-NOPE/Runtime/"),
-    )
+    ]
+    # $(MSBuildProjectDirectory) expands to the importing .csproj's directory, NOT an imported .props/.targets file's
+    # directory (#255 delta 4). Expand it only inside .csproj files so imported build files fail closed (None).
+    if owner_path.lower().endswith(".csproj"):
+        macros.append(("$(MSBuildProjectDirectory)", owner_prefix))
     repo_rooted = any(expr.lower().startswith(k.lower()) for k, _ in macros)
     resolved = expr
     for macro, value in macros:
