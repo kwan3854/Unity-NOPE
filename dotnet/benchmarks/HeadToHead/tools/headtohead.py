@@ -5428,12 +5428,14 @@ def skipped_rows_note(mine, include_isolated=True):
     parts = []
     if include_isolated and run_kind(mine) == "coreclr" and not mine.get("problems") and env.get("isolated_order") is None:
         parts.append("isolated mode skipped/failed (mixed mode only)")
+    # The players report's own words (player_markdown): left_out are CFE's ValueTask rows, which no player builds;
+    # not_built are rows these players were built without (#86 phase 2b).
     left_out = env.get("left_out") or []
     if left_out:
-        parts.append("rows not built: " + ", ".join(left_out))
+        parts.append("not in the players: " + ", ".join(left_out))
     not_built = env.get("not_built") or []
     if not_built:
-        parts.append("rows left out: " + ", ".join(not_built))
+        parts.append("not built by these players: " + ", ".join(not_built))
     for w in mine.get("warnings") or []:
         if w.startswith("isolated mode ") and (not include_isolated or (parts and parts[0].startswith("isolated mode "))):
             continue

@@ -6376,7 +6376,7 @@ class ReproduceTests(unittest.TestCase):
                                    r"again, on the same side of 1, within 10%\)".format(re.escape(name),
                                                                                         re.escape(path)))
         # Unity 6 players leave out CFE ValueTask rows: reproduce.md lists them explicitly.
-        self.assertIn("rows not built: A.completed.valuetask.cfe.capturing", text)
+        self.assertIn("not in the players: A.completed.valuetask.cfe.capturing", text)
         self.assertIn("\n- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; not compared: the page "
                       "publishes two size runs that built the same bytes (sizes-publish)\n", text)
 
@@ -6591,6 +6591,17 @@ class ReproduceTests(unittest.TestCase):
         self.assertIn("refused (1 problem): the machine's 1-minute load average reached 6.10; not compared", text)
         self.assertIn("- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; "
                       "refused (1 problem): the tree had uncommitted changes; not compared", text)
+
+    def test_skipped_rows_note_names_each_kind_of_missing_row_as_the_players_report_does(self):
+        # left_out holds CFE's ValueTask rows, which no player builds ("Not in the players"); not_built holds the rows
+        # these players were built without ("Not built by these players"). Each list keeps its own label.
+        tables = {"runtime": "player", "environment": {"left_out": ["A.valuetask"], "not_built": ["B.awaitable"]}}
+        self.assertEqual(H.skipped_rows_note(tables),
+                         "not in the players: A.valuetask; not built by these players: B.awaitable")
+        tables["environment"] = {"left_out": ["A.valuetask"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not in the players: A.valuetask")
+        tables["environment"] = {"not_built": ["B.awaitable"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not built by these players: B.awaitable")
 
 
 class SourceTests(unittest.TestCase):

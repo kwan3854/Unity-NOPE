@@ -27,15 +27,27 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py reproduce --unity "$U6"
 
 #### Requirements and duration
 
-| Part | OS | SDKs, Unity modules and tools | Disk and machine | Typical duration |
-|---|---|---|---|---|
-| CoreCLR (`net8.0`, `net9.0`) | macOS, Linux, Windows | Python 3 (stdlib only); .NET SDK matching `dotnet/global.json` (`.NET 9`) plus the `.NET 8` and `.NET 9` runtimes (one per `--frameworks` entry); network on first restore | Quiet machine | ~21 min per framework (~42 min for both; ~4 min each with `--quick`) |
-| Unity 6 players (`--unity`, `mono` + `il2cpp-release`) | macOS or Linux (Windows unsupported: no load average) | Unity 6 (`6000.0.85f2`) with **Mono** and **IL2CPP** build support for the host OS; active Unity license; native C++ toolchain (Xcode Command Line Tools on macOS; C++ toolchain + X display `DISPLAY` + `--unity-version` on Linux); network on first run (NuGet CFE + UPM UniTask) | Quiet machine (1-min load ≤ 4.0); no other Unity instance, build or benchmark | ~25–40 min (builds + timed runs; builds reused on later runs of the commit) |
-| Unity 7 players (`--unity`, `il2cpp-release` + `unity7-coreclr`) | macOS or Linux (Windows unsupported) | Unity 7 (`7000.0.0a23`) with **IL2CPP** and **CoreCLR** build support; same license, native toolchain, X display / `--unity-version` (Linux) and network prerequisites | Same as Unity 6 players | ~25–40 min |
-| Code size (`--unity`, `sizes-local`) | macOS or Linux (Windows unsupported: ELF64 / Mach-O 64 only) | Same Unity Editor with **IL2CPP** build support + native `size` tool (Xcode Command Line Tools on macOS; GNU binutils `size` on Linux); X display on Linux | 25 GB free disk | ~45–90 min (4 configs × 2 IL2CPP builds + smoke runs; **not** shortened by `--quick`) |
+| Part | OS | Needs |
+|---|---|---|
+| CoreCLR (`net8.0`, `net9.0`) | macOS, Linux, Windows | Python 3; the .NET SDK of `dotnet/global.json`; the .NET 8 and .NET 9 runtimes, one per framework; network for the first restore |
+| Unity 6 players (`mono`, `il2cpp-release`) | macOS, Linux | Unity 6 (`6000.0.85f2`) with Mono and IL2CPP build support |
+| Unity 7 players (`il2cpp-release`, `unity7-coreclr`) | macOS, Linux | Unity 7 (`7000.0.0a23`) with IL2CPP and CoreCLR build support |
+| Code size (`sizes-local`) | macOS, Linux | IL2CPP build support and the `size` tool |
 
-Full `reproduce --unity "$U6"` takes roughly **2–3 hours** end to end.
+- **Every Unity part** (`--unity`) also needs:
+  - an activated Unity license and 25 GB free on the disk;
+  - network on the first run (CFE from NuGet, UniTask from UPM);
+  - the Xcode Command Line Tools on macOS;
+  - on Linux, a C++ toolchain, binutils' `size`, an X display (`DISPLAY`) and `--unity-version`;
+  - a quiet machine: no other Unity instance, build or benchmark, and a 1-minute load average of at most 4.0.
 
+  `--unity` does not run on Windows: it has no load average, and `sizes-local` reads only ELF64 and Mach-O 64 binaries.
+- **Duration, as measured.**
+  - CoreCLR: 19–20 min per framework in CI's head-to-head jobs (ubuntu-latest, 3 passes).
+  - With `--quick`, `net9.0` took 471 s and 549 s, in two runs on a loaded macOS machine; isolated mode was 312 s and
+    397 s of that.
+  - The Unity players and the code size: not measured yet. `--quick` does not shorten `sizes-local`, which builds 4
+    configurations at 2 stripping levels.
 - **Upfront checks.** Before creating output or running any step, `reproduce` validates `--passes >= 1`, `dotnet` on `PATH` and matching SDK (`dotnet/global.json`), installed `Microsoft.NETCore.App` runtimes for every requested framework, and with `--unity`: supported OS (macOS/Linux; `DISPLAY` set on Linux), `size` on `PATH`, an existing executable Editor file, Unity 6 or later, and `--unity-version` agreement.
 - **What it runs.**
   - `run` and `report` for each CoreCLR framework (`--frameworks net9.0` selects a subset; `--frameworks` alone skips CoreCLR).
