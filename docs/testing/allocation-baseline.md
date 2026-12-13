@@ -24,9 +24,15 @@ allocates more, or less, fails a test and has to change this file in the same co
   suite passes with the same expectations in both. The table below says which of the two wrote the column.
   Where the Notes column says that the editor differs from the player, the number is the player's.
 - Unity runs with optimized C# (editor: `-releaseCodeOptimization`; test players and the Mono jobs of CI:
-  `-optimize+`, added for the run only). Without it every `async` method allocates its state machine, and the
-  suite fails; a run that compiles debug C# on purpose says so (`NOPE_DEBUG_CODE`) and reports the cases as
-  skipped.
+  `-optimize+`, added for the run only). Without it every `async` method allocates its state machine, and an
+  optimized run that loses `-optimize+` fails at once.
+- **Unity 6000.0 Mono (debug C#)** is the same Mono editor compiled without C# optimizations
+  (`-debugCodeOptimization` and `NOPE_DEBUG_CODE`, matching an Editor in Debug mode and the debug CI job, #162).
+  Without `-optimize+`, the C# compiler emits every `async` state machine as a heap class instead of a struct
+  (88–560 B per call on completed UniTask overloads that enter an `async` method, while overloads that take the
+  synchronous fast path of #82 stay 0 B), and `Maybe<T>.From(T)` boxes a value-type payload in its `value == null`
+  check (20 B). The debug job asserts each case's expectation against this column; Release builds and optimized
+  editor runs allocate 0 B on all of those paths.
 - `–` means not measured there: a path that throws, a pending input in Unity, or a runtime the suite has
   not been recorded on yet. `alloc` means the runtime saw an allocation but cannot count its bytes.
 - **Unity 7000.0 is an alpha.** Its columns say what the build named below does and may change with any later build.
@@ -47,6 +53,7 @@ done
 #    the clock. Run each line again with --awaitable for the Awaitable table.
 export NOPE_ALLOCATION_COMMIT="$(git rev-parse --short HEAD)" NOPE_ALLOCATION_DATE="$(date -u +%F)"
 scripts/test-mono    --playmode-only --filter NOPE.Tests.Suite.Allocation          # Unity 6000.0 Mono
+scripts/test-mono    --playmode-only --debug-code --filter NOPE.Tests.Suite.Allocation   # Unity 6000.0 Mono (debug C#)
 scripts/test-il2cpp  --filter NOPE.Tests.Suite.Allocation                           # Unity 6000.0 IL2CPP
 scripts/test-coreclr --mode player --filter NOPE.Tests.Suite.Allocation             # Unity 7000.0 alpha CoreCLR
 scripts/test-coreclr --mode player --backend IL2CPP --filter NOPE.Tests.Suite.Allocation   # Unity 7000.0 alpha IL2CPP

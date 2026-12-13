@@ -71,6 +71,7 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 - **マネージドストリッピングとコードサイズ。** *Minimal*では、何も呼び出さなくてもNOPEを参照するだけでネイティブコードが53 KB増え、UniTaskオーバーロード121個を一緒にコンパイルするとさらに575 KB増えました（代わりに`Awaitable`オーバーロード121個なら446 KB）。*High*では、使われないパッケージは64バイトでした（IL2CPP、*Faster runtime*。[A-10](../../../../docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)）。
 - **structのペイロードとエラーの`IEquatable<T>`。** 結果の`==`と`Equals`は、`IEquatable<T>`を実装していないstructの`T`や`E`をボックス化します。48バイトのstructペイロードを持つ`Result`を100万回比較すると、Monoプレイヤーで1回193.4 nsとガベージコレクション1,551回、IL2CPPプレイヤーで99.8 nsと623回、Unity 7000.0.0a23（アルファ版）CoreCLRプレイヤーで196.2 nsと78回で、enumエラーを持つ`Result<int, ErrorCode>`は0.4〜13.7 nsでコレクションはありませんでした（[P-7](../../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)）。そのようなstructには`IEquatable<T>`を実装してください。NOPE自身の`Unit`は1.7.0から実装しています（#102）。
 - **`Awaitable`には割り当てのない高速パスがありません。** `Awaitable<T>`には完了済みの値を作る公開ファクトリがないため、NOPEの`Awaitable`オーバーロードは普通の`async`メソッドのままで、UniTaskバックエンドのように、すべてのステップが完了済みのときにその処理を省くことができません（[A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。呼び出しごとのコストが重要なら、UniTaskバックエンドを使うか、境界で`awaitable.AsUniTask()`を使ってください。
+- **Debugモードのエディタ（最適化なしのC#）。** Debugモードのエディタ（`-optimize+`なしでコンパイルしたUnity 6000.0.85f2 Mono）では、`async`ステートマシンに入る完了済みUniTaskオーバーロードで呼び出し1回あたり88〜560 B（同期の高速パスを通るオーバーロードは0 Bのまま）、`Maybe<T>.From(T)`が値型ペイロードをボックス化するときに呼び出し1回あたり20 Bの割り当てが見込まれます。ReleaseビルドおよびReleaseモードのエディタ実行では、これらの経路はいずれも0 Bです（[割り当てベースライン](../../../../docs/testing/allocation-baseline.md)）。
 
 ## Burst
 

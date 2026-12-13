@@ -168,23 +168,23 @@ namespace NOPE.Tests.Suite.Allocation
     {
         /// <summary>
         /// The scripting define of a run that compiles C# without optimizations on purpose (the debug job of CI,
-        /// the test scripts with --debug-code). Such a run exists for the behaviour suite; the allocation cases
-        /// report themselves as skipped there. Without the define, unoptimized code fails every allocation test.
+        /// the test scripts with --debug-code). On Unity Mono, the allocation cases run against their debug C#
+        /// expectations (<see cref="On.MonoDebug"/>). Without the define, unoptimized code fails every allocation test.
         /// </summary>
         public const string DebugCodeDefine = "NOPE_DEBUG_CODE";
 
         public const string UnoptimizedCode =
             "The allocation suite needs optimized C#: without it every async method allocates its state machine and no "
-            + "number here describes the library. On .NET run `dotnet test -c Release`. In Unity run scripts/test-mono, "
-            + "scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, the test player "
-            + "-optimize+), or switch the editor to Release mode. A run that compiles without optimizations on purpose "
-            + "defines " + DebugCodeDefine + " (the scripts do with --debug-code) and skips the allocation cases. "
-            + "docs/testing/README.md, \"The allocation suite\".";
+            + "number here describes optimized library code. On .NET run `dotnet test -c Release`. In Unity run "
+            + "scripts/test-mono, scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, "
+            + "the test player -optimize+), or switch the editor to Release mode. A Unity Mono run that compiles without "
+            + "optimizations on purpose defines " + DebugCodeDefine + " (scripts/test-mono --debug-code) and checks the "
+            + "debug C# expectations (#162). docs/testing/README.md, \"The allocation suite\".";
 
         public const string OptimizedCodeInADebugRun =
             "This run defines " + DebugCodeDefine + ", which says that its C# is compiled without optimizations, but the "
-            + "code is optimized. Remove the define: with it, a run that loses its optimizations would skip the "
-            + "allocation cases instead of failing. docs/testing/README.md, \"The allocation suite\".";
+            + "code is optimized. Remove the define: with it, a run that loses its optimizations would check the debug "
+            + "expectations instead of failing. docs/testing/README.md, \"The allocation suite\".";
 
         /// <summary>True in a run that says it compiles C# without optimizations (<see cref="DebugCodeDefine"/>).</summary>
         public static bool DeclaresDebugCode
@@ -222,6 +222,8 @@ namespace NOPE.Tests.Suite.Allocation
                 return On.CoreClrEditor;
 #elif ENABLE_CORECLR
                 return On.CoreClrPlayer;
+#elif NOPE_DEBUG_CODE
+                return On.MonoDebug;
 #else
                 return On.Mono;
 #endif
@@ -300,18 +302,17 @@ namespace NOPE.Tests.Suite.Allocation
 
             // A runtime that records nothing fails here, in every test, instead of passing every zero.
             AllocAssert.EnsureMeasurementWorks();
-            if (!AllocAssert.OptimizedCode)
+            if (DeclaresDebugCode)
             {
-                // Skipped, and reported as skipped, only where the run says that its code is not optimized. Gate 8
-                // reads the issue from the literal of this call, so the reason is written out here.
-                if (DeclaresDebugCode)
+                if (AllocAssert.OptimizedCode) throw new AssertionException(OptimizedCodeInADebugRun);
+                if (Unity != On.MonoDebug)
                 {
-                    Assert.Ignore(
-                        "This run compiles C# without optimizations on purpose (NOPE_DEBUG_CODE is defined): every async "
-                        + "method allocates its state machine, so the allocation cases are not checked here (#162). They "
-                        + "are checked in every run on optimized C#. docs/testing/README.md, \"The allocation suite\".");
+                    throw new AssertionException(
+                        DebugCodeDefine + " expectations are only defined for Unity Mono (this runtime is " + Unity + ").");
                 }
-
+            }
+            else if (!AllocAssert.OptimizedCode)
+            {
                 throw new AssertionException(UnoptimizedCode);
             }
 
