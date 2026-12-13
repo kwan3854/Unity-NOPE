@@ -1,0 +1,2 @@
+NOPE.Runtime.Core.Lifetime
+NOPE.Runtime.Core.Lifetime.Singleton = 0 -> NOPE.Runtime.Core.Lifetime
