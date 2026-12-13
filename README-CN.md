@@ -185,7 +185,7 @@ NOPE 在 Minimal（Unity 的默认值）下更小，在 High 下更大（[详情
 | [基于 `Task` 或 `ValueTask` 的异步](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你的异步代码基于-task-或-valuetask) | **CFE** | NOPE 需要 UniTask 或 `Awaitable` |
 | [IL2CPP 体积（Minimal）](#代码体积) | **NOPE** | +3.27 MB 对 +8.17 MB；Minimal 是 Unity 的默认值 |
 | [IL2CPP 体积（High）](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你用-high-剥离) | **CFE** | +409 KB 对 +542 KB |
-| [分析器](#分析器) | **NOPE** | `NOPE001` 和 `NOPE002` 随包提供；CFE 的包里没有 |
+| [分析器](#分析器) | **NOPE** | `NOPE001` 至 `NOPE008` 随包提供；CFE 的包里没有 |
 | [`await` 之后回到主线程](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你依赖于回到主线程) | **CFE** | 可配置在主线程上恢复；NOPE 不切换线程 |
 | [API 覆盖面](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你需要的不只是结果和可选值) | **CFE** | NOPE 涵盖 CFE 62 个方法系列中的 38 个，不含 `Entity` 和 `ValueObject` |
 | [只用一个 `using`](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你只想要一个-using) | **CFE** | NOPE 的 API 分布在三个命名空间中 |
@@ -224,7 +224,7 @@ _ = Save(data);   // 没问题：明确地丢弃
 | <a id="maybet使用指南"></a><a id="1-创建maybe"></a><a id="2-核心maybe方法"></a><a id="3-集合辅助方法"></a><a id="4-linq集成"></a><a id="5-unity-对象存活检查已销毁的对象"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md) | 创建 Maybe、方法、集合辅助方法、LINQ、Unity 对象存活检查 |
 | <a id="异步支持"></a><a id="nope_unitask-与-nope_awaitable"></a><a id="同时定义两个符号"></a><a id="同步--异步桥接"></a>[异步](Packages/Unity-NOPE/Documentation~/zh-CN/async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
 | <a id="unity-适配器-unitywebrequest-与-jsonutility"></a>[Unity 适配器](Packages/Unity-NOPE/Documentation~/zh-CN/unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成 Result |
-| [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001`、`NOPE002` 和 `NOPE006` 至 `NOPE008` 报告与跳过的内容、严重级别、抑制 |
+| [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001` 至 `NOPE008` 报告与跳过的内容、严重级别、抑制 |
 | <a id="快速对比"></a><a id="不使用nope"></a><a id="使用nope"></a><a id="使用示例"></a>[示例](Packages/Unity-NOPE/Documentation~/zh-CN/examples.md) | 前后对比和简短的用法 |
 | [性能](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md) | 完整的 head-to-head 数字、比库更重要的设置，以及 Burst（仅限类型） |
 | [CFE 更合适的情况](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md) | 上面的每种情况及其数字 |

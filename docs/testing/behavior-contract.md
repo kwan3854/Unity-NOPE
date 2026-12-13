@@ -355,7 +355,7 @@ These are compile-time properties of the 1.4.1 signatures, recorded because test
 
 ## 12. Analyzers (added by #146)
 
-The package ships `Runtime/Analyzers/NOPE.Analyzers.dll` with five diagnostics. They are not members of the runtime API, so they have no row in §2 to §7; these sentences are their contract. Each one is asserted by a test in `dotnet/tests/NOPE.Analyzers.Tests`, which runs the shipped assembly on the three compilers Unity brings (Roslyn 3.8.0, 4.3.1, 5.6.0). The ones marked **U** are also asserted in Unity by the probe assemblies in `Assets/Tests/AnalyzerProbe` (compile log and EditMode tests).
+The package ships `Runtime/Analyzers/NOPE.Analyzers.dll` with eight diagnostics. They are not members of the runtime API, so they have no row in §2 to §7; these sentences are their contract. Each one is asserted by a test in `dotnet/tests/NOPE.Analyzers.Tests`, which runs the shipped assembly on the three compilers Unity brings (Roslyn 3.8.0, 4.3.1, 5.6.0). The ones marked **U** are also asserted in Unity by the probe assemblies in `Assets/Tests/AnalyzerProbe` (compile log and EditMode tests).
 
 ### Every rule
 

@@ -53,8 +53,11 @@ namespace NOPE.Tools.Measure
     {
         public const string StrykerVersion = "4.16.0";
 
-        /// <summary>The stryker-config.json of a run. Stryker runs in the directory of the test project.</summary>
-        public static string Config(Target target, string filter)
+        /// <summary>
+        /// The stryker-config.json of a run. Stryker runs in the directory of the test project. A concurrency of null leaves
+        /// Stryker's default, half the logical processors (Stryker.NET 4.16.0's ConcurrencyInput, although its help says all of them).
+        /// </summary>
+        public static string Config(Target target, string filter, int? concurrency = null)
         {
             var settings = new Dictionary<string, object>
             {
@@ -65,18 +68,19 @@ namespace NOPE.Tools.Measure
                 ["reporters"] = new[] { "json", "progress" },
             };
             if (filter != null) settings["test-case-filter"] = filter;
+            if (concurrency != null) settings["concurrency"] = concurrency.Value;
             return JsonSerializer.Serialize(
                 new Dictionary<string, object> { ["stryker-config"] = settings },
                 new JsonSerializerOptions { WriteIndented = true });
         }
 
         /// <summary>Runs Stryker and returns the path of the JSON report.</summary>
-        public static string Run(string repository, Target target, string filter, string outputDirectory)
+        public static string Run(string repository, Target target, string filter, string outputDirectory, int? concurrency)
         {
             if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true);
             Directory.CreateDirectory(outputDirectory);
             var config = Path.Combine(outputDirectory, "stryker-config.json");
-            File.WriteAllText(config, Config(target, filter));
+            File.WriteAllText(config, Config(target, filter, concurrency));
 
             var dotnet = Path.Combine(repository, "dotnet");
             Shell.Execute("dotnet", new[] { "tool", "restore" }, dotnet, TimeSpan.FromMinutes(10), out _, out var restored);

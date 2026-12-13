@@ -183,7 +183,7 @@ NOPE is smaller at Minimal (Unity's default) and larger at High ([details](Packa
 | [Async on `Task` or `ValueTask`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#your-async-code-is-on-task-or-valuetask) | **CFE** | NOPE needs UniTask or `Awaitable` |
 | [IL2CPP size, Minimal](#code-size) | **NOPE** | +3.27 MB against +8.17 MB; Minimal is Unity's default |
 | [IL2CPP size, High](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-strip-with-high) | **CFE** | +409 KB against +542 KB |
-| [Analyzers](#analyzers) | **NOPE** | `NOPE001` and `NOPE002` ship in the package; CFE's package has none |
+| [Analyzers](#analyzers) | **NOPE** | `NOPE001` to `NOPE008` ship in the package; CFE's package has none |
 | [Main thread after `await`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread) | **CFE** | can opt in to resume on it; NOPE adds no hop |
 | [API breadth](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-need-more-than-results-and-optional-values) | **CFE** | NOPE has 38 of CFE's 62 method families, no `Entity` or `ValueObject` |
 | [One `using`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-want-one-using) | **CFE** | NOPE's API is in three namespaces |
@@ -222,7 +222,7 @@ _ = Save(data);   // fine: the discard is explicit
 | <a id="maybet-usage"></a><a id="1-creating-a-maybe"></a><a id="2-key-maybe-methods"></a><a id="3-collection-helpers"></a><a id="4-linq-integration"></a><a id="5-unity-object-liveness-destroyed-objects"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/maybe.md) | Creating a maybe, its methods, collection helpers, LINQ, Unity object liveness |
 | <a id="async-support"></a><a id="nope_unitask-or-nope_awaitable"></a><a id="using-both-defines"></a><a id="sync--async-bridging"></a>[Async](Packages/Unity-NOPE/Documentation~/async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | <a id="unity-adapters-unitywebrequest-and-jsonutility"></a>[Unity adapters](Packages/Unity-NOPE/Documentation~/unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results |
-| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001`, `NOPE002` and `NOPE006` to `NOPE008` report and skip, severity, suppression |
+| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001` to `NOPE008` report and skip, severity, suppression |
 | <a id="quick-before--after"></a><a id="without-nope"></a><a id="with-nope"></a><a id="usage-examples"></a>[Examples](Packages/Unity-NOPE/Documentation~/examples.md) | Before and after, and short recipes |
 | [Performance](Packages/Unity-NOPE/Documentation~/performance.md) | Every head-to-head number, the settings that matter more than the library, and Burst (types only) |
 | [When CFE is the better choice](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md) | Each case above, with its numbers |
