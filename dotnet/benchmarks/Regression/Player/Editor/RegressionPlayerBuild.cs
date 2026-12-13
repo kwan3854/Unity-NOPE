@@ -5,8 +5,8 @@
 //   Unity -batchmode -nographics -quit -projectPath <project> -releaseCodeOptimization
 //         -executeMethod NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
 //         -regressionConfig mono|il2cpp-release|il2cpp-master|il2cpp-smaller|unity7-coreclr
-//         [-regressionVariants Baseline,Candidate] [-regressionOut <dir>] [-regressionTarget linux64|macos|windows64]
-//         [-regressionDefines A,B]
+//         [-regressionVariants Baseline,Candidate] [-regressionOut <dir>]
+//         [-regressionTarget linux64|macos|windows64|webgl] [-regressionDefines A,B]
 //
 // Each variant is an assembly with a define constraint (NOPE_REGRESSION_VARIANT_<NAME>) that only its own build sets
 // (BuildPlayerOptions.extraScriptingDefines), so both variants live in one project and no player holds two.
@@ -21,10 +21,21 @@
 // The stripped-player gate (#83, .github/workflows/code-size.yml) builds the size configuration nope's project as Mono
 // players too, with mono-stripping-disabled, mono-stripping-minimal and mono-stripping-high: Mono at the managed
 // stripping level of their name, read back like the size levels (tools/headtohead.py stripped-measure).
+//
+// The head-to-head suite's WebGL players (#214) are il2cpp-release built with -regressionTarget webgl: the same IL2CPP
+// settings, applied to the WebGL build target. A WebGL player is a folder (web/: index.html, Build/, StreamingAssets/)
+// that a browser runs; tools/headtohead.py players-run --browser serves it and runs it in headless Chrome. Its build
+// is uncompressed, so that a plain local server serves it and its .wasm reads byte for byte, with the code
+// optimization Runtime Speed (the WebGL counterpart of OptimizeSpeed). IL2CPP keeps no BackUpThisFolder for WebGL, so
+// the linker's assemblies (Library/Bee/artifacts/WebGL/ManagedStripped) are copied to <dir>/Managed after each build:
+// the post-build check reads which variant, harness and libraries each player holds from there, as from a desktop
+// player's Managed folder. The facts add the WebGL settings, prefixed webgl_.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.Build;
@@ -94,7 +105,7 @@ namespace NOPE.Regression.Player.Editor
             var target = Target(Arg("-regressionTarget"));
             output = Path.GetFullPath(output);
 
-            var named = NamedBuildTarget.Standalone;
+            var named = NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(target));
             var backend = (ScriptingImplementation)Enum.Parse(typeof(ScriptingImplementation), config.Backend);
             PlayerSettings.SetScriptingBackend(named, backend);
             Require(PlayerSettings.GetScriptingBackend(named) == backend, "scripting backend " + backend);
@@ -122,6 +133,7 @@ namespace NOPE.Regression.Player.Editor
             // show it (the player refuses to report then, P-13).
             var compilerArguments = string.Join(" ", PlayerSettings.GetAdditionalCompilerArguments(named));
             var defines = PlayerSettings.GetScriptingDefineSymbols(named);
+            var web = target == BuildTarget.WebGL ? WebSettings() : null;
             EnsureScene();
 
             foreach (var variant in variants)
@@ -145,6 +157,10 @@ namespace NOPE.Regression.Player.Editor
                 Fact("variant_defines", string.Join(";", VariantDefines(variant)));
                 if (extraDefines.Length > 0) Fact("extra_defines", string.Join(";", extraDefines));
                 Fact("target", target.ToString());
+                if (web != null)
+                {
+                    foreach (var pair in web) Fact(pair.Key, pair.Value);
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(FactsPath));
                 File.WriteAllText(FactsPath, facts.ToString());
                 AssetDatabase.Refresh();
@@ -163,6 +179,11 @@ namespace NOPE.Regression.Player.Editor
                 Fact("build_seconds", seconds.ToString("0", CultureInfo.InvariantCulture));
                 Fact("total_size", report.summary.totalSize.ToString(CultureInfo.InvariantCulture));
                 Fact("executable", Executable(target));
+                if (target == BuildTarget.WebGL && report.summary.result == BuildResult.Succeeded)
+                {
+                    Fact("managed_from", CopyStrippedAssemblies(Path.Combine(dir, "Managed")));
+                }
+
                 File.WriteAllText(Path.Combine(dir, "build.txt"), facts.ToString());
                 Debug.Log("RegressionPlayerBuild: " + config.Name + " " + variant + ": " + report.summary.result + " in "
                           + seconds.ToString("0", CultureInfo.InvariantCulture) + " s -> " + dir);
@@ -214,7 +235,8 @@ namespace NOPE.Regression.Player.Editor
                 case "linux64": return BuildTarget.StandaloneLinux64;
                 case "macos": return BuildTarget.StandaloneOSX;
                 case "windows64": return BuildTarget.StandaloneWindows64;
-                default: throw new ArgumentException("-regressionTarget is linux64, macos or windows64, not " + name);
+                case "webgl": return BuildTarget.WebGL;
+                default: throw new ArgumentException("-regressionTarget is linux64, macos, windows64 or webgl, not " + name);
             }
         }
 
@@ -225,8 +247,83 @@ namespace NOPE.Regression.Player.Editor
             {
                 case BuildTarget.StandaloneOSX: return ProductName + ".app";
                 case BuildTarget.StandaloneWindows64: return ProductName + ".exe";
+                case BuildTarget.WebGL: return WebFolder;
                 default: return ProductName + ".x86_64";
             }
+        }
+
+        /// <summary>The folder of a WebGL player inside its variant's folder (index.html, Build/, StreamingAssets/).
+        /// Unity names the files in Build/ after it: web.loader.js, web.framework.js, web.wasm, web.data.</summary>
+        public const string WebFolder = "web";
+
+        /// <summary>Where IL2CPP's linker writes a build's assemblies: a ManagedStripped folder under this one
+        /// (Library/Bee/artifacts/WebGL/ManagedStripped in 6000.0).</summary>
+        private const string BeeArtifacts = "Library/Bee/artifacts";
+
+        /// <summary>
+        /// The WebGL settings of a measured player (#214), set and read back, as the facts record them: no compression
+        /// (players-run serves the files as they are), no data caching (every launch loads the build afresh, as a new
+        /// process does), no decompression fallback, Runtime Speed code optimization. The rest is Unity's default,
+        /// recorded: exception support, threads (none in a WebGL player: the head-to-head suite leaves its
+        /// thread-affinity probes out), WebAssembly 2023, the memory settings.
+        /// </summary>
+        private static List<KeyValuePair<string, string>> WebSettings()
+        {
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
+            Require(PlayerSettings.WebGL.compressionFormat == WebGLCompressionFormat.Disabled, "WebGL compression Disabled");
+            PlayerSettings.WebGL.dataCaching = false;
+            PlayerSettings.WebGL.decompressionFallback = false;
+            var optimization = SetWebCodeOptimization("RuntimeSpeed");
+            return new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("webgl_code_optimization", optimization),
+                new KeyValuePair<string, string>("webgl_compression", PlayerSettings.WebGL.compressionFormat.ToString()),
+                new KeyValuePair<string, string>("webgl_exception_support", PlayerSettings.WebGL.exceptionSupport.ToString()),
+                new KeyValuePair<string, string>("webgl_threads", PlayerSettings.WebGL.threadsSupport.ToString()),
+                new KeyValuePair<string, string>("webgl_wasm2023", PlayerSettings.WebGL.wasm2023.ToString()),
+                new KeyValuePair<string, string>("webgl_memory_growth", PlayerSettings.WebGL.memoryGrowthMode.ToString()),
+                new KeyValuePair<string, string>("webgl_maximum_memory_mb", PlayerSettings.WebGL.maximumMemorySize.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string>("webgl_data_caching", PlayerSettings.WebGL.dataCaching.ToString()),
+            };
+        }
+
+        /// <summary>The Code Optimization of the WebGL build settings, which the WebGL module's Editor extension holds
+        /// (UnityEditor.WebGL.UserBuildSettings.codeOptimization): set by name through reflection, so that this file
+        /// compiles in an Editor without the module, and read back.</summary>
+        private static string SetWebCodeOptimization(string value)
+        {
+            var type = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("UnityEditor.WebGL.UserBuildSettings", false))
+                .FirstOrDefault(t => t != null)
+                ?? throw new InvalidOperationException("UnityEditor.WebGL.UserBuildSettings is missing: is the WebGL module installed?");
+            var property = type.GetProperty("codeOptimization", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("UnityEditor.WebGL.UserBuildSettings has no codeOptimization");
+            property.SetValue(null, Enum.Parse(property.PropertyType, value));
+            var now = property.GetValue(null).ToString();
+            Require(now == value, "WebGL code optimization " + value);
+            return now;
+        }
+
+        /// <summary>Copies the linker's assemblies of the build just made to <paramref name="target"/>; returns where
+        /// they came from: the ManagedStripped folder under Library/Bee/artifacts written last (the build just made).
+        /// Fails when there is none: the post-build check could not tell what the player holds.</summary>
+        private static string CopyStrippedAssemblies(string target)
+        {
+            var source = Directory.Exists(BeeArtifacts)
+                ? Directory.GetDirectories(BeeArtifacts, "ManagedStripped", SearchOption.AllDirectories)
+                    .Where(d => Directory.GetFiles(d, "*.dll").Length > 0)
+                    .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                    .FirstOrDefault()
+                : null;
+            if (source == null)
+            {
+                throw new InvalidOperationException("no ManagedStripped folder with assemblies under " + BeeArtifacts
+                                                    + " after the WebGL build");
+            }
+
+            Directory.CreateDirectory(target);
+            foreach (var dll in Directory.GetFiles(source, "*.dll")) File.Copy(dll, Path.Combine(target, Path.GetFileName(dll)), true);
+            return source.Replace('\\', '/');
         }
 
         private static void EnsureScene()

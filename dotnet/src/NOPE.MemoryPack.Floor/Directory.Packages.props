@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    Minimum supported MemoryPack version floor (#88): matches versionDefines[0].expression in
+    Packages/Unity-NOPE/Integrations/MemoryPack/NOPE.MemoryPack.asmdef. .github/scripts/check_coexistence.py
+    verifies that this version, packages.lock.json, and NOPE.MemoryPack.asmdef stay in sync.
+    1.21.0 is the oldest version NOPE tests (NOPE.MemoryPack.Floor); versions before 1.20.0 are
+    the source package with asmdef MemoryPack.
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <ItemGroup>
+    <PackageVersion Update="MemoryPack" Version="1.21.0" />
+  </ItemGroup>
+</Project>

@@ -683,9 +683,13 @@ other rows 0.993 to 1.115). One row of IL2CPP moved by more than 1.2%: P1.closur
 gate compares. Slices of 4,096 and 1,024 operations removed the allocation as well, but moved the other rows more
 (medians 1.004 and 1.011; S4 and S6.params up to 1.256 at 1,024). A Linux player that runs frames needs an X display,
 even with `-nographics`: without one both head-to-head players crashed in their first frame (SIGSEGV, run
-48651046428), so a player run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run --auto-servernum"`, as
-benchmark-players.yml runs it). Since #192 that holds for `--tight` too, which runs a few frames before it quits
-(below).
+48651046428). Since #192 that holds for `--tight` too, which runs a few frames before it quits (below). So
+`players.py run` starts each player under `xvfb-run --auto-servernum` on Linux when there is no `DISPLAY` and
+`--launcher` gives no other prefix, records it as `launcher` in `environment.json`, and refuses to start a player
+when there is neither a display nor `xvfb-run` (#298). The display does not depend on the workflow: the scheduled
+nightly runs develop's `players.py` with the default branch's benchmark-players.yml, and v1.7.0's passed no
+`--launcher`, so every player of the nightly of 2026-12-13 (run 49082763394) crashed after its complete output, in
+the frames before it quits (exit -11), and the run failed.
 
 **How a player quits** (#192). The tight loop used to call `Application.Quit` in the frame that measured, before the
 player loop had run a frame, and about one process in twelve then crashed while the player shut down, after its file
@@ -699,8 +703,10 @@ measured, then the player quits with its code. `players.py run` still counts wha
 records `player_processes` and `shutdown_crashes` (each crash's file, exit code, line, and whether it came after the
 process's complete output: its last line of output and its file written; only such a crash is called one while it
 shut down), the report shows the count (a warning when there is one, a note when there is none), and a run that stops
-on an exit code other than 0, or on an exit 0 without its file, names the crash. Any exit code other than 0 still
-fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is retried.
+on an exit code other than 0, or on an exit 0 without its file, names the crash. A Mono player that crashed without an
+X display printed a third line, `Caught fatal signal - signo:11` (#298), which counts as well. Any exit code other
+than 0 still fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is
+retried.
 
 ### The report
 

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The optional MemoryPack adapter assembly shipped inside the package (Packages/Unity-NOPE/Integrations/MemoryPack, #88),
+    compiled against NOPE.Runtime (UniTask flavor) and MemoryPack from NuGet. Multi-targets netstandard2.1 (matching
+    Unity) and net8.0 (required by MemoryPack's .NET 7+ target framework rule so net8.0/net9.0 consumers do not load
+    the incompatible netstandard2.1 MemoryPack.Core.dll). Carries the PublicAPI gate (dotnet/api/memorypack/PublicAPI.*.txt).
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <!-- MemoryPack.Core declares `scoped ref` on MemoryPackFormatter<T>, which Roslyn 4.4+ requires `scoped ref`
+         to override (CS8987/CS9074). Unity 2022.3/6000.x (C# 9) compiles the `#else` branch (`ref`). -->
+    <LangVersion>11.0</LangVersion>
+    <AssemblyName>NOPE.MemoryPack</AssemblyName>
+    <RootNamespace>NOPE.MemoryPack</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)Packages/Unity-NOPE/Integrations/MemoryPack/**/*.cs" Link="MemoryPack/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../api/memorypack/PublicAPI.*.txt" />
+  </ItemGroup>
+</Project>

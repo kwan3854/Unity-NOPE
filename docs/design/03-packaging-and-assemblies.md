@@ -223,6 +223,7 @@ Packages/Unity-NOPE/
   Runtime/                         NOPE.Runtime            (core + UniTask + Awaitable, as today)
   Integrations/
     R3/NOPE.R3.asmdef              needs com.cysharp.r3
+    MemoryPack/NOPE.MemoryPack.asmdef  needs com.cysharp.memorypack
 ```
 
 ```json
