@@ -61,7 +61,8 @@ jobs:
         run: |
           pulls="$RUNNER_TEMP/pulls.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > "$pulls"
-          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago).
+          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago). gate-prs fails
+          # when the file has no array of the listing (it printed nothing), only this PR.
           if [ -n "$PR_NUMBER" ]; then gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" >> "$pulls"; fi
           python3 .github/scripts/release.py gate-prs --head-sha "$HEAD_SHA" --repo "$GITHUB_REPOSITORY" \
             --pulls "$pulls" --github-output "$GITHUB_OUTPUT"
@@ -95,7 +96,9 @@ jobs:
     # player benchmarks allow it (#97; players.py release-check on the merge, CONTRIBUTING.md release step 0: a full
     # nightly and pre-release run of benchmark-players.yml that measured the files it releases passed, and the
     # nightly's tracking issue is closed). Only a release/v* PR into main runs that check; every other PR is judged as
-    # before. When the players pass later, re-run this job.
+    # before. When the players pass later, re-run this job. A release PR also states whether the head-to-head suite's
+    # CFE pin is current (release.py cfe-check, NuGet: a notice, or a warning when not current or unknown; never a
+    # failure, #213).
     # Labels skip-changelog and released-changelog-edit relax them (as the API has them, see above).
     needs: prs
     name: >-
