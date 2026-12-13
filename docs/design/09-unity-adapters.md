@@ -204,10 +204,13 @@ JSON:
   | *High*, `NOPE_AWAITABLE` | +0 B (author) | +4 B (author) |
 
   `globalgamemanagers.assets` grows by 512 B in every row. At *High* the linker removes the adapters' code
-  entirely; at *Minimal* (Unity's IL2CPP default) it keeps all of `NOPE.Runtime`. Not measured: the UniTask flavor,
-  and the native engine modules. While `com.unity.modules.unitywebrequest` and `.jsonserialize` are
-  enabled, `NOPE.Runtime` refers to `UnityWebRequestModule` and `JSONSerializeModule`, which can keep *Strip Engine
-  Code* from removing them on iOS, Android and WebGL; no build support for those platforms was installed.
+  entirely; at *Minimal* (Unity's IL2CPP default) it keeps all of `NOPE.Runtime`. On desktop Linux x64 IL2CPP,
+  total NOPE code size for both the UniTask flavor and `NOPE_UNITASK` + `NOPE_AWAITABLE` (with the web-request
+  and JSON modules enabled) is now tracked continuously by the code-size gate (`docs/testing/code-size-budget.json`,
+  `.github/workflows/code-size.yml`), though an isolated adapters-only delta for the UniTask flavor has not been
+  measured separately. Still unmeasured: mobile (iOS, Android) and WebGL — including whether *Strip Engine Code*
+  removes the native `UnityWebRequest` and `JSONSerialize` engine modules there while `NOPE.Runtime` refers to
+  them; mobile and WebGL builds are tracked in #214 (not yet landed).
 - **Module detection** with `versionDefines`, as UniTask does for `UNITASK_WEBREQUEST_SUPPORT`:
   `com.unity.modules.unitywebrequest` → `NOPE_WEBREQUEST_SUPPORT`, `com.unity.modules.jsonserialize` →
   `NOPE_JSONSERIALIZE_SUPPORT`. A project that disabled a module keeps compiling; it has no adapter for it.

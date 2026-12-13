@@ -1064,7 +1064,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: NopeJson and ToResult
 
-3 members, 13 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
+3 members, 14 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -1075,6 +1075,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `NopeJson.FromJson(String)` | white space | 0 | 0 | 0 | 0 | |
 | `NopeJson.FromJson(String)` | invalid JSON | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | two int fields | 712 | 712 | 0 | 0 | what JsonUtility allocates (the row in parentheses); Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
+| `NopeJson.FromJsonOverwrite(String, T)` | a text after a byte order mark | 784 | 784 | – | – | the text without the mark, then what JsonUtility allocates (in Unity only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation) |
 | `NopeJson.FromJsonOverwrite(String, T)` | white space | 0 | 0 | 0 | 0 | |
 | `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
