@@ -691,12 +691,13 @@ namespace NUnit.Framework
 ");
         }
 
-        /// <summary>Each namespace in a compilation of its own: only NUnit.Framework itself makes test code.</summary>
+        /// <summary>Each declaration in a compilation of its own: only the namespace NUnit.Framework makes test code, not a type of that name.</summary>
         [TestCase("namespace NUnit.Frameworks { public delegate void TestDelegate(); }")]
         [TestCase("namespace Framework { public delegate void TestDelegate(); }")]
         [TestCase("namespace Other.NUnit.Framework { public delegate void TestDelegate(); }")]
         [TestCase("namespace NUnit { public class Framework { } }")]
         [TestCase("namespace NUnit { }")]
+        [TestCase("public class NUnit { public class Framework { } }")]
         public void UncheckedValue_ANamespaceThatOnlyLooksLikeNUnit_IsAnalyzed(string declaration)
         {
             Check.Source(World.With(@"
