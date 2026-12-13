@@ -158,11 +158,19 @@ per build target and gets lost. The package has a second assembly for this, `NOP
   profile's defines) plus that target's Player Settings.
 - `NOPE_NO_SETUP_WARNING`, defined for the active build target, turns the check off. A define is the simplest
   opt-out: it is shared with the project like the symbols it is about, where an EditorPrefs key is per machine and a
-  ProjectSettings key needs a file of its own.
+  ProjectSettings key needs a file of its own. When `NOPE.Editor` is compiled with it, the check returns before it
+  reads any build target.
 - One warning per Editor session and text: `SessionState` keeps the last one logged, and a reload logs again only
-  when the text changed.
-- The decision is a pure function, `SetupCheck.Warning(installed, defines per target, active target)`, which
-  `Assets/Tests/EditMode/SetupCheckTests.cs` tests in the Unity CI's Mono jobs.
+  when the text changed; a reload with nothing to say forgets it.
+- The build targets are `NamedBuildTarget`'s public static fields, without the obsolete ones and `Unknown`: no
+  `NamedBuildTarget.FromBuildTargetGroup`, which throws for every retired `BuildTargetGroup` (14 of them in
+  6000.0.85f2). An active target without a named target (`BuildTarget.NoTarget`) is not checked. Symbols are split
+  on `;`, `,` and spaces, as Unity splits them.
+- The check never throws into a domain reload: an unexpected exception becomes at most one warning per session that
+  names NOPE and says how to turn the check off.
+- The decisions are pure functions, `SetupCheck.Warning(installed, defines per target, active target)` and
+  `SetupCheck.Report(warning, session state, log)`, which `Assets/Tests/EditMode/SetupCheckTests.cs` tests in the
+  Unity CI's Mono jobs, with the re-arming on a build-target switch and a check that throws.
 
 *Kept as it was written; 2.0 is not pursued.* For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
 `2.0-design`), not a compatibility question: there is no existing project to surprise. Under #112's Option 1
