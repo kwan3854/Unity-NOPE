@@ -5,7 +5,8 @@
 # hand-written files compiled to. NOPE.Runtime.dll is built from each side's runtime, with head's build files, in the
 # 15 define combinations of #101's prove.sh, each once more with Unity's modules on (NOPE_WEBREQUEST_SUPPORT and
 # NOPE_JSONSERIALIZE_SUPPORT, against the module doubles) and off, whatever the combination says: 30 builds a side.
-# Per build:
+# A build without the modules also runs without analyzers, as #101's set 7 does: the API gate's files declare the
+# adapter's methods, which need the modules. Analyzers do not change the IL. Per build:
 #   - "equal byte for byte" when the DLLs are;
 #   - otherwise "equal in every type and method body": ../issue203/ildump writes every type (attributes, base type,
 #     interfaces, fields, method signatures) and every method body's IL with the tokens resolved to names, and the two
@@ -70,6 +71,8 @@ for combo in "${COMBOS[@]}"; do
     IFS='|' read -r name project defines extra <<< "$combo"
     n=$((n + 1))
     extra="$extra -p:NopeModules=$modules"
+    # Without the modules, the API gate would miss the adapter's declared API; analyzers do not change the IL (set 7).
+    if [ "$modules" = false ]; then extra="$extra -p:RunAnalyzers=false"; fi
     label="#$n [$name] with modules $([ "$modules" = true ] && echo on || echo off)"
     build "$WORK/base/Packages/Unity-NOPE/Runtime" "$project" "$defines" "$extra" "$WORK/$n-base.dll"
     build "$WORK/head/Packages/Unity-NOPE/Runtime" "$project" "$defines" "$extra" "$WORK/$n-head.dll"
