@@ -21,6 +21,9 @@ alignment and format), verbatim interpolated and raw string literals (\"\"\"...\
 literals; identifiers (@verbatim and Unicode; a verbatim one is never a keyword: @event is a name); numbers;
 punctuation. Brackets must balance. A line ends at "\\n" ("\\r\\n" too); a source with another C# line terminator
 (a lone "\\r", U+0085, U+2028, U+2029) is refused, since the compiler would end a comment or a directive there.
+Unicode format characters (category Cf, such as U+200C, U+200D, U+00AD or a mid-file U+FEFF) are also refused
+outside comments and string/char literals (except a leading UTF-8 BOM at offset 0), since C# ignores them inside
+identifiers (#181).
 Declarations: using directives, namespaces (block and file-scoped), types (class, struct, interface, enum,
 record), and members delimited by their body block, ';', '=' or '=>'. Bodies are
 not parsed, only delimited. Attributes that no declaration follows ([assembly: X] before a using, a namespace or
@@ -34,12 +37,13 @@ import bisect
 import json
 import re
 import sys
+import unicodedata
 
 # The line terminators of C# other than "\n" and "\r\n": a lone "\r", U+0085, U+2028 and U+2029. Roslyn ends a line, and so
 # a // comment and a directive, at each of them; this reader ends one only at "\n" (Python's universal newlines turn a lone
 # "\r" of a file into "\n", but leave the other three). A source with one is refused rather than misread:
 # `// note<U+2028>#pragma warning disable RS0030` is a comment here and a pragma to the compiler (#179).
-OTHER_LINE_TERMINATOR = re.compile("\r(?!\n)|[\x85  ]")
+OTHER_LINE_TERMINATOR = re.compile("\r(?!\n)|[\x85\u2028\u2029]")
 MULTI_PUNCT = ("??=", "=>", "::", "??", "?.", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "->", "+=", "-=",
                "*=", "/=", "%=", "&=", "|=", "^=", "..")
 SINGLE_PUNCT = set("{}[]();,.:?<>=+-*/%&|^!~")
@@ -103,7 +107,7 @@ def is_ident_start(ch):
 
 
 def is_ident_part(ch):
-    return ch == "_" or ch.isalnum() or ch == "‌" or ch == "‍"
+    return ch == "_" or ch.isalnum()
 
 
 class Lexer:
@@ -125,7 +129,7 @@ class Lexer:
 
     def at_line_start(self, pos):
         k = pos - 1
-        while k >= 0 and self.text[k] in " \t\r\f\v﻿":
+        while k >= 0 and (self.text[k] in " \t\r\f\v" or (k == 0 and self.text[k] == "\ufeff")):
             k -= 1
         return k < 0 or self.text[k] == "\n"
 
@@ -137,7 +141,7 @@ class Lexer:
         stack = []
         while i < n:
             ch = text[i]
-            if ch in " \t\r\n\f\v﻿":
+            if ch in " \t\r\n\f\v" or (ch == "\ufeff" and i == 0 and not stop_at_hole_end):
                 i += 1
                 continue
             if text.startswith("//", i):
@@ -156,6 +160,10 @@ class Lexer:
             if ch == "#" and not stop_at_hole_end and self.at_line_start(i):
                 j = text.find("\n", i)
                 j = n if j < 0 else j
+                for k in range(i, j):
+                    if unicodedata.category(text[k]) == "Cf":
+                        self.fail("a format character U+{:04X}: C# ignores category Cf characters in identifiers "
+                                  "(#181); remove it".format(ord(text[k])), k)
                 self.trivia.append((i, j))
                 i = j
                 continue
@@ -209,6 +217,9 @@ class Lexer:
                 out.append(Token("punct", ch, i, i + 1))
                 i += 1
                 continue
+            if unicodedata.category(ch) == "Cf":
+                self.fail("a format character U+{:04X}: C# ignores category Cf characters in identifiers (#181); "
+                          "remove it".format(ord(ch)), i)
             self.fail("unexpected character {!r}".format(ch), i)
         if stack:
             self.fail("'{}' is not closed".format(stack[-1][0]), stack[-1][1])

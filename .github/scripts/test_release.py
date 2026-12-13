@@ -653,10 +653,14 @@ class ZeroDependencyTests(unittest.TestCase):
     def test_a_source_the_lexer_cannot_read_is_reported(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "[Pre\u200cserve] class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("b" * 32))
             repo.commit("unreadable")
             code, out = self.check()
             self.assertEqual(code, 1, out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/B.cs' for linker attributes", out)
+            self.assertIn("a format character U+200C", out)
 
 
 
