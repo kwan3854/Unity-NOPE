@@ -21,8 +21,8 @@ namespace NOPE.Analyzers
     /// that is written after its declaration (anywhere in the method, the lambda included), or a variable of a
     /// struct that is not read-only (the state is a copy); a lambda that calls <c>base</c> or a local function
     /// from outside it (what that function captures is not seen here); a lambda of a query expression. Test
-    /// code is not analyzed either (<see cref="NopeRuntime.IsTestCode"/>): what a test allocates never reaches a
-    /// player.
+    /// code is not analyzed either (<see cref="TestCode"/>: a test class, or a test assembly of Unity's Test
+    /// Framework): what a test allocates never reaches a player.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class CapturingLambdaAnalyzer : DiagnosticAnalyzer
@@ -36,13 +36,14 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || NopeRuntime.IsTestCode(start.Compilation)) return;
+                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
                 var overloads = new StateOverloads(result.ContainingAssembly);
-                start.RegisterOperationAction(operation => Analyze(operation, overloads), OperationKind.Invocation);
+                var tests = new TestCode();
+                start.RegisterOperationAction(operation => Analyze(operation, overloads, tests), OperationKind.Invocation);
             });
         }
 
-        private static void Analyze(OperationAnalysisContext context, StateOverloads overloads)
+        private static void Analyze(OperationAnalysisContext context, StateOverloads overloads, TestCode tests)
         {
             var invocation = (IInvocationOperation)context.Operation;
             var method = invocation.TargetMethod;
@@ -56,6 +57,7 @@ namespace NOPE.Analyzers
                 if (!stated[argument.Parameter.Ordinal]) continue;
                 var captured = Captures.Of(lambda, invocation);
                 if (captured.Count == 0) continue;
+                if (tests.Contains(context.ContainingSymbol)) return;
                 context.ReportDiagnostic(Diagnostic.Create(Rules.CapturingLambda, Head(lambda.Syntax), Names(captured), method.Name, State(captured)));
             }
         }

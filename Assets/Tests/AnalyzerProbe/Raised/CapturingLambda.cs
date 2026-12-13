@@ -1,5 +1,5 @@
 // Analyzer probe (#84): NOPE004. Raised.ruleset turns it on as a warning. The markers are explained in
-// IgnoredResults.cs. This assembly does not see NUnit: in an assembly that does, NOPE004 reports nothing.
+// IgnoredResults.cs. In Unity 6 this assembly sees NUnit (auto-referenced) and is analyzed: it has no test class.
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
@@ -24,10 +24,12 @@ namespace NOPE.AnalyzerProbe.Raised
             return found.HasValue ? level : level.Map(x => x - bonus); // expect NOPE004
         }
 
+#if NOPE_UNITASK // NOPE's UniTask overloads exist only in the UniTask flavor (the Awaitable jobs define NOPE_AWAITABLE instead)
         public async UniTask<Result<int, string>> ReportedAsync(int id, int bonus)
         {
             return await LoadAsync(id).Map(x => x + bonus); // expect NOPE004
         }
+#endif
 
         public Result<int, string> NotReported(int id, int bonus)
         {

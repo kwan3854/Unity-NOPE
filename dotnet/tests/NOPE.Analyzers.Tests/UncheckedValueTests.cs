@@ -591,6 +591,45 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// The near misses of an assignment used as a value: an assignment that is a statement only stores the value,
+        /// a use of another local checks nothing, and a check of the wrong side says where the read throws.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_AssignmentThatIsNotUsedOrChecksTheWrongSide_IsReported()
+        {
+            Check.Members(@"
+    bool IsGood(Result<int, string> result) => throw null;
+
+    void A()
+    {
+        Result<int, string> result;
+        result = Save();
+        Log(result.Value); // expect NOPE003
+    }
+
+    void B()
+    {
+        Result<int, string> result;
+        var other = Save();
+        if (IsGood(result = Save())) Log(other.Value); // expect NOPE003
+    }
+
+    void C()
+    {
+        Result<int, string> result;
+        if ((result = Save()).IsFailure) Log(result.Value); // expect NOPE003
+    }
+
+    void D()
+    {
+        Maybe<int> found;
+        var other = Find();
+        if ((found = Find()) is { HasValue: true }) return;
+        Log(other.Value); // expect NOPE003
+    }");
+        }
+
         private static string[] Messages(string members)
         {
             return AnalyzerCase.Of(World.With(members)).Run().Findings.Where(finding => finding.Id == "NOPE003").Select(finding => finding.Message).ToArray();
