@@ -39,7 +39,7 @@
 @awaitable
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {
@@ -140,7 +140,7 @@
 @awaitable
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {

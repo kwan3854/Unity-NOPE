@@ -200,7 +200,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {
@@ -246,7 +246,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {

@@ -13,8 +13,8 @@ namespace NOPE.Runtime.Core.Result
     public static partial class ResultExtensions
     {
         // MapSafe and BindSafe call the callback inside a try of their own (#99): no closure, no delegate, and one
-        // nested async method only, AwaitWhereStarted below, which an async callback of the Awaitable flavor goes
-        // through to keep 1.6.0's thread rule for the handler. Before #99 they passed a lambda to Result.Of, and the
+        // nested async method only, AwaitWhereStarted below, which the Awaitable of an async callback of the Awaitable
+        // flavor goes through to keep 1.6.0's thread rule for the handler. Before #99 they passed a lambda to Result.Of, and the
         // asynchronous overloads ran the callback in an async lambda; the UniTask overloads keep what that lambda did
         // to a failure that ended it before anything was pending (FailedBeforeSuspension below, X7 of
         // docs/testing/behavior-contract.md, #78).
@@ -284,7 +284,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector, result._value), true, default);
+                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector(result._value)), true, default);
             }
             catch (Exception ex)
             {
@@ -330,7 +330,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector, result._value), true, default);
+                return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector(result._value)), true, default);
             }
             catch (Exception ex)
             {
@@ -339,21 +339,24 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Calls the async callback of MapSafe or BindSafe and awaits it in an async method of its own, so that the
-        /// error handler runs on the kind of thread that called the callback, as in 1.6.0, whichever thread completes
-        /// the callback's Awaitable. With a Result receiver, or an Awaitable&lt;Result&gt; receiver that has already
-        /// completed, that is the kind of thread that started the call; with a pending Awaitable&lt;Result&gt; receiver
-        /// it is the kind of thread on which the receiver resumed the call. Unity posts the continuation of an async
-        /// Awaitable method back to the kind of thread (main or background) that started it, and an Awaitable of an
-        /// AwaitableCompletionSource has no such rule: its continuation runs on the thread that completes it. Until
-        /// 1.6.0 the callback ran in an async lambda that Result.Of awaited; this method keeps that boundary without
-        /// the closure, the delegate and Result.Of (#99, review of #194). An async Awaitable method keeps the exception
-        /// it ends with, so the handler receives the instance the callback threw, as before (X7 does not apply to
-        /// Awaitable, #78).
+        /// Awaits the Awaitable that the async callback of MapSafe or BindSafe returned in an async method of its own, so
+        /// that the error handler runs on the kind of thread that called the callback, as in 1.6.0, whichever thread
+        /// completes the callback's Awaitable. With a Result receiver, or an Awaitable&lt;Result&gt; receiver that has
+        /// already completed, that is the kind of thread that started the call; with a pending Awaitable&lt;Result&gt;
+        /// receiver it is the kind of thread on which the receiver resumed the call. Unity posts the continuation of an
+        /// async Awaitable method back to the kind of thread (main or background) that started it, and an Awaitable of an
+        /// AwaitableCompletionSource has no such rule: its continuation runs on the thread that completes it. Until 1.6.0
+        /// the callback ran in an async lambda that Result.Of awaited; this method keeps that boundary without the
+        /// closure, the delegate and Result.Of (#99, review of #194). The operator calls the callback itself, inside its
+        /// try, and this method starts at once on the same thread: a callback that throws before it returns its Awaitable
+        /// reaches the handler as it was thrown, on that thread, without the capture and rethrow of this method's builder,
+        /// which added frames to the stack trace of an instance thrown on every call, without bound on IL2CPP (#286). An
+        /// async Awaitable method keeps the exception it ends with, so the handler receives the instance the callback's
+        /// Awaitable failed with, as before (X7 does not apply to Awaitable, #78).
         /// </summary>
-        private static async Awaitable<T> AwaitWhereStarted<TArg, T>(Func<TArg, Awaitable<T>> callback, TArg value)
+        private static async Awaitable<T> AwaitWhereStarted<T>(Awaitable<T> task)
         {
-            return await callback(value);
+            return await task;
         }
 #endif
     }

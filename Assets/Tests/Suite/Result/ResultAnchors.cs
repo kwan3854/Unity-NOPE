@@ -69,7 +69,14 @@ namespace NOPE.Tests.Suite.Results
         /// The method of the UniTask overloads of MapSafe and BindSafe that hands the handler the exception of an async callback
         /// that failed before anything was pending. Before #286 it captured and rethrew every such exception on the way.
         /// </summary>
-        public const string RethrownFrom = "FailedBeforeSuspension";
+        public const string UniTaskRethrowSite = "FailedBeforeSuspension";
+
+        /// <summary>
+        /// The async method in which the Awaitable overloads of MapSafe and BindSafe await the Awaitable of an async callback.
+        /// Before #286 they called the callback inside it, so its method builder captured an exception that the callback threw
+        /// before it returned its Awaitable, and the overload rethrew it.
+        /// </summary>
+        public const string AwaitableRethrowSite = "AwaitWhereStarted";
 
         /// <summary>
         /// How many lines of the stack trace of <paramref name="exception"/> name <paramref name="method"/>. A capture and rethrow
