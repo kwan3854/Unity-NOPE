@@ -2335,8 +2335,14 @@ class ShutdownCrashTests(unittest.TestCase):
             P.player_process(cmd, log, out_file)
         self.assertEqual(e.exception.code, -15)
         self.assertIsInstance(e.exception, R.GateError)
-        self.assertIn("the player exited with -15 writing mixed-catalogue-baseline-first-p1-baseline.json (it crashed "
-                      "while it shut down: {}; #192)".format(IL2CPP_CRASH), str(e.exception))
+        self.assertIn("the player exited with -15 writing mixed-catalogue-baseline-first-p1-baseline.json (it crashed: "
+                      "{}; #192)".format(IL2CPP_CRASH), str(e.exception))
+        # Through xvfb-run a signal is an exit of 128 + its number (#250 review): it fails the same way.
+        cmd, log, out_file = self.player(IL2CPP_CRASH, 139)
+        with mock.patch("sys.stdout"), self.assertRaises(P.PlayerExited) as e:
+            P.player_process(cmd, log, out_file)
+        self.assertEqual(e.exception.code, 139)
+        self.assertIn("(it crashed: {}; #192)".format(IL2CPP_CRASH), str(e.exception))
         # Any other exit code fails as before, and says nothing of a crash when the log has none.
         cmd, log, out_file = self.player(None, 1)
         with mock.patch("sys.stdout"), self.assertRaises(P.PlayerExited) as e:
@@ -2349,9 +2355,23 @@ class ShutdownCrashTests(unittest.TestCase):
         with mock.patch("sys.stdout"):
             self.assertGreaterEqual(P.player_process(cmd, log, out_file), 0)
 
+    def test_an_exit_0_without_the_file_fails_and_names_the_crash(self):
+        # #250 review: a crash before the file that still exits 0 is a PlayerExited, so run() records it.
+        cmd, log, out_file = self.player(MONO_CRASH, 0)
+        cmd[2] = cmd[2].replace("open(a[a.index('-regressionOut') + 1], 'w').write('{}')\n", "")
+        with mock.patch("sys.stdout"), self.assertRaises(P.PlayerExited) as e:
+            P.player_process(cmd, log, out_file)
+        self.assertEqual(e.exception.code, 0)
+        self.assertIn("the player exited with 0 but wrote no mixed-catalogue-baseline-first-p1-baseline.json (it "
+                      "crashed: {}; #192)".format(MONO_CRASH), str(e.exception))
+        self.assertEqual(P.crash_words(True), "crashed while it shut down, after its output")
+        self.assertEqual(P.crash_words(False), "crashed before its output was complete")
+        self.assertEqual(P.crash_words(None), "crashed")
+
     def run_players(self, behaviour):
-        """players.py run with fake players: behaviour[file] = (crash line, before_output, exit code) for the processes
-        that crash; the others write a clean log. Returns (environment.json, run.log, the files launched, the error)."""
+        """players.py run with fake players: behaviour[file] = (crash line, before_output, exit code[, wrote]) for the
+        processes that crash; the others write a clean log. Each writes its file unless wrote is False. Returns
+        (environment.json, run.log, the files launched, the error)."""
         builds = player_builds(self)
         _, config = since_player_run(self)
         out = self.folder()
@@ -2360,11 +2380,14 @@ class ShutdownCrashTests(unittest.TestCase):
         def process(cmd, log, out_file, timeout=None):
             name = os.path.basename(out_file)
             launched.append(name)
-            crash, before, code = behaviour.get(name, (None, False, 0))
+            crash, before, code, wrote = (behaviour.get(name, (None, False, 0)) + (True,))[:4]
             with open(P.player_log(cmd), "w", encoding="utf-8") as fh:
                 fh.write(player_log_text(cmd[cmd.index("-regressionRole") + 1], cmd[cmd.index("-regressionMode") + 1],
                                          crash, before))
-            if code:
+            if wrote:
+                with open(out_file, "w", encoding="utf-8") as fh:
+                    fh.write("{}")
+            if code or not wrote:
                 raise P.PlayerExited("the player exited with {} writing {}".format(code, name), code)
             return 0.0
 
@@ -2391,10 +2414,17 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertEqual(env["shutdown_crashes"], [
             {"file": "verify-candidate.json", "exit": 0, "line": IL2CPP_CRASH, "after_output": True},
             {"file": mixed, "exit": 0, "line": MONO_CRASH, "after_output": False}])
-        self.assertIn("verify-candidate.json: the player crashed while it shut down (exit 0, after its last line of "
-                      "output): {} (#192)".format(IL2CPP_CRASH), run_log)
-        self.assertIn("{}: the player crashed while it shut down (exit 0, not after its last line of output)".format(mixed),
-                      run_log)
+        self.assertIn("verify-candidate.json: the player crashed while it shut down, after its output (exit 0): {} "
+                      "(#192)".format(IL2CPP_CRASH), run_log)
+        self.assertIn("{}: the player crashed before its output was complete (exit 0)".format(mixed), run_log)
+
+    def test_a_crash_after_some_output_without_the_file_is_not_after_its_output(self):
+        # #250 review: a verify process that crashed after its first row printed output, but not all of it.
+        env, run_log, _, error = self.run_players({"verify-baseline.json": (IL2CPP_CRASH, False, 0, False)})
+        self.assertIsInstance(error, P.PlayerExited)
+        self.assertEqual(env["shutdown_crashes"], [{"file": "verify-baseline.json", "exit": 0, "line": IL2CPP_CRASH,
+                                                     "after_output": False}])
+        self.assertIn("verify-baseline.json: the player crashed before its output was complete (exit 0)", run_log)
 
     def test_run_fails_on_a_crash_with_a_signal_and_retries_nothing(self):
         mixed = R.mixed_name(1, "catalogue", "baseline-first", "candidate")
@@ -2416,7 +2446,7 @@ class ShutdownCrashTests(unittest.TestCase):
         with self.assertRaises(R.GateError) as e:
             P.read_player_environment(run.write())
         self.assertIn("mixed mode of the il2cpp-release player run did not finish (failed) ({} crashed while it shut "
-                      "down, exit -11: {}; #192)".format(mixed, IL2CPP_CRASH), str(e.exception))
+                      "down, after its output, exit -11: {}; #192)".format(mixed, IL2CPP_CRASH), str(e.exception))
         # A crash that exited 0 did not stop the run: the message does not blame it.
         run.env["shutdown_crashes"] = run.env["shutdown_crashes"][:1]
         with self.assertRaises(R.GateError) as e:
@@ -2435,9 +2465,10 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertEqual(a["blocking"], [])
         warning = [w for w in a["warnings"] if "#192" in w]
         self.assertEqual(len(warning), 1)
-        self.assertTrue(warning[0].startswith("2 of 27 player processes crashed while they shut down (#192; their files "
-                                              "were complete and are used): verify-candidate.json (exit 0, after its "
-                                              "output); mixed-reversed-baseline-first-p2-baseline.json"), warning[0])
+        self.assertTrue(warning[0].startswith("2 of 27 player processes crashed (#192; the run finished, so their files "
+                                              "were complete and are used): verify-candidate.json (exit 0, crashed while "
+                                              "it shut down, after its output); mixed-reversed-baseline-first-p2-baseline"
+                                              ".json"), warning[0])
         self.assertIn("- **warning:** " + warning[0], P.markdown(a))
         self.assertIn("### Blocking gates: passed", P.markdown(a))
 
@@ -2464,6 +2495,12 @@ class ShutdownCrashTests(unittest.TestCase):
                     P.read_player_environment(run.write())
                 self.assertIn("'shutdown_crashes' must be null or a list of {file, exit, line, after_output}",
                               str(e.exception))
+        # Crashes without the count of processes (#250 review): players.py run records both.
+        run = PlayerRun(self)
+        run.env.update(shutdown_crashes=[{"file": "verify-baseline.json", "exit": 0, "line": IL2CPP_CRASH,
+                                          "after_output": True}])
+        with self.assertRaisesRegex(R.GateError, "shutdown_crashes without player_processes"):
+            P.read_player_environment(run.write())
 
     def test_the_players_quit_a_few_frames_after_their_work(self):
         runtime = os.path.join(P.PLAYER_SRC, "Runtime")
