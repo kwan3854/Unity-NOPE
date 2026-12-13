@@ -287,6 +287,45 @@ namespace Game
         }
 
         [Test]
+        public void TryFind_BothUsingsInsideTheNamespaceBlock_KeepTheUsersReadOnlyOverload()
+        {
+            // StyleCop's SA1200 layout with both namespaces imported inside the block: the same level, as both at the
+            // top of the file. Only NOPE's `using` in an inner scope relative to the helper's moves the call (the test
+            // above). CSharpFunctionalExtensions' TryFind has the helper's signature; the guides document this table.
+            var compilation = Compile(@"
+using System.Collections.Generic;
+
+namespace UserHelpers
+{
+    public static class Lookups
+    {
+        public static NOPE.Runtime.Core.Maybe.Maybe<TValue> TryFind<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dict, TKey key) => default;
+    }
+}
+
+namespace Game
+{
+    using NOPE.Runtime.Core.Maybe;
+    using UserHelpers;
+
+    public static class Calls
+    {
+        public static void Use(IReadOnlyDictionary<int, string> asReadOnly, Dictionary<int, string> dictionary)
+        {
+            asReadOnly.TryFind(1);
+            dictionary.TryFind(1);
+        }
+    }
+}
+");
+
+            Assert.That(Errors(compilation), Is.Empty);
+            Assert.That(
+                BoundTypes(compilation, "TryFind"),
+                Is.EqualTo(new[] { "UserHelpers.Lookups", "NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions" }));
+        }
+
+        [Test]
         public void TryFind_OnADictionary_WithAReadOnlyOverloadAtTheSameLevel_NowCompiles()
         {
             // CSharpFunctionalExtensions' TryFind takes an IReadOnlyDictionary. Imported at the same level as NOPE's
@@ -380,8 +419,8 @@ namespace Game
             // With a backend, an untyped null fits the synchronous params array and the backend's params array of
             // tasks equally well: CS0121 since 1.0, before #103 and after it. #103's list overload is not part of it:
             // Combine's has two type parameters, and for CombineValues an array is the better target than
-            // IReadOnlyList. Without a backend the call binds the synchronous params overload
-            // (Suite/Combine/CombineListTests).
+            // IReadOnlyList. Without a backend (NOPE.Runtime.Plain) the call binds the synchronous params overload;
+            // Suite/Combine/CombineListTests pins a typed null array, which binds it with or without a backend.
             var compilation = Compile(@"
 using NOPE.Runtime.Core.Result;
 

@@ -169,11 +169,31 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 | <a id="m-tolist"></a>`ToList` | skipped (composition) | | `maybe.Match(v => new List<T> { v }, () => new List<T>())` (#91) |
 | <a id="m-toresult"></a>`ToResult` | same name | `ToResult(error)` | CFE's `ToResult(message)` for a `Result<T>` is `ToResult<T, string>(message)`. CFE's `ToResult(Func<E> errorFactory)`: [Passing state without a closure](#passing-state-without-a-closure) |
 | <a id="m-tounitresult"></a>`ToUnitResult` | skipped (composition) | | `maybe.ToResult(error).Map(_ => Unit.Value)`; CFE's `ToUnitResult()` on a `Maybe<E>`: `maybe.HasValue ? Result<Unit, E>.Failure(maybe.Value) : Result<Unit, E>.Success(Unit.Value)` |
-| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IReadOnlyDictionary<TKey, TValue>`, as CFE's, and on `Dictionary<TKey, TValue>` and `IDictionary<TKey, TValue>` (#103). With both libraries imported at the top of a file, an `IReadOnlyDictionary` receiver keeps CFE's and a `Dictionary` receiver binds NOPE's; a `using NOPE.Runtime.Core.Maybe;` inside the `namespace` block binds NOPE's for both. Both return the same |
+| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IReadOnlyDictionary<TKey, TValue>`, as CFE's, and on `Dictionary<TKey, TValue>` and `IDictionary<TKey, TValue>` (#103). With both libraries imported, which one a call binds depends on where the `using`s are, and NOPE's returns NOPE's `Maybe`: [TryFind with both libraries imported](#tryfind-with-both-libraries-imported) |
 | <a id="m-tryfirst"></a>`TryFirst` | same name | `TryFirst` | |
 | <a id="m-trylast"></a>`TryLast` | same name | `TryLast` | |
 | <a id="m-where"></a>`Where` | same name | `Where` | |
 <!-- families:maybe:end -->
+
+### TryFind with both libraries imported
+
+CFE's `TryFind` takes an `IReadOnlyDictionary<TKey, TValue>` and its key by value; NOPE's has one for
+`IReadOnlyDictionary` that takes the key as `in`, one for `Dictionary` and one for `IDictionary` (#103). The compiler
+takes the `TryFind` it finds first, searching outward from the call; between two at the same level it prefers CFE's
+by-value key. An `IDictionary` receiver always binds NOPE's, as CFE has none for it.
+
+| Where the `using`s are | `Dictionary` | `IReadOnlyDictionary` | `SortedDictionary`, `ReadOnlyDictionary` |
+|---|---|---|---|
+| At the same level: both at the top of the file, both inside the `namespace` block (StyleCop's SA1200), or both after a file-scoped `namespace` | NOPE's (until 1.7.0: `CS0121`) | CFE's | `CS0121`, as before |
+| CFE's outside (at the top of the file, or a `global using`), NOPE's inside the `namespace` block or after a file-scoped `namespace` | NOPE's | **NOPE's, silently** (until 1.7.0: CFE's) | NOPE's, as before |
+| NOPE's outside, CFE's inside | CFE's | CFE's | CFE's |
+
+A call that moves from CFE's to NOPE's returns a `NOPE.Runtime.Core.Maybe.Maybe<TValue>` instead of a
+`CSharpFunctionalExtensions.Maybe<TValue>`. Code that names CFE's type, or passes the result to a CFE parameter, stops
+compiling (`CS0029`, `CS1503`). Code that writes `var` and uses only members both types have compiles and behaves
+differently: `ToString()` prints `Some(v)` / `None` instead of `v` / `No value` ([below](#b-maybe-tostring)),
+`ToResult(error)` returns NOPE's `Result<T, E>` instead of CFE's `Result<T>`, and a `null` dictionary throws
+`ArgumentNullException` (`dict`) where CFE's throws `NullReferenceException`.
 
 ## Asynchronous code
 

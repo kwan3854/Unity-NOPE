@@ -152,7 +152,8 @@ namespace NOPE.Tests.Suite.Collections
         {
             // The overload each receiver binds to, read from an expression tree (never compiled, so this also runs
             // under IL2CPP). Unity's compiler builds these trees, so a Unity build pins the in tie-break too. The
-            // IReadOnlyDictionary overload cannot appear here: an expression tree cannot pass an in argument.
+            // IReadOnlyDictionary overload is the only candidate for its receivers; the tests above pin it by return
+            // value. (An expression tree may call it without `in`, but not with an explicit `in` argument: CS8153.)
             var source = new Dictionary<string, int> { { "one", 1 } };
             IDictionary<string, int> asInterface = source;
             var derived = new DerivedDictionary();

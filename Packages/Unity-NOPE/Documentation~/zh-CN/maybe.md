@@ -186,7 +186,7 @@ Assert.IsFalse(m4.HasValue);
   Assert.IsFalse(notFound.HasValue);
   ```
 
-  `TryFind`接受`Dictionary<TKey, TValue>`、`IDictionary<TKey, TValue>`或`IReadOnlyDictionary<TKey, TValue>`。`Dictionary`直接查找，不经过接口。`SortedDictionary`、`ConcurrentDictionary`、`ReadOnlyDictionary`、`SortedList`以及同时实现这两个接口的自定义类型，仍像以前一样使用`IDictionary`重载。值为`null`的键返回`None`。**如果你的项目有自己的字典`TryFind`扩展方法（或使用CSharpFunctionalExtensions的），请阅读#103的CHANGELOG条目：** 与NOPE命名空间在同一层导入的`Dictionary`版本现在会产生歧义（CS0121）；当`using NOPE.Runtime.Core.Maybe;`位于你的`namespace`块内时，`IReadOnlyDictionary`版本将不再被调用。
+  `TryFind`接受`Dictionary<TKey, TValue>`、`IDictionary<TKey, TValue>`或`IReadOnlyDictionary<TKey, TValue>`。`Dictionary`直接查找，不经过接口。`SortedDictionary`、`ConcurrentDictionary`、`ReadOnlyDictionary`、`SortedList`以及同时实现这两个接口的自定义类型，仍像以前一样使用`IDictionary`重载。值为`null`的键返回`None`。**如果你的项目有自己的字典`TryFind`扩展方法（或使用CSharpFunctionalExtensions的），请阅读#103的CHANGELOG条目：** 与NOPE命名空间在同一层导入的`Dictionary`版本现在会产生歧义（CS0121）；只有当`using NOPE.Runtime.Core.Maybe;`位于比它更内层的作用域时，`IReadOnlyDictionary`版本才不再被调用：即你的扩展方法在文件顶部导入，而NOPE的`using`位于`namespace`块内（或文件范围`namespace`之后）。如果两个`using`位于同一层（包括都在`namespace`块内），仍然调用你自己的版本。CSharpFunctionalExtensions的`TryFind`返回它自己的`Maybe`，因此切换到NOPE版本的调用会返回NOPE的`Maybe<TValue>`，并且对`null`字典抛出`ArgumentNullException`而不是`NullReferenceException`。
 
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp

@@ -23,7 +23,7 @@
     {"file": "Maybe/MaybeEnumerableExtensions.TryFirst.cs", "region": "none", "mutants": 22, "killed": 22, "lines": 34, "linesCovered": 34, "branches": 32, "branchesCovered": 32, "members": 2, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryFirst.cs", "region": "NOPE_UNITASK", "mutants": 22, "killed": 22, "lines": 34, "linesCovered": 34, "branches": 38, "branchesCovered": 38, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryFirst.cs", "region": "NOPE_AWAITABLE", "mutants": 22, "killed": 22, "lines": 34, "linesCovered": 34, "branches": 38, "branchesCovered": 38, "members": 4, "unreferenced": 0},
-    {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "none", "mutants": 26, "killed": 26, "lines": 49, "linesCovered": 49, "branches": 34, "branchesCovered": 34, "members": 2, "unreferenced": 0},
+    {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "none", "mutants": 26, "killed": 26, "lines": 46, "linesCovered": 46, "branches": 34, "branchesCovered": 34, "members": 2, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "NOPE_UNITASK", "mutants": 24, "killed": 24, "lines": 45, "linesCovered": 45, "branches": 40, "branchesCovered": 40, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeEnumerableExtensions.TryLast.cs", "region": "NOPE_AWAITABLE", "mutants": 24, "killed": 24, "lines": 45, "linesCovered": 45, "branches": 40, "branchesCovered": 40, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeExtensions.Bind.cs", "region": "none", "mutants": 4, "killed": 4, "lines": 10, "linesCovered": 10, "branches": 4, "branchesCovered": 4, "members": 2, "unreferenced": 0},

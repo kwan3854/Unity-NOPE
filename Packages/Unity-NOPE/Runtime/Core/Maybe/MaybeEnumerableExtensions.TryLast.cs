@@ -31,19 +31,30 @@ namespace NOPE.Runtime.Core.Maybe
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
 
-            // #103: a list is read by index, as LINQ's Last() does, instead of walking every element.
-            if (source is IList<T> list) return LastOf(list);
-            if (source is IReadOnlyList<T> readOnlyList) return LastOf(readOnlyList);
-
-            var found = false;
-            var last = default(T);
-
-            foreach (var item in source)
+            // #103: a list is read by index, as LINQ's Last() does, instead of walking every element. The branches stay
+            // inline (no private generic helpers): IL2CPP keeps the shared code of every generic method at Minimal.
+            if (source is IList<T> list)
             {
-                found = true;
-                last = item;
+                var count = list.Count;
+                return count > 0 ? Maybe<T>.From(list[count - 1]) : default(Maybe<T>);
             }
-            return found ? Maybe<T>.From(last) : default(Maybe<T>);
+            else if (source is IReadOnlyList<T> readOnlyList)
+            {
+                var count = readOnlyList.Count;
+                return count > 0 ? Maybe<T>.From(readOnlyList[count - 1]) : default(Maybe<T>);
+            }
+            else
+            {
+                var found = false;
+                var last = default(T);
+
+                foreach (var item in source)
+                {
+                    found = true;
+                    last = item;
+                }
+                return found ? Maybe<T>.From(last) : default(Maybe<T>);
+            }
         }
 
         /// <summary>
@@ -62,47 +73,30 @@ namespace NOPE.Runtime.Core.Maybe
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
             // #103: an array is read by index and a List<T> through its struct enumerator, so neither allocates. The
-            // predicate still sees every element, in order, and a List<T> that it changes still throws, as before.
-            if (source is T[] array) return LastIn(array, predicate);
-            if (source is List<T> list) return LastIn(list, predicate);
-
+            // predicate still sees every element, in order, and a List<T> that it changes still throws, as before. The
+            // branches stay inline, as in TryFirst.
             Maybe<T> result = default(Maybe<T>);
-            foreach (var item in source)
-                if (predicate(item))
-                    result = Maybe<T>.From(item);
-            return result;
-        }
-
-        private static Maybe<T> LastOf<T>(IList<T> list)
-        {
-            var count = list.Count;
-            return count > 0 ? Maybe<T>.From(list[count - 1]) : default(Maybe<T>);
-        }
-
-        private static Maybe<T> LastOf<T>(IReadOnlyList<T> list)
-        {
-            var count = list.Count;
-            return count > 0 ? Maybe<T>.From(list[count - 1]) : default(Maybe<T>);
-        }
-
-        private static Maybe<T> LastIn<T>(T[] array, Func<T, bool> predicate)
-        {
-            Maybe<T> result = default(Maybe<T>);
-            for (var i = 0; i < array.Length; i++)
+            if (source is T[] array)
             {
-                var item = array[i];
-                if (predicate(item))
-                    result = Maybe<T>.From(item);
+                for (var i = 0; i < array.Length; i++)
+                {
+                    var item = array[i];
+                    if (predicate(item))
+                        result = Maybe<T>.From(item);
+                }
             }
-            return result;
-        }
-
-        private static Maybe<T> LastIn<T>(List<T> list, Func<T, bool> predicate)
-        {
-            Maybe<T> result = default(Maybe<T>);
-            foreach (var item in list)
-                if (predicate(item))
-                    result = Maybe<T>.From(item);
+            else if (source is List<T> list)
+            {
+                foreach (var item in list)
+                    if (predicate(item))
+                        result = Maybe<T>.From(item);
+            }
+            else
+            {
+                foreach (var item in source)
+                    if (predicate(item))
+                        result = Maybe<T>.From(item);
+            }
             return result;
         }
 

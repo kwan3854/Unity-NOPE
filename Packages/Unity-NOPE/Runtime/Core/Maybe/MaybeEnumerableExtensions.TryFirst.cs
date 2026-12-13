@@ -57,32 +57,30 @@ namespace NOPE.Runtime.Core.Maybe
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
             // #103: an array is read by index and a List<T> through its struct enumerator, so neither allocates. The
-            // predicate still sees the elements in order, and a List<T> that it changes still throws, as before.
-            if (source is T[] array) return FirstIn(array, predicate);
-            if (source is List<T> list) return FirstIn(list, predicate);
-
-            foreach (var item in source)
-                if (predicate(item))
-                    return Maybe<T>.From(item);
-            return default(Maybe<T>);
-        }
-
-        private static Maybe<T> FirstIn<T>(T[] array, Func<T, bool> predicate)
-        {
-            for (var i = 0; i < array.Length; i++)
+            // predicate still sees the elements in order, and a List<T> that it changes still throws, as before. The
+            // branches stay inline (no private generic helpers): IL2CPP keeps the shared code of every generic method
+            // at Minimal stripping, and if / else if / else leaves no empty-block mutant that falls through.
+            if (source is T[] array)
             {
-                var item = array[i];
-                if (predicate(item))
-                    return Maybe<T>.From(item);
+                for (var i = 0; i < array.Length; i++)
+                {
+                    var item = array[i];
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+                }
             }
-            return default(Maybe<T>);
-        }
-
-        private static Maybe<T> FirstIn<T>(List<T> list, Func<T, bool> predicate)
-        {
-            foreach (var item in list)
-                if (predicate(item))
-                    return Maybe<T>.From(item);
+            else if (source is List<T> list)
+            {
+                foreach (var item in list)
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+            }
+            else
+            {
+                foreach (var item in source)
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+            }
             return default(Maybe<T>);
         }
 

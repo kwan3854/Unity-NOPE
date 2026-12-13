@@ -186,7 +186,7 @@ Assert.IsFalse(m4.HasValue);
   Assert.IsFalse(notFound.HasValue);
   ```
 
-  `TryFind`는 `Dictionary<TKey, TValue>`, `IDictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>`를 받습니다. `Dictionary`는 인터페이스를 거치지 않고 바로 조회합니다. `SortedDictionary`, `ConcurrentDictionary`, `ReadOnlyDictionary`, `SortedList`, 그리고 두 인터페이스를 모두 구현한 직접 만든 타입은 이전처럼 `IDictionary` 오버로드를 씁니다. 값이 `null`인 키는 `None`을 돌려줍니다. **프로젝트에 딕셔너리용 `TryFind` 확장 메서드가 직접 있거나 CSharpFunctionalExtensions의 것을 쓴다면 #103의 CHANGELOG 항목을 읽으세요.** NOPE의 네임스페이스와 같은 수준에서 가져온 `Dictionary`용은 이제 모호한 호출(CS0121)이 되고, `IReadOnlyDictionary`용은 `using NOPE.Runtime.Core.Maybe;`가 `namespace` 블록 안에 있으면 더 이상 호출되지 않습니다.
+  `TryFind`는 `Dictionary<TKey, TValue>`, `IDictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>`를 받습니다. `Dictionary`는 인터페이스를 거치지 않고 바로 조회합니다. `SortedDictionary`, `ConcurrentDictionary`, `ReadOnlyDictionary`, `SortedList`, 그리고 두 인터페이스를 모두 구현한 직접 만든 타입은 이전처럼 `IDictionary` 오버로드를 씁니다. 값이 `null`인 키는 `None`을 돌려줍니다. **프로젝트에 딕셔너리용 `TryFind` 확장 메서드가 직접 있거나 CSharpFunctionalExtensions의 것을 쓴다면 #103의 CHANGELOG 항목을 읽으세요.** NOPE의 네임스페이스와 같은 수준에서 가져온 `Dictionary`용은 이제 모호한 호출(CS0121)이 되고, `IReadOnlyDictionary`용은 `using NOPE.Runtime.Core.Maybe;`가 그 확장 메서드보다 안쪽 범위에 있을 때만 더 이상 호출되지 않습니다. 즉 직접 만든 확장 메서드는 파일 맨 위에서 가져오고 NOPE의 `using`은 `namespace` 블록 안(또는 파일 범위 `namespace` 뒤)에 있는 경우입니다. 두 `using`이 같은 수준에 있으면(둘 다 `namespace` 블록 안에 있는 경우 포함) 직접 만든 것이 계속 호출됩니다. CSharpFunctionalExtensions의 `TryFind`는 자기 `Maybe`를 돌려주므로, NOPE의 것으로 바뀐 호출은 NOPE의 `Maybe<TValue>`를 돌려주고, `null` 딕셔너리에는 `NullReferenceException` 대신 `ArgumentNullException`을 던집니다.
 
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp
