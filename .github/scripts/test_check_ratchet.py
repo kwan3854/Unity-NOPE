@@ -458,6 +458,123 @@ class LooseningTests(Repo):
                 with self.assertRaises(cr.CannotRead):
                     self.flags()
 
+    # #161 / #255 delta B1: <!DOCTYPE and <!ENTITY in watched build files are flagged (exit 1, not CannotRead)
+    # and cannot open a fake XML comment to hide RunAnalyzers=false.
+    def test_doctype_and_entity_in_watched_build_file_are_flagged_not_cannot_read(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        # Reviewer's exact case: entity expanding to "<!--" followed by RunAnalyzers=false and "-->".
+        self.write(
+            "dotnet/build/NOPE.Suite.targets",
+            '<!DOCTYPE Project [ <!ENTITY nope "<!--"> ]>\n'
+            "<Project>\n"
+            "  <PropertyGroup>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeEnd>--></NopeEnd>\n"
+            "  </PropertyGroup>\n"
+            + suite_targets.split("\n", 1)[1],
+        )
+        flags = self.flags()
+        self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        # Reported as a loosening (exit 1) that can be approved if ever legitimate, not CannotRead (exit 2).
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("<!DOCTYPE or <!ENTITY", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-loosening", "label ratchet-loosening")
+        self.assertEqual(code, 0, out)
+
+        # Benign DOCTYPE or standalone ENTITY is also flagged as a loosening (exit 1), not CannotRead.
+        for snippet in ("<!DOCTYPE Project>\n", '<!ENTITY extra "1">\n'):
+            with self.subTest(snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.Suite.targets", snippet + suite_targets)
+                flags = self.flags()
+                self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 1, out)
+
+        # Unclosed DOCTYPE still fails closed (CannotRead).
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.Suite.targets", "<!DOCTYPE Project [\n" + suite_targets)
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 delta B2 + non-blocking CreateItem: import-redirecting MSBuild properties and ItemName="Compile".
+    def test_import_redirect_properties_and_create_item_compile_are_flagged(self):
+        dir_props = FILES["dotnet/Directory.Build.props"]
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+
+        # Reviewer's exact case: CustomAfterMicrosoftCommonTargets in Directory.Build.props pulling in an
+        # unwatched .xml file that sets RunAnalyzers=false. Both the redirect property and the target file are flagged.
+        self.write("dotnet/build/local.xml",
+                   "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)build/local.xml"
+            "</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>"))
+        flags = self.flags()
+        self.assertTrue(any("CustomAfterMicrosoftCommonTargets" in f and "Directory.Build.props" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "local.xml" in f for f in flags), flags)
+
+        # Every import-redirecting property family in IMPORT_REDIRECT_PROPERTIES is flagged when added.
+        props_to_test = (
+            ("CustomBeforeMicrosoftCommonTargets", "a.targets"),
+            ("CustomAfterMicrosoftCommonTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCSharpTargets", "a.targets"),
+            ("CustomAfterMicrosoftCSharpTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCommonProps", "a.props"),
+            ("CustomAfterMicrosoftCommonProps", "a.props"),
+            ("ImportDirectoryBuildProps", "false"),
+            ("ImportDirectoryBuildTargets", "false"),
+            ("DirectoryBuildPropsPath", "other.props"),
+            ("DirectoryBuildTargetsPath", "other.targets"),
+            ("ImportProjectExtensionProps", "false"),
+            ("ImportProjectExtensionTargets", "false"),
+            ("MSBuildProjectExtensionsPath", "other/"),
+            ("BaseIntermediateOutputPath", "other/"),
+            ("ImportByWildcardBeforeMicrosoftCommonTargets", "false"),
+            ("ImportUserLocationsByWildcardBeforeMicrosoftCommonProps", "false"),
+            ("UsingMicrosoftNETSdk", "false"),
+            ("AlternateCommonProps", "other.props"),
+        )
+        for prop, val in props_to_test:
+            with self.subTest(prop=prop):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/Directory.Build.props", dir_props.replace(
+                    "</PropertyGroup>",
+                    "    <{p}>{v}</{p}>\n  </PropertyGroup>".format(p=prop, v=val)))
+                flags = self.flags()
+                self.assertTrue(any(prop in f and "import-redirecting" in f for f in flags), (prop, flags))
+
+        # Changing the value of a multi-line import-redirecting property (without touching the tag line) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        base_ml = dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>\n      build/a.xml\n    </CustomAfterMicrosoftCommonTargets>\n"
+            "  </PropertyGroup>")
+        self.write("dotnet/Directory.Build.props", base_ml)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "multiline redirect baseline")
+        self.assertFlags([])
+        self.write("dotnet/Directory.Build.props", base_ml.replace("build/a.xml", "build/b.xml"))
+        flags = self.flags()
+        self.assertTrue(any("customaftermicrosoftcommontargets" in f and "build/b.xml" in f for f in flags), flags)
+
+        # Reviewer non-blocking: CreateItem adding to Compile via ItemName="Compile".
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace(
+            "</Project>",
+            '  <Target Name="AddExtra" BeforeTargets="CoreCompile">\n'
+            '    <CreateItem Include="$(MSBuildThisFileDirectory)Extra.cs">\n'
+            '      <Output TaskParameter="Include" ItemName="Compile" />\n'
+            '    </CreateItem>\n'
+            '  </Target>\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any('ItemName="Compile"' in f for f in flags), flags)
+
     # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
     def test_rs0030_build_file_vectors_are_each_flagged(self):
         banned_targets = (

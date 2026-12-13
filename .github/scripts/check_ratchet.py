@@ -139,12 +139,57 @@ MSBUILD_REMOVED = re.compile(
     r"TreatWarningsAsErrors|EnableNETAnalyzers|RunAnalyzers",
     re.IGNORECASE,
 )
+# MSBuild properties that load extra files without an <Import> element, redirect implicit imports
+# (Directory.Build.*, project extensions, wildcards), or skip them altogether (#161 / #255 delta B2).
+# Any added or changed occurrence in a watched build file is flagged as a loosening, and path-valued
+# elements are also followed as import edges in watched_build_files(). Entries ending in "*" match prefixes.
+IMPORT_REDIRECT_PROPERTIES = (
+    "CustomBeforeMicrosoftCommonTargets",
+    "CustomAfterMicrosoftCommonTargets",
+    "CustomBeforeMicrosoftCSharpTargets",
+    "CustomAfterMicrosoftCSharpTargets",
+    "CustomBeforeMicrosoftCommonProps",
+    "CustomAfterMicrosoftCommonProps",
+    "CustomBeforeMicrosoftCSharpProps",
+    "CustomAfterMicrosoftCSharpProps",
+    "CustomBeforeMicrosoft*",
+    "CustomAfterMicrosoft*",
+    "ImportDirectoryBuildProps",
+    "ImportDirectoryBuildTargets",
+    "DirectoryBuildPropsPath",
+    "DirectoryBuildTargetsPath",
+    "DirectoryBuildPropsFile",
+    "DirectoryBuildTargetsFile",
+    "ImportDirectoryPackagesProps",
+    "DirectoryPackagesPropsPath",
+    "ImportProjectExtensionProps",
+    "ImportProjectExtensionTargets",
+    "MSBuildProjectExtensionsPath",
+    "BaseIntermediateOutputPath",
+    "ImportByWildcard*",
+    "ImportUserLocationsByWildcard*",
+    "UsingMicrosoftNETSdk",
+    "AlternateCommonProps",
+)
+
+
+def _property_name_pattern(name):
+    if name.endswith("*"):
+        return r"\b" + re.escape(name[:-1]) + r"[A-Za-z0-9_]*"
+    return r"\b" + re.escape(name) + r"\b"
+
+
+IMPORT_REDIRECT_RE = re.compile(
+    "|".join(_property_name_pattern(name) for name in IMPORT_REDIRECT_PROPERTIES),
+    re.IGNORECASE,
+)
+XML_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 MSBUILD_ADDED = re.compile(
     r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|RunAnalyzersDuringBuild|EnableNETAnalyzers|"
     r"TreatWarningsAsErrors|WarningsNotAsErrors|NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|"
     r"CodeAnalysisRuleSet|CompilerResponseFile|AdditionalFiles|<\s*Analyzer\b|AnalyzerConfigFiles|"
     r"EditorConfigFiles|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|\bCondition\s*=|"
-    r"<\s*Import\b|<!\[CDATA\[",
+    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b",
     re.IGNORECASE,
 )
 SUITE_COMPILE_SCOPE = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/", "Assets/Tests/Regression/", "dotnet/tests/")
@@ -309,11 +354,66 @@ def config_switches(text_):
     return sorted(found)
 
 
-def strip_xml_comments(text_, where):
-    """Strips XML comments left-to-right outside <![CDATA[...]]> and <?...?>, and decodes non-CDATA XML entities.
+def _skip_xml_doctype(text_, start, where):
+    """Returns the index right after a <!DOCTYPE ...> declaration (including any [...] internal subset).
 
-    Scanning left-to-right prevents `<!--` inside a CDATA section or processing instruction from opening a fake
-    comment that hides MSBuild properties (#161). Unclosed comments, CDATA sections or PIs fail closed."""
+    Preserves quotes and comments inside the internal subset so an entity value such as `"<!--"` cannot
+    start a fake XML comment (#161 / #255 delta B1). Unclosed DOCTYPE declarations fail closed."""
+    n = len(text_)
+    j = start + 9
+    in_subset = False
+    quote = None
+    while j < n:
+        ch = text_[j]
+        if quote:
+            if ch == quote:
+                quote = None
+            j += 1
+        elif text_.startswith("<!--", j):
+            end = text_.find("-->", j + 4)
+            if end < 0:
+                raise CannotRead("{}: unclosed XML comment inside <!DOCTYPE".format(where))
+            j = end + 3
+        elif ch in "\"'":
+            quote = ch
+            j += 1
+        elif not in_subset and ch == "[":
+            in_subset = True
+            j += 1
+        elif in_subset and ch == "]":
+            in_subset = False
+            j += 1
+        elif not in_subset and ch == ">":
+            return j + 1
+        else:
+            j += 1
+    raise CannotRead("{}: unclosed <!DOCTYPE declaration".format(where))
+
+
+def _skip_xml_entity(text_, start, where):
+    """Returns the index right after a standalone <!ENTITY ...> declaration; fails closed if unclosed."""
+    n = len(text_)
+    j = start + 8
+    quote = None
+    while j < n:
+        ch = text_[j]
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == ">":
+            return j + 1
+        j += 1
+    raise CannotRead("{}: unclosed <!ENTITY declaration".format(where))
+
+
+def strip_xml_comments(text_, where):
+    """Strips XML comments left-to-right outside <![CDATA[...]]>, <?...?>, and <!DOCTYPE>/<!ENTITY>, and decodes
+    non-CDATA XML entities.
+
+    Scanning left-to-right prevents `<!--` inside a CDATA section, processing instruction, or DTD entity value from
+    opening a fake comment that hides MSBuild properties (#161). Unclosed constructs fail closed."""
     out, buf = [], []
     i, n = 0, len(text_)
     while i < n:
@@ -344,6 +444,20 @@ def strip_xml_comments(text_, where):
                 raise CannotRead("{}: unclosed XML processing instruction".format(where))
             out.append(text_[i:end + 2])
             i = end + 2
+        elif text_[i:i + 9].upper() == "<!DOCTYPE" and (i + 9 == n or text_[i + 9] in " \t\r\n[>"):
+            if buf:
+                out.append(html.unescape("".join(buf)))
+                buf = []
+            end = _skip_xml_doctype(text_, i, where)
+            out.append(text_[i:end])
+            i = end
+        elif text_[i:i + 8].upper() == "<!ENTITY" and (i + 8 == n or text_[i + 8] in " \t\r\n>"):
+            if buf:
+                out.append(html.unescape("".join(buf)))
+                buf = []
+            end = _skip_xml_entity(text_, i, where)
+            out.append(text_[i:end])
+            i = end
         else:
             buf.append(text_[i])
             i += 1
@@ -366,6 +480,12 @@ def xml_start_tags(code):
         if code.startswith("<?", lt):
             end = code.find("?>", lt + 2)
             i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
             continue
         if lt + 1 >= n or not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
             i = lt + 1
@@ -392,6 +512,71 @@ def xml_start_tags(code):
             attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
         yield tag, attrs
         i = k + 1
+
+
+def xml_property_elements(code, name_re):
+    """Yields (tag_lower, attrs_tuple, normalized_inner) for XML elements whose tag matches name_re."""
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            return
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n or not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j]
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        if k >= n:
+            return
+        self_closing = k > j and code[k - 1] == "/"
+        if name_re.fullmatch(tag):
+            attrs = {}
+            for m in XML_ATTR.finditer(code[j:k]):
+                attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+            attrs_key = tuple(sorted(attrs.items()))
+            if self_closing:
+                yield tag.lower(), attrs_key, ""
+                i = k + 1
+            else:
+                close_m = re.search(r"</" + re.escape(tag) + r"\s*>", code[k + 1:], re.IGNORECASE)
+                if close_m:
+                    inner = re.sub(r"\s+", " ", code[k + 1:k + 1 + close_m.start()].strip())
+                    yield tag.lower(), attrs_key, inner
+                    i = k + 1 + close_m.end()
+                else:
+                    inner = re.sub(r"\s+", " ", code[k + 1:].strip())
+                    yield tag.lower(), attrs_key, inner
+                    return
+        else:
+            i = k + 1
 
 
 def _ancestor_dirs(path):
@@ -520,6 +705,14 @@ def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(
                         add_edge(f, target)
                         if target not in visited and not is_ruleset_or_rsp(target):
                             queue.append(target)
+        # Treat path-valued import-redirecting properties (e.g. CustomAfterMicrosoftCommonTargets) as import edges too.
+        for _, _, val in xml_property_elements(code, IMPORT_REDIRECT_RE):
+            for raw in val.split(";"):
+                target = lookup(resolve_msbuild_path(f, raw, paths))
+                if target:
+                    add_edge(f, target)
+                    if target not in visited and not is_ruleset_or_rsp(target):
+                        queue.append(target)
 
     # Implicit MSBuild auto-imports (first ancestor Directory.Build.{props,targets} for each .csproj).
     for csproj in sorted(p for p in paths if p.lower().endswith(".csproj")):
@@ -602,22 +795,44 @@ def analyzer_loosened(path, old, new):
     if is_ruleset_or_rsp(path):
         if new is None:
             return []  # deleting a .ruleset or .rsp file cannot turn RS0030 off
+        flags = []
         if path.lower().endswith(".ruleset"):
             then, _ = msbuild_lines(old or "", "the base's " + path)
-            now, _ = msbuild_lines(new, path)
+            now, new_code = msbuild_lines(new, path)
+            if XML_DTD_RE.search(new_code):
+                flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite "
+                             "ruleset entries)".format(path))
         else:
             then, now = rsp_lines(old or ""), rsp_lines(new)
         added = sorted(now - then)
-        if not added:
-            return []
-        return ["{}: `{}` was added (a {} file can switch the banned-API analyzer RS0030 off)".format(
+        flags += ["{}: `{}` was added (a {} file can switch the banned-API analyzer RS0030 off)".format(
             path, line, os.path.splitext(path)[1].lower()) for line in added]
+        return flags
     then, old_code = msbuild_lines(old or "", "the base's " + path)
     now, new_code = msbuild_lines(new or "", path)
-    flags = ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
-             for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
-    flags += ["{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line)
-              for line in sorted(now - then) if MSBUILD_ADDED.search(line)]
+    flags = []
+    if new is not None and XML_DTD_RE.search(new_code):
+        flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite MSBuild "
+                     "settings)".format(path))
+    flags += ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
+              for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
+    redirect_flagged_tags = set()
+    for line in sorted(now - then):
+        m = IMPORT_REDIRECT_RE.search(line)
+        if m:
+            flags.append("{}: `{}` was added or changed (import-redirecting MSBuild property can load unwatched "
+                         "build files or skip analyzer imports)".format(path, line))
+            redirect_flagged_tags.add(m.group(0).lower())
+        elif MSBUILD_ADDED.search(line):
+            flags.append("{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line))
+    # Also catch multi-line value/attribute edits to an existing import-redirecting property where only its inner
+    # text changed (so the property name was not on the diffed line).
+    old_redirects = set(xml_property_elements(old_code, IMPORT_REDIRECT_RE))
+    new_redirects = set(xml_property_elements(new_code, IMPORT_REDIRECT_RE))
+    for tag, attrs_key, inner in sorted(new_redirects - old_redirects):
+        if tag not in redirect_flagged_tags:
+            flags.append("{}: `<{}>` was added or changed to `{}` (import-redirecting MSBuild property can load "
+                         "unwatched build files or skip analyzer imports)".format(path, tag, inner))
     for entry in sorted(compile_includes(new_code) - compile_includes(old_code)):
         if not is_in_suite_compile_scope(path, entry):
             flags.append("{}: `<Compile Include=\"{}\">` was added outside the suite scope "
