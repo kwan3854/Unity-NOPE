@@ -26,6 +26,10 @@
 // test is the variant, the harness, this assembly, UniTask, and every assembly the variant names in an
 // [assembly: AssemblyMetadata("NopeMeasuredAssembly", name)] (#86: a library the variant runs, such as
 // CSharpFunctionalExtensions); the regression suite's variants name none.
+//
+// A WebGL player (#214, the head-to-head suite's) has no command line, no file system the runner can read and no process
+// to exit: it reads the same options from the page that runs it, hands it the file's text and tells it the exit code
+// (WebGLHost.cs). Only a WebGL player compiles that path.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -62,7 +66,11 @@ namespace NOPE.Regression.Player
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void OnLoad()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var args = WebGLHost.Args();
+#else
             var args = Environment.GetCommandLineArgs();
+#endif
             int code;
             try
             {
@@ -77,7 +85,18 @@ namespace NOPE.Regression.Player
                 code = 1;
             }
 
-            if (code != Deferred) Application.Quit(code);
+            if (code != Deferred) Quit(code);
+        }
+
+        /// <summary>Ends the player with <paramref name="code"/>: Application.Quit, or in a WebGL player the page's
+        /// exit (WebGLHost.cs), as a browser has no process to quit.</summary>
+        internal static void Quit(int code)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLHost.Exit(code);
+#else
+            Application.Quit(code);
+#endif
         }
 
         private static int Run(string mode, string[] args)
@@ -367,9 +386,13 @@ namespace NOPE.Regression.Player
 
         private static void Save(string path, string text)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLHost.Save(path, text);
+#else
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(path, text);
+#endif
         }
 
         /// <summary>The value that follows the option <paramref name="name"/>, or null when the option is not given. An

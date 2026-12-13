@@ -64,6 +64,9 @@ namespace NOPE.Regression.Player
         {
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLHost.UncappedFrames(); // the browser's counterpart of the line above (WebGLHost.cs)
+#endif
             var host = new GameObject("NOPE.Regression.Player (frame-sliced)").AddComponent<Host>();
             UnityEngine.Object.DontDestroyOnLoad(host.gameObject);
             host.StartCoroutine(host.Drive(work, text, save));
@@ -100,14 +103,14 @@ namespace NOPE.Regression.Player
                     yield break;
                 }
 
-                Application.Quit(0);
+                PlayerMain.Quit(0);
             }
 
             private static void Fail(Exception e)
             {
                 Debug.LogError("NOPE.Regression.Player: " + e);
                 Console.Error.WriteLine("NOPE.Regression.Player: " + e.Message);
-                Application.Quit(1);
+                PlayerMain.Quit(1);
             }
         }
 

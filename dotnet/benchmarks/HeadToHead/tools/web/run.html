@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NOPE head-to-head, one launch of a WebGL player</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<canvas id="unity-canvas" width="320" height="180"></canvas>
+<script>
+// One launch of a head-to-head WebGL player (#214), as a desktop player's process is one launch: headtohead.py
+// players-run serves this page beside the players and opens it in headless Chrome (run-page.mjs) as
+//   nope-run.html?player=<variant>/web&args=<the options, a JSON array>
+// It defines window.nopeHost, which the player's WebGLHost.jslib calls: args (the options), buildFacts (the build's
+// StreamingAssets/regression-build.txt, fetched before the player starts), save(path, text) (the file the options name)
+// and exit(code, mainLoop) (the exit code, and the timing the player's main loop ran with). run-page.mjs is told at the
+// exit (window.nopeNotify) and reads window.nopeHost.result().
+(async () => {
+  const query = new URLSearchParams(location.search);
+  const player = query.get('player');
+  const host = window.nopeHost = {
+    args: JSON.parse(query.get('args') || '[]'),
+    buildFacts: null,
+    files: {},
+    code: null,
+    mainLoop: null,
+    errors: [],
+    started: performance.now(),
+    timerResolutionUs: null,
+    webglRenderer: null,
+    save(path, text) { host.files[path] = text; },
+    exit(code, mainLoop) {
+      if (host.code !== null) return;
+      host.code = code;
+      host.mainLoop = mainLoop || null;
+      host.seconds = (performance.now() - host.started) / 1000;
+      if (window.nopeNotify) window.nopeNotify();
+    },
+    fail(message) {
+      host.errors.push(message);
+      host.exit(1, null);
+    },
+    result() {
+      return {
+        code: host.code, files: host.files, mainLoop: host.mainLoop, errors: host.errors, seconds: host.seconds,
+        crossOriginIsolated: self.crossOriginIsolated === true, userAgent: navigator.userAgent,
+        hardwareConcurrency: navigator.hardwareConcurrency, timerResolutionUs: host.timerResolutionUs,
+        webglRenderer: host.webglRenderer,
+      };
+    },
+  };
+  window.addEventListener('error', e => host.errors.push(String(e.message || e)));
+
+  // The smallest step performance.now() takes here: Unity's Stopwatch reads it (Emscripten's clock). Chrome coarsens it
+  // less when the page is cross-origin isolated, which players-run's server asks for.
+  let step = Infinity;
+  for (let i = 0, last = performance.now(); i < 200000 && step > 0.001; i++) {
+    const now = performance.now();
+    if (now > last) { step = Math.min(step, now - last); last = now; }
+  }
+  host.timerResolutionUs = Number.isFinite(step) ? Math.round(step * 1000 * 1000) / 1000 : null;
+
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    host.webglRenderer = gl ? String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : null;
+  } catch (e) {
+    host.webglRenderer = null;
+  }
+
+  if (!player) {
+    host.fail('no ?player=');
+    return;
+  }
+  try {
+    const facts = await fetch(player + '/StreamingAssets/regression-build.txt', { cache: 'no-store' });
+    host.buildFacts = facts.ok ? await facts.text() : null;
+  } catch (e) {
+    host.buildFacts = null;
+  }
+  const build = player + '/Build/web';
+  const loader = document.createElement('script');
+  loader.src = build + '.loader.js';
+  loader.onerror = () => host.fail('the player\'s loader (' + loader.src + ') did not load');
+  loader.onload = () => {
+    createUnityInstance(document.getElementById('unity-canvas'), {
+      dataUrl: build + '.data',
+      frameworkUrl: build + '.framework.js',
+      codeUrl: build + '.wasm',
+      streamingAssetsUrl: player + '/StreamingAssets',
+      companyName: 'NOPE',
+      productName: 'regression',
+      productVersion: '1',
+      // Unity's banner for warnings and errors: into the log, not the page. An error banner is the player aborting
+      // (a wasm trap, an exception the build cannot catch): the launch fails at once instead of at the timeout.
+      showBanner: (message, type) => {
+        console.log('[unity ' + type + '] ' + message);
+        if (type === 'error') host.fail('the player aborted: ' + message);
+      },
+    }).catch(e => host.fail('createUnityInstance: ' + e));
+  };
+  document.body.appendChild(loader);
+})();
+</script>
+</body>
+</html>

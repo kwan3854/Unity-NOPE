@@ -1233,7 +1233,7 @@ class PlayerBuildTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1, frames=1024,
-                                  quick=False, launcher=None)
+                                  quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -1309,7 +1309,7 @@ class PlayerBuildTests(unittest.TestCase):
 
         def run(builds):
             args = argparse.Namespace(config="unity7-coreclr", project=project, builds=builds, out=out, passes=1,
-                                      frames=4096, quick=False, launcher=None)
+                                      frames=4096, quick=False, launcher=None, chrome=None)
             with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
                     mock.patch.object(H, "load_catalogue", return_value=self.cfg):
                 return quiet(H.players_run, args)
@@ -1362,7 +1362,7 @@ class PlayerReviewTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.build.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -2161,7 +2161,7 @@ class PlayerPhase2bTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "out")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=build.cfg):
             with self.assertRaisesRegex(H.GateError, "the probe of the mono players failed: the player exited with 1"):

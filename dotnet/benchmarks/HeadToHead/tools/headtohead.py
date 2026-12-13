@@ -56,8 +56,10 @@ import calendar
 import collections
 import contextlib
 import csv
+import functools
 import glob
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -71,6 +73,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -2460,7 +2463,7 @@ PLAYER_KIND = "head-to-head player"
 # main thread. players-setup copies the folder into the players' project beside the regression suite's player.
 PLAYER_H2H_SRC = os.path.join(SUITE, "Player")
 PLAYER_H2H_FOLDER = "HeadToHeadPlayer"
-PROBE_STATES = ("pending", "done", "failed", "refused")
+PROBE_STATES = ("pending", "done", "failed", "refused", "skipped")
 # The SynchronizationContext Unity installs on a player's main thread, and on no other thread: the probes' continuations
 # must have had it to resume on (HeadToHeadPlayer.cs records SynchronizationContext.Current where the probes start).
 PROBE_CONTEXT = "UnityEngine.UnitySynchronizationContext"
@@ -2862,6 +2865,146 @@ class LoadSampler:
             return {"interval_s": self.interval, "samples": [list(x) for x in self.samples]}
 
 
+# The WebGL players (#214): the il2cpp-release players built for WebGL (RegressionPlayerBuild.cs, -regressionTarget
+# webgl), which players-run serves on this machine and runs in headless Chrome, one browser per launch
+# (tools/web/run-page.mjs, with Puppeteer and the Chrome for Testing it pins: tools/web/package-lock.json). A browser
+# gives a player no threads, so their run leaves the thread-affinity probes out (WEB_NO_PROBES).
+WEB_TARGET = "WebGL"
+WEB_DIR = os.path.join(TOOLS, "web")
+WEB_RUNNER = os.path.join(WEB_DIR, "run-page.mjs")
+WEB_PAGE = "nope-run.html"
+WEB_PAGE_FILE = os.path.join(WEB_DIR, "run.html")
+WEB_NO_PROBES = ("a WebGL player has no threads: the thread-affinity probes (Task.Run, a completion on a pool thread, "
+                 "SwitchToThreadPool) are left out (#214)")
+# Emscripten's main-loop timings (emscripten_set_main_loop_timing): the player asks for setImmediate, the counterpart of a
+# desktop player's uncapped frames (Regression/Player/Runtime/WebGLHost.cs).
+WEB_TIMINGS = {0: "setTimeout", 1: "requestAnimationFrame", 2: "setImmediate"}
+
+
+class WebServer:
+    """The WebGL players' folder and the page of one launch (WEB_PAGE), on 127.0.0.1 at a free port, while the run lasts.
+    Every answer is cross-origin isolated (Cross-Origin-Opener-Policy and -Embedder-Policy), so that Chrome gives the
+    page's clock (performance.now(), which the player's Stopwatch reads) its finer resolution, and none is cached."""
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        extensions_map = dict(http.server.SimpleHTTPRequestHandler.extensions_map, **{
+            ".wasm": "application/wasm", ".js": "application/javascript", ".data": "application/octet-stream",
+            ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json"})
+
+        def translate_path(self, path):
+            if urllib.parse.urlsplit(path).path == "/" + WEB_PAGE:
+                return WEB_PAGE_FILE
+            return super().translate_path(path)
+
+        def end_headers(self):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    def __init__(self, root):
+        self.root = root
+        self.server = None
+
+    def __enter__(self):
+        handler = functools.partial(WebServer.Handler, directory=self.root)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.server.serve_forever, name="web-players", daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+        return False
+
+    def url(self, player, options):
+        """The page of one launch: the player's folder (relative to the root) and its options."""
+        return "http://127.0.0.1:{}/{}?{}".format(self.server.server_address[1], WEB_PAGE, urllib.parse.urlencode(
+            {"player": player, "args": json.dumps(options)}))
+
+
+class WebPlayers:
+    """Launches of WebGL players in headless Chrome, with players.py player_process's contract: the seconds a launch
+    took; P.Refused when the player refused to report (exit 3, with its reasons); GateError when it exited otherwise,
+    wrote no file, or did not exit within the timeout. Each launch's console goes to logs/<name>.log; what the browser
+    says of itself goes to browser(), which players-run records in environment.json."""
+
+    def __init__(self, server, logs, chrome=None, timeout=P.PROCESS_TIMEOUT_S):
+        self.server, self.logs, self.chrome, self.timeout = server, logs, chrome, timeout
+        self.facts, self.launches = {}, []
+
+    def launch(self, player, name, options, log, out_file):
+        start = time.time()
+        result_file = os.path.join(self.logs, name[:-5] + ".browser.json")
+        cmd = ["node", WEB_RUNNER, "--url", self.server.url(player, options), "--out", result_file,
+               "--timeout", str(self.timeout)] + (["--chrome", self.chrome] if self.chrome else [])
+        shown = "node {} {} {}".format(os.path.basename(WEB_RUNNER), player, " ".join(options))
+        print("$ " + shown, flush=True)
+        if os.path.exists(result_file):
+            os.remove(result_file)
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("$ " + shown + "\n")
+            fh.flush()
+            try:
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=self.timeout + 120)
+            except subprocess.TimeoutExpired:
+                raise GateError("{}: the browser did not end within {} s".format(name, self.timeout + 120))
+        if r.returncode != 0 or not os.path.exists(result_file):
+            with open(log, encoding="utf-8") as fh:
+                tail = fh.read()[-3000:]
+            raise GateError("{}: the browser could not run the player (exit {}):\n{}".format(name, r.returncode, tail))
+        got = load(result_file)
+        with open(os.path.join(self.logs, name[:-5] + ".log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(got.get("console") or []) + "\n")
+            for e in (got.get("pageErrors") or []) + (got.get("errors") or []):
+                fh.write("[page error] {}\n".format(e))
+        self.record(name, got)
+        files = got.get("files") if isinstance(got.get("files"), dict) else {}
+        expected = options[options.index("-regressionOut") + 1]
+        if set(files) - {expected}:
+            raise GateError("{}: the player saved {}, not only {}".format(name, sorted(files), expected))
+        if expected in files:
+            with open(out_file, "w", encoding="utf-8") as fh:
+                fh.write(files[expected])
+        if got.get("timedOut"):
+            raise GateError("{} did not finish within {} s (see logs/{}.log)".format(name, self.timeout, name[:-5]))
+        code = got.get("code")
+        if code == P.EXIT_REFUSED and os.path.exists(out_file):
+            data = load(out_file)
+            reasons = data.get("reasons") if isinstance(data, dict) else None
+            raise P.Refused("; ".join(reasons) if isinstance(reasons, list) and reasons else "no reason given")
+        if code != 0:
+            errors = (got.get("errors") or []) + (got.get("pageErrors") or [])
+            raise GateError("the player exited with {} writing {}: {}".format(
+                code, name, "; ".join(map(str, errors))[-2000:] or "see logs/{}.log".format(name[:-5])))
+        if not os.path.exists(out_file):
+            raise GateError("the player exited with 0 but saved no {} (see logs/{}.log)".format(name, name[:-5]))
+        return time.time() - start
+
+    def record(self, name, got):
+        """The browser's facts, which every launch of a run must share, and each launch's own: its main loop's timing,
+        the page's clock resolution and its seconds."""
+        loop = got.get("mainLoop") or {}
+        facts = {"browser": got.get("browser"), "user_agent": got.get("userAgent"), "puppeteer": got.get("puppeteer"),
+                 "chrome": got.get("chrome"), "flags": got.get("flags"), "headless": True,
+                 "cross_origin_isolated": got.get("crossOriginIsolated"),
+                 "hardware_concurrency": got.get("hardwareConcurrency"), "webgl_renderer": got.get("webglRenderer")}
+        if not self.facts:
+            self.facts = facts
+        elif facts != self.facts:
+            raise GateError("{}: the browser differs from the run's first launch: {} against {}".format(
+                name, json.dumps(facts, sort_keys=True), json.dumps(self.facts, sort_keys=True)))
+        self.launches.append({"name": name, "main_loop": WEB_TIMINGS.get(loop.get("timingMode"), loop.get("timingMode")),
+                              "main_loop_value": loop.get("timingValue"),
+                              "timer_resolution_us": got.get("timerResolutionUs"), "seconds": got.get("seconds")})
+
+    def browser(self):
+        return dict(self.facts, launches=list(self.launches)) if self.facts else None
+
+
 def players_run(args):
     cfg = load_catalogue()
     if args.config not in PLAYER_CONFIGS:
@@ -2891,6 +3034,15 @@ def players_run(args):
     if len(versions) != 1:
         raise GateError("the two players were built by Unity {}: one Editor builds both".format(
             " and ".join(sorted(map(str, versions)))))
+    targets = {f.get("target") for f in facts.values()}
+    if len(targets) != 1:
+        raise GateError("the two players were built for {}: one build target holds both".format(
+            " and ".join(sorted(map(str, targets)))))
+    web = targets.pop() == WEB_TARGET
+    if web and args.launcher:
+        raise GateError("--launcher prefixes a desktop player's command; a WebGL player runs in headless Chrome")
+    if args.chrome and not web:
+        raise GateError("--chrome runs WebGL players; these players were built for a desktop")
     manifest = player_manifest(cfg, args.config, project, dirs, player_cfe_asset(versions.pop()))
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
@@ -2927,6 +3079,8 @@ def players_run(args):
         "builds": facts,
         "refused": None,
         "probe": "pending",
+        # #214: the browser that ran a WebGL player's launches, and each launch's main-loop timing; None for a desktop.
+        "browser": None,
         "durations_s": {},
         "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
                                                        ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
@@ -2937,14 +3091,22 @@ def players_run(args):
         "load": None,
     }
     sampler = LoadSampler()
+    server = WebServer(builds) if web else contextlib.nullcontext()
+    browser = None
 
     def save():
         env["load"] = sampler.record()
+        if browser is not None:
+            env["browser"] = browser.browser()
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             dump(env, fh)
 
     def launch(role, name, extra):
         out_file = os.path.join(out, name)
+        if web:
+            options = ["-regressionRole", role, "-regressionOut", name, "-regressionFrames", str(args.frames)] + extra
+            player = "{}/{}".format(cfg["variants"][role], facts[role]["executable"])
+            return browser.launch(player, name, options, log, out_file)
         cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
                           "-regressionRole", role, "-regressionOut", out_file,
                           "-regressionFrames", str(args.frames)] + extra
@@ -2974,7 +3136,9 @@ def players_run(args):
 
     quick = ["-regressionQuick"] if args.quick else []
     try:
-        with sampler:
+        with sampler, server:
+            if web:
+                browser = WebPlayers(server, logs, chrome=args.chrome)
             save()
             phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
                                         for role in ROLES))
@@ -2984,21 +3148,26 @@ def players_run(args):
                         "-regressionPass", str(p)] + quick)
                 for p, order, vorder, role in mixed_plan(args.passes)))
             # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves
-            # the timings of verify and mixed mode whole, and the report says the probe failed.
-            try:
-                env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
-                env["probe"] = "done"
-            except P.Refused as e:
-                env["probe"] = "refused"
-                env["probe_error"] = str(e)
-            except GateError as e:
-                env["probe"] = "failed"
-                env["probe_error"] = str(e)
+            # the timings of verify and mixed mode whole, and the report says the probe failed. A WebGL player has no
+            # threads to probe (#214).
+            if web:
+                env["probe"] = "skipped"
+                env["probe_error"] = WEB_NO_PROBES
+            else:
+                try:
+                    env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
+                    env["probe"] = "done"
+                except P.Refused as e:
+                    env["probe"] = "refused"
+                    env["probe_error"] = str(e)
+                except GateError as e:
+                    env["probe"] = "failed"
+                    env["probe_error"] = str(e)
     finally:
         env["finished"] = utc_now()
         save()
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
-    if env["probe"] != "done":
+    if env["probe"] not in ("done", "skipped"):
         raise GateError("the probe of the {} players {}: {}".format(args.config, env["probe"], env["probe_error"]))
     return 0
 
@@ -5937,6 +6106,7 @@ def main(argv=None):
     pr.add_argument("--frames", type=int, default=PLAYER_FRAMES, help="operations per frame (frame-sliced mode)")
     pr.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     pr.add_argument("--launcher", help="a command prefix that runs each player")
+    pr.add_argument("--chrome", help="WebGL players: this Chrome instead of the one tools/web pins (not for the page)")
     pp = sub.add_parser("players-report")
     pp.add_argument("run")
     pp.add_argument("--tables")
