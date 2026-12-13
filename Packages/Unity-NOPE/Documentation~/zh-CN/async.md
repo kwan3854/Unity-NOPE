@@ -91,3 +91,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 在`NOPE_UNITASK`下，每个处理器都在所等待的任务完成的位置运行（[回到主线程](when-cfe-is-better.md#你依赖于回到主线程)）。每个重载的规则：[行为契约 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
+
+## 异常：每次失败一个实例
+
+任务出错时，它的 `async` 方法或 NOPE 的异步运算符会用 `ExceptionDispatchInfo` 捕获异常，await 该任务时会重新抛出它。在 IL2CPP 上，同一个实例每被这样重新抛出一次，它的堆栈跟踪就会变长，没有上限。不要把一个异常放在字段里、每次失败都抛出它：请为每次失败新建一个，或者用 `Result<T, E>` 返回错误值。数字见[性能](performance.md#在-il2cpp-上重复使用同一个异常实例)。

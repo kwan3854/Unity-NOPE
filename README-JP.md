@@ -94,6 +94,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 |---|---|---|
 | Basics | `Result` パイプライン、`Maybe`、分解、アロケーションのない状態渡しオーバーロード | NOPE のみ |
 | Async with UniTask | 高速パスを通る非同期パイプライン、状態として渡す `CancellationToken`、失敗と区別されるキャンセル | UniTask と `NOPE_UNITASK` |
+| NOPE with VContainer | `Result<T, E>` を返すサービスと `LifetimeScope` で配線する `IStartable` プレゼンター | VContainer |
+| NOPE with MessagePipe | `UniTask<Result<T, E>>` 非同期リクエストハンドラー、`Match` 購読者、失敗と区別されるキャンセル | UniTask、`NOPE_UNITASK`、MessagePipe |
 | CSharpFunctionalExtensions interop | 段階的な移行のための `ToNope()` と `ToCfe()` | CSharpFunctionalExtensions |
 
 ## パフォーマンス

@@ -264,7 +264,7 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 ```
 
 注意:
-- **主线程:** 持有 `UnityEngine.Object` 时，请在 Unity 主线程上调用 `FromAlive`、`WhereAlive` 和 `TryGetAlive`（与任何 `UnityEngine.Object` 访问一样）。在 Unity 编辑器中（在 6000.0 和 6000.3 上观察到），对于 `GameObject` 或 `Transform` 这类非脚本的已销毁对象，Unity 的 `== null` 检查在主线程之外会抛出 `InvalidOperationException`。异步的 `WhereAlive()` **不会**切换线程：它在完成接收者的那个线程上检查存活，所以如果上游任务在后台线程上完成，请在调用 `WhereAlive()` 之前回到主线程。
+- **主线程:** 持有 `UnityEngine.Object` 时，请在 Unity 主线程上调用 `FromAlive`、`WhereAlive` 和 `TryGetAlive`（与任何 `UnityEngine.Object` 访问一样）。在 Unity 编辑器中（在 6000.0 和 6000.3 上观察到），对于 `GameObject` 或 `Transform` 这类非脚本的已销毁对象，Unity 的 `== null` 检查在主线程之外会抛出 `InvalidOperationException`。异步的 `WhereAlive()` **不会**额外切换线程：它在 `await` 之后的代码恢复执行的地方检查存活。使用 UniTask 时，那是完成接收者的线程。使用 `Awaitable` 时，由 Unity 根据接收者决定：`AwaitableCompletionSource` 在完成它的线程上恢复，`async Awaitable` 方法在启动该方法的那类线程上恢复，所以在主线程上启动的方法无论在哪个线程上结束，都会在主线程上恢复。如果接收者可能在后台线程上恢复，请在调用 `WhereAlive()` 之前回到主线程。
 - 存活状态在每次调用时检查，不做缓存，所以 `Object.Destroy(obj)` 之后的对象在当前帧内仍然存活，到下一帧才变为 `None`（而 `Object.DestroyImmediate(obj)` 会立即变为 `None`）。
 - 适用于 `T : UnityEngine.Object`、接口和 `object`，且不会调用用户对 `Equals(null)` 的重写。
 - `Maybe<T>.From` 和 `Maybe<T>` 的相等性（`==`、`Equals`、`GetHashCode`）保持不变；对 `FromAlive` 或 `WhereAlive` 返回的 `Maybe<T>`，相等性和哈希遵循存活状态（`maybe.WhereAlive() == Maybe<T>.None`）。

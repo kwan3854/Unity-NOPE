@@ -23,7 +23,12 @@ namespace NOPE.Runtime.Core.Result
             Func<T, bool> predicate,
             E error)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through an accessor that takes the result by value (#197, see Result.IsSuccessOf).
+            if (Result<T, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 T value = result._value;
@@ -47,7 +52,12 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TState, bool> predicate,
             E error)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through IsSuccessOf, as in the overload above (#197).
+            if (Result<T, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
                 T value = result._value;
@@ -59,7 +69,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template#Ensure
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
@@ -104,7 +114,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return EnsureCore(asyncResult, predicate, error);
+            if (!completed) return EnsureCore<T, E>(asyncResult, predicate, error);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -194,7 +204,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return EnsureCore(asyncResult, state, predicate, error);
+            if (!completed) return EnsureCore<T, E, TState>(asyncResult, state, predicate, error);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -241,7 +251,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Ensure.template#Ensure
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.

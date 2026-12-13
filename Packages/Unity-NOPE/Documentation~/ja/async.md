@@ -91,3 +91,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 `NOPE_UNITASK`では、すべてのハンドラーは待機したタスクが完了する場所で実行されます（[メインスレッドに戻る](when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき)）。オーバーロードごとの規則: [動作契約 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
+
+## 例外：失敗ごとに1つのインスタンス
+
+タスクが失敗すると、その`async`メソッドやNOPEの非同期演算子が例外を`ExceptionDispatchInfo`でキャプチャし、タスクをawaitするとその例外が再スローされます。IL2CPPでは、同じインスタンスをこのように再スローするたびにスタックトレースが際限なく伸びます。例外を1つフィールドに置いて失敗のたびにスローせず、失敗ごとに新しく作るか、`Result<T, E>`でエラー値を返してください。数値は[パフォーマンス](performance.md#il2cppでの例外インスタンスの再利用)にあります。

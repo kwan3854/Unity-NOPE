@@ -377,6 +377,35 @@ namespace NOPE.Tests.Suite.Kit
                 Assert.AreEqual(0, info.Callbacks.Count);
             }
         }
+
+        /// <summary>Each case of an Inputs driver faults with a fresh exception instance (#157).</summary>
+        [Test]
+        public void Inputs_Awaitable_EachCaseUsesFreshExceptionInstances()
+        {
+            var observed = new List<Exception>();
+
+            async Awaitable<int> Observe(Awaitable<int> first, Awaitable<int> second)
+            {
+                try
+                {
+                    return Number(await first, await second);
+                }
+                catch (Exception e)
+                {
+                    observed.Add(e);
+                    throw;
+                }
+            }
+
+            AwaitableEquivalence.Inputs<int, int, int>("Toy.ObserveInputs", new[] { (1, 2) }, (a, b) => Number(a, b), Observe);
+
+            Assert.That(observed.Count, Is.GreaterThan(1), "faulted and canceled cases must have run");
+            var distinct = new HashSet<Exception>();
+            foreach (var e in observed)
+            {
+                Assert.That(distinct.Add(e), Is.True, "two cases reused the same exception instance: " + Describe.Exception(e));
+            }
+        }
     }
 }
 #endif

@@ -731,10 +731,14 @@ class ZeroDependencyTests(unittest.TestCase):
     def test_a_source_the_lexer_cannot_read_is_reported(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "[Pre\u200cserve] class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("b" * 32))
             repo.commit("unreadable")
             code, out = self.check()
             self.assertEqual(code, 1, out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/B.cs' for linker attributes", out)
+            self.assertIn("a format character U+200C", out)
 
 
 
@@ -801,7 +805,7 @@ class SamplesTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
 
     def test_the_repository_package_passes(self):
-        """The package of this repository: three samples, each with its folder (run from the repository root)."""
+        """The package of this repository: five samples, each with its folder (run from the repository root)."""
         root = Path(__file__).resolve().parents[2]
         old = os.getcwd()
         os.chdir(root)
@@ -810,7 +814,8 @@ class SamplesTests(unittest.TestCase):
             self.assertEqual(r.check_samples(files), [])
             listed = [s["path"] for s in json.loads((root / r.PACKAGE_JSON).read_text(encoding="utf-8"))["samples"]]
             self.assertEqual(sorted(listed), ["Samples~/AsyncUniTask", "Samples~/Basics",
-                                              "Samples~/CSharpFunctionalExtensionsInterop"])
+                                              "Samples~/CSharpFunctionalExtensionsInterop",
+                                              "Samples~/MessagePipe", "Samples~/VContainer"])
         finally:
             os.chdir(old)
 

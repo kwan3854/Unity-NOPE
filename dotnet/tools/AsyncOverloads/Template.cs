@@ -7,8 +7,9 @@ namespace NOPE.Tools.AsyncOverloads
 {
     /// <summary>
     /// The description of one operation: the async overloads of one runtime file, each written once for both backends
-    /// (README.md, "Template syntax"). A template is a list of <c>@block</c> sections; the k-th section becomes the k-th
-    /// pair of generated blocks of its runtime file (the pair after the <c>using</c> pair at the top).
+    /// (README.md, "Template syntax"). A template is a list of named <c>@block</c> sections; each becomes the pair of
+    /// generated blocks of its runtime file whose markers end with its name (<c>#Map</c>), wherever that pair stands in the
+    /// file (#273). The <c>using</c> pair at the top names no block.
     /// </summary>
     internal sealed class Template
     {
@@ -20,6 +21,12 @@ namespace NOPE.Tools.AsyncOverloads
         /// <summary>The one symbol a <c>@condition</c> may name.</summary>
         private static readonly Regex Symbol = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
+        /// <summary>The line of the <c>@block</c> directive: the keyword, then the block's name (#273).</summary>
+        private static readonly Regex BlockDirective = new Regex(@"^@block(?![A-Za-z0-9_])(?<value>.*)$", RegexOptions.Compiled);
+
+        /// <summary>The name of a block, which the markers of its pair end with after a '#' (#273).</summary>
+        public static readonly Regex BlockName = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+
         /// <summary>
         /// A name that starts with a backend's task type (<c>UniTask</c>, <c>UniTaskStatus</c>, <c>AwaitableCompletionSource</c>):
         /// on a line both backends share, it would reach the other backend's block.
@@ -30,10 +37,13 @@ namespace NOPE.Tools.AsyncOverloads
 
         private readonly List<List<Node>> _blocks;
 
-        private Template(string name, List<List<Node>> blocks, string condition)
+        private readonly List<string> _names;
+
+        private Template(string name, List<List<Node>> blocks, List<string> names, string condition)
         {
             Name = name;
             _blocks = blocks;
+            _names = names;
             Condition = condition;
         }
 
@@ -48,6 +58,12 @@ namespace NOPE.Tools.AsyncOverloads
 
         /// <summary>The number of <c>@block</c> sections.</summary>
         public int BlockCount => _blocks.Count;
+
+        /// <summary>The names of the <c>@block</c> sections, in the template's order (#273).</summary>
+        public IReadOnlyList<string> BlockNames => _names;
+
+        /// <summary>The index of the block named <paramref name="blockName"/>, or -1.</summary>
+        public int IndexOf(string blockName) => _names.IndexOf(blockName);
 
         /// <summary>The number of overloads that get #82's fast path in the UniTask block.</summary>
         public int FastPathCount
@@ -84,6 +100,8 @@ namespace NOPE.Tools.AsyncOverloads
             if (count > 0 && lines[count - 1].Length == 0) count--; // the newline at the end of the file
 
             var blocks = new List<List<Node>>();
+            var names = new List<string>();
+            var nameLines = new Dictionary<string, int>(StringComparer.Ordinal);
             List<Node> block = null;
             Section section = Section.None;
             var sectionLine = 0;
@@ -130,19 +148,31 @@ namespace NOPE.Tools.AsyncOverloads
                     continue;
                 }
 
+                var blockDirective = BlockDirective.Match(line.TrimEnd());
+                if (blockDirective.Success)
+                {
+                    if (section != Section.None) throw new TemplateException(name, number, "@block inside " + Describe(section) + " (opened on line " + sectionLine + ")");
+                    if (fastPath != null) throw new TemplateException(name, number, "@block after the @fastpath of line " + fastPath.Line + ", before its method");
+                    var blockName = ReadBlockName(blockDirective.Groups["value"].Value.Trim(), name, number);
+                    if (nameLines.TryGetValue(blockName, out var first))
+                    {
+                        throw new TemplateException(name, number, "@block " + blockName + " twice (the first on line " + first + "): each block has a name of its own, which the markers of its pair end with");
+                    }
+
+                    CheckNotEmpty(block, name, blockLine);
+                    block = new List<Node>();
+                    blockLine = number;
+                    blocks.Add(block);
+                    names.Add(blockName);
+                    nameLines[blockName] = number;
+                    continue;
+                }
+
                 if (line.StartsWith('@'))
                 {
                     var directive = line.TrimEnd();
                     switch (directive)
                     {
-                        case "@block":
-                            if (section != Section.None) throw new TemplateException(name, number, "@block inside " + Describe(section) + " (opened on line " + sectionLine + ")");
-                            if (fastPath != null) throw new TemplateException(name, number, "@block after the @fastpath of line " + fastPath.Line + ", before its method");
-                            CheckNotEmpty(block, name, blockLine);
-                            block = new List<Node>();
-                            blockLine = number;
-                            blocks.Add(block);
-                            break;
                         case "@uniTask":
                         case "@awaitable":
                         case "@fastpathOnly":
@@ -219,7 +249,7 @@ namespace NOPE.Tools.AsyncOverloads
             if (fastPath != null) throw new TemplateException(name, fastPath.Line, "@fastpath without a method after it");
             if (blocks.Count == 0) throw new TemplateException(name, 1, "no @block");
             CheckNotEmpty(block, name, blockLine);
-            return new Template(name, blocks, condition);
+            return new Template(name, blocks, names, condition);
         }
 
         /// <summary>The lines of the k-th block of <paramref name="backend"/>, between its <c>#if</c> and its <c>#endif</c>.</summary>
@@ -273,6 +303,21 @@ namespace NOPE.Tools.AsyncOverloads
             if (Backend.AllSymbols.Contains(value))
             {
                 throw new TemplateException(name, number, "@condition names the backend symbol " + value + ": every generated #if already has its backend's condition (Backend.cs). @condition is for the other condition the file needs, such as a module's");
+            }
+
+            return value;
+        }
+
+        /// <summary>
+        /// The name of a <c>@block</c> (#273): one identifier, which the markers of the block's pair in the runtime file end
+        /// with after a '#', so that <c>check</c> matches the pair by name wherever it stands in the file.
+        /// </summary>
+        private static string ReadBlockName(string value, string name, int number)
+        {
+            if (!BlockName.IsMatch(value))
+            {
+                throw new TemplateException(name, number, "@block takes one name, such as '@block Map', which the markers of its pair in the runtime file end with ('#Map');"
+                    + " found '" + value + "'");
             }
 
             return value;
