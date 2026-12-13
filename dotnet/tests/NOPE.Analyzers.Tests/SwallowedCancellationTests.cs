@@ -1039,6 +1039,17 @@ namespace Mine
             catch (Exception) { } // expect NOPE002
         }
         catch (Exception) { }
+    }
+
+    async Task N()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (InvalidOperationException) { throw; }
+            catch { } // expect NOPE002
+        }
+        catch (Exception e) { Log(e); }
     }");
         }
 
