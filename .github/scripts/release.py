@@ -673,9 +673,13 @@ def unity_ignores(rel):
     return False
 
 
-def check_meta_files(files, dirs):
+def check_meta_files(files, dirs, linked=()):
+    """Every asset has its .meta, every .meta its asset and a GUID of its own. A .meta in `linked` (symbolic_links,
+    reported as a link by package-check) still counts as present, but is not read: the link may point nowhere, or
+    outside the package (#224)."""
     errors = []
     tracked = set(files)
+    linked = set(linked)
     assets = [p for p in files + dirs if not p.endswith(".meta")]
     for asset in assets:
         rel = asset[len(PACKAGE_DIR) + 1:]
@@ -689,6 +693,8 @@ def check_meta_files(files, dirs):
         target = meta[:-5]
         if target not in asset_set:
             errors.append("orphan .meta '{}' (no file or folder '{}')".format(meta, target))
+        if meta in linked:
+            continue
         m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace"))
         if not m:
             errors.append("'{}' has no valid 32-hex guid".format(meta))
@@ -902,10 +908,12 @@ def check_npm_pack(files):
 def cmd_package_check(args):
     files, dirs = tracked_package_paths()
     errors = []
-    errors += check_meta_files(files, dirs)
-    errors += check_forbidden(files)
+    # The links first (#224): the checks that read a file skip them, check_meta_files too (a broken link named *.meta
+    # would otherwise stop the check with FileNotFoundError instead of this annotation).
     linked = symbolic_links(files)
     errors += ["'{}' is a symbolic link: the package holds files and folders only (#83)".format(f) for f in linked]
+    errors += check_meta_files(files, dirs, linked)
+    errors += check_forbidden(files)
     regular = [f for f in files if f not in linked]
     errors += check_binaries(regular)
     errors += check_assembly_definitions(regular)
