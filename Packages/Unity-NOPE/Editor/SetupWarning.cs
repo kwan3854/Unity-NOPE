@@ -93,13 +93,19 @@ namespace NOPE.Editor
         private static NamedBuildTarget ActiveTarget(IReadOnlyList<NamedBuildTarget> targets)
         {
             var group = BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget);
+            if (group == BuildTargetGroup.Unknown) return default;
             if (group == BuildTargetGroup.Standalone && EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server)
             {
                 return NamedBuildTarget.Server;
             }
 
             // Server shares Standalone's group and is chosen above.
-            return targets.FirstOrDefault(target => target.TargetName != NamedBuildTarget.Server.TargetName && target.ToBuildTargetGroup() == group);
+            var named = targets.FirstOrDefault(target => target.TargetName != NamedBuildTarget.Server.TargetName && target.ToBuildTargetGroup() == group);
+            if (!string.IsNullOrEmpty(named.TargetName)) return named;
+
+            // A platform without a field of its own (GameCoreXboxSeries and GameCoreXboxOne; PS5 on 2022.3). The active
+            // group is one this Editor builds for, never a retired one, so FromBuildTargetGroup has a name for it.
+            return NamedBuildTarget.FromBuildTargetGroup(group);
         }
 
         /// <summary>

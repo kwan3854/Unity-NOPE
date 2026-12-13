@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NOPE.Editor;
 using NUnit.Framework;
 using UnityEditor;
@@ -211,6 +212,8 @@ namespace NOPE.Tests.EditMode
 
                 Assert.DoesNotThrow(SetupWarning.Run);
                 Assert.DoesNotThrow(SetupWarning.Run);
+                // Forgotten, so that the report calls the log again, and the log itself throws.
+                SetupWarning.State.Logged = null;
                 SetupWarning.Log = _ => throw new InvalidOperationException("the console is gone");
                 Assert.DoesNotThrow(SetupWarning.Run);
 
@@ -230,14 +233,31 @@ namespace NOPE.Tests.EditMode
         public void TheBuildTargets_AreTheEditorsNamedTargets_WithoutObsoleteOrUnknown()
         {
             var names = SetupWarning.Targets().Select(target => target.TargetName).ToList();
+            // What is obsolete depends on the Editor (Stadia is from 2023.1, not on 2022.3): read this one's fields.
+            var fields = typeof(NamedBuildTarget).GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(field => field.FieldType == typeof(NamedBuildTarget))
+                .Select(field => (Obsolete: field.IsDefined(typeof(ObsoleteAttribute), false), Name: ((NamedBuildTarget)field.GetValue(null)).TargetName))
+                .ToList();
+            var current = fields.Where(field => !field.Obsolete && !string.IsNullOrEmpty(field.Name)).Select(field => field.Name).Distinct().ToList();
 
+            Assert.That(names, Is.EquivalentTo(current));
+            Assert.That(names, Is.Unique);
             Assert.That(names, Does.Contain(NamedBuildTarget.Standalone.TargetName));
             Assert.That(names, Does.Contain(NamedBuildTarget.Server.TargetName));
             Assert.That(names, Does.Contain(NamedBuildTarget.Android.TargetName));
             Assert.That(names, Does.Not.Contain(string.Empty));
-            Assert.That(names, Does.Not.Contain("Stadia"));
-            Assert.That(names, Does.Not.Contain("CloudRendering"));
-            Assert.That(names, Is.Unique);
+            foreach (var obsolete in fields.Where(field => field.Obsolete).Select(field => field.Name).Except(current))
+            {
+                Assert.That(names, Does.Not.Contain(obsolete));
+            }
+        }
+
+        [Test]
+        public void TheCheckReadsEveryTargetOfThisEditor_WithoutAnException()
+        {
+            // The check itself, on this Editor's targets and this project's settings: an exception would leave it (Run
+            // catches it, the check does not), so each Unity version of the CI runs it on its own targets.
+            Assert.DoesNotThrow(() => SetupWarning.Check());
         }
     }
 }

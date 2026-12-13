@@ -164,8 +164,10 @@ per build target and gets lost. The package has a second assembly for this, `NOP
   when the text changed; a reload with nothing to say forgets it.
 - The build targets are `NamedBuildTarget`'s public static fields, without the obsolete ones and `Unknown`: no
   `NamedBuildTarget.FromBuildTargetGroup`, which throws for every retired `BuildTargetGroup` (14 of them in
-  6000.0.85f2). An active target without a named target (`BuildTarget.NoTarget`) is not checked. Symbols are split
-  on `;`, `,` and spaces, as Unity splits them.
+  6000.0.85f2; Stadia only from 2023.1). An active target without a group (`BuildTarget.NoTarget`) is not checked;
+  an active platform without a field of its own (GameCoreXboxSeries, GameCoreXboxOne; PS5 on 2022.3) is named by
+  `FromBuildTargetGroup`, which has a name for every platform the Editor builds for. Symbols are split on `;`, `,`
+  and spaces, as Unity splits them.
 - The check never throws into a domain reload: an unexpected exception becomes at most one warning per session that
   names NOPE and says how to turn the check off.
 - The decisions are pure functions, `SetupCheck.Warning(installed, defines per target, active target)` and
