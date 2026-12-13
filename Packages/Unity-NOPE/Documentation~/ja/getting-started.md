@@ -47,8 +47,8 @@ NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要あ
 |---|---|---|
 | **Basics** | `Result` パイプライン、`Maybe`、分解（deconstruction）、そして `static` ラムダと失敗時にだけ実行されるエラーファクトリーを使う状態渡しオーバーロード | NOPE 1.7.0 以降がインストールされているとき |
 | **Async with UniTask** | タスクが完了済みなら高速パスを通る非同期パイプライン、状態として渡す `CancellationToken`、失敗にならないキャンセル | UniTask がインストールされ、`NOPE_UNITASK` が定義されているとき |
-| **NOPE with VContainer** | `Result<T, E>` を返すサービスと `LifetimeScope` で配線する `IStartable` プレゼンター、DI 境界を値として越えるエラー | NOPE 1.7.0 以降と VContainer（`jp.hadashikick.vcontainer`）がインストールされているとき |
-| **NOPE with MessagePipe** | `UniTask<Result<T, E>>` を返す非同期リクエストハンドラー、配信された結果を `Match` で処理する購読者、失敗と区別されるキャンセル | UniTask、`NOPE_UNITASK`、MessagePipe（`com.cysharp.messagepipe`）がそろっているとき |
+| **NOPE with VContainer** | `Result<T, E>` を返すサービスと `LifetimeScope` で配線する `IStartable` プレゼンター、DI 境界を値として越えるエラー | NOPE 1.7.0 以降と VContainer 1.7.0 以降（`jp.hadashikick.vcontainer`）がインストールされているとき |
+| **NOPE with MessagePipe** | `UniTask<Result<T, E>>` を返す非同期リクエストハンドラー、配信された結果を `Match` で処理する購読者、失敗と区別されるキャンセル | UniTask、`NOPE_UNITASK`、MessagePipe 1.3.0 以降（`com.cysharp.messagepipe`）がそろっているとき |
 | **CSharpFunctionalExtensions interop** | 段階的な移行のための `ToNope()` と `ToCfe()`（[下記](#csharpfunctionalextensions-からの移行)） | 常に：CSharpFunctionalExtensions のあるプロジェクトにだけインポートしてください。ないとプロジェクトが CS0246 でコンパイルできなくなります |
 
 CSharpFunctionalExtensions interop 以外のすべてのサンプルには define constraint があり、必要なものがない状態でインポートすると、プロジェクトを壊す代わりに何もコンパイルしません。各サンプルには README があり、実行可能なサンプルには GameObject に追加して Play Mode で結果をログに出すコンポーネントも含まれています。

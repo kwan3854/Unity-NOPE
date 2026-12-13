@@ -39,12 +39,12 @@ namespace NOPE.Migration.SampleChecks
 #else
         private static readonly bool WithUniTask = false;
 #endif
-#if VCONTAINER_INSTALLED
+#if NOPE_SAMPLES_VCONTAINER
         private static readonly bool WithVContainer = true;
 #else
         private static readonly bool WithVContainer = false;
 #endif
-#if MESSAGEPIPE_INSTALLED
+#if NOPE_SAMPLES_MESSAGEPIPE
         private static readonly bool WithMessagePipe = true;
 #else
         private static readonly bool WithMessagePipe = false;
@@ -63,10 +63,10 @@ namespace NOPE.Migration.SampleChecks
                     return (WithUniTask, new[] { "NOPE.Runtime", UniTask }, null, new[] { "NOPE_INSTALLED" });
                 case VContainerSample:
                     return (WithVContainer, WithUniTask ? new[] { "NOPE.Runtime", UniTask, VContainer } : new[] { "NOPE.Runtime", VContainer },
-                        null, new[] { "NOPE_1_7_OR_NEWER", "VCONTAINER_INSTALLED" });
+                        null, new[] { "NOPE_1_7_OR_NEWER", "NOPE_SAMPLES_VCONTAINER" });
                 case MessagePipeSample:
                     return (WithUniTask && WithMessagePipe, new[] { "NOPE.Runtime", UniTask, MessagePipe },
-                        null, new[] { "NOPE_INSTALLED", "MESSAGEPIPE_INSTALLED" });
+                        null, new[] { "NOPE_INSTALLED", "NOPE_SAMPLES_MESSAGEPIPE" });
                 case CfeSample:
                     // No define constraint (#87, D-C): CSharpFunctionalExtensions comes as a DLL, not a package.
                     return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, Cfe + ".dll", Array.Empty<string>());

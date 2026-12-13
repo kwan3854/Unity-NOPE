@@ -1,4 +1,4 @@
-// Runs the NOPE with VContainer sample (#88), compiled only when VContainer is installed (the asmdef's define constraint).
+// Runs the NOPE with VContainer sample (#88), compiled only when VContainer 1.7.0+ is installed (the asmdef's define constraint).
 using System.Collections.Generic;
 using NOPE.Samples.VContainer;
 using NUnit.Framework;

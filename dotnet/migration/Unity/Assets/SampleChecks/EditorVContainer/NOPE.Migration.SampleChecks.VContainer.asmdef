@@ -21,13 +21,13 @@
     "autoReferenced": false,
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS",
-        "VCONTAINER_INSTALLED"
+        "NOPE_SAMPLES_VCONTAINER"
     ],
     "versionDefines": [
         {
             "name": "jp.hadashikick.vcontainer",
-            "expression": "",
-            "define": "VCONTAINER_INSTALLED"
+            "expression": "1.7.0",
+            "define": "NOPE_SAMPLES_VCONTAINER"
         }
     ],
     "noEngineReferences": false

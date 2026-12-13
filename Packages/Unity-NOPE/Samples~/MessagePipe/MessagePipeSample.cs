@@ -17,7 +17,7 @@ namespace NOPE.Samples.MessagePipe
 
         private async UniTaskVoid Start()
         {
-            var provider = OrderPipelineSetup.BuildProvider(latencyMilliseconds);
+            var provider = OrderPipelineSetup.BuildProvider(new SimulatedOrderGateway(latencyMilliseconds));
             var subscriber = provider.GetRequiredService<ISubscriber<Result<OrderReceipt, OrderError>>>();
             var handler = provider.GetRequiredService<
                 IAsyncRequestHandler<PlaceOrderRequest, Result<OrderReceipt, OrderError>>>();

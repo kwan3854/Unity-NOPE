@@ -14,7 +14,7 @@
     "autoReferenced": true,
     "defineConstraints": [
         "NOPE_1_7_OR_NEWER",
-        "VCONTAINER_INSTALLED"
+        "NOPE_SAMPLES_VCONTAINER"
     ],
     "versionDefines": [
         {
@@ -24,8 +24,8 @@
         },
         {
             "name": "jp.hadashikick.vcontainer",
-            "expression": "",
-            "define": "VCONTAINER_INSTALLED"
+            "expression": "1.7.0",
+            "define": "NOPE_SAMPLES_VCONTAINER"
         }
     ],
     "noEngineReferences": false

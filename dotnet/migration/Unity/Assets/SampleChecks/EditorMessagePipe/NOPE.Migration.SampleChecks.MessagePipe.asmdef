@@ -22,13 +22,13 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS",
         "NOPE_UNITASK",
-        "MESSAGEPIPE_INSTALLED"
+        "NOPE_SAMPLES_MESSAGEPIPE"
     ],
     "versionDefines": [
         {
             "name": "com.cysharp.messagepipe",
-            "expression": "",
-            "define": "MESSAGEPIPE_INSTALLED"
+            "expression": "1.3.0",
+            "define": "NOPE_SAMPLES_MESSAGEPIPE"
         }
     ],
     "noEngineReferences": false

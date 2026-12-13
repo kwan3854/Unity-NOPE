@@ -47,8 +47,8 @@ NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code s
 |---|---|---|
 | **Basics** | `Result` 管道、`Maybe`、解构，以及使用 `static` lambda 和仅在失败时运行的错误工厂的状态传递重载 | 安装了 NOPE 1.7.0 或更高版本时 |
 | **Async with UniTask** | 任务已完成时走快速路径的异步管道、作为状态传递的 `CancellationToken`、不会变成失败的取消 | 安装了 UniTask 并定义了 `NOPE_UNITASK` 时 |
-| **NOPE with VContainer** | 返回 `Result<T, E>` 的服务与通过 `LifetimeScope` 注入的 `IStartable` 展示器，让错误作为值跨越 DI 边界 | 安装了 NOPE 1.7.0 或更高版本以及 VContainer（`jp.hadashikick.vcontainer`）时 |
-| **NOPE with MessagePipe** | 返回 `UniTask<Result<T, E>>` 的异步请求处理器、用 `Match` 处理发布结果的订阅者，以及与失败区分开的取消 | 具备 UniTask、`NOPE_UNITASK` 和 MessagePipe（`com.cysharp.messagepipe`）时 |
+| **NOPE with VContainer** | 返回 `Result<T, E>` 的服务与通过 `LifetimeScope` 注入的 `IStartable` 展示器，让错误作为值跨越 DI 边界 | 安装了 NOPE 1.7.0 或更高版本以及 VContainer 1.7.0 或更高版本（`jp.hadashikick.vcontainer`）时 |
+| **NOPE with MessagePipe** | 返回 `UniTask<Result<T, E>>` 的异步请求处理器、用 `Match` 处理发布结果的订阅者，以及与失败区分开的取消 | 具备 UniTask、`NOPE_UNITASK` 和 MessagePipe 1.3.0 或更高版本（`com.cysharp.messagepipe`）时 |
 | **CSharpFunctionalExtensions interop** | 用于分步迁移的 `ToNope()` 和 `ToCfe()`（[见下文](#从-csharpfunctionalextensions-迁移)） | 始终编译：只能导入到已有 CSharpFunctionalExtensions 的项目中，否则项目会因 CS0246 无法编译 |
 
 除 CSharpFunctionalExtensions interop 外，所有示例都带有 define constraint：在缺少所需依赖时导入，它们什么也不编译，而不会破坏项目。每个示例都有 README，可运行的示例还包含一个可添加到 GameObject 上、在 Play Mode 中输出日志的组件。

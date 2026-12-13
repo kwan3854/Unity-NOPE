@@ -39,14 +39,14 @@ namespace NOPE.Samples.MessagePipe
         /// <summary>
         /// Builds a standalone MessagePipe service provider for this sample (no VContainer dependency required).
         /// </summary>
-        public static IServiceProvider BuildProvider(int latencyMilliseconds)
+        public static IServiceProvider BuildProvider(IOrderGateway gateway)
         {
             var builder = new BuiltinContainerBuilder();
             builder.AddMessagePipe();
             builder.AddMessageBroker<Result<OrderReceipt, OrderError>>();
             builder.AddAsyncRequestHandler<PlaceOrderRequest, Result<OrderReceipt, OrderError>, PlaceOrderHandler>();
             builder.AddSingleton(new OrderInventory());
-            builder.AddSingleton(new SimulatedOrderGateway { LatencyMilliseconds = latencyMilliseconds });
+            builder.AddSingleton<IOrderGateway>(gateway);
 
             return builder.BuildServiceProvider();
         }

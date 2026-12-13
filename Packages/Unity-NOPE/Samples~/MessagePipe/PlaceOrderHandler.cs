@@ -1,6 +1,8 @@
 // A MessagePipe async request handler that returns UniTask<Result<OrderReceipt, OrderError>> and publishes every
 // outcome to IPublisher<Result<OrderReceipt, OrderError>>.
-// - Validation and stock updates use static lambdas with explicit state (no closure allocations).
+// - Validation and the stock update use static lambdas with explicit state (no closure allocations).
+// - The stock is taken after the gateway's await and checked again when it is taken, so two overlapping orders
+//   cannot sell the same units.
 // - Cancellation stays apart from failure: Result.Of catches every exception, so the error handler rethrows
 //   OperationCanceledException rather than turning a canceled request into OrderError.GatewayError (#106).
 using System;
@@ -25,23 +27,43 @@ namespace NOPE.Samples.MessagePipe
 
         public Maybe<int> StockOf(string itemId) => _stock.TryFind(itemId);
 
-        public void SetStock(string itemId, int remaining) => _stock[itemId] = remaining;
+        /// <summary>The stock of the item, when it has at least <paramref name="quantity"/>.</summary>
+        public Result<int, OrderError> CanTake(string itemId, int quantity) =>
+            StockOf(itemId)
+                .ToResult(OrderError.UnknownItem)
+                .Ensure(quantity, static (stock, qty) => stock >= qty, OrderError.OutOfStock);
+
+        /// <summary>
+        /// Checks the stock and takes <paramref name="quantity"/> in one synchronous step, so no other order can take
+        /// the same units in between. Returns what is left.
+        /// </summary>
+        public Result<int, OrderError> TryTake(string itemId, int quantity) =>
+            CanTake(itemId, quantity)
+                .Map(quantity, static (stock, qty) => stock - qty)
+                .Tap((stock: _stock, itemId), static (left, s) => s.stock[s.itemId] = left);
     }
 
-    public sealed class SimulatedOrderGateway
+    /// <summary>The server that confirms an order. The sample simulates it; a test can hold its answer.</summary>
+    public interface IOrderGateway
     {
-        /// <summary>Set to 0 for instant completion in tests; positive values simulate network latency.</summary>
-        public int LatencyMilliseconds { get; set; } = 250;
+        UniTask<PlaceOrderRequest> ConfirmAsync(PlaceOrderRequest order, CancellationToken ct);
+    }
 
-        public async UniTask<OrderReceipt> ConfirmAsync(
-            string itemId, int quantity, int remainingStock, CancellationToken ct)
+    public sealed class SimulatedOrderGateway : IOrderGateway
+    {
+        private readonly int _latencyMilliseconds;
+
+        /// <param name="latencyMilliseconds">0 completes at once; more simulates the network.</param>
+        public SimulatedOrderGateway(int latencyMilliseconds) => _latencyMilliseconds = latencyMilliseconds;
+
+        public async UniTask<PlaceOrderRequest> ConfirmAsync(PlaceOrderRequest order, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            if (itemId == "broken")
-                throw new InvalidOperationException("gateway rejected item '" + itemId + "'");
-            if (LatencyMilliseconds > 0)
-                await UniTask.Delay(LatencyMilliseconds, cancellationToken: ct);
-            return new OrderReceipt(itemId, quantity, remainingStock);
+            if (order.ItemId == "broken")
+                throw new InvalidOperationException("gateway rejected item '" + order.ItemId + "'");
+            if (_latencyMilliseconds > 0)
+                await UniTask.Delay(_latencyMilliseconds, cancellationToken: ct);
+            return order;
         }
     }
 
@@ -49,12 +71,12 @@ namespace NOPE.Samples.MessagePipe
         : IAsyncRequestHandler<PlaceOrderRequest, Result<OrderReceipt, OrderError>>
     {
         private readonly OrderInventory _inventory;
-        private readonly SimulatedOrderGateway _gateway;
+        private readonly IOrderGateway _gateway;
         private readonly IPublisher<Result<OrderReceipt, OrderError>> _outcomes;
 
         public PlaceOrderHandler(
             OrderInventory inventory,
-            SimulatedOrderGateway gateway,
+            IOrderGateway gateway,
             IPublisher<Result<OrderReceipt, OrderError>> outcomes)
         {
             _inventory = inventory;
@@ -62,49 +84,34 @@ namespace NOPE.Samples.MessagePipe
             _outcomes = outcomes;
         }
 
-        public UniTask<Result<OrderReceipt, OrderError>> InvokeAsync(
+        public async UniTask<Result<OrderReceipt, OrderError>> InvokeAsync(
             PlaceOrderRequest request, CancellationToken cancellationToken = default)
         {
-            return Result.SuccessIf(request.Quantity > 0, request, OrderError.InvalidQuantity)
-                .Bind(_inventory, static (req, inv) =>
-                    inv.StockOf(req.ItemId)
-                        .ToResult(OrderError.UnknownItem)
-                        .Ensure(req.Quantity, static (stock, qty) => stock >= qty, OrderError.OutOfStock)
-                        .Map(req, static (stock, r) => (Request: r, RemainingStock: stock - r.Quantity)))
-                // Pass handler and token as a tuple state so the static lambda allocates no closure.
-                .Bind((this, cancellationToken), static (order, s) =>
-                    s.Item1.ConfirmAsync(order.Request, order.RemainingStock, s.cancellationToken))
-                .Tap(_inventory, static (receipt, inv) => inv.SetStock(receipt.ItemId, receipt.RemainingStock))
-                // Publish both success and failure outcomes over MessagePipe without a closure.
-                .Match(_outcomes,
-                    static (receipt, publisher) =>
-                    {
-                        var ok = Result<OrderReceipt, OrderError>.Success(receipt);
-                        publisher.Publish(ok);
-                        return ok;
-                    },
-                    static (error, publisher) =>
-                    {
-                        var err = Result<OrderReceipt, OrderError>.Failure(error);
-                        publisher.Publish(err);
-                        return err;
-                    });
+            var outcome = await Result.SuccessIf(request.Quantity > 0, request, OrderError.InvalidQuantity)
+                // Reject what the stock cannot cover now, without calling the gateway.
+                .Check(_inventory, static (req, inv) => inv.CanTake(req.ItemId, req.Quantity))
+                // The handler and the token go in as one tuple, so the lambda captures nothing.
+                .Bind((handler: this, ct: cancellationToken), static (req, s) => s.handler.ConfirmAsync(req, s.ct))
+                // Take the stock only now, checking it again: another order may have taken it during the await.
+                .Bind(_inventory, static (req, inv) => inv.TryTake(req.ItemId, req.Quantity)
+                    .Map(req, static (left, r) => new OrderReceipt(r.ItemId, r.Quantity, left)));
+
+            // Every outcome, success or failure, goes to the subscribers.
+            _outcomes.Publish(outcome);
+            return outcome;
         }
 
-        private UniTask<Result<OrderReceipt, OrderError>> ConfirmAsync(
-            PlaceOrderRequest request, int remainingStock, CancellationToken ct)
+        private UniTask<Result<PlaceOrderRequest, OrderError>> ConfirmAsync(PlaceOrderRequest request, CancellationToken ct)
         {
-            // Result.Of has no state overload; this lambda runs only when validation passed and a gateway call starts.
-            return Result.Of(
-                () => _gateway.ConfirmAsync(request.ItemId, request.Quantity, remainingStock, ct),
-                static ex =>
-                {
-                    // Keep cancellation apart from domain failure: rethrow so the UniTask cancels instead of
-                    // returning OrderError.GatewayError (#106 plans this as an opt-in).
-                    if (ex is OperationCanceledException)
-                        ExceptionDispatchInfo.Capture(ex).Throw();
-                    return OrderError.GatewayError;
-                });
+            // Result.Of has no state overload, so this lambda captures; it runs once per gateway call.
+            return Result.Of(() => _gateway.ConfirmAsync(request, ct), static ex =>
+            {
+                // A cancellation is not a failure: rethrow it, so that it cancels the request instead of becoming
+                // OrderError.GatewayError (#106 plans this as an opt-in).
+                if (ex is OperationCanceledException)
+                    ExceptionDispatchInfo.Capture(ex).Throw();
+                return OrderError.GatewayError;
+            });
         }
     }
 }
