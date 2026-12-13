@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_AWAITABLE

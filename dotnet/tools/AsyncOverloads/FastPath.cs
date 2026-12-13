@@ -26,6 +26,8 @@ namespace NOPE.Tools.AsyncOverloads
         /// <summary>The comment of an entry whose template gives none.</summary>
         public const string DefaultComment = "// #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.";
 
+        private static readonly Regex TypeParameter = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+
         private static readonly Regex Header = new Regex(
             @"^(?<indent>\s*)public static async (?<ret>\S.*) (?<name>[A-Za-z_][A-Za-z0-9_]*)(?<generics><[^()]*>)?\($",
             RegexOptions.Compiled);
@@ -126,7 +128,10 @@ namespace NOPE.Tools.AsyncOverloads
             }
 
             output.Add(i1 + "var completed = false;");
-            output.Add(i1 + result + " outcome = default;");
+            // A result that is a type parameter (Match's TResult, Finally's TOut) may be a non-nullable reference type, so
+            // its default needs the null-forgiving operator under #nullable enable (#107); outcome is read only once the
+            // entry has assigned it. A Result<_, _> is a struct and keeps the plain default.
+            output.Add(i1 + result + " outcome = default" + (IsTypeParameter(result) ? "!" : string.Empty) + ";");
             output.Add(i1 + "try");
             output.Add(i1 + "{");
             output.Add(i2 + "if (" + receiver + ".Status == UniTaskStatus.Succeeded)");
@@ -199,6 +204,12 @@ namespace NOPE.Tools.AsyncOverloads
             }
 
             return commas;
+        }
+
+        /// <summary>Whether the result type is a bare type parameter such as TResult, not a constructed type.</summary>
+        private static bool IsTypeParameter(string type)
+        {
+            return TypeParameter.IsMatch(type);
         }
 
         private static TemplateException Refused(Template template, Template.FastPathNode node, string why)

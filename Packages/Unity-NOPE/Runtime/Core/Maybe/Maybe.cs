@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,9 +18,9 @@ namespace NOPE.Runtime.Core.Maybe
         internal readonly T _value;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal Maybe(T value, bool hasValue)
+        internal Maybe(T? value, bool hasValue)
         {
-            _value = value;
+            _value = value!;
             _hasValue = hasValue;
         }
 
@@ -58,7 +60,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// If the value is null, returns None.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Maybe<T> From(T value)
+        public static Maybe<T> From(T? value)
         {
             if (value == null)
                 return default;
@@ -78,9 +80,9 @@ namespace NOPE.Runtime.Core.Maybe
         /// Implicitly converts a value of type T to Maybe&lt;T&gt; (useful for direct returns).
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static implicit operator Maybe<T>(T value) => From(value);
+        public static implicit operator Maybe<T>(T? value) => From(value);
 
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
             return obj is Maybe<T> other && Equals(other);
         }
@@ -98,7 +100,7 @@ namespace NOPE.Runtime.Core.Maybe
 
         public override int GetHashCode()
         {
-            return _hasValue ? _value.GetHashCode() : 0;
+            return _hasValue ? _value!.GetHashCode() : 0;
         }
 
         public static bool operator ==(Maybe<T> left, Maybe<T> right)

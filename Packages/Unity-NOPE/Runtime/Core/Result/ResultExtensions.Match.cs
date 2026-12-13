@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 
@@ -107,7 +109,7 @@ namespace NOPE.Runtime.Core.Result
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
-            TResult outcome = default;
+            TResult outcome = default!;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
@@ -217,7 +219,7 @@ namespace NOPE.Runtime.Core.Result
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
-            TResult outcome = default;
+            TResult outcome = default!;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)

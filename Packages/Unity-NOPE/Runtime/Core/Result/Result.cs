@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -30,11 +32,11 @@ namespace NOPE.Runtime.Core.Result
         internal readonly E _error;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal Result(T value, bool isSuccess, E error)
+        internal Result(T? value, bool isSuccess, E? error)
         {
-            _value = value;
+            _value = value!;
             IsSuccess = isSuccess;
-            _error = error;
+            _error = error!;
         }
 
         /// <summary>Whether this result represents a failed outcome.</summary>
@@ -95,7 +97,7 @@ namespace NOPE.Runtime.Core.Result
         public static implicit operator Result<T, E>(E error)
             => new Result<T, E>(default, false, error);
 
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
             return obj is Result<T, E> other && Equals(other);
         }

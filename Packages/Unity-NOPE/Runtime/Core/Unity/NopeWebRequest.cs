@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_WEBREQUEST_SUPPORT
 using System;
 using System.Runtime.CompilerServices;
@@ -133,13 +135,13 @@ namespace NOPE.Runtime.UnityKit
         private static readonly SendOrPostCallback OnPostedAbortCallback = OnPostedAbort;
 
         [ThreadStatic]
-        private static RequestBridge s_pool;
+        private static RequestBridge? s_pool;
 
         private readonly Action<AsyncOperation> _onCompleted;
-        private RequestBridge _next;
-        private Action _continuation;
-        private UnityWebRequest _request;
-        private SynchronizationContext _context;
+        private RequestBridge? _next;
+        private Action? _continuation;
+        private UnityWebRequest? _request;
+        private SynchronizationContext? _context;
         private CancellationTokenRegistration _registration;
 
         // Changes each time the bridge is returned, so that an abort posted for an earlier request does nothing.
@@ -192,7 +194,7 @@ namespace NOPE.Runtime.UnityKit
 
             _next = s_pool;
             s_pool = this;
-            continuation();
+            continuation!();
         }
 
         private static void OnCanceled(object state)
@@ -203,7 +205,7 @@ namespace NOPE.Runtime.UnityKit
             {
                 // Read before the abort: Unity may complete the operation inside Abort, which returns the bridge.
                 var request = bridge._request;
-                request.Abort();
+                request!.Abort();
             }
             else
             {
@@ -218,7 +220,7 @@ namespace NOPE.Runtime.UnityKit
             var bridge = posted.Bridge;
             if (bridge._version != posted.Version) return; // that request completed before the post arrived
             var request = bridge._request;
-            request.Abort();
+            request!.Abort();
         }
 
         private sealed class PostedAbort

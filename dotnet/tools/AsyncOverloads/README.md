@@ -126,7 +126,7 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
         {
             // #82: the synchronous fast path, …     // or the @comment lines
             var completed = false;
-            T outcome = default;
+            T outcome = default;                     // default! when T is a type parameter (#107)
             try
             {
                 if (receiver.Status == UniTaskStatus.Succeeded)

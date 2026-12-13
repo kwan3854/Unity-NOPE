@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.CompilerServices;
 
 namespace NOPE.Runtime.Core.Result
@@ -13,7 +15,7 @@ namespace NOPE.Runtime.Core.Result
         // user code already declares for Result, silently with var. An extension in the caller's own namespace keeps
         // binding first, and one imported next to this namespace is CS0121.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Deconstruct<T, E>(this Result<T, E> result, out bool isSuccess, out T value, out E error)
+        public static void Deconstruct<T, E>(this Result<T, E> result, out bool isSuccess, out T? value, out E? error)
         {
             isSuccess = result.IsSuccess;
             value = result._value;

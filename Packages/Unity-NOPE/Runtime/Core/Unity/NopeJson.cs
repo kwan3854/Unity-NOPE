@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_JSONSERIALIZE_SUPPORT
 using System;
 using NOPE.Runtime.Core.Result;
@@ -26,7 +28,7 @@ namespace NOPE.Runtime.UnityKit
         /// not fill (a primitive, <c>List&lt;T&gt;</c>, <c>Dictionary&lt;TKey, TValue&gt;</c>) is a success with an empty or
         /// default value.
         /// </summary>
-        public static Result<T, NopeError> FromJson<T>(string json)
+        public static Result<T, NopeError> FromJson<T>(string? json)
         {
             json = WithoutByteOrderMark(json);
             if (string.IsNullOrWhiteSpace(json)) return Result<T, NopeError>.Failure(new NopeError(NopeErrorKind.EmptyJson, EmptyMessage));
@@ -57,7 +59,7 @@ namespace NOPE.Runtime.UnityKit
         /// object's type. A <c>null</c> object is a bug: <see cref="ArgumentNullException"/>. The check is a C#
         /// reference check, so a destroyed <c>UnityEngine.Object</c> is not <c>null</c> here.
         /// </summary>
-        public static Result<T, NopeError> FromJsonOverwrite<T>(string json, T objectToOverwrite)
+        public static Result<T, NopeError> FromJsonOverwrite<T>(string? json, T objectToOverwrite)
             where T : class
         {
             if (objectToOverwrite == null) throw new ArgumentNullException(nameof(objectToOverwrite));
@@ -77,7 +79,7 @@ namespace NOPE.Runtime.UnityKit
         }
 
         /// <summary>The text without one leading byte order mark (U+FEFF). Allocates only when there is one.</summary>
-        private static string WithoutByteOrderMark(string json)
+        private static string? WithoutByteOrderMark(string? json)
         {
             return json != null && json.Length > 0 && json[0] == '\uFEFF' ? json.Substring(1) : json;
         }

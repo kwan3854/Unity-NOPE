@@ -14,7 +14,7 @@
         /// <exception cref="InvalidOperationException"></exception>
         public static async $Task<T> GetValueOrThrow<T>(
             this $Task<Maybe<T>> asyncMaybe,
-            Exception customException = null)
+            Exception? customException = null)
         {
             var maybe = await asyncMaybe;
             if (maybe._hasValue)
@@ -33,9 +33,9 @@
         /// Awaits an async Maybe (Awaitable) and returns its value, or a default if no value.
 @end
         /// </summary>
-        public static async $Task<T> GetValueOrDefault<T>(
+        public static async $Task<T?> GetValueOrDefault<T>(
             this $Task<Maybe<T>> asyncMaybe,
-            T defaultValue = default)
+            T? defaultValue = default)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe._value : defaultValue;
@@ -61,7 +61,7 @@
         /// </summary>
         public static async $Task<Maybe<T>> Or<T>(
             this $Task<Maybe<T>> asyncMaybe,
-            T fallbackValue)
+            T? fallbackValue)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);

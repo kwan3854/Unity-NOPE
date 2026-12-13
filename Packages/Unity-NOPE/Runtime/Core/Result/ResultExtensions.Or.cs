@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
 using Cysharp.Threading.Tasks;
 #endif

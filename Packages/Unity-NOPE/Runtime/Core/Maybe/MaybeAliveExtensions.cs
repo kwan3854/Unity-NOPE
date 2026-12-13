@@ -1,3 +1,6 @@
+#nullable enable
+
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using NOPE.Runtime.Core.Maybe;
 
@@ -61,7 +64,7 @@ namespace NOPE.Runtime.UnityKit
         /// <see cref="Maybe{T}.None"/> or its value is a destroyed <c>UnityEngine.Object</c>.
         /// </returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool TryGetAlive<T>(this Maybe<T> maybe, out T value)
+        public static bool TryGetAlive<T>(this Maybe<T> maybe, [MaybeNullWhen(false)] out T value)
         {
             if (!maybe._hasValue)
             {
@@ -104,7 +107,7 @@ namespace NOPE.Runtime.UnityKit
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool TryCheckAlive<T>(T value, out bool isAlive)
+        internal static bool TryCheckAlive<T>(T? value, out bool isAlive)
         {
             switch (UnityObjectTypeCheck<T>.Kind)
             {
@@ -112,7 +115,7 @@ namespace NOPE.Runtime.UnityKit
                     isAlive = true;
                     return true;
                 case 1:
-                    isAlive = !value.Equals(null);
+                    isAlive = !value!.Equals(null);
                     return true;
                 case 2:
                     isAlive = value != null;

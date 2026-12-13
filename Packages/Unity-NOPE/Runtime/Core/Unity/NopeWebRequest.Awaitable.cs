@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE
 using System;
 using System.Threading;
