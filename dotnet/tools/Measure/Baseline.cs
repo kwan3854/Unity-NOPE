@@ -28,6 +28,13 @@ namespace NOPE.Tools.Measure
         public int Members { get; set; }
 
         public int Unreferenced { get; set; }
+
+        /// <summary>
+        /// The file this entry's code moved from, as the pull request that moved it declares by hand (#206,
+        /// docs/testing/README.md, "Moving code to another file"), or null. <see cref="Baseline.Load"/> keeps it and
+        /// <see cref="Baseline.ToJson"/> writes it back; an entry measured again starts without it.
+        /// </summary>
+        public string MovedFrom { get; set; }
     }
 
     /// <summary>
@@ -133,14 +140,24 @@ namespace NOPE.Tools.Measure
                 var key = new SourceKey(element.GetProperty("file").GetString(), element.GetProperty("region").GetString());
                 if (baseline.Entries.ContainsKey(key)) throw new InvalidDataException(RelativePath + ": " + key + " appears twice.");
                 var entry = baseline.Entry(key);
-                entry.Mutants.AddRange(Numbers(element, "mutants"));
-                entry.Killed.AddRange(Numbers(element, "killed"));
-                entry.Lines.AddRange(Numbers(element, "lines"));
-                entry.LinesCovered.AddRange(Numbers(element, "linesCovered"));
-                entry.Branches.AddRange(Numbers(element, "branches"));
-                entry.BranchesCovered.AddRange(Numbers(element, "branchesCovered"));
-                entry.Members = element.GetProperty("members").GetInt32();
-                entry.Unreferenced = element.GetProperty("unreferenced").GetInt32();
+                entry.Mutants.AddRange(Numbers(element, key, "mutants"));
+                entry.Killed.AddRange(Numbers(element, key, "killed"));
+                entry.Lines.AddRange(Numbers(element, key, "lines"));
+                entry.LinesCovered.AddRange(Numbers(element, key, "linesCovered"));
+                entry.Branches.AddRange(Numbers(element, key, "branches"));
+                entry.BranchesCovered.AddRange(Numbers(element, key, "branchesCovered"));
+                entry.Members = Count(element, key, "members");
+                entry.Unreferenced = Count(element, key, "unreferenced");
+                if (element.TryGetProperty("movedFrom", out var movedFrom))
+                {
+                    var file = movedFrom.ValueKind == JsonValueKind.String ? movedFrom.GetString() : null;
+                    if (string.IsNullOrEmpty(file) || file.IndexOfAny(new[] { '"', '\\' }) >= 0 || file.Any(char.IsControl))
+                    {
+                        throw new InvalidDataException(RelativePath + ": the movedFrom of " + key + " is not a file name: " + movedFrom.GetRawText());
+                    }
+
+                    entry.MovedFrom = file;
+                }
             }
 
             return baseline;
@@ -151,11 +168,29 @@ namespace NOPE.Tools.Measure
             return root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : string.Empty;
         }
 
-        /// <summary>A number, or the lowest and highest of a range.</summary>
-        private static IEnumerable<int> Numbers(JsonElement entry, string name)
+        /// <summary>A number, or the lowest and highest of a range: whole numbers of at least 0, as check_baseline.py reads them.</summary>
+        private static IEnumerable<int> Numbers(JsonElement entry, SourceKey key, string name)
         {
             var value = entry.GetProperty(name);
-            return value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select(number => number.GetInt32()).ToList() : new List<int> { value.GetInt32() };
+            if (value.ValueKind != JsonValueKind.Array) return new List<int> { Count(entry, key, name) };
+            var ends = value.EnumerateArray().Select(number => number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out var n) ? n : -1).ToList();
+            if (ends.Count != 2 || ends.Any(n => n < 0) || ends[0] > ends[1])
+            {
+                throw new InvalidDataException(RelativePath + ": the " + name + " of " + key + " is not a [lowest, highest] range of whole numbers of at least 0: " + value.GetRawText());
+            }
+
+            return ends;
+        }
+
+        private static int Count(JsonElement entry, SourceKey key, string name)
+        {
+            var value = entry.GetProperty(name);
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number) || number < 0)
+            {
+                throw new InvalidDataException(RelativePath + ": the " + name + " of " + key + " is not a whole number of at least 0: " + value.GetRawText());
+            }
+
+            return number;
         }
 
         public string ToJson()
@@ -180,6 +215,7 @@ namespace NOPE.Tools.Measure
                 text.Append(", \"lines\": " + Number(entry.Lines) + ", \"linesCovered\": " + Number(entry.LinesCovered));
                 text.Append(", \"branches\": " + Number(entry.Branches) + ", \"branchesCovered\": " + Number(entry.BranchesCovered));
                 text.Append(", \"members\": " + entry.Members.ToString(CultureInfo.InvariantCulture) + ", \"unreferenced\": " + entry.Unreferenced.ToString(CultureInfo.InvariantCulture));
+                if (entry.MovedFrom != null) text.Append(", \"movedFrom\": \"" + entry.MovedFrom + "\"");
                 text.Append(++index == Entries.Count ? "}\n" : "},\n");
             }
 

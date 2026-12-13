@@ -12,10 +12,7 @@
         {
             if (!maybe._hasValue)
                 return default(Maybe<TNew>);
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@awaitable
 
-@end
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }

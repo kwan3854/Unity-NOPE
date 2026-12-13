@@ -39,18 +39,19 @@
 
 NOPE는 패키지 의존성이 없고, `link.xml`이나 `[Preserve]`가 필요하지 않습니다. CI([Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml))는 게임이 설치하는 방식 그대로 NOPE를 담은 Unity 6000.0.85f2 플레이어를 빌드하고, 각 플레이어에서 head-to-head 스위트의 모든 시나리오를 NOPE의 동기 API와 UniTask API로 실행합니다. Mono는 Managed Stripping Level Disabled, Minimal, High에서, IL2CPP는 Minimal과 High에서 실행합니다. 같은 잡이 NOPE가 IL2CPP 플레이어에 더하는 코드 크기의 예산도 지킵니다. CSharpFunctionalExtensions 3.7.0은 기본값이 아닌 스트리핑(Minimal 또는 High)을 쓰는 Unity 6 Mono에서만 실패합니다. 이때 첫 `Result` 확장 메서드 호출이 `TypeInitializationException`을 던집니다. IL2CPP에서는 두 레벨 모두 동작합니다. 이 실패는 이 잡이 아니라 Unity 6000.0.85f2에서 따로 측정한 결과입니다([`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)). Unity 7에서는 Mono가 제거되었습니다. Unity 7(7000.0.0a23, CoreCLR과 IL2CPP 플레이어)은 NOPE 1.4.1로 Minimal에서만 수동으로 테스트했습니다([positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)).
 
-## 예제 프로젝트
+## 샘플
 
-이 저장소에는 NOPE 라이브러리를 실제로 활용하는 예제 유니티 프로젝트가 포함되어 있습니다. 예제 프로젝트 사용 방법:
+<a id="예제-프로젝트"></a>패키지에는 샘플 세 개가 들어 있습니다. 가져오려면 **Window › Package Manager › Unity NOPE › Samples**를 열고 **Import**를 누르세요. Unity는 샘플을 `Assets/Samples/Unity NOPE/<버전>/<샘플>`에 복사하고, 그때부터 샘플은 여러분의 코드입니다.
 
-1. 전체 저장소 클론:
-   ```bash
-   git clone https://github.com/kwan3854/Unity-NOPE.git
-   ```
-2. 클론한 저장소를 유니티 프로젝트로 열기 (저장소 자체가 유니티 프로젝트임).
-3. 유니티 에디터에서 다음 위치에 있는 예제 씬 열기: `Assets/NOPE_Examples/Scene/`
-4. 예제 씬을 실행해 다양한 NOPE 라이브러리 기능 확인.
-5. `Assets/NOPE_Examples/Scripts/` 폴더의 예제 코드 살펴보기.
+| 샘플 | 보여 주는 것 | 컴파일되는 조건 |
+|---|---|---|
+| **Basics** | `Result` 파이프라인, `Maybe`, 분해(deconstruction), 그리고 `static` 람다와 실패할 때만 실행되는 에러 팩토리를 쓰는 상태 전달 오버로드 | NOPE 1.7.0 이상이 설치되어 있을 때 |
+| **Async with UniTask** | 태스크가 이미 끝났으면 빠른 경로로 지나가는 비동기 파이프라인, 상태로 넘기는 `CancellationToken`, 실패로 바뀌지 않는 취소 | UniTask가 설치되어 있고 `NOPE_UNITASK`가 정의되어 있을 때 |
+| **CSharpFunctionalExtensions interop** | 단계적인 마이그레이션을 위한 `ToNope()`와 `ToCfe()`([아래](#csharpfunctionalextensions에서-옮겨-오기)) | 항상: CSharpFunctionalExtensions가 있는 프로젝트에만 가져오세요. 없으면 프로젝트가 CS0246으로 컴파일되지 않습니다 |
+
+Basics와 Async with UniTask에는 define constraint가 있어서, 필요한 것 없이 가져오면 프로젝트를 깨뜨리는 대신 아무것도 컴파일하지 않습니다. 샘플마다 README가 있습니다. Basics와 Async with UniTask에는 GameObject에 붙이는 컴포넌트도 있어서, Play Mode에서 하는 일을 로그로 남깁니다.
+
+직접 작성한 코드가 어셈블리 정의(asmdef)에 있고 `NOPE_UNITASK`를 정의했다면, 샘플처럼 `NOPE.Runtime` 옆에 `UniTask`도 참조하세요. 이때 NOPE의 일부 오버로드가 UniTask 타입을 쓰므로, 참조가 없으면 `Map`이나 `TryFind` 같은 호출에서 컴파일러가 CS0012를 보고합니다.
 
 ## CSharpFunctionalExtensions에서 옮겨 오기
 

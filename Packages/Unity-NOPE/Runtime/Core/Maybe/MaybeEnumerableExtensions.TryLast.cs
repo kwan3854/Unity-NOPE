@@ -154,7 +154,6 @@ namespace NOPE.Runtime.Core.Maybe
 
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
-
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>

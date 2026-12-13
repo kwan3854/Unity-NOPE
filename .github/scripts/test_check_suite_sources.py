@@ -103,6 +103,26 @@ class ShapeTests(Repo):
                 self.assertIn("asynchronous test", problems[0])
                 self.assertIn("Assets/Tests/Suite/A.cs:", problems[0])
 
+    def test_async_lifecycle_methods_fail(self):
+        # #161: async [SetUp], [TearDown], [OneTimeSetUp], [OneTimeTearDown], [UnitySetUp], [UnityTearDown] must fail.
+        for body in ("[OneTimeSetUp]\npublic async Task Init() { }",
+                     "[OneTimeTearDown]\npublic UniTask Cleanup() => default;",
+                     "[SetUp]\npublic async void Before() { }",
+                     "[TearDown]\npublic Awaitable After() => null;",
+                     "[NUnit.Framework.TearDownAttribute]\npublic ValueTask After() => default;"):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("asynchronous fixture lifecycle method", problems[0])
+        # Synchronous lifecycle methods pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[OneTimeSetUp]\npublic void Init() { }\n[SetUp]\npublic void Before() { }\n"
+                                    "[TearDown]\npublic void After() { }\n[OneTimeTearDown]\npublic void Cleanup() { }\n"
+                                    "[Test]\npublic void X() { }"), [])
+
     def test_an_async_helper_is_not_a_test(self):
         self.assertEqual(self.shape("private static async Task Helper() { }\n[Test]\npublic void X() { }"), [])
 
@@ -110,7 +130,19 @@ class ShapeTests(Repo):
         problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("[UnityTest] outside Suite/UnitySmoke", problems[0])
-        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }", rel="Assets/Tests/Suite/UnitySmoke/S.cs")
+        for attr in ("UnitySetUp", "UnityTearDown"):
+            with self.subTest(attr=attr):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("[{}]\npublic IEnumerator X() {{ yield return null; }}".format(attr))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("[{}] outside Suite/UnitySmoke".format(attr), problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }\n"
+                              "[UnitySetUp]\npublic IEnumerator S() { yield return null; }\n"
+                              "[UnityTearDown]\npublic IEnumerator T() { yield return null; }",
+                              rel="Assets/Tests/Suite/UnitySmoke/S.cs")
         self.assertEqual([p for p in problems if "UnitySmoke/S.cs" in p], [])
 
     def test_waits_fail_outside_the_smoke_set_even_in_unity_only_code(self):
@@ -988,6 +1020,67 @@ class SkipTests(Repo):
                  "public static class Other {\n public static void Skip(int issue)\n {\n  Assert.Ignore(\"x #\" + issue);\n }\n}")
         problems = c.check_skips(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
+
+    # #161 / #256: Gate 8 recognises Assume.That, [Platform], [UnityPlatform] (comment citation) and TestCase platform filters.
+    def test_assume_that_platform_and_unity_platform_require_an_open_issue(self):
+        passing = (
+            '[Test, Platform("Win", Reason = "Windows only (#73)")]\npublic void A() { }\n'
+            '[Test, Platform(Exclude = "Linux", Reason = "#74")]\npublic void B() { }\n'
+            '// #75\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void C1() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] // #75\npublic void C2() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] /* #75 */\npublic void C3() { }\n'
+            '[TestCase(1, ExcludePlatform = "Linux", Reason = "#81")]\npublic void C4(int x) { }\n'
+            '[TestCase(1, IncludePlatform = "Win", Reason = "#82")]\npublic void C5(int x) { }\n'
+            '[Test]\npublic void D() { Assume.That(ok, "only on Mono (#76)"); }\n'
+            '[Test]\npublic void E() { Assume.That(ok, "only on {0} (#77)", plat); }\n'
+            '[Test]\npublic void F() { Assume.That(x, Is.Not.Null, "needs x (#78)"); }\n'
+            '[Test]\npublic void G() { Assume.That(x, Is.Not.Null, () => "needs x (#79)"); }\n'
+            '[Test]\npublic void H() { NUnit.Framework.Assume.That(ok, message: "see #80"); }\n'
+        )
+        self.assertEqual(self.skips(passing), [])
+
+        failing = (
+            ('[Test, Platform("Win")]\npublic void A() { }', "[Platform]"),
+            ('[Test, Platform("Win #73")]\npublic void A() { }', "[Platform]"),
+            ('[Test, Platform("Win", Reason = "Windows only")]\npublic void A() { }', "[Platform]"),
+            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// no issue\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n[Test]\n[UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\n// #75\npublic void A() { }', "[UnityPlatform]"),
+            ('[TestCase(1, ExcludePlatform = "Linux")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, ExcludePlatform = "Linux #73")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win", Reason = "no issue")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
+            ('[Test]\npublic void A() { Assume.That(ok); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(s == "#73"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(ok, "flaky"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.EqualTo("#73")); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.EqualTo("#73"), "no issue"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.Not.Null, "no issue", "#73"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(ok, /* "#73" */ "flaky"); }', "Assume.That"),
+        )
+        for body, construct in failing:
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.skips(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(construct + " without an issue", problems[0])
+
+        # Closed issue in Platform, UnityPlatform comment, TestCase ExcludePlatform, and Assume.That fails.
+        self.tearDown()
+        self.setUp()
+        problems = self.skips('[Test, Platform("Win", Reason = "#10")]\npublic void A() { }\n'
+                              '// #12\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void B() { }\n'
+                              '[TestCase(1, ExcludePlatform = "Linux", Reason = "#13")]\npublic void C(int x) { }\n'
+                              '[Test]\npublic void D() { Assume.That(ok, "see #11"); }',
+                              states={10: "closed", 11: "closed", 12: "closed", 13: "closed"})
+        self.assertEqual(len(problems), 4, problems)
+        self.assertIn("[Platform] names #10, which is closed", problems[0])
+        self.assertIn("[UnityPlatform] names #12, which is closed", problems[1])
+        self.assertIn("ExcludePlatform = in an attribute names #13, which is closed", problems[2])
+        self.assertIn("Assume.That names #11, which is closed", problems[3])
 
 
 class ExclusionTests(Repo):
