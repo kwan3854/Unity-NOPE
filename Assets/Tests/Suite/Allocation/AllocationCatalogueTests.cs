@@ -660,24 +660,27 @@ namespace NOPE.Tests.Suite.Allocation
             }
         }
 
-        private static List<KeyValuePair<string, AllocCase>> Collect()
+        /// <summary>Invokes every <see cref="TestAttribute"/> method on every <see cref="AllocationFixture"/> in this build.</summary>
+        internal static void InvokeAllFixtures()
         {
             var fixtures = typeof(AllocationFixture).Assembly.GetTypes()
                 .Where(t => !t.IsAbstract && typeof(AllocationFixture).IsAssignableFrom(t))
                 .OrderBy(t => t.FullName, StringComparer.Ordinal)
                 .ToList();
 
-            return AllocationRun.Collect(() =>
+            foreach (var fixture in fixtures)
             {
-                foreach (var fixture in fixtures)
-                {
-                    var instance = Activator.CreateInstance(fixture);
-                    var tests = fixture.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                        .Where(m => m.GetCustomAttributes(typeof(TestAttribute), true).Length > 0)
-                        .OrderBy(m => m.Name, StringComparer.Ordinal);
-                    foreach (var test in tests) test.Invoke(instance, null);
-                }
-            });
+                var instance = Activator.CreateInstance(fixture);
+                var tests = fixture.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Where(m => m.GetCustomAttributes(typeof(TestAttribute), true).Length > 0)
+                    .OrderBy(m => m.Name, StringComparer.Ordinal);
+                foreach (var test in tests) test.Invoke(instance, null);
+            }
+        }
+
+        private static List<KeyValuePair<string, AllocCase>> Collect()
+        {
+            return AllocationRun.Collect(InvokeAllFixtures);
         }
 
         private static string Number(long bytes)

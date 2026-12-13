@@ -1057,8 +1057,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `NopeError.Message` | a message | 0 | 0 | 0 | 0 | |
 | `NopeError.Message` | default(NopeError): the empty string | 0 | 0 | 0 | 0 | |
 | `NopeError.ResponseCode` | an error | 0 | 0 | 0 | 0 | |
-| `NopeError.ToString()` | a response code | 232 | 232 | 236 | 248 | the text it returns, and the name of the kind |
-| `NopeError.ToString()` | no response code | 96 | 96 | 94 | 110 | the text it returns, and the name of the kind |
+| `NopeError.ToString()` | a response code | 232 | 232 | 236 | 248 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
+| `NopeError.ToString()` | no response code | 96 | 96 | 94 | 110 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
 | `NopeError.op_Equality(NopeError, NopeError)` | equal | 0 | 0 | 0 | 0 | |
 | `NopeError.op_Inequality(NopeError, NopeError)` | another kind | 0 | 0 | 0 | 0 | |
 

@@ -201,6 +201,13 @@ namespace NOPE.Tests.Suite.Allocation
 
         [ThreadStatic]
         private static List<KeyValuePair<string, AllocCase>> _collected;
+#if !UNITY_5_3_OR_NEWER
+        [ThreadStatic]
+        private static List<string> _forcedGcFailures;
+
+        [ThreadStatic]
+        private static int _forcedGcCases;
+#endif
 
         /// <summary>The Unity runtime of this run; <see cref="On.None"/> on .NET.</summary>
         public static On Unity
@@ -241,6 +248,38 @@ namespace NOPE.Tests.Suite.Allocation
 
             return collected;
         }
+#if !UNITY_5_3_OR_NEWER
+
+        /// <summary>
+        /// Runs <paramref name="tests"/> so each fixture's setup and teardown still wrap <see cref="Check"/>,
+        /// verifying that every measured case keeps its exact per-framework baseline byte count across a forced
+        /// Gen 2 collection and a mid-window Gen 0 collection (#170, #163).
+        /// </summary>
+        internal static int CheckWithForcedGc(Action tests, out List<string> failures)
+        {
+            if (_collected != null || _forcedGcFailures != null)
+            {
+                throw new InvalidOperationException("Another AllocationRun mode is already active on this thread.");
+            }
+
+            AllocAssert.EnsureMeasurementWorks();
+            if (!AllocAssert.OptimizedCode) throw new AssertionException(UnoptimizedCode);
+
+            failures = new List<string>();
+            _forcedGcFailures = failures;
+            _forcedGcCases = 0;
+            try
+            {
+                tests();
+                return _forcedGcCases;
+            }
+            finally
+            {
+                _forcedGcFailures = null;
+                _forcedGcCases = 0;
+            }
+        }
+#endif
 
         public static void Check(string section, MemberCases[] members)
         {
@@ -251,6 +290,13 @@ namespace NOPE.Tests.Suite.Allocation
                         _collected.Add(new KeyValuePair<string, AllocCase>(section, allocCase));
                 return;
             }
+#if !UNITY_5_3_OR_NEWER
+            if (_forcedGcFailures != null)
+            {
+                CheckForcedGc(section, members);
+                return;
+            }
+#endif
 
             // A runtime that records nothing fails here, in every test, instead of passing every zero.
             AllocAssert.EnsureMeasurementWorks();
@@ -296,6 +342,49 @@ namespace NOPE.Tests.Suite.Allocation
             foreach (var failure in failures) text.Append(Environment.NewLine).Append(failure);
             throw new AssertionException(text.ToString());
         }
+
+#if !UNITY_5_3_OR_NEWER
+        private static void CheckForcedGc(string section, MemberCases[] members)
+        {
+            var awaitable = Sections.IsAwaitable(section);
+            var dotnetMajor = Environment.Version.Major;
+            var midpoint = AllocAssert.MeasuredCalls / 2;
+
+            foreach (var member in members)
+            {
+                foreach (var allocCase in member.Cases)
+                {
+                    if (allocCase.Kind == CaseKind.NotMeasured) continue;
+                    _forcedGcCases++;
+
+                    var action = allocCase.Action;
+                    var expected = allocCase.BytesOn(dotnetMajor, awaitable);
+                    var expectedTotal = expected * AllocAssert.MeasuredCalls;
+
+                    for (var i = 0; i < AllocAssert.WarmupCalls; i++) action();
+
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+                    // GC.Collect allocates 0 B on the calling thread, so a mid-window Gen 0 collection keeps the
+                    // 64-call byte count exact while catching any weakly held cache evicted between calls.
+                    var before = GC.GetAllocatedBytesForCurrentThread();
+                    for (var i = 0; i < AllocAssert.MeasuredCalls; i++)
+                    {
+                        if (i == midpoint) GC.Collect(0, GCCollectionMode.Forced, blocking: true, compacting: true);
+                        action();
+                    }
+
+                    var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (allocated != expectedTotal)
+                    {
+                        _forcedGcFailures.Add(section + " | " + allocCase.Name + ": allocated " + allocated + " B in "
+                            + AllocAssert.MeasuredCalls + " calls after forced Gen 2 + mid-window Gen 0 GC, expected "
+                            + expectedTotal + " B (" + expected + " B per call)");
+                    }
+                }
+            }
+        }
+#endif
 
         private static void CheckCase(string section, AllocCase allocCase, bool awaitable)
         {

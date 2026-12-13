@@ -348,6 +348,28 @@ def floors_loosened(before, after):
                 flags.append("test-floors.json: the floor of {} {} is not a number any more: {!r}".format(job, platform, now))
             elif isinstance(floor, int) and now < floor:
                 flags.append("test-floors.json: the floor of {} {} was lowered from {} to {}".format(job, platform, floor, now))
+    old_skipped, new_skipped = before.get("unitySkipped") or {}, after.get("unitySkipped") or {}
+    if not isinstance(old_skipped, dict) or not isinstance(new_skipped, dict):
+        raise TypeError("unitySkipped must be an object")
+    for job, platforms in sorted(old_skipped.items()):
+        if not isinstance(platforms, dict):
+            continue
+        if job not in new_skipped:
+            flags.append("test-floors.json: the pinned skip count of Unity job {} was removed".format(job))
+            continue
+        new_platforms = new_skipped.get(job)
+        if not isinstance(new_platforms, dict):
+            raise TypeError("unitySkipped.{} must be an object".format(job))
+        for platform, count in sorted(platforms.items()):
+            now = new_platforms.get(platform)
+            if now is None:
+                flags.append("test-floors.json: the pinned skip count of {} {} was removed".format(job, platform))
+            elif not isinstance(now, int) or isinstance(now, bool):
+                flags.append("test-floors.json: the pinned skip count of {} {} is not a number any more: {!r}".format(
+                    job, platform, now))
+            elif isinstance(count, int) and not isinstance(count, bool) and now > count:
+                flags.append("test-floors.json: the pinned skip count of {} {} was raised from {} to {}".format(
+                    job, platform, count, now))
     return flags
 
 

@@ -265,6 +265,40 @@ class LooseningTests(Repo):
         self.remove("dotnet/tests/test-floors.json")
         self.assertFlags(["dotnet/tests/test-floors.json was deleted"])
 
+    def test_unity_skipped_pin_tightening_and_loosening(self):
+        # Adding unitySkipped or lowering a pinned skip count (#162/#164) is a tightening;
+        # raising a pinned skip count, corrupting it, or removing it is a loosening (#163).
+        base = copy.deepcopy(FLOORS)
+        base["unitySkipped"] = {"ci-mono": {"editmode": 0, "playmode": 100}}
+        self.write("dotnet/tests/test-floors.json", base)
+        self.assertFlags([])  # adding unitySkipped where base had none tightens
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "pinned skips")
+
+        tighter = copy.deepcopy(base)
+        tighter["unitySkipped"]["ci-mono"]["playmode"] = 2
+        self.write("dotnet/tests/test-floors.json", tighter)
+        self.assertFlags([])
+
+        looser = copy.deepcopy(base)
+        looser["unitySkipped"]["ci-mono"]["playmode"] = 105
+        del looser["unitySkipped"]["ci-mono"]["editmode"]
+        self.write("dotnet/tests/test-floors.json", looser)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono editmode was removed",
+            "test-floors.json: the pinned skip count of ci-mono playmode was raised from 100 to 105",
+        ])
+
+        removed = copy.deepcopy(base)
+        del removed["unitySkipped"]
+        self.write("dotnet/tests/test-floors.json", removed)
+        self.assertFlags(["test-floors.json: the pinned skip count of Unity job ci-mono was removed"])
+
+        corrupt = copy.deepcopy(base)
+        corrupt["unitySkipped"]["ci-mono"]["playmode"] = True
+        self.write("dotnet/tests/test-floors.json", corrupt)
+        self.assertFlags(["test-floors.json: the pinned skip count of ci-mono playmode is not a number any more: True"])
+
     def test_banned_symbols_and_the_analyzer_scope(self):
         self.write("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n")
         self.write(".editorconfig", EDITORCONFIG.replace("RS0030.severity = error", "RS0030.severity = warning"))
