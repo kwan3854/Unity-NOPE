@@ -239,6 +239,30 @@ namespace NOPE.Tests.Suite.Results
             }
         }
 
+        /// <summary>
+        /// Where the state read of #197 is compiled. Without ENABLE_MONO and ENABLE_IL2CPP, as on CoreCLR (the .NET
+        /// builds, Unity 7's ENABLE_CORECLR), Result has the internal accessor IsSuccessOf, which takes the result by
+        /// value, and the synchronous Ensure, Map, Bind and Match read the state through it. Unity's Mono and IL2CPP do
+        /// not compile it: their code reads IsSuccess, as 1.7.0 does. Unity before Unity 7 runs NOPE on Mono or IL2CPP
+        /// only, so there one of those two defines is required: without it the accessor would be compiled, and cost Mono
+        /// a copy of the result per call, with every other test still passing.
+        /// </summary>
+        [Test]
+        public void Result_StateAccessor_ExistsExactlyWhereNeitherMonoNorIl2CppIsDefined_Issue197()
+        {
+#if !(ENABLE_MONO || ENABLE_IL2CPP) && UNITY_5_3_OR_NEWER && !UNITY_7000_0_OR_NEWER
+            Assert.Fail("Unity before Unity 7 runs NOPE on Mono or IL2CPP, but this build defines neither ENABLE_MONO nor ENABLE_IL2CPP, so it compiles CoreCLR's state read of #197");
+#endif
+#if ENABLE_MONO || ENABLE_IL2CPP
+            const bool expected = false;
+#else
+            const bool expected = true;
+#endif
+            var accessor = typeof(Result<,>).GetMethod("IsSuccessOf", BindingFlags.Static | BindingFlags.NonPublic);
+
+            Assert.That(accessor != null, Is.EqualTo(expected), "Result<T, E>.IsSuccessOf");
+        }
+
         [Test]
         public void Maybe_LargeStructAndReferencePayloads_KeepStateAndPayload()
         {
