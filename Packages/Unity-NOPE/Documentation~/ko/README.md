@@ -54,7 +54,7 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)).
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.8.0부터 **Map**, **Bind**, **Tap**, **Ensure**, **Match**는 비동기 파이프라인에서도 state를 받습니다.
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 동기→비동기 브리징을 위한 오버로드.
 

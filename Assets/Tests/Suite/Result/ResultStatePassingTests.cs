@@ -169,7 +169,10 @@ namespace NOPE.Tests.Suite.Results
             Func<int, Token, bool> nullPredicate = null;
             AssertThrowsTheNullReference(() => Ok.Ensure(State, nullPredicate, "ensure"));
             Expect.Equal(Err.Ensure(State, nullPredicate, "ensure"), Err);
-            AssertThrowsBoom(() => Ok.Ensure(State, (int x, Token s) => throw Boom, "ensure"));
+            // A typed delegate: a lambda that only throws fits the asynchronous state overload too (CS0121 since #105, as
+            // Ensure(x => throw ..., error) without a state).
+            Func<int, Token, bool> thrower = (x, s) => throw Boom;
+            AssertThrowsBoom(() => Ok.Ensure(State, thrower, "ensure"));
         }
 
         // ---- Match ---------------------------------------------------------------------------------
