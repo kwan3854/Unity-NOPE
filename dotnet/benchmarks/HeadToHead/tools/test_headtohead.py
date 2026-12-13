@@ -6117,12 +6117,38 @@ class WorkstationPublishTests(unittest.TestCase):
                          ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
 
 
+def leb(n):
+    """n as unsigned LEB128."""
+    out = bytearray()
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        out.append(byte | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def wasm_module(code=300, data=40, custom="name"):
+    """A WebAssembly module of a type, a code, a data and a custom section, whose payloads hold code, data bytes."""
+    name = leb(len(custom)) + custom.encode()
+    sections = [(1, b"\x60" * 5), (10, b"\x0b" * code), (11, b"\x00" * data), (0, name + b"x" * 7)]
+    return b"\0asm\x01\0\0\0" + b"".join(bytes([i]) + leb(len(p)) + p for i, p in sections)
+
+
+def web_sizes(code=300):
+    """players-run's web_sizes of two builds whose modules are wasm_module(code)'s."""
+    sections = [["type", 5, 2], ["code", code, 1 + len(leb(code))], ["data", 40, 2], ["custom: name", 12, 2]]
+    return {role: {"files": {"web.wasm": 8 + sum(a + b for _, a, b in sections), "web.framework.js": 1000,
+                             "web.loader.js": 100, "web.data": 5000},
+                   "sections": [list(x) for x in sections], "code": code, "data": 40} for role in H.ROLES}
+
+
 def web_run(run, chrome="pinned", isolated=True, loop=2, launches=None, version="159.0.8154.59"):
     """Makes a PlayerRun the run of WebGL players (#214): its build target, the browser players-run records, and the
     probes it skips."""
     for role in H.ROLES:
         run.env["builds"][role]["target"] = H.WEB_TARGET
     run.probe, run.probe_error = "skipped", H.WEB_NO_PROBES
+    run.env["web_sizes"] = web_sizes()
     n = len(H.ROLES) + len(list(H.mixed_plan(run.passes))) if launches is None else launches
     run.env["browser"] = {
         "browser": "Chrome/" + version, "puppeteer": "26.1.0", "chrome": chrome, "flags": ["--no-sandbox"],
@@ -6255,7 +6281,10 @@ class WebPlayerTests(unittest.TestCase):
         builds = os.path.join(self.tmp, "builds")
         for role in H.ROLES:
             d = os.path.join(builds, CFG["variants"][role])
-            os.makedirs(os.path.join(d, "web"))
+            os.makedirs(os.path.join(d, "web", "Build"))
+            for name in H.WEB_FILES:
+                with open(os.path.join(d, "web", "Build", name), "wb") as fh:
+                    fh.write(wasm_module() if name == "web.wasm" else b"x" * 10)
             with open(os.path.join(d, "build.txt"), "w") as fh:
                 fh.write("result=Succeeded\nconfig=il2cpp-release\nvariant={}\ntarget=WebGL\nunity_version=6000.0.85f2\n"
                          "executable=web\n".format(CFG["variants"][role]))
@@ -6289,6 +6318,8 @@ class WebPlayerTests(unittest.TestCase):
         env = read(os.path.join(out, "environment.json"))
         self.assertEqual((env["probe"], env["probe_error"]), ("skipped", H.WEB_NO_PROBES))
         self.assertEqual(env["browser"]["browser"], "Chrome/159.0.8154.59")
+        self.assertEqual(env["web_sizes"]["nope"], web_sizes()["nope"] | {"files": dict(
+            {n: 10 for n in H.WEB_FILES}, **{"web.wasm": len(wasm_module())})})
         for bad, want in (({"launcher": "xvfb-run"}, "--launcher prefixes a desktop player's command"),):
             with self.subTest(bad=bad):
                 with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
@@ -6324,6 +6355,44 @@ class WebPlayerTests(unittest.TestCase):
             self.assertIn(want, text)
         self.assertNotIn("nothing here is a claim about Android, iOS or WebGL", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+
+    def test_a_modules_sections_are_read_exact_to_the_byte(self):
+        path = os.path.join(self.tmp, "web.wasm")
+        for code in (5, 300, 70000):
+            with open(path, "wb") as fh:
+                fh.write(wasm_module(code))
+            self.assertEqual(H.wasm_sections(path), web_sizes(code)["nope"]["sections"])
+        good = wasm_module()
+        for bad, want in ((b"\0asx" + good[4:], "not a WebAssembly module"),
+                          (good[:4] + b"\x02\0\0\0" + good[8:], "binary version 2, not 1"),
+                          (good[:-1], "runs past the end of the file"),
+                          (good + b"\x0a", "runs past the end of the module"),
+                          (good + b"\x0e\x00", "unknown section id 14")):
+            with self.subTest(want=want):
+                with open(path, "wb") as fh:
+                    fh.write(bad)
+                with self.assertRaisesRegex(H.GateError, want):
+                    H.wasm_sections(path)
+
+    def test_the_page_shows_the_players_sections_and_whether_run_2_built_the_same_bytes(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        section = read(pub.page, False).split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn("### WebAssembly sections of the two players", section)
+        self.assertIn("| code | 300 B | 300 B | +0 B |", section)
+        self.assertIn("| `web.wasm` (file) | 374 B | 374 B | +0 B |", section)
+        self.assertIn("Run 2's builds hold the same bytes in every section and file.", section)
+
+        # Each run builds its own players: sizes that differ are shown, not refused (the timings are each run's).
+        def other(t):
+            t["environment"]["web_sizes"]["cfe"]["sections"][1][1] = 301
+            t["environment"]["web_sizes"]["cfe"]["files"]["web.wasm"] = 375
+        shutil.rmtree(pub.data)
+        os.remove(pub.page)
+        pub, run1, run2 = self.publish_web(other)
+        pub.publish(run1, run2)
+        self.assertIn("Run 2's builds differ from these: cfe player's code: 301 B in run 2; cfe player's `web.wasm`: "
+                      "375 B in run 2.", read(pub.page, False))
 
     def test_two_webgl_runs_in_two_chrome_versions_are_not_a_reproduction(self):
         pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
