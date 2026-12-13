@@ -289,8 +289,8 @@ namespace NOPE.Tools.AsyncOverloads
             var found = i < a.Length ? a[i] : null;
             var wanted = i < e.Length ? e[i] : null;
             var whitespace = found != null && wanted != null && found.Trim() == wanted.Trim() ? " (the lines differ in whitespace only)" : string.Empty;
-            return name + "(" + (i + 1) + "): differs from what Templates/" + templatePath + " generates: the template changed without `generate`,"
-                + " the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead)."
+            return name + "(" + (i + 1) + "): differs from what Templates/" + templatePath + " generates: the template changed without `generate`"
+                + " or the block was edited by hand."
                 + " Change the template, then run `generate`." + whitespace
                 + "\n    file:      " + Shown(found) + "\n    generated: " + Shown(wanted);
         }

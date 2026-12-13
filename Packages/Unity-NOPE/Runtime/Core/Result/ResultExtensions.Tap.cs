@@ -57,7 +57,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -279,7 +279,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)

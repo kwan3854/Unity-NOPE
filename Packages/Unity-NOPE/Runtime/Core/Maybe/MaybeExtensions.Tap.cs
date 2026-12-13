@@ -43,7 +43,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template#Tap
         // ------------------- UniTask-based Async Methods (TAP) -------------------
 
         /// <summary>
@@ -134,7 +134,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template#Tap
         // ------------------- Awaitable-based Async Methods (TAP) -------------------
 
         /// <summary>
