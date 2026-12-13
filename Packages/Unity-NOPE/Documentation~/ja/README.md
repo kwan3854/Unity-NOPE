@@ -6,7 +6,7 @@
 
 | ガイド | 内容 |
 |---|---|
-| [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、サンプルプロジェクト、同じファイルでのR3 |
+| [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、サンプル、同じファイルでのR3 |
 | [Result\<T, E\>](result.md) | Resultの作成と結合、`Bind`・`Map`・`Ensure`・`Tap`・`Match`・`Finally` など、表示と分解、状態渡しのオーバーロード |
 | [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認 |
 | [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
