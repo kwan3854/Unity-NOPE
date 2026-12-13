@@ -567,7 +567,12 @@ namespace NOPE.Tools.Tests
             // A50-A55, B50, C50, E50, F50, F51: issue #68. B70, C70, E70, E71, G70-G80: issue #70.
             // CF90, CF91: issue #71 (review of PR #143).
             // KA01-KA43: issue #146 (the analyzers of the package; KA19-KA26: the two reviews of PR #154;
-            // KA27-KA43: their delta reviews).
+            // KA27-KA43: their delta reviews; #165 redefined KA28-KA31). KA44-KA50 and KA52-KA54: issue #165
+            // (NOPE002 precision; KA52-KA54: review of PR #271). KA51: issue #165 (NOPE001 and function pointers).
+            // KA55-KA66 and KA93-KA95: issue #84 (NOPE003; KA94, KA95: test code per class).
+            // KA67-KA78 and KA96: issue #84 (NOPE004; KA96: test code per class).
+            // KA79-KA92, KA97 and KA98: issue #84 (NOPE005; KA97, KA98: test code per class).
+            // KA99-KA118: issue #306 (NOPE006 to NOPE008; KA80-KA99 in PR #313, renumbered after #84's in batch 8b).
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
@@ -597,7 +602,14 @@ namespace NOPE.Tools.Tests
                     "KA11", "KA12", "KA13", "KA14", "KA15", "KA16", "KA17", "KA18", "KA19", "KA20",
                     "KA21", "KA22", "KA23", "KA24", "KA25", "KA26", "KA27", "KA28", "KA29", "KA30",
                     "KA31", "KA32", "KA33", "KA34", "KA35", "KA36", "KA37", "KA38", "KA39", "KA40",
-                    "KA41", "KA42", "KA43",
+                    "KA41", "KA42", "KA43", "KA44", "KA45", "KA46", "KA47", "KA48", "KA49", "KA50",
+                    "KA51", "KA52", "KA53", "KA54", "KA55", "KA56", "KA57", "KA58", "KA59", "KA60",
+                    "KA61", "KA62", "KA63", "KA64", "KA65", "KA66", "KA67", "KA68", "KA69", "KA70",
+                    "KA71", "KA72", "KA73", "KA74", "KA75", "KA76", "KA77", "KA78", "KA79", "KA80",
+                    "KA81", "KA82", "KA83", "KA84", "KA85", "KA86", "KA87", "KA88", "KA89", "KA90",
+                    "KA91", "KA92", "KA93", "KA94", "KA95", "KA96", "KA97", "KA98", "KA99", "KA100",
+                    "KA101", "KA102", "KA103", "KA104", "KA105", "KA106", "KA107", "KA108", "KA109", "KA110",
+                    "KA111", "KA112", "KA113", "KA114", "KA115", "KA116", "KA117", "KA118",
                     "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",

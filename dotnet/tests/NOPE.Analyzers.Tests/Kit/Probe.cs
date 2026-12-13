@@ -25,12 +25,13 @@ namespace NOPE.Analyzers.Tests.Kit
 
         /// <summary>
         /// The sources of one probe assembly, under the paths Unity compiles them from, with the options of
-        /// a library and nothing else. A test adds the files next to the asmdef: <see cref="Ruleset"/>,
+        /// a library and nothing else. It references what a Unity assembly that uses NOPE does, UnityEngine.Object
+        /// included (<see cref="UnityObjects"/>). A test adds the files next to the asmdef: <see cref="Ruleset"/>,
         /// <see cref="Options"/> for a csc.rsp, <see cref="WithGlobalConfig"/>.
         /// </summary>
         public static AnalyzerCase Assembly(string folder)
         {
-            var probe = AnalyzerCase.Empty().Named("NOPE.AnalyzerProbe." + folder).Options(_ => Options());
+            var probe = AnalyzerCase.Empty().Named("NOPE.AnalyzerProbe." + folder).Referencing(UnityObjects.All).Options(_ => Options());
             var files = Directory.GetFiles(Folder(folder), "*.cs").OrderBy(file => file, StringComparer.Ordinal).ToList();
             if (files.Count == 0) Assert.Fail("No probe sources in " + Folder(folder));
             foreach (var file in files)

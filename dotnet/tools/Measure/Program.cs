@@ -13,9 +13,9 @@ namespace NOPE.Tools.Measure
     /// The measurements of docs/testing, each summarized per source file and build region.
     ///
     ///   Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]
-    ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE]
+    ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE] [--concurrency N]
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
-    ///                    [--coverage-differences FILE]
+    ///                    [--coverage-differences FILE] [--concurrency N]
     ///
     /// coverage   Runs the tests of the target with coverlet and prints lines and branches, covered and
     ///            total. With --runs, each run's totals, then per file the covered counts from the lowest
@@ -37,6 +37,9 @@ namespace NOPE.Tools.Measure
     ///            --coverage-differences writes the entries on which the coverage runs differed: each run's
     ///            covered counts, the union's and what only some runs reached (CoverageDifferences). The CI
     ///            gates show them as warnings; they are information and change no comparison.
+    /// --concurrency  (mutation, baseline) The test sessions Stryker runs at once. Without it, Stryker takes half the
+    ///            logical processors; the CI gates give every core of the runner. It changes how long a run takes,
+    ///            not which mutants it tests.
     ///
     /// Runtime targets run every test of the test project except the kit's self-tests and the allocation
     /// suite (SuiteFilter). The kit and the analyzers targets run all of their tests.
@@ -80,6 +83,7 @@ namespace NOPE.Tools.Measure
                     case "--only":
                     case "--output":
                     case "--coverage-differences":
+                    case "--concurrency":
                         if (i + 1 >= args.Length) return Usage("missing value for " + args[i]);
                         options[args[i]] = args[i + 1];
                         i++;
@@ -96,13 +100,19 @@ namespace NOPE.Tools.Measure
                 var filter = FilterOf(target);
                 var configuration = Option(options, "--configuration", "Debug");
                 var runs = int.Parse(Option(options, "--runs", args[0] == "baseline" ? "20" : "1"), CultureInfo.InvariantCulture);
+                int? concurrency = null;
+                if (options.TryGetValue("--concurrency", out var given))
+                {
+                    concurrency = int.Parse(given, CultureInfo.InvariantCulture);
+                    if (concurrency < 1) return Usage("--concurrency must be at least 1");
+                }
 
                 switch (args[0])
                 {
                     case "coverage":
                         return CoverageCommand(repository, target, filter, configuration, runs);
                     case "mutation":
-                        return MutationCommand(repository, target, filter, options.ContainsKey("--survivors"), Option(options, "--report", null));
+                        return MutationCommand(repository, target, filter, options.ContainsKey("--survivors"), Option(options, "--report", null), concurrency);
                     case "baseline":
                         if (options.ContainsKey("--only") && (options.ContainsKey("--runs") || options.ContainsKey("--mutation-runs") || options.ContainsKey("--configuration")))
                         {
@@ -112,7 +122,7 @@ namespace NOPE.Tools.Measure
                         var mutationRuns = int.Parse(Option(options, "--mutation-runs", "3"), CultureInfo.InvariantCulture);
                         return BaselineCommand(
                             repository, configuration, runs, mutationRuns, options.ContainsKey("--reuse-mutation"), Option(options, "--only", null),
-                            Option(options, "--output", null), Option(options, "--coverage-differences", null));
+                            Option(options, "--output", null), Option(options, "--coverage-differences", null), concurrency);
                     default:
                         return Usage("unknown command: " + args[0]);
                 }
@@ -205,12 +215,12 @@ namespace NOPE.Tools.Measure
             }
         }
 
-        private static int MutationCommand(string repository, Target target, string filter, bool survivors, string reportPath)
+        private static int MutationCommand(string repository, Target target, string filter, bool survivors, string reportPath, int? concurrency)
         {
             var sources = SourceMap.Of(repository, target);
             if (reportPath == null)
             {
-                reportPath = Mutation.Run(repository, target, filter, MutationDirectory(repository, target, 1));
+                reportPath = Mutation.Run(repository, target, filter, MutationDirectory(repository, target, 1), concurrency);
                 RestoreUnmutatedBuild(repository, target);
             }
 
@@ -221,7 +231,8 @@ namespace NOPE.Tools.Measure
         }
 
         private static int BaselineCommand(
-            string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only, string output, string differencesOutput)
+            string repository, string configuration, int runs, int mutationRuns, bool reuseMutation, string only, string output, string differencesOutput,
+            int? concurrency)
         {
             var path = Path.Combine(repository, Baseline.RelativePath);
             Baseline baseline;
@@ -277,7 +288,7 @@ namespace NOPE.Tools.Measure
                     var directory = MutationDirectory(repository, target, run);
                     var report = Path.Combine(directory, "reports", "mutation-report.json");
                     if (reuseMutation && File.Exists(report)) Console.WriteLine("REUSING " + report + " (written " + File.GetLastWriteTime(report).ToString("u", CultureInfo.InvariantCulture) + ")");
-                    else report = Mutation.Run(repository, target, filter, directory);
+                    else report = Mutation.Run(repository, target, filter, directory, concurrency);
                     baseline.AddMutation(target, Mutation.Read(report, sources));
                 }
 
@@ -343,9 +354,9 @@ namespace NOPE.Tools.Measure
         {
             Console.Error.WriteLine(problem);
             Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]");
-            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE]");
+            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE] [--concurrency N]");
             Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers] [--output FILE]");
-            Console.Error.WriteLine("                        [--coverage-differences FILE]");
+            Console.Error.WriteLine("                        [--coverage-differences FILE] [--concurrency N]");
             return 2;
         }
     }

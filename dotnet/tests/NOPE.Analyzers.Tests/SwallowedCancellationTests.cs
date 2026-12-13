@@ -44,6 +44,24 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>SystemException is a base type of OperationCanceledException: a catch of it swallows cancellation as a catch of Exception does (#165).</summary>
+        [Test]
+        public void SwallowedCancellation_CatchSystemException_IsReported()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (SystemException) { } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (System.SystemException e) { Log(e.Message); } // expect NOPE002
+    }");
+        }
+
         [Test]
         public void SwallowedCancellation_ExceptionThroughAnAlias_IsReported()
         {
@@ -526,6 +544,169 @@ namespace Cysharp.Threading.Tasks
     }");
         }
 
+        /// <summary>
+        /// A filter that may be false for the caller's own cancellation leaves it to the catch of
+        /// everything: a negated read of the token, an <c>&amp;&amp;</c> with another condition, a comparison
+        /// that excludes the token, a filter the rule cannot read, other members of the token, members of
+        /// the same name on other types, and comparisons of tokens that are not the exception's (#165).
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierClauseWithAFilterThatMayBeFalseForTheCallersCancellation_DoesNotHelp()
+        {
+            Check.Members(@"
+    class Job
+    {
+        public CancellationToken CancellationToken => default;
+        public bool IsCancellationRequested => false;
+    }
+
+    bool IsMine(CancellationToken ct) => true;
+
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { Log(""timeout""); }
+        catch { } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (Count() > 0 && tokenSource.Token.IsCancellationRequested) { throw; }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken != token) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (IsMine(token)) { throw; }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (token.CanBeCanceled) { }
+        catch { } // expect NOPE002
+    }
+
+    async Task F(Job job)
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (job.IsCancellationRequested || job.CancellationToken == token) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task G()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException) when (token == other.token || token.Equals(other.token)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task H()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.Message.Equals(""stop"")) { }
+        catch (Exception) { } // expect NOPE002
+    }");
+        }
+
+        /// <summary>
+        /// An earlier filter that compares the exception's token with no token of the caller does not let
+        /// cancellation pass: <c>Equals(object)</c> with a null or a string is false for every token, and
+        /// <c>CancellationToken.None</c> or <c>default</c> is the token of no source, so the caller's own
+        /// cancellation never carries it (review of #271). Both the direct form and the pattern-variable form.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterComparingTheTokenWithNoTokenOfTheCaller_DoesNotHelp()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals(null)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals(""wrong"")) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(null)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(""wrong"")) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals((object)token)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task F()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken == CancellationToken.None) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task G()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (default == e.CancellationToken) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task H()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken == (default(CancellationToken))) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task I()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (CancellationToken.None.Equals(e.CancellationToken)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task J()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals((CancellationToken.None))) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task K()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(default)) { }
+        catch (Exception) { } // expect NOPE002
+    }");
+        }
+
         /// <summary>A clause for another exception type never sees a cancellation, whatever its filter asks.</summary>
         [Test]
         public void SwallowedCancellation_EarlierNarrowClauseWithACancellationFilter_DoesNotHelp()
@@ -566,29 +747,11 @@ namespace Cysharp.Threading.Tasks
     }");
         }
 
-        /// <summary>
-        /// A filter on the token takes what arrives while that token is cancelled. A cancellation from
-        /// another source reaches the catch of everything. A filter on another variable is not a test of
-        /// the caught exception.
-        /// </summary>
+        /// <summary>A filter on another variable is not a test of the caught exception, and an <c>&amp;&amp;</c> or an <c>||</c> with something else takes only some cancellations.</summary>
         [Test]
         public void SwallowedCancellation_EarlierFilterOnSomethingElse_DoesNotHelp()
         {
             Check.Members(@"
-    async Task A()
-    {
-        try { await WorkTask(); }
-        catch when (token.IsCancellationRequested) { }
-        catch { } // expect NOPE002
-    }
-
-    async Task B()
-    {
-        try { await WorkTask(); }
-        catch (Exception) when (token.IsCancellationRequested) { throw; }
-        catch (Exception e) { Log(e); } // expect NOPE002
-    }
-
     async Task C(Exception last)
     {
         try { await WorkTask(); }
@@ -768,11 +931,15 @@ namespace Mine
     {
         public bool IsCancellationRequested => false;
         public void ThrowIfCancellationRequested() { }
+        public bool IsCanceled => false;
     }
+
+    public enum Phase { Running, Canceled }
 
     public static class Extensions
     {
         public static bool IsOperationCanceledException(this Exception e) => false;
+        public static bool IsCanceled(this Phase phase) => false;
     }
 
     public class Service
@@ -805,6 +972,33 @@ namespace Mine
                 if (e.IsOperationCanceledException()) return;
             }
         }
+
+        async Task D(Job job, Phase phase)
+        {
+            try { await Work(); }
+            catch (Exception) // expect NOPE002
+            {
+                if (job.IsCanceled || phase == Phase.Canceled || phase.IsCanceled()) return;
+            }
+        }
+
+        async Task E(Task task)
+        {
+            try { await task; }
+            catch (Exception) // expect NOPE002
+            {
+                if (task.IsCompleted || task.Status == TaskStatus.Faulted) return;
+            }
+        }
+
+        async UniTask F(UniTask task)
+        {
+            try { await task; }
+            catch (Exception) // expect NOPE002
+            {
+                if (task.Status == UniTaskStatus.Faulted || task.Status.IsFaulted()) return;
+            }
+        }
     }
 }
 ");
@@ -829,8 +1023,12 @@ namespace Mine
     }");
         }
 
+        /// <summary>
+        /// The nested catch of everything swallows the cancellation and is reported. The outer one never
+        /// sees it: the nested try statement keeps it (#165).
+        /// </summary>
         [Test]
-        public void SwallowedCancellation_NestedTry_EachCatchIsJudgedForItsOwnTryBlock()
+        public void SwallowedCancellation_NestedTry_TheNestedCatchOfEverythingIsReported()
         {
             Check.Members(@"
     async Task M()
@@ -839,6 +1037,113 @@ namespace Mine
         {
             try { await WorkTask(); }
             catch (Exception) { } // expect NOPE002
+        }
+        catch (Exception) { }
+    }
+
+    async Task N()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (InvalidOperationException) { throw; }
+            catch { } // expect NOPE002
+        }
+        catch (Exception e) { Log(e); }
+    }");
+        }
+
+        /// <summary>
+        /// An await in a nested try statement that lets the cancellation out is an await of the outer try
+        /// block (#165): a nested clause that takes it and rethrows it or looks at it, a clause before it
+        /// that takes some cancellations and passes them on, a nested statement that takes only some of
+        /// them or none, an await in a nested catch block or finally block, and another await next to it.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_AwaitInANestedTryThatLetsTheCancellationOut_IsAnAwait()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (OperationCanceledException) { Log(""stopped""); throw; }
+        }
+        catch (Exception e) { Log(e); } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (TaskCanceledException) { throw; }
+            catch (OperationCanceledException) { }
+        }
+        catch { } // expect NOPE002
+    }
+
+    async Task C()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); }
+        }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task D()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (InvalidOperationException) { }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task E()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            finally { Work(); }
+        }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task F()
+    {
+        try
+        {
+            try { Work(); }
+            catch (InvalidOperationException) { }
+            catch (OperationCanceledException) { await WorkTask(); }
+        }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task G()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (OperationCanceledException) { }
+            finally { await WorkTask(); }
+        }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task H()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (OperationCanceledException) { }
+            await WorkTask();
         }
         catch (Exception) { } // expect NOPE002
     }");

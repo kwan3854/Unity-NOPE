@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -12,7 +13,7 @@ namespace NOPE.Analyzers
     /// Reported: a call, an <c>await</c> or a <c>?.</c> call that is used as a statement and whose value is
     /// a Result, or a Task, ValueTask, UniTask or Awaitable of one (also a nullable one, and a task that
     /// went through <c>ConfigureAwait</c>). The callee does not matter (a method, an interface member, a
-    /// delegate), and neither does the form of the statement: an expression-bodied void method and a
+    /// delegate, a function pointer), and neither does the form of the statement: an expression-bodied void method and a
     /// lambda converted to a void delegate drop their value in the same way.
     ///
     /// Not reported: everything that uses the value. <c>_ = call</c>, an assignment, a <c>return</c>, an
@@ -43,7 +44,7 @@ namespace NOPE.Analyzers
         private static void Analyze(OperationAnalysisContext context, INamedTypeSymbol resultDefinition)
         {
             var dropped = ((IExpressionStatementOperation)context.Operation).Operation;
-            var result = ResultIn(ValueTypeOf(dropped), resultDefinition);
+            var result = ResultIn(ValueTypeOf(dropped, context.CancellationToken), resultDefinition);
             if (result == null) return;
             if (IsInExpressionTreeOrTestDelegate(context.Operation)) return;
 
@@ -94,8 +95,13 @@ namespace NOPE.Analyzers
             }
         }
 
-        /// <summary>The type of the value a statement drops, or null when the statement is not a call, an await or a <c>?.</c> call.</summary>
-        private static ITypeSymbol ValueTypeOf(IOperation dropped)
+        /// <summary>
+        /// The type of the value a statement drops, or null when the statement is not a call, an await or a
+        /// <c>?.</c> call. A call through a function pointer (<c>delegate*&lt;Result&lt;T, E&gt;&gt;</c>) is
+        /// no IInvocationOperation: Roslyn 3.8 has no operation for it, and later versions have one that an
+        /// analyzer built against 3.8 cannot name. Its value is the return type of the pointer.
+        /// </summary>
+        private static ITypeSymbol ValueTypeOf(IOperation dropped, CancellationToken cancellation)
         {
             switch (dropped)
             {
@@ -105,9 +111,12 @@ namespace NOPE.Analyzers
                     return awaited.Type;
                 case IConditionalAccessOperation access:
                     // The type of 'a?.Save()' is Nullable<Result>; the call itself has the Result.
-                    return ValueTypeOf(access.WhenNotNull);
+                    return ValueTypeOf(access.WhenNotNull, cancellation);
                 default:
-                    return null;
+                    return dropped.Syntax is InvocationExpressionSyntax call
+                        && dropped.SemanticModel.GetTypeInfo(call.Expression, cancellation).Type is IFunctionPointerTypeSymbol pointer
+                        ? pointer.Signature.ReturnType
+                        : null;
             }
         }
 

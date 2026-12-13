@@ -185,7 +185,7 @@ NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자�
 | [`Task`나 `ValueTask` 위의 비동기](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#비동기-코드가-task나-valuetask-위에-있을-때) | **CFE** | NOPE에는 UniTask나 `Awaitable`이 필요 |
 | [IL2CPP 크기, Minimal](#코드-크기) | **NOPE** | +3.27 MB 대 +8.17 MB. Minimal은 Unity 기본값 |
 | [IL2CPP 크기, High](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | **CFE** | +409 KB 대 +542 KB |
-| [분석기](#분석기) | **NOPE** | `NOPE001`과 `NOPE002`가 패키지에 포함. CFE 패키지에는 없음 |
+| [분석기](#분석기) | **NOPE** | `NOPE001`~`NOPE008`이 패키지에 포함. CFE 패키지에는 없음 |
 | [`await` 후 메인 스레드 복귀](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | **CFE** | 설정에 따라 메인 스레드에서 재개 가능. NOPE는 스레드를 전환하지 않음 |
 | [API 범위](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | **CFE** | NOPE는 CFE 메서드 계열 62개 중 38개 제공. `Entity`와 `ValueObject` 없음 |
 | [`using` 하나](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#using-하나를-원할-때) | **CFE** | NOPE의 API는 네임스페이스 세 개에 나뉘어 있음 |
@@ -194,12 +194,18 @@ NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자�
 
 ## 분석기
 
-패키지에 Roslyn 분석기 두 개가 들어 있으며, Unity 2022.3 이상에서 `NOPE.Runtime`을 참조하는 모든 어셈블리에서 실행됩니다. 설치할 것이 없고, 플레이어 빌드에는 아무것도 들어가지 않습니다.
+패키지에 Roslyn 분석기 여덟 개가 들어 있으며, Unity 2022.3 이상에서 `NOPE.Runtime`을 참조하는 모든 어셈블리에서 실행됩니다. 설치할 것이 없고, 플레이어 빌드에는 아무것도 들어가지 않습니다.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
 | `NOPE001` | Warning | 문장이 `Result<T, E>`를 버려서(await 여부와 무관) 실패가 사라지는 경우. |
 | `NOPE002` | Off | `await` 뒤의 `catch (Exception)`. 취소도 함께 잡습니다. |
+| `NOPE003` | Off | 예외가 날 수 있는 `Value`나 `Error` 읽기. 경로에 확인이 없거나 상태가 반대인 경우입니다. |
+| `NOPE004` | Off | state를 받는 오버로드가 있는 연산자에 넘긴, 캡처하는 람다. 호출마다 클로저를 할당합니다. |
+| `NOPE005` | Off | `UnityEngine.Object`의 `Maybe<T>.From`. 파괴된 오브젝트를 값으로 가집니다. `FromAlive`는 그것을 `None`으로 만듭니다. |
+| `NOPE006` | Off | NOPE 메서드가 동기 콜백으로 받는 `async` 람다(`async void`, 또는 반환된 `Result` 안의 태스크). |
+| `NOPE007` | Off | `default(Result<T, E>)` 또는 `new Result<T, E>()`: 어떤 코드도 고르지 않은 실패. |
+| `NOPE008` | Off | `Success(null)`, `Failure(null)`, 또는 `Result`로 변환되는 상수 `null`. |
 
 ```csharp
 Save(data);       // NOPE001: 실패가 사라짐
@@ -218,7 +224,7 @@ _ = Save(data);   // 괜찮음: 명시적으로 버림
 | <a id="maybet-사용법"></a><a id="1-maybe-생성하기"></a><a id="2-주요-maybe-메서드"></a><a id="3-컬렉션-헬퍼"></a><a id="4-linq-통합"></a><a id="5-unity-오브젝트-생존-확인-파괴된-오브젝트"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ko/maybe.md) | Maybe 생성, 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | <a id="비동기-지원"></a><a id="nope_unitask-또는-nope_awaitable"></a><a id="두-심볼을-함께-정의하기"></a><a id="동기--비동기-브리징"></a>[비동기](Packages/Unity-NOPE/Documentation~/ko/async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | <a id="unity-어댑터-unitywebrequest와-jsonutility"></a>[Unity 어댑터](Packages/Unity-NOPE/Documentation~/ko/unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 Result로 |
-| [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`과 `NOPE002`가 보고하는 것과 건너뛰는 것, 심각도, 억제 |
+| [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`~`NOPE008`이 보고하는 것과 건너뛰는 것, 심각도, 억제 |
 | <a id="간단한-이전--이후-비교"></a><a id="nope-없이"></a><a id="nope-사용"></a><a id="사용-예제"></a>[예제](Packages/Unity-NOPE/Documentation~/ko/examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](Packages/Unity-NOPE/Documentation~/ko/performance.md) | head-to-head 숫자 전체, 라이브러리보다 중요한 설정, 그리고 Burst(타입만) |
 | [CFE가 더 나은 경우](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md) | 위의 각 경우와 그 숫자 |

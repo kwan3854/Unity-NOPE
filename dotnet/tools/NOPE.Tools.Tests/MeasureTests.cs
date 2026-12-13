@@ -421,6 +421,8 @@ namespace NOPE.Tools.Tests
 
                 Console.SetError(new StringWriter());
                 Assert.That(NOPE.Tools.Measure.Program.Main(new[] { "coverage", "--runs", "five" }), Is.EqualTo(2), "a number that is not one");
+                Assert.That(NOPE.Tools.Measure.Program.Main(new[] { "mutation", "--concurrency", "0" }), Is.EqualTo(2), "no test session");
+                Assert.That(NOPE.Tools.Measure.Program.Main(new[] { "mutation", "--concurrency" }), Is.EqualTo(2), "no value");
             }
             finally
             {
@@ -500,6 +502,8 @@ namespace NOPE.Tools.Tests
             Assert.That(config, Does.Contain("\"target-framework\": \"net9.0\""));
             Assert.That(config, Does.Contain("\"test-case-filter\": \"FullyQualifiedName!~NOPE.Tests.Suite\""));
             Assert.That(Mutation.Config(Target.Kit, null), Does.Contain("\"project\": \"NOPE.TestKit.csproj\"").And.Not.Contain("test-case-filter"));
+            Assert.That(config, Does.Not.Contain("concurrency"), "without --concurrency, Stryker's default");
+            Assert.That(Mutation.Config(Target.Analyzers, null, 4), Does.Contain("\"concurrency\": 4"));
         }
 
         [Test]

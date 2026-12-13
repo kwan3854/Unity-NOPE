@@ -15,7 +15,8 @@
 
     The code under analysis is compiled the way Unity compiles it: against the netstandard2.1 reference
     assembly, NOPE.Runtime (UniTask flavor), the netstandard2.1 build of UniTask and the UnityEngine stub
-    that declares Awaitable. The probe sources of Assets/Tests/AnalyzerProbe, which Unity compiles in CI,
+    that declares Awaitable. A test about a call whose overload depends on the build compiles NOPE.Runtime
+    from the package sources without defines, with NOPE_AWAITABLE, or with both (Kit/Flavors.cs). The probe sources of Assets/Tests/AnalyzerProbe, which Unity compiles in CI,
     are checked here too, so the markers in them mean the same thing in both places.
   -->
   <Import Project="NOPE.SuiteTests.props" />
@@ -71,6 +72,13 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Analyzers/NOPE.Analyzers.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime/NOPE.Runtime.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
+    <!--
+      NOPE.Runtime with NOPE_UNITASK and NOPE_AWAITABLE, and the Awaitable double it is built against: for the
+      cases that call NOPE's Awaitable overloads (NOPE004, #84). Not referenced by the tests themselves; the
+      target below copies both to References/Awaitable, where Kit/References.cs reads them.
+    -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime.BothDefines/NOPE.Runtime.BothDefines.csproj" ReferenceOutputAssembly="false" OutputItemType="NopeAwaitableRuntime" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj" ReferenceOutputAssembly="false" OutputItemType="NopeAwaitableDouble" />
     <!-- The compiler under test. The analyzer keeps its own reference private, so this is the only one here. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(RoslynHostVersion)" />
     <PackageReference Include="UniTask" GeneratePathProperty="true" />
@@ -88,10 +96,15 @@
     <None Include="$(PkgUniTask)/lib/netstandard2.1/UniTask.dll" Link="References/UniTask.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))microsoft.netcore.app.ref/$(CoreClrRefVersion)/ref/net10.0/*.dll" Link="References/net10.0/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <!-- The runtime's sources, and the suite as code that calls them: RuntimeNullableTests and NullableBindingTests
-         compile them on the compiler under test (#107). -->
+         compile them on the compiler under test (#107), and Kit/Flavors.cs compiles the runtime's sources with the
+         defines of each build of the package (#306). -->
     <None Include="$(NopeRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)TestKit/**/*.cs" Link="Suite/TestKit/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)Suite/**/*.cs" Link="Suite/Suite/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/*.globalconfig;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+
+  <Target Name="CopyAwaitableReferences" AfterTargets="CopyFilesToOutputDirectory">
+    <Copy SourceFiles="@(NopeAwaitableRuntime);@(NopeAwaitableDouble)" DestinationFolder="$(OutDir)References/Awaitable" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

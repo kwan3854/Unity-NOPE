@@ -13,7 +13,7 @@
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
 | [R3アダプター](r3.md) | `Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3`、要素あたり 0 B |
 | [MemoryPackアダプター](memorypack.md) | `Result<T, E>` と `Maybe<T>` 向けのオプション `NOPE.MemoryPack` フォーマッターと IL2CPP 安全な登録 |
-| [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）と `NOPE002`（キャンセルを飲み込むcatch）: 報告する内容、重大度、抑制 |
+| [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）、`NOPE002`（キャンセルを飲み込むcatch）、`NOPE003`（確認なしの `Value` 読み取り）、`NOPE004`（state を渡せる箇所のキャプチャするラムダ）、`NOPE005`（`UnityEngine.Object` の `Maybe.From`）、`NOPE006`（同期コールバックとして渡したasyncラムダ）、`NOPE007`（既定の `Result`）、`NOPE008`（`Result` の中の定数 `null`）: 報告する内容、重大度、抑制 |
 | [使用例](examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](performance.md) | head-to-headの数値の全体、ライブラリの選択以上に数値を変える設定、そしてBurst（型のみ） |
 | [CSharpFunctionalExtensionsのほうが適している場合](when-cfe-is-better.md) | CFEが同等以上であるすべての場合と、その数値 |

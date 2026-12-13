@@ -185,7 +185,7 @@ NOPE は Minimal（Unity のデフォルト）では小さく、High では大�
 | [`Task`・`ValueTask` 上の非同期](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#非同期コードがtaskやvaluetaskの上にあるとき) | **CFE** | NOPE には UniTask か `Awaitable` が必要 |
 | [IL2CPP のサイズ（Minimal）](#コードサイズ) | **NOPE** | +3.27 MB 対 +8.17 MB。Minimal は Unity のデフォルト |
 | [IL2CPP のサイズ（High）](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#highでストリッピングするとき) | **CFE** | +409 KB 対 +542 KB |
-| [アナライザー](#アナライザー) | **NOPE** | `NOPE001` と `NOPE002` をパッケージに同梱。CFE のパッケージにはなし |
+| [アナライザー](#アナライザー) | **NOPE** | `NOPE001`〜`NOPE008` をパッケージに同梱。CFE のパッケージにはなし |
 | [`await` 後のメインスレッド復帰](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき) | **CFE** | 設定すればメインスレッドで再開できる。NOPE はスレッドを切り替えない |
 | [API の広さ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#結果とオプショナル値以上のものが必要なとき) | **CFE** | NOPE は CFE の 62 のメソッドファミリーのうち 38 を提供。`Entity`・`ValueObject` はなし |
 | [単一の `using`](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#usingを1つで済ませたいとき) | **CFE** | NOPE の API は 3 つの名前空間に分かれている |
@@ -194,12 +194,18 @@ NOPE は Minimal（Unity のデフォルト）では小さく、High では大�
 
 ## アナライザー
 
-パッケージには Roslyn アナライザーが 2 つ含まれており、Unity 2022.3 以降で `NOPE.Runtime` を参照するすべてのアセンブリで動作します。インストールは不要で、プレイヤービルドには何も入りません。
+パッケージには Roslyn アナライザーが 8 つ含まれており、Unity 2022.3 以降で `NOPE.Runtime` を参照するすべてのアセンブリで動作します。インストールは不要で、プレイヤービルドには何も入りません。
 
 | ルール | デフォルト | 報告する内容 |
 |---|---|---|
 | `NOPE001` | Warning | 文が `Result<T, E>` を捨て（await の有無を問わず）、失敗が消える場合。 |
 | `NOPE002` | Off | `await` の後の `catch (Exception)`。キャンセルも一緒に捕まえます。 |
+| `NOPE003` | Off | 例外になりうる `Value` や `Error` の読み取り。経路に確認がないか、状態が逆の場合です。 |
+| `NOPE004` | Off | state を渡すオーバーロードがある演算子に渡した、キャプチャするラムダ。呼び出しのたびにクロージャーを割り当てます。 |
+| `NOPE005` | Off | `UnityEngine.Object` の `Maybe<T>.From`。破棄されたオブジェクトを値として持ちます。`FromAlive` はそれを `None` にします。 |
+| `NOPE006` | Off | NOPE のメソッドが同期コールバックとして受け取る `async` ラムダ（`async void`、または返された `Result` の中のタスク）。 |
+| `NOPE007` | Off | `default(Result<T, E>)` または `new Result<T, E>()`: どのコードも選んでいない失敗。 |
+| `NOPE008` | Off | `Success(null)`、`Failure(null)`、または `Result` に変換される定数の `null`。 |
 
 ```csharp
 Save(data);       // NOPE001: 失敗が消える
@@ -218,7 +224,7 @@ _ = Save(data);   // OK: 明示的に捨てている
 | <a id="maybetの使い方"></a><a id="1-maybeの作成"></a><a id="2-主要なmaybeメソッド"></a><a id="3-コレクションヘルパー"></a><a id="4-linq連携"></a><a id="5-unityオブジェクトの生存確認破棄されたオブジェクト"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ja/maybe.md) | Maybe の作成、メソッド、コレクションヘルパー、LINQ、Unity オブジェクトの生存確認 |
 | <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | <a id="unityアダプター-unitywebrequestとjsonutility"></a>[Unity アダプター](Packages/Unity-NOPE/Documentation~/ja/unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を Result として |
-| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001` と `NOPE002` が報告するものとしないもの、重大度、抑制 |
+| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001`〜`NOPE008` が報告するものとしないもの、重大度、抑制 |
 | <a id="簡単なビフォーアフター"></a><a id="nopeなし"></a><a id="nopeあり"></a><a id="使用例"></a>[使用例](Packages/Unity-NOPE/Documentation~/ja/examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](Packages/Unity-NOPE/Documentation~/ja/performance.md) | head-to-head の数値の全体、ライブラリより効く設定、そして Burst（型のみ） |
 | [CFE のほうが適している場合](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md) | 上の各ケースとその数値 |
