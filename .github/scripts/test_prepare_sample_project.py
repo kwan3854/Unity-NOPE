@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prepare_sample_project as p  # noqa: E402
@@ -190,9 +191,12 @@ class PrepareTests(unittest.TestCase):
 
     def test_main_prints_the_problem(self):
         args = ["--root", self.repo.root, "--config", "plain", "--packages", self.repo.path("nothing")]
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(p.main(args), 1)
-        self.assertIn("error: CSharpFunctionalExtensions 3.7.0 is not restored in", out.getvalue())
+        for actions, prefix in (("", "error: "), ("true", "::error title=Sample project::")):
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": actions}), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(p.main(args), 1)
+            self.assertTrue(out.getvalue().startswith(prefix + "CSharpFunctionalExtensions 3.7.0 is not restored in"),
+                            out.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(p.main(args[:-1] + [self.repo.path("packages")]), 0, out.getvalue())
         self.assertIn("sample project (plain): ready", out.getvalue())
