@@ -32,8 +32,9 @@ namespace NOPE.BothDefines
     /// a call binds an overload still reserved for #105, CS0121 where both flavours' overloads fit or, for the forms of
     /// behavior-contract.md section 10 (B3), the synchronous and the asynchronous one.
     /// <see cref="ExplicitForms"/> compiles each of them with the delegate type written out, once per flavour.
-    /// A callback of the other flavour than its task receiver is not here; it does not depend on the defines (README,
-    /// footnote 1). 140 were measured once (56 bind to a synchronous overload, 84 do not compile); CI does not check them.
+    /// A callback of the other flavour than its task receiver is not here; it does not depend on the defines
+    /// (Documentation~/async.md, footnote 1). 140 were measured once (56 bind to a synchronous overload, 84 do not
+    /// compile); CI does not check them.
     /// </remarks>
     internal static class CallSites
     {
@@ -961,7 +962,8 @@ namespace NOPE.BothDefines
 
         /// <summary>
         /// Each call of <c>Ambiguous</c>, with the async lambda's delegate type written out: once for UniTask,
-        /// once for Awaitable. A typed local, a local function or a method group work the same way (README).
+        /// once for Awaitable. A typed local, a local function or a method group work the same way
+        /// (Documentation~/async.md).
         /// </summary>
         public static void ExplicitForms()
         {

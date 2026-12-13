@@ -375,15 +375,15 @@ namespace NOPE.Tools.BehaviorMutants
                 if (MatchesOriginal(source, codeView, start + match.Index, match.Length))
                 {
                     matches.Add(match);
-                    cursor = match.Index + Math.Max(match.Length, 1);
                 }
                 else
                 {
-                    // Resume from match.Index + 1 so a discarded trivia-straddling match cannot consume
-                    // the opening tokens of a real match that starts inside it (#234 delta review D1).
                     hadTriviaMatch = true;
-                    cursor = match.Index + 1;
                 }
+
+                // Resume from match.Index + 1 so neither a discarded trivia-straddling match nor an accepted
+                // match can hide an overlapping match (#234 delta review D1, #245 review item 2).
+                cursor = match.Index + 1;
             }
 
             return matches;

@@ -478,15 +478,37 @@ stripping level and reads it back. The configuration's project defines come from
   `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
   smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48875565940: 160,768 B at
   Minimal, 14,336 B at High).
-- **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
-  the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
-  as a size build's smoke run (every row, frame-sliced, checksums, no crash line). It writes `stripped-nope.json`, and
-  refuses the same project problems, a build of another backend, level or defines, a player without `NOPE.Runtime`, a
-  High player whose `NOPE.Runtime.dll` is not smaller than the Disabled and the Minimal one's, and a Minimal player whose
-  `UniTask.dll` is not smaller than the Disabled one's: the evidence that the linker ran at each level (run 48882065072:
-  `NOPE.Runtime.dll` 159,744 B at Disabled, 160,768 B at Minimal, 14,336 B at High; `UniTask.dll` 476,672 B at
-  Disabled, 472,064 B at Minimal; Minimal leaves `NOPE.Runtime` whole, hence the UniTask witness). CSharpFunctionalExtensions 3.7.0 fails
-  in these players at Minimal and High (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
+  - The sources the project compiles are read too (#224): its own (the harness, the rows, the players and their build
+    script) and NOPE's package. Read with the source gates' lexer (`.github/scripts/cs_source.py`), they may name no
+    linker root, such as `[DynamicDependency(..., "NOPE.Runtime")]`, `[Preserve]` or an `IUnityLinkerProcessor`. The
+    exceptions are the two `[RuntimeInitializeOnLoadMethod]` entry points of the players (`SIZE_LINKER_ROOTS`).
+  - The only response files allowed are the `csc.rsp` files `players.py` writes beside an assembly definition, holding
+    `-define:` and `-langversion:` lines. A root or a response file could keep NOPE code that no row calls. The High
+    check above sees only a whole assembly kept.
+- **Stripped players (#83, #224).** `headtohead.py stripped-measure` reads the project of `full` (`sizes-setup --config
+  full`) built as three Mono players by the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and
+  `mono-stripping-high`, and as an IL2CPP player by `il2cpp-size-high`. It runs each once as a size build's smoke run
+  (every row, frame-sliced, checksums, no crash line), then once in the players' `adapters` mode (below). `full` is no
+  size configuration: nothing measures it against `base`, so the budget and the published sizes stay those of the four
+  configurations. It is `both`'s project with what the size builds leave out: the rows on Awaitable (`H2HPlayer`, as the
+  Unity players have them; 37 rows where `both` runs 31) and NOPE's Unity adapters (`H2HAdapters`). It writes
+  `stripped-full.json`, and refuses the same project problems, a build of another backend, level or defines, a player
+  without `NOPE.Runtime`, a Mono High player whose `NOPE.Runtime.dll` is not smaller than the Disabled and the Minimal
+  one's, an IL2CPP High player whose `NOPE.Runtime.dll` is not smaller than the Mono Disabled one's, and a Minimal
+  player whose `UniTask.dll` is not smaller than the Disabled one's: the evidence that the linker ran at each level (run
+  48882065072, of `nope`'s project: `NOPE.Runtime.dll` 159,744 B at Disabled, 160,768 B at Minimal, 14,336 B at High;
+  `UniTask.dll` 476,672 B at Disabled, 472,064 B at Minimal; Minimal leaves `NOPE.Runtime` whole, hence the UniTask
+  witness). CSharpFunctionalExtensions 3.7.0 fails in such Mono players at Minimal and High
+  (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
+- **NOPE's Unity adapters in stripped players (#224).** No row of the catalogue calls `NopeJson` or `NopeWebRequest`:
+  they have no CFE counterpart, and a request completes over frames, not within one call of the driver. Each player of
+  `full` runs them once with `-headToHeadMode adapters -headToHeadRole full` (`Player/HeadToHeadPlayer.cs`;
+  `Scenarios/Nope/NopeAdapters.cs`, compiled only with `H2H_ADAPTERS`): `NopeJson.FromJson` and `FromJsonOverwrite` on
+  a `[Serializable]` class, white space (`EmptyJson`) and a syntax error (`InvalidJson`), then `GetText`, `GetBytes`
+  and a refused request on UniTask and on Awaitable. The requests read a file of 44 bytes over `file://` and a loopback
+  port that nothing listens on (`ConnectionError`), so no network is needed, and each text is chained into `NopeJson`
+  with `Bind` and `Map`. `stripped-measure` compares each value with `ADAPTER_CHECKS` (an error by its kind: its
+  message is Unity's), in order, and refuses a run in no frame, of another player, or with a crash line.
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"), once `sizes-publish` has
   put them on the page ("Publishing").
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
@@ -568,8 +590,8 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
 ### The code-size gate (#83)
 
 `.github/workflows/code-size.yml` ("Code size and stripped players") builds `base`, `nope` and `both` as above, and
-`nope`'s project as the three Mono players of `stripped-measure`. `headtohead.py sizes-gate` reads the run's four files
-(`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-nope.json`).
+`full`'s project as the three Mono players and the IL2CPP High player of `stripped-measure`. `headtohead.py sizes-gate`
+reads the run's four files (`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-full.json`).
 
 - **The budget.** `docs/testing/code-size-budget.json` holds 8 references: what `nope` and `both` add over `base`, in
   sections and in code, at Minimal and High. It also records the run that measured them, its commit, and what makes
@@ -593,14 +615,16 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
   wider measurement and a changed version (of Unity, UniTask or the toolchain) need no label; the gate itself compares a
   run only with a budget of the same versions. `--write` refuses a run with problems, files that no
   run of CI wrote, and a working tree with changes, and keeps the budget's percentages.
-- **The players.** Nine smoke runs: Mono at Disabled, Minimal and High (`stripped-measure`), and IL2CPP at Minimal and
-  High for `nope`, `both` and `base`. Every one must pass, and each family's checksum must be the same in all of them
-  and in `base`'s hand-written twin. Any problem of the four files fails the gate too, so a linker file that names
-  NOPE, a player whose assemblies show no stripping (above), or a smoke run of fewer rows than the budget's, fails it.
+- **The players.** Ten smoke runs: `full` as Mono at Disabled, Minimal and High and as IL2CPP at High
+  (`stripped-measure`), and IL2CPP at Minimal and High for `nope`, `both` and `base`. Every one must pass, and each
+  family's checksum must be the same in all of them and in `base`'s hand-written twin. Each of `full`'s four players
+  must also have run NOPE's Unity adapters, each as it should. Any problem of the four files fails the gate too, so a
+  linker file that names NOPE, a player whose assemblies show no stripping (above), or a smoke run of fewer rows than
+  this commit's catalogue builds for its configuration, fails it.
 
 ```sh
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate <run>/*/sizes-base.json <run>/*/sizes-nope.json \
-  <run>/*/sizes-both.json <run>/*/stripped-nope.json          # --write records the run's deltas
+  <run>/*/sizes-both.json <run>/*/stripped-full.json          # --write records the run's deltas
 ```
 
 ## CI
@@ -649,18 +673,34 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   that does not compare from the merge base fails. A dispatch always builds. With an input changed, the job also runs
   this script's self-tests.
 - **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and
-  `mono-players` (`nope`'s project as three Mono players, then `stripped-measure`) build and run the players, about 15
-  minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
+  `mono-players` (`full`'s project as three Mono players and an IL2CPP player at High, then `stripped-measure`) build
+  and run the players, about 15 minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
   artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
 - **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. It
   fails closed: it passes at once only when `changes` succeeded and said that no input changed (`run` is `false`), and
   judges only when `changes` said `run` and `unity` are both `true`; any other value fails it. With an input changed but
   no Unity secrets (a pull request from a fork), it fails and says how a maintainer runs it: push the change to a branch
   of this repository and open the pull request from there (a dispatch builds the branch's head, not its merge into
-  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on this attempt's four files (with
-  files missing, it names what it lacks), writes the job summary and
-  `code-size-verdict-attempt<N>` (`gate.json`, `gate.md`), and also fails when a build job did not succeed. Re-run all
-  jobs, not only the failed ones.
+  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on the four files (with files
+  missing, it names what it lacks), writes the job summary and `code-size-verdict-attempt<N>` (`gate.json`,
+  `gate.md`), and also fails when a build job did not succeed.
+- **Re-runs.** *Re-run failed jobs* is enough after a flaky build (a Docker Hub 5xx, a crashed Editor): it runs the
+  failed jobs and the verdict again, and the verdict reads each build job's artifact from the newest attempt of the
+  run that has it (`.github/scripts/attempt_artifacts.py`, #224). A job that passed keeps the artifact of the attempt
+  that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another
+  run, another head commit or a later attempt. `sizes-gate --write` also takes the files of one run's attempts, and
+  records the newest attempt in the budget.
+- **Develop (#224).** Strict up-to-date checks are off on `develop`, so two pull requests that each pass can together
+  put it over the budget, and the push run of the second merge fails.
+  - The job "Tracking issue" of a push run that judged (or whose `changes` failed) runs
+    `headtohead.py gate-tracking-issue`. A failure opens the issue "The code-size gate fails on develop (#224)", with
+    what the gate named (`gate.json` of the verdict's newest attempt), or comments on the open one. A pass comments on
+    the open one, and a person closes it. The issue is the bot's, found by its title or by the mark in its body, as
+    the nightly player benchmarks' issue is. It is the only job of the workflow with `issues: write`. A dispatch runs
+    "Tracking issue (dry run)", which says what a push run would do and writes nothing.
+  - When a pull request's verdict fails, the step "Where develop stands" (`headtohead.py gate-develop`) adds develop's
+    last push run that built the players, and the open tracking issue, to the failure and the job summary. If that
+    run failed, a delta of the pull request may hold growth that is not its own. The step never changes the verdict.
 
 ### Publishing
 
@@ -716,6 +756,11 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.
+7. Regenerate the README's charts (#232) in the same commit: `python3 dotnet/benchmarks/HeadToHead/tools/charts.py`
+   writes `docs/benchmarks/charts/` from the committed tables, by the page's rules (a ratio only when it is
+   reproduced). The *Docs* workflow runs `charts.py --check` on every PR and fails while a chart differs from the
+   tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
+   against the new page (CONTRIBUTING.md, *The README's charts and numbers*).
 
 ### A new CFE version
 
@@ -743,6 +788,7 @@ came or went.
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
+| `tools/charts.py`, `tools/test_charts.py` | the README's charts (`docs/benchmarks/charts/`, #232), generated from the page's tables; their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
 | `obj/Local/<Unity version>` | a workstation's projects and builds per Unity version: the players' project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local`, and the code sizes' (`Sizes/<config>`) of `sizes-local` (generated, git-ignored) |
