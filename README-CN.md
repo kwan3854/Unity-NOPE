@@ -130,7 +130,7 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 <sub>Unity 6000.0.85f2，IL2CPP，Release，Faster runtime，Linux x64（ELF64）；与不含该库的同一播放器相比的节字节数（NOPE 使用 UniTask 后端）；1 MB = 1,000,000 字节。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> 和 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>。<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">基准测试页面</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">表格形式的数字</a></sub>
 </p>
 
-在 IL2CPP 的 Unity 默认值 Minimal 下 NOPE 更小，在 High 下更大。<a id="性能注意事项"></a>设置比库的选择更重要：关于 IL2CPP 代码生成、`IEquatable<T>` 和 `Awaitable` 的[性能注意事项](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md#性能注意事项)。
+在 IL2CPP 的 Unity 默认值 Minimal 下 NOPE 更小，在 High 下更大。<a id="性能注意事项"></a>设置比库的选择更重要：关于 IL2CPP 代码生成、`IEquatable<T>` 和 `Awaitable` 的[性能注意事项](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md#性能注意事项)。当类型参数是非托管类型时，`Result<T, E>` 和 `Maybe<T>` 可以作为数据在 [Burst](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md#burst) 下编译；运算符则不行（它们接收委托）。
 
 ## 功能概览
 
@@ -195,7 +195,7 @@ _ = Save(data);   // 没问题：明确地丢弃
 | <a id="unity-适配器-unitywebrequest-与-jsonutility"></a>[Unity 适配器](Packages/Unity-NOPE/Documentation~/zh-CN/unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成 Result |
 | [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001` 和 `NOPE002` 报告与跳过的内容、严重级别、抑制 |
 | <a id="快速对比"></a><a id="不使用nope"></a><a id="使用nope"></a><a id="使用示例"></a>[示例](Packages/Unity-NOPE/Documentation~/zh-CN/examples.md) | 前后对比和简短的用法 |
-| [性能](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md) | 完整的 head-to-head 数字，以及比库更重要的设置 |
+| [性能](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md) | 完整的 head-to-head 数字、比库更重要的设置，以及 Burst（仅限类型） |
 | [CFE 更合适的情况](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md) | 上面的每种情况及其数字 |
 | [从 CFE 迁移](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)（英文） | CFE 的每个方法系列在 NOPE 中对应什么，以及行为差异 |
 | <a id="api参考"></a>[全部指南与 API 一览](Packages/Unity-NOPE/Documentation~/zh-CN/README.md) | 目录、功能列表、API 参考 |

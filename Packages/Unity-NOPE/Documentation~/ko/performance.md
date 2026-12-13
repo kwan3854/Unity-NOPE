@@ -71,3 +71,55 @@ NOPE는 Minimal에서 더 작고 High에서 더 큽니다. 두 수준 모두에�
 - **Managed stripping과 코드 크기.** *Minimal*에서는 아무것도 호출하지 않아도 NOPE를 참조하는 것만으로 네이티브 코드가 53 KB 늘었고, UniTask 오버로드 121개를 함께 컴파일하면 575 KB가 더 늘었습니다(대신 `Awaitable` 오버로드 121개면 446 KB). *High*에서는 쓰지 않는 패키지가 64바이트였습니다(IL2CPP, *Faster runtime*; [A-10](../../../../docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
 - **struct 페이로드와 오류의 `IEquatable<T>`.** 결과의 `==`와 `Equals`는 `IEquatable<T>`를 구현하지 않은 struct `T`나 `E`를 박싱합니다. 48바이트 struct 페이로드를 가진 `Result`를 백만 번 비교했을 때, Mono 플레이어에서 한 번에 193.4 ns와 가비지 컬렉션 1,551회, IL2CPP 플레이어에서 99.8 ns와 623회, Unity 7000.0.0a23(알파) CoreCLR 플레이어에서 196.2 ns와 78회였고, enum 오류를 가진 `Result<int, ErrorCode>`는 0.4~13.7 ns에 컬렉션이 없었습니다([P-7](../../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)). 그런 struct에는 `IEquatable<T>`를 구현하세요. NOPE 자신의 `Unit`은 1.7.0부터 구현합니다(#102).
 - **`Awaitable`에는 할당 없는 빠른 경로가 없습니다.** `Awaitable<T>`에는 완료된 값을 만드는 공개 팩토리가 없으므로, NOPE의 `Awaitable` 오버로드는 평범한 `async` 메서드로 남으며, UniTask 백엔드처럼 모든 단계가 이미 완료되었을 때 그 작업을 건너뛸 수 없습니다([A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). 호출당 비용이 중요하면 UniTask 백엔드를 쓰거나, 경계에서 `awaitable.AsUniTask()`를 쓰세요.
+
+## Burst
+
+**타입은 되고, 연산자는 안 됩니다.**
+
+비관리(unmanaged) 타입 인수(기본형, enum, 비관리 struct)와 함께 쓰면 `Result<T, E>`와 `Maybe<T>`는 비관리 struct이며 Unity Burst(`[BurstCompile]`)에서 컴파일됩니다:
+
+- **Burst 안에서 되는 것:** 생성(`Success`, `Failure`, 암시적 변환, `Maybe<T>.From`, `Maybe<T>.None`), 분기(`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), 값과 오류 읽기(`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct`(위치 패턴 포함), `GetValueOrDefault`.
+- **Burst 안에서 안 되는 것:** NOPE의 파이프라인 연산자(`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check` 및 상태 전달 오버로드). 모든 연산자는 관리 델리게이트(`Func<>` 또는 `Action<>`)를 받기 때문에 Burst가 `BC1016`(`The managed function ... is not supported`)으로 거부합니다. 어셈블리 안에 `BC1016`이 하나만 있어도 Burst는 그 어셈블리의 모든 진입점을 관리 코드로 폴백하며, Burst AOT 플레이어 빌드가 실패합니다. `string`을 할당하는 `ToString()`과, `IEquatable<T>`가 없는 struct에서 박싱이 일어나는 `Equals`/`==`/`!=`(`BC1020`)도 Burst에서 사용할 수 없습니다.
+
+Burst 잡 안에서는 연산자를 체이닝하는 대신 `Result<T, E>`와 `Maybe<T>`를 데이터로 다루고 직접 분기하세요:
+
+```csharp
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+
+public enum StepError { None, OutOfRange, InvalidWeight }
+
+[BurstCompile]
+public struct ComputeScoreJob : IJob
+{
+    public int Input;
+    public NativeArray<int> Output;
+    public NativeArray<StepError> Error;
+
+    public void Execute()
+    {
+        Result<int, StepError> step = Validate(Input);
+        if (!step.TryGetValue(out int valid))
+        {
+            Error[0] = step.Error;
+            return;
+        }
+
+        Maybe<int> bonus = valid > 10 ? Maybe<int>.From(valid * 2) : Maybe<int>.None;
+        Output[0] = bonus.TryGetValue(out int b) ? b : valid;
+        Error[0] = StepError.None;
+    }
+
+    private static Result<int, StepError> Validate(int value)
+    {
+        if (value <= 0) return Result<int, StepError>.Failure(StepError.OutOfRange);
+        if (value > 1000) return Result<int, StepError>.Failure(StepError.InvalidWeight);
+        return Result<int, StepError>.Success(value);
+    }
+}
+```
+
+NOPE는 Burst 호환 파이프라인 연산자를 제공하지 않습니다. 델리게이트 없는 struct 펑터 연산자(`MapF<..., TFunc>`)는 Burst에서 컴파일되지만, IL2CPP와 Mono에서 캐시된 델리게이트보다 빠르지 않았고, 호출할 때마다 타입 인수를 명시해야 하며 람다를 받을 수 없습니다([포지셔닝 4.7](../../../../docs/design/positioning.md#47-unity-semantics-and-burst), [6.3](../../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)). Burst 연산자가 요청되면 `NOPE.Runtime`이 아니라 별도 어셈블리로 추가합니다. 배포 패키지 `com.kwanjoong.nope`는 `com.unity.burst`에 의존하지 않으며, 저장소의 Unity CI가 `Assets/Tests/Burst`(`NOPE.Tests.Burst`)로 타입 수준의 Burst 컴파일을 검증합니다.

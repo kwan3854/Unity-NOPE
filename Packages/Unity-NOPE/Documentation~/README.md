@@ -13,7 +13,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
 | [Analyzers](analyzers.md) | `NOPE001` (a dropped result) and `NOPE002` (a catch that swallows cancellation): what they report, severity, suppression |
 | [Examples](examples.md) | Before and after, and short recipes |
-| [Performance](performance.md) | The head-to-head numbers in full, and the settings that change them more than the library does |
+| [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
 | [When CSharpFunctionalExtensions is the better choice](when-cfe-is-better.md) | Every case where CFE is as good or better, with its numbers |
 | [Migrating from CSharpFunctionalExtensions](migrating-from-csharpfunctionalextensions.md) | Each CFE method family and what it becomes in NOPE, and the behaviour that changes |
 
