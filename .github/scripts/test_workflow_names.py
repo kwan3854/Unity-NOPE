@@ -173,7 +173,7 @@ def pr_event(action, state="open", label=None, prs=None):
 
 class RatchetWorkflowTests(unittest.TestCase):
     LABELS = ("ratchet-loosening", "needs-approval", "fallback-review", "documentation")
-    TYPES = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled")
+    TYPES = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "closed")
 
     def setUp(self):
         self.text = RATCHET_YML.read_text(encoding="utf-8")
@@ -223,6 +223,21 @@ class RatchetWorkflowTests(unittest.TestCase):
         raw = self.values[("ratchet", "name")].strip()
         self.assertTrue(raw.startswith("${{") and raw.endswith("}}"), raw)
         self.assertEqual(self.text.count("'Ratchet'"), 1)
+
+    def test_closing_one_of_two_prs_judges_the_other_again(self):
+        # #237 (as the Package gate since #236): two open PRs on one commit share the verdict. Closing (or merging) one
+        # of them started no run, so the other kept a verdict that was the closed one's until its next event. Now a
+        # `closed` event runs the check: with another open PR into develop on the commit, the job judges it under its
+        # required name; with none left, or when listing the PRs fails, it is skipped under another name.
+        types = re.search(r"types: \[([^\]]*)\]", self.text).group(1).split(", ")
+        self.assertIn("closed", types)
+        for prs, runs in ((("success", "1"), True), (("success", "2"), True), (("success", "0"), False),
+                          (("failure", None), False)):
+            with self.subTest(prs=prs):
+                ctx = pr_event("closed", "closed", prs=prs)
+                self.assertEqual(bool(gh_eval(condition(self.values[("ratchet", "if")]), ctx)), runs)
+                self.assertEqual(gh_render(self.values[("ratchet", "name")], ctx) == RATCHET["ratchet"], runs)
+                self.assertEqual(gh_render(self.values[("concurrency", "group")], ctx), "ratchet-pull_request-" + "h" * 40)
 
 
 class UnityAwaitableJobTests(unittest.TestCase):
