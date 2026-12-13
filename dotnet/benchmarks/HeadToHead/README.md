@@ -16,6 +16,54 @@ until then, the page says they are pending.
 
 ## Running it
 
+### The whole table in one command
+
+From `dotnet/`, on a quiet machine:
+
+```sh
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py reproduce --unity "$U6"
+```
+
+#### Requirements and duration
+
+| Part | OS | Needs |
+|---|---|---|
+| CoreCLR (`net8.0`, `net9.0`) | macOS, Linux, Windows | Python 3; the .NET SDK of `dotnet/global.json`; the .NET 8 and .NET 9 runtimes, one per framework; network for the first restore |
+| Unity 6 players (`mono`, `il2cpp-release`) | macOS, Linux | Unity 6 (`6000.0.85f2`) with Mono and IL2CPP build support |
+| Unity 7 players (`il2cpp-release`, `unity7-coreclr`) | macOS, Linux | Unity 7 (`7000.0.0a23`) with IL2CPP and CoreCLR build support |
+| Code size (`sizes-local`) | macOS, Linux | IL2CPP build support and the `size` tool |
+
+- **Every Unity part** (`--unity`) also needs:
+  - an activated Unity license and 25 GB free on the disk;
+  - network on the first run (CFE from NuGet, UniTask from UPM);
+  - the Xcode Command Line Tools on macOS;
+  - on Linux, a C++ toolchain, binutils' `size`, an X display (`DISPLAY`) and `--unity-version`;
+  - a quiet machine: no other Unity instance, build or benchmark, and a 1-minute load average of at most 4.0.
+
+  `--unity` does not run on Windows: it has no load average, and `sizes-local` reads only ELF64 and Mach-O 64 binaries.
+- **Duration, as measured.**
+  - CoreCLR: 19–20 min per framework in CI's head-to-head jobs (ubuntu-latest, 3 passes).
+  - With `--quick`, `net9.0` took 471 s and 549 s, in two runs on a loaded macOS machine; isolated mode was 312 s and
+    397 s of that.
+  - The Unity players and the code size: not measured yet. `--quick` does not shorten `sizes-local`, which builds 4
+    configurations at 2 stripping levels.
+- **Upfront checks.** Before creating output or running any step, `reproduce` validates `--passes >= 1`, `dotnet` on `PATH` and matching SDK (`dotnet/global.json`), installed `Microsoft.NETCore.App` runtimes for every requested framework, and with `--unity`: supported OS (macOS/Linux; `DISPLAY` set on Linux), `size` on `PATH`, an existing executable Editor file, Unity 6 or later, and `--unity-version` agreement.
+- **What it runs.**
+  - `run` and `report` for each CoreCLR framework (`--frameworks net9.0` selects a subset; `--frameworks` alone skips CoreCLR).
+  - With `--unity`: a locked restore of the CFE variant, `local` for each player configuration that Editor builds ("Players on a workstation"), then `sizes-local` ("Code size on a workstation").
+- **Where the output goes.** Everything is written into `artifacts/head-to-head/local/reproduce/<UTC start>/`. `reproduce` never publishes to or overwrites `docs/benchmarks/head-to-head.md`.
+- **`reproduce.md` and exit status.** `reproduce.md` states `Status: complete`, `Status: partial` or `Status: refused`, lists any skipped series, unmeasured or not-built rows and refused problems, flags uncommitted changes, names each series' tables, and compares each clean timed series with run 1 of `docs/benchmarks/head-to-head.md` by `compare`'s test (same commit, .NET patch, passes and settings; published again, on the same side of 1 and within 10%):
+  - **Intentional subsets** (omitting a framework via `--frameworks`, or omitting `--unity`): prints `Status: partial` with the skipped parts listed, and exits `0` when every requested step passes without problems or unmeasured rows.
+  - **Unmeasured rows or refused runs** (a failed `isolated` mode, missing rows, or any CoreCLR/player/size report with problems): lists the skipped/unmeasured rows or refusal reasons in `reproduce.md`, never claims full reproduction, and exits `1`.
+  - **Dirty tree or other commit/.NET patch:** refuses comparison against run 1 and states why (a workstation's players are a series of their own, so the page has no run of theirs to compare with until published). To compare a CoreCLR series, run on a clean checkout of the commit the page names in its header. For a commit older than `reproduce`, use the steps one at a time, below, and `compare`.
+- **When a step fails or load is high.**
+  - A step that fails stops the command. Earlier steps keep their files.
+  - A report that refuses its run (exit 1, below) does not stop later steps, but `reproduce` exits `1`.
+  - `local` does not start a timed run while the 1-minute load average is above 4.0, which a Unity build right before it can push up. Run `reproduce --frameworks --unity "$U6"` again once the machine is quiet: it reuses the players built for the commit.
+
+The steps one at a time:
+
 Requirements: the .NET SDK of the framework you measure (CI installs 8.0 and 9.0) and Python 3 (standard library only).
 From the repository root:
 
