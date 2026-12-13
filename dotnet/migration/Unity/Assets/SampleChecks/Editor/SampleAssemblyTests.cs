@@ -49,6 +49,12 @@ namespace NOPE.Migration.SampleChecks
             Assert.That(references, Does.Contain("NOPE.Runtime"));
             Assert.That(references.Contains(UniTask), Is.EqualTo(WithUniTask), "UniTask among " + string.Join(", ", references));
             Assert.That(compiled.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined");
+
+            // The Editor's list also holds Editor-only assemblies: an asmdef limited to the Editor would pass the checks
+            // above and still be left out of every player.
+            var player = CompilationPipeline.GetAssemblies(AssembliesType.Player).SingleOrDefault(a => a.name == Sample);
+            Assert.That(player, Is.Not.Null, Sample + " is not compiled into players (an Editor-only asmdef?)");
+            Assert.That(player.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined in players");
         }
 
         [Test]

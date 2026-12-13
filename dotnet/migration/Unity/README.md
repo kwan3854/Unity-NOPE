@@ -50,6 +50,8 @@ On pull requests into `develop` or `main`, and on pushes to them, that touch one
 - `Packages/Unity-NOPE/Samples~/**`
 - `Packages/Unity-NOPE/Runtime/**/*.asmdef`
 - `dotnet/migration/Directory.Packages.props`
+- the inputs of the DLL's restore and checks: `dotnet/migration/*/packages.lock.json`,
+  `dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj` and `dotnet/benchmarks/HeadToHead/catalogue.json`
 - this folder
 - the workflow
 - the preparation script

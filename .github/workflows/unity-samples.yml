@@ -7,8 +7,9 @@ name: Unity samples
 # The project is dotnet/migration/Unity (its README says how to run it locally).
 #
 # Path filter: only what the sample's compilation depends on (#216: the samples, the runtime's asmdefs, the CFE pin
-# of dotnet/migration) and this job's own files. A pull request that touches none of them starts no run of this
-# workflow, so it uses no Unity license.
+# of dotnet/migration), the inputs of the DLL's restore and checks (the lock files of dotnet/migration, the project
+# it restores, catalogue.json's SHA-256) and this job's own files. A pull request that touches none of them starts no
+# run of this workflow, so it uses no Unity license.
 on:
   pull_request:
     branches: [develop, main]
@@ -16,6 +17,9 @@ on:
       - Packages/Unity-NOPE/Samples~/**
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
+      - dotnet/migration/*/packages.lock.json
+      - dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj
+      - dotnet/benchmarks/HeadToHead/catalogue.json
       - dotnet/migration/Unity/**
       - .github/workflows/unity-samples.yml
       - .github/scripts/prepare_sample_project.py
@@ -25,6 +29,9 @@ on:
       - Packages/Unity-NOPE/Samples~/**
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
+      - dotnet/migration/*/packages.lock.json
+      - dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj
+      - dotnet/benchmarks/HeadToHead/catalogue.json
       - dotnet/migration/Unity/**
       - .github/workflows/unity-samples.yml
       - .github/scripts/prepare_sample_project.py
