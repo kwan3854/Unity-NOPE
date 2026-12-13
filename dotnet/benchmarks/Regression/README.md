@@ -646,25 +646,45 @@ a scenario that is zero-allocation on CoreCLR but shows a collection or more tha
 block or allocation context) in a player; a candidate that allocates where the release did not; a candidate with
 more collections than the release (by 10% and at least 3).
 
-**Frame-sliced mode** (#86 phase 2, #202). By default a player runs each verify measurement and each mixed round in one
-frame, as the CoreCLR host does; the nightly runs and the players' noise floor were measured that way. With
-`players.py run --frames N` (`-regressionFrames N`; `Player/Runtime/FrameSliced.cs`), every process runs at most N
-operations per frame and lets the player loop run between slices: the same checksums, the same two allocation
-measurements (after 16 warm-up frames and a full collection, across the sliced frames), and mixed mode's warm-up,
-pause and rounds with each round's time summed over its slices, never over the frames between them. UniTask returns
-its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so a UniTask scenario run in one frame on IL2CPP
-measures a pool that never refills; #202 records what A2 and A3 show in each mode. `environment.json` records
-`frame_slice_ops` (`null` in the tight loop), and so does each raw file of a frame-sliced process (a tight-loop raw
-file has no such key). The report blocks a run any of whose processes did not run the mode `environment.json`
-records, the candidate's `since` process (`verify-candidate-since.json`) included, and notes a frame-sliced run; its
-tables carry `frame_slice_ops` only then, and `noise` refuses such a table, as the noise floor and its samples are the
-nightly's tight loop until the nightly switches modes (#202). For the same reason a frame-sliced run's time gate is
-advisory: no noise floor describes frame-sliced runs yet. The
-head-to-head players always run frame-sliced. A Linux player that runs frames
-needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
-(SIGSEGV, run 48651046428), so a player run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
---auto-servernum"`, as benchmark-players.yml runs it). Since #192 that holds for the tight loop too, which now runs a
-few frames before it quits (below).
+**Frame-sliced mode** (#86 phase 2, #202). Every player run is frame-sliced: `players.py run` runs every process at
+most `FRAMES` (65,536) operations per frame (`-regressionFrames N`; `Player/Runtime/FrameSliced.cs`) and lets the
+player loop run between slices: the same checksums, the same two allocation measurements (after 16 warm-up frames and
+a full collection, across the sliced frames), and mixed mode's warm-up, pause and rounds with each round's time summed
+over its slices, never over the frames between them. The mode is players.py's default, not an argument of the
+workflow, because the scheduled nightly runs the default branch's workflow file against `develop`'s players.py: an
+argument would reach the nightly only with a release. `run --frames N` runs another slice; `run --tight` runs each
+verify measurement and each mixed round in one frame, as the CoreCLR host does, which was the players' mode until
+#202. `environment.json` records `frame_slice_ops` (`null` in the tight loop), and so does each raw file of a
+frame-sliced process (a tight-loop raw file has no such key). The report blocks a run any of whose processes did not
+run the mode `environment.json` records, the candidate's `since` process (`verify-candidate-since.json`) included, and
+notes the mode. A table, a sample and a floor entry carry `frame_slice_ops`; the floor of a configuration is measured
+in `FRAMES` once a sample of that mode exists (the tight loop's otherwise), and a time gate is advisory when its floor
+describes another mode than `FRAMES`, or the run another mode than its floor (a local `--tight` run). A confirmation
+refuses a first run of another mode. The head-to-head players always run frame-sliced.
+
+Why (#202): UniTask returns its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so on IL2CPP a
+UniTask scenario run in one frame rents a new runner for every suspended method of every operation, from a pool that
+never refills. Run 49089834997 ran the same A/A builds in both modes, one after the other on one runner each (B/op is
+the heap growth of verify; ns/op the fastest process of mixed mode):
+
+| Row | IL2CPP *Release*, tight loop | IL2CPP *Release*, 65,536 per frame | Mono, tight loop | Mono, 65,536 per frame |
+|---|---|---|---|---|
+| A2 (source pending) | 2,086 B/op, 2,770 ns | **0** B/op, **2,112** ns | 0 B/op | 0 B/op, 1.00 of the tight loop |
+| A3 (one real await) | 896 B/op, 1,413 ns | **0** B/op, **1,114** ns | 0 B/op | 0 B/op, 0.99 |
+| A1, A4 | 0 B/op, 168.6 and 78.1 ns | 0 B/op, 168.7 and 78.1 ns | 0 B/op | 0 B/op, 0.99 and 1.00 |
+| the other rows of mixed mode | | median 0.999 of the tight loop (0.989 to 1.119) | | median 1.001 (0.957 to 1.011) |
+
+In one frame, A2 and A3 measured UniTask's allocation (about 660 and 300 ns of every operation) as much as NOPE's
+code, and a slowdown of NOPE's code showed as a smaller ratio. The runner was a Xeon Platinum 8573C (IL2CPP) and an AMD
+EPYC 9V74 (Mono); a second frame-sliced pass on the same runner gave the same figures (A2 2,134 ns, A3 1,116 ns; the
+other rows 0.993 to 1.115). One row of IL2CPP moved by more than 1.2%: P1.closure, which allocates a closure per call,
+1.119 (360 against 322 ns; 1.115 in the second pass, 1.118 at 4,096 per frame), so the floor is measured in the mode the
+gate compares. Slices of 4,096 and 1,024 operations removed the allocation as well, but moved the other rows more
+(medians 1.004 and 1.011; S4 and S6.params up to 1.256 at 1,024). A Linux player that runs frames needs an X display,
+even with `-nographics`: without one both head-to-head players crashed in their first frame (SIGSEGV, run
+48651046428), so a player run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run --auto-servernum"`, as
+benchmark-players.yml runs it). Since #192 that holds for `--tight` too, which runs a few frames before it quits
+(below).
 
 **How a player quits** (#192). The tight loop used to call `Application.Quit` in the frame that measured, before the
 player loop had run a frame, and about one process in twelve then crashed while the player shut down, after its file

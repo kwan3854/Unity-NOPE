@@ -450,6 +450,9 @@ class PlayerGateTests(unittest.TestCase):
         run = PlayerRun(self)
         run.time("S4", "candidate", 20.0)
         first = analyse(self, run, floor=P.read_floor())
+        if P.read_floor()["il2cpp-release"]["frame_slice_ops"] != P.FRAMES:  # #202, until the floor is measured frame-sliced
+            self.assertEqual(first["thresholds"]["timing"], "advisory")
+            return
         self.assertEqual(first["thresholds"]["timing"], "blocking")
         self.assertIn("21 pairs of 7 runs on 4 CPU models", first["thresholds"]["timing_why"])
         self.assertEqual(first["blocking"], [])
@@ -1219,6 +1222,10 @@ class FloorTests(unittest.TestCase):
         # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184): B-4's floor, which stays as it was.
         # #188: the gate's statistic, confirmed by a second run, has a floor well inside the gate on four CPU models.
         f = P.read_floor()
+        if f["il2cpp-release"]["frame_slice_ops"] != P.FRAMES:  # #202, until the floor is measured frame-sliced
+            self.assertEqual(f["il2cpp-release"]["time_gate"][0], "advisory")
+            self.assertIn("must be measured in that mode", f["il2cpp-release"]["time_gate"][1])
+            return
         self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
                          {"il2cpp-master": "advisory", "il2cpp-release": "blocking", "il2cpp-smaller": "informational",
                           "mono": "advisory"})
