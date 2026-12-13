@@ -12,8 +12,8 @@ namespace NOPE.Tools.AsyncOverloads
     /// hand-written synchronous code; README.md describes the templates. Run in the repository:
     ///
     ///   check      exit code 1 when a generated block differs from its template, a file and its template no longer
-    ///              match, a backend #if is hand-written outside HandWritten, a hand-written twin is not its UniTask
-    ///              file with the backend names swapped, or a file holds a merge conflict marker; nothing is written
+    ///              match, a backend #if is hand-written outside HandWritten, or a file holds a merge conflict marker;
+    ///              nothing is written
     ///   generate   rewrites the generated blocks from the templates (and reports the same problems)
     ///   list       every generated overload: file, backend, signature, shape, fast path
     /// </summary>
@@ -162,8 +162,6 @@ namespace NOPE.Tools.AsyncOverloads
                 }
             }
 
-            CheckTwins(runtime, handWritten, problems);
-
             foreach (var problem in problems) error.WriteLine(problem);
             if (problems.Count > 0)
             {
@@ -295,34 +293,6 @@ namespace NOPE.Tools.AsyncOverloads
                 + " the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead)."
                 + " Change the template, then run `generate`." + whitespace
                 + "\n    file:      " + Shown(found) + "\n    generated: " + Shown(wanted);
-        }
-
-        /// <summary>Compares each hand-written twin (<see cref="HandWritten.Entry.TwinOf"/>) with its UniTask file.</summary>
-        private static void CheckTwins(string runtime, IReadOnlyList<HandWritten.Entry> handWritten, List<string> problems)
-        {
-            foreach (var twin in handWritten.Where(e => e.TwinOf != null))
-            {
-                var source = handWritten.FirstOrDefault(e => e.Path == twin.TwinOf);
-                if (source == null)
-                {
-                    problems.Add("dotnet/tools/AsyncOverloads/HandWritten.cs: " + twin.Path + " is the twin of " + twin.TwinOf + ", which has no entry.");
-                    continue;
-                }
-
-                var twinFile = Path.Combine(runtime, twin.Path);
-                var sourceFile = Path.Combine(runtime, source.Path);
-
-                // A missing file is reported by its entry's count.
-                if (!File.Exists(twinFile) || !File.Exists(sourceFile)) continue;
-                var problem = Twin.Compare(
-                    "Packages/Unity-NOPE/Runtime/" + twin.Path,
-                    File.ReadAllText(twinFile).Replace("\r\n", "\n", StringComparison.Ordinal),
-                    "Packages/Unity-NOPE/Runtime/" + source.Path,
-                    File.ReadAllText(sourceFile).Replace("\r\n", "\n", StringComparison.Ordinal),
-                    source.Condition,
-                    twin.Condition);
-                if (problem != null) problems.Add(problem);
-            }
         }
 
         internal static string Shown(string line)

@@ -1,13 +1,7 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Or.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-        // --- UniTask --
-@end
-@awaitable
-        // --- Awaitable ---
-@end
+        // --- $Task ---
 
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.

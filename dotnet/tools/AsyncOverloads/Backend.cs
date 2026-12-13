@@ -6,14 +6,15 @@ namespace NOPE.Tools.AsyncOverloads
 {
     /// <summary>
     /// One flavor of the async overloads, and the one place where its <c>#if</c> condition is written (#101). Every
-    /// generated block of the runtime opens with <see cref="Condition"/>; changing it here and running <c>generate</c>
-    /// changes every generated file. The rest follows from this table or fails until it is changed too:
+    /// generated block of the runtime opens with <see cref="Condition"/>, after its template's <c>@condition</c> when it
+    /// has one (<see cref="Within"/>, #206); changing it here and running <c>generate</c> changes every generated file.
+    /// The rest follows from this table or fails until it is changed too:
     /// <list type="bullet">
     /// <item>the symbols <c>check</c> refuses in a hand-written <c>#if</c> are <see cref="AllSymbols"/>;</item>
     /// <item>the conditions of <see cref="HandWritten"/> are built from <see cref="Condition"/>, so <c>check</c> fails until
-    /// the hand-written files (the web-request adapter) say the same;</item>
-    /// <item>a test keeps <c>dotnet/tools/ApiCoverage/BuildRegions.cs</c>'s conditions equal to this table and to
-    /// <see cref="HandWritten"/>.</item>
+    /// a hand-written file says the same (the list is empty since #206);</item>
+    /// <item>a test keeps <c>dotnet/tools/ApiCoverage/BuildRegions.cs</c>'s conditions equal to the conditions of the
+    /// generated blocks (this table, and each <c>@condition</c> with it) and to <see cref="HandWritten"/>.</item>
     /// </list>
     /// Only the asmdef's <c>versionDefines</c> are by hand: they define the symbols, they do not name the condition.
     /// </summary>
@@ -77,8 +78,8 @@ namespace NOPE.Tools.AsyncOverloads
         }
 
         /// <summary>
-        /// The condition of code that needs this backend and a module (<c>NOPE_WEBREQUEST_SUPPORT</c>): the module, then
-        /// <see cref="Condition"/>, in parentheses unless it is one symbol.
+        /// The condition of code that needs this backend and a module (<c>NOPE_WEBREQUEST_SUPPORT</c>, a template's
+        /// <c>@condition</c>): the module, then <see cref="Condition"/>, in parentheses unless it is one symbol.
         /// </summary>
         public string Within(string module)
         {
