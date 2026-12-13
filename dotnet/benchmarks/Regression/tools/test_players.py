@@ -6,6 +6,7 @@ Run: python3 -B dotnet/benchmarks/Regression/tools/test_players.py
 Standard library only; nothing here starts dotnet, Unity or gh (gh is mocked; git runs on this repository and on
 throwaway repositories).
 """
+import collections
 import contextlib
 import datetime
 import io
@@ -450,11 +451,8 @@ class PlayerGateTests(unittest.TestCase):
         run = PlayerRun(self)
         run.time("S4", "candidate", 20.0)
         first = analyse(self, run, floor=P.read_floor())
-        if P.read_floor()["il2cpp-release"]["frame_slice_ops"] != P.FRAMES:  # #202, until the floor is measured frame-sliced
-            self.assertEqual(first["thresholds"]["timing"], "advisory")
-            return
         self.assertEqual(first["thresholds"]["timing"], "blocking")
-        self.assertIn("21 pairs of 7 runs on 4 CPU models", first["thresholds"]["timing_why"])
+        self.assertIn("6 pairs of 4 runs on 3 CPU models", first["thresholds"]["timing_why"])
         self.assertEqual(first["blocking"], [])
         self.assertEqual([t["key"] for t in first["to_confirm"]], ["S4"])
         self.assertTrue(any(w.startswith("time, to be confirmed") and "S4: 2.000" in w for w in first["warnings"]),
@@ -1219,26 +1217,28 @@ class FloorTests(unittest.TestCase):
         return path
 
     def test_the_committed_floor_reads_and_only_il2cpp_release_s_time_gate_blocks(self):
-        # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184): B-4's floor, which stays as it was.
-        # #188: the gate's statistic, confirmed by a second run, has a floor well inside the gate on four CPU models.
+        # #202: Mono's and IL2CPP Release's floors are measured frame-sliced at FRAMES, as CI runs the players (four A/A
+        # runs on three CPU models each). #188: the gate's statistic, confirmed by a second run, has a floor well inside
+        # the gate. IL2CPP Master's floor is still the tight loop's, so its gate is advisory for that reason too.
         f = P.read_floor()
-        if f["il2cpp-release"]["frame_slice_ops"] != P.FRAMES:  # #202, until the floor is measured frame-sliced
-            self.assertEqual(f["il2cpp-release"]["time_gate"][0], "advisory")
-            self.assertIn("must be measured in that mode", f["il2cpp-release"]["time_gate"][1])
-            return
         self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
                          {"il2cpp-master": "advisory", "il2cpp-release": "blocking", "il2cpp-smaller": "informational",
                           "mono": "advisory"})
-        self.assertEqual(f["il2cpp-release"]["mixed_range"], [0.8371, 1.0965])
-        self.assertEqual(f["il2cpp-release"]["mixed_p90_deviation"], 0.0166)
-        self.assertTrue({"48434852762", "48440449303"} <= {r["github_run"] for r in f["il2cpp-release"]["runs"]})
+        self.assertEqual({c: e["frame_slice_ops"] for c, e in f.items()},
+                         {"il2cpp-master": None, "il2cpp-release": P.FRAMES, "il2cpp-smaller": None, "mono": P.FRAMES})
+        runs = {"49089834997", "49109307542", "49109314559", "49109321373"}
+        for config in ("mono", "il2cpp-release"):
+            self.assertEqual({r["github_run"] for r in f[config]["runs"]}, runs)
+        self.assertEqual(f["il2cpp-release"]["mixed_range"], [0.9411, 1.1817])
+        self.assertEqual(f["il2cpp-release"]["mixed_p90_deviation"], 0.0176)
         g = f["il2cpp-release"]["gate"]
         self.assertEqual((g["confirmed"], g["samples"], len(g["cpus"]), g["range"], g["p90_deviation"]),
-                         (True, 21, 4, [0.9928, 1.025], 0.0064))
+                         (True, 6, 3, [0.9939, 1.0093], 0.0022))
         self.assertLess(max(g["range"][1] - 1, 1 - g["range"][0]), P.GATE_SHARE * R.PLAYER_CEILING)
         for config in ("mono", "il2cpp-master"):
             self.assertFalse(f[config]["gate"]["confirmed"])
-            self.assertIn("has no confirmation run", f[config]["time_gate"][1])
+        self.assertIn("has no confirmation run", f["mono"]["time_gate"][1])
+        self.assertIn("must be measured in that mode", f["il2cpp-master"]["time_gate"][1])
 
     def test_a_missing_empty_or_malformed_floor_cannot_be_read(self):
         quiet = FLOOR_QUIET["il2cpp-release"]
@@ -1384,22 +1384,26 @@ class CommittedResultsTests(unittest.TestCase):
 
     def test_the_committed_floor_comes_from_the_committed_samples(self):
         samples = P.read_samples()
-        self.assertEqual(len(samples), 17)
+        # 17 runs of the tight loop (v1.6.0's catalogue), 8 frame-sliced at FRAMES (v1.7.0's, #202)
+        self.assertEqual(collections.Counter(s["frame_slice_ops"] for s in samples), {None: 17, P.FRAMES: 8})
         self.assertEqual(P.noise_floor(samples), R.load(P.PLAYER_NOISE_JSON))
 
     def test_every_sample_ran_the_same_code_and_agreed_with_coreclr(self):
         # The samples are a record of past runs: this reads nothing that a change to baseline.json (a new scenario, a
         # release move) can invalidate (#182), so a pull request that does not touch the players cannot fail here.
+        # The runs of one mode measured one catalogue: v1.6.0's 20 scenarios in the tight loop, v1.7.0's 25 frame-sliced.
         samples = P.read_samples()
-        scenarios = sorted(samples[0]["statistics"])
-        self.assertTrue(scenarios)
-        for s in samples:
-            self.assertEqual(s["checksums"], {"ok": 20, "scenarios": 20}, s["github_run"])
-            # the same scenarios in every run: all but the exceptional ones, which have no mixed mode
-            self.assertEqual(sorted(s["statistics"]), scenarios, s["github_run"])
-            self.assertEqual(sorted(s["gate_statistics"]), scenarios, s["github_run"])
-            self.assertFalse(s["confirmation"])
-            self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
+        for mode, catalogue in ((None, 20), (P.FRAMES, 25)):
+            runs = [s for s in samples if s["frame_slice_ops"] == mode]
+            scenarios = sorted(runs[0]["statistics"])
+            # all but the exceptional ones, which have no mixed mode
+            self.assertEqual(len(scenarios), catalogue - 1)
+            for s in runs:
+                self.assertEqual(s["checksums"], {"ok": catalogue, "scenarios": catalogue}, s["github_run"])
+                self.assertEqual(sorted(s["statistics"]), scenarios, s["github_run"])
+                self.assertEqual(sorted(s["gate_statistics"]), scenarios, s["github_run"])
+                self.assertFalse(s["confirmation"])
+                self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
 
 
 # ---------------------------------------------------------------------------------------------------- release check

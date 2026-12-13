@@ -770,7 +770,7 @@ What the fastest process cannot see: a slowdown that only some processes show. A
 process; one that comes in bursts longer than a round, or with some state of a process, moves B-4's statistic, which
 the table shows next to the gate's, but not the fastest processes.
 
-**Proof, on top of #192's shutdown fix.** Five runs of IL2CPP *Release* with a 15% slowdown seeded into the
+**Proof, on top of #192's shutdown fix** (in the tight loop, before #202). Five runs of IL2CPP *Release* with a 15% slowdown seeded into the
 candidate's S3, L1, A2 and P1.closure (3 of every 20 calls run twice; a commit that was never merged) blocked S3, L1
 and P1.closure in all five: the player job listed them (1.114 to 1.494 on the fastest processes), and the
 confirmation, on another runner, showed them again (1.109 to 1.355). A2 never reached the gate, which is right for
@@ -788,29 +788,52 @@ it would widen B-4's recorded range, which is the maintainer's call (the Ratchet
 
 ### The players' noise floor
 
-Measured on the pull request that added the players, on `ubuntu-latest` (4 cores; AMD EPYC 7763, 9V45 and 9V74
-and an Intel Xeon Platinum 8573C machine), with the settings of CI. Every run counts in which both roles ran the same
-code: three A/A runs (the v1.6.0 player in both roles: runs 48412666217, 48412672785, 48412679689) and the runs of
+Measured on `ubuntu-latest` (4 cores) with the settings of CI, from runs in which both roles ran the same code. On a
+perfect machine every ratio would be 1.00. Mono and IL2CPP *Release* are measured frame-sliced at `FRAMES` (65,536
+operations per frame), as CI runs them (#202): four A/A runs of v1.7.0 (the release player in both roles), the
+diagnostic 49089834997 (its main tables; its second frame-sliced pass is not a sample) and 49109307542, 49109314559,
+49109321373, on AMD EPYC 7763 and 9V74 and Intel Xeon Platinum 8573C (Mono) and AMD EPYC 9V74 and Intel Xeon Platinum
+8573C and 6975P-C (IL2CPP *Release*); none of their 208 player processes crashed. An A/A run uses one build in both
+roles, so this floor has no difference between two builds of the same code; for IL2CPP *Release* the confirmation, an
+independent build, covers that ([#188](#the-time-gate-188)). IL2CPP *Master* and *Faster (smaller) builds* keep the
+tight loop's floor (below) until a pre-release A/A run measures them frame-sliced: until then their gates are advisory
+or informational for that reason as well.
+
+| Configuration | Mode | Runs | Mixed, B-4 statistic | 90% of rows within | The gate's statistic (#188) | 90% of rows within | Time gate (7.3) |
+|---|---|---|---|---|---|---|---|
+| `mono` | 65,536 per frame | 4 | 0.973 (A1) to 1.071 (A1) | ±1.2% | 0.976 to 1.026 (S6.params), single runs | ±1.2% | **advisory**: no confirmation run |
+| `il2cpp-release` | 65,536 per frame | 4 | 0.941 (P1.closure) to **1.182** (S6.params) | ±1.8% | **0.994 to 1.009** (A3), what both runs of 6 pairs show | ±0.2% | **blocking** |
+| `il2cpp-master` | tight loop | 4 | 0.965 to **1.215** (S5) | ±2.0% | 0.988 to 1.034 (S1.100), single runs | ±1.8% | **advisory**: no confirmation run, and a floor of the tight loop |
+| `il2cpp-smaller` | tight loop | 1 | 0.995 to 1.149 (S5) | ±1.9% | 0.996 to 1.031 (S1.50), single runs | ±2.4% | informational (B-5) |
+
+B-4's statistic of IL2CPP *Release* reaches 1.182 on S6.params in catalogue order in 49109307542 (80.6 against
+68.2 ns), whose fastest processes gave 0.9995 and whose reversed order gave 1.002: the processes that S6.params's
+garbage collections make slow (#188), which the gate's statistic does not read. With Mono's A1 at 0.973 (49109321373,
+AMD EPYC 7763), the frame-sliced floor widens three of B-4's figures against the tight loop's (IL2CPP *Release*
+0.837 to 1.097 and ±1.7%, Mono 0.974 to 1.120), a loosening under the Ratchet (`ratchet-loosening`, #202), while the
+statistic the gate compares narrows from 0.993 to 1.025 (±0.6%) to 0.994 to 1.009 (±0.2%).
+
+The tight loop's floor was measured on the pull request that added the players (AMD EPYC 7763, 9V45 and 9V74 and an
+Intel Xeon Platinum 8573C machine): three A/A runs of v1.6.0 (48412666217, 48412672785, 48412679689) and the runs of
 the candidate against v1.6.0 while the working tree's runtime was v1.6.0's, which compare two players built
 separately from identical sources (nightly suite: 48408772368, 48412652639, and for IL2CPP *Release* the later
-48434852762 and 48440449303; pre-release suite: 48412658371).
-Run 48408772368 failed one gate, a CoreCLR reference from another commit (the workflow then checked out the branch
-by name, fixed since); its player code was the final one, so its times count. On a perfect machine every ratio
-would be 1.00.
+48434852762 and 48440449303; pre-release suite: 48412658371). Run 48408772368 failed one gate, a CoreCLR reference
+from another commit (the workflow then checked out the branch by name, fixed since); its player code was the final
+one, so its times count. Its figures for Mono and IL2CPP *Release*, which no longer decide:
 
-| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | The gate's statistic (#188) | 90% of rows within | Time gate (7.3) |
-|---|---|---|---|---|---|---|
-| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | 0.964 to **1.099** (A1), single runs | ±3.6% | **advisory**: no confirmation run, and single runs reach 9.9% |
-| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | **0.993 to 1.025** (M1.int), what both runs of 21 pairs show | ±0.6% | **blocking** |
-| `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | 0.988 to 1.034 (S1.100), single runs | ±1.8% | **advisory**: no confirmation run |
-| `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | 0.996 to 1.031 (S1.50), single runs | ±2.4% | informational (B-5) |
+| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | The gate's statistic (#188) | 90% of rows within |
+|---|---|---|---|---|---|
+| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | 0.964 to **1.099** (A1), single runs | ±3.6% |
+| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | 0.993 to 1.025 (M1.int), what both runs of 21 pairs show | ±0.6% |
 
 [`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures, and
 [`results/players/samples.json`](results/players/samples.json) where they come from: one record per run (its run
 id, commits, runner, CPU, Unity version, checksums against CoreCLR, blocking lines, each scenario's mixed statistic
-and, since #188, the gate's: `gate_statistics`, computed for the 17 runs above from their artifacts, where B-4's
-statistic came out as committed). A test checks that the floor is computed from the samples. The full tables stay in each run's artifact
-and job summary; the samples keep what the floor needs (17 KB, where the tables took 548 KB). `players.py noise
+and, since #188, the gate's: `gate_statistics`, computed for the 17 runs of the tight loop from their artifacts, where
+B-4's statistic came out as committed; since #202 its mode, `frame_slice_ops`). A configuration's floor is computed
+from its samples of the mode `FRAMES` once it has one, from the tight loop's otherwise, and records the mode, so a
+floor of one mode never mixes in the other's runs. A test checks that the floor is computed from the samples. The
+full tables stay in each run's artifact and job summary; the samples keep what the floor needs. `players.py noise
 TABLE.json... --write results/players/noise-floor.json` adds runs: it takes a table only from an A/A run, or from a
 run whose two commits have the same `Packages/Unity-NOPE/Runtime` (a `git diff` it runs itself); a run that
 measured a change is refused, since it is not noise.
@@ -821,9 +844,10 @@ every pair of its runs: per scenario, what both runs show (the smaller ratio whe
 both are below, 1 when they disagree), which is what a confirmed failure has to exceed. The time gate blocks when the
 configuration has a confirmation run, at least three runs on at least two CPU models are measured, the gate floor's
 largest deviation is below **half** the 10% gate (#188: "well inside" it), and three times its 90% figure fits
-within the gate (7.3: a threshold of about three times the floor). So **IL2CPP *Release* blocks**: 21 pairs of its 7
-runs on 4 CPU models stay within 0.993 and 1.025. Mono and IL2CPP *Master* report their time rows as warnings: one
-run would decide there. It fails closed: a missing, empty or malformed
+within the gate (7.3: a threshold of about three times the floor). So **IL2CPP *Release* blocks**: 6 pairs of its 4
+frame-sliced runs on 3 CPU models stay within 0.994 and 1.009. Mono and IL2CPP *Master* report their time rows as
+warnings: one run would decide there. A floor of another mode than `FRAMES`, or a run of another mode than its floor,
+is advisory too (#202). It fails closed: a missing, empty or malformed
 `noise-floor.json`, a configuration CI measures without an entry, or an entry whose recorded gate is not what its
 figures give, stops the report instead of turning a gate advisory. Only the Unity 7 CoreCLR player, measured on a
 workstation, is advisory without an entry. `noise-floor.json` is under the ratchet (`check_ratchet.py`): a time
@@ -833,8 +857,8 @@ does a gate floor that is removed, of another statistic, no longer confirmed by 
 `confirmed` to the configuration's `confirm`, so the rule cannot change without the floor. A new floor is a change to
 `noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
 
-IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code, both on AMD
-EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
+In the tight loop, IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code,
+both on AMD EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
 commit 4c3562f), while 90% of the floor's rows stay within ±1.7%. One row past the gate in runs of the same code is
 what the rule above reads, so the gate became advisory: the floor was recomputed with the rule unchanged, and the
 maintainer approved the loosening (`ratchet-loosening` on #184). #188 made it blocking again with the statistic and
@@ -933,7 +957,10 @@ free; a private copy would pay for the Linux minutes):
 
 The build step includes pulling the `unityci/editor` image (about two minutes) and two players; the run step is
 verify (2 processes: 12 s on Mono, 33 s on IL2CPP) and 24 mixed processes (about 300 s, the same settings as
-CoreCLR). The job timeout is 120 minutes. #188 adds *Time failures to confirm* (under a minute) to every run with
+CoreCLR). Those figures are of the tight loop. Frame-sliced (#202), the run step of the A/A runs 49109307542,
+49109314559 and 49109321373 took 8.1 to 8.8 minutes on Mono and 9.0 to 10.5 on IL2CPP *Release*; on one runner each,
+run 49089834997 measured verify at 68 s against 13 s in the tight loop (Mono) and 115 s against 34 s (IL2CPP), and
+mixed mode at 414 s against 383 s and 476 s against 381 s: about 1.5 to 2 more runner minutes per player job. The job timeout is 120 minutes. #188 adds *Time failures to confirm* (under a minute) to every run with
 IL2CPP *Release*, and a confirmation, one more IL2CPP *Release* player job (about 17 minutes), to a run whose player
 job has a time failure to confirm; in the runs of the same code above that would have been none.
 
