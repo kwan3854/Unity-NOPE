@@ -924,6 +924,7 @@ class PlayerRun:
         self.calibration = {role: {"gc_off.none": 0, "gc_off.longs3": 48, "gc_off.refs3": 48, "gc_off.longs7x2": 160}
                             for role in H.ROLES}
         self.probe = None
+        self.probe_error = None  # players-run's reason, when the probes did not run
 
     def runtime(self, role):
         return dict(PLAYER_RUNTIME, assemblies=self.assemblies[role])
@@ -964,7 +965,8 @@ class PlayerRun:
         if self.probe is not None:
             self.env["probe"] = self.probe
             if self.probe != "done":
-                self.env["probe_error"] = "the player exited with 1 writing probe-nope.json:\nTimeoutException"
+                self.env["probe_error"] = self.probe_error or (
+                    "the player exited with 1 writing probe-nope.json:\nTimeoutException")
             save("environment.json", self.env)
         if self.probe == "done":
             for role in H.ROLES:
@@ -6113,6 +6115,224 @@ class WorkstationPublishTests(unittest.TestCase):
     def test_the_page_names_unity_7_an_alpha(self):
         self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
                          ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
+
+
+def web_run(run, chrome="pinned", isolated=True, loop=2, launches=None, version="159.0.8154.59"):
+    """Makes a PlayerRun the run of WebGL players (#214): its build target, the browser players-run records, and the
+    probes it skips."""
+    for role in H.ROLES:
+        run.env["builds"][role]["target"] = H.WEB_TARGET
+    run.probe, run.probe_error = "skipped", H.WEB_NO_PROBES
+    n = len(H.ROLES) + len(list(H.mixed_plan(run.passes))) if launches is None else launches
+    run.env["browser"] = {
+        "browser": "Chrome/" + version, "puppeteer": "26.1.0", "chrome": chrome, "flags": ["--no-sandbox"],
+        "headless": True, "cross_origin_isolated": isolated, "hardware_concurrency": 4,
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/" + version,
+        "webgl_renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
+        "launches": [{"name": "l{}".format(k), "main_loop": H.WEB_TIMINGS[loop], "main_loop_value": 1,
+                      "timer_resolution_us": 5, "seconds": 3.0} for k in range(n)]}
+    return run
+
+
+class WebPlayerTests(unittest.TestCase):
+    """#214: the WebGL players' run, its tables and its series on the page."""
+
+    SERIES = "player-6000.0.85f2-il2cpp-release-webgl"
+    HEADING = ("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release), WebGL "
+               "in headless Chrome for Testing 159.0.8154.59\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-web-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.made = 0
+
+    def analyse(self, **web):
+        self.made += 1
+        run = PlayerRun(os.path.join(self.tmp, "run{}".format(self.made)))
+        run.gc_off = {}
+        return H.analyse_player(web_run(run, **web).write(), run.cfg)
+
+    def test_a_webgl_run_keeps_its_browser_and_skips_the_probes_only_there(self):
+        t = self.analyse()
+        self.assertEqual(t["problems"], [])
+        self.assertEqual(H.series(t), self.SERIES)
+        b = t["environment"]["browser"]
+        self.assertEqual((b["name"], b["version"], b["headless"], b["main_loop"], b["timer_resolution_us"]),
+                         ("Chrome for Testing", "159.0.8154.59", True, "setImmediate", 5))
+        self.assertEqual(t["probes"]["state"], "skipped")
+        self.assertEqual(H.player_unpublishable(t), [])
+        self.assertIsNone(H.probe_unfinished(t))
+        text = H.player_markdown(t)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", text)
+        self.assertIn("AMD EPYC 7763, 4 cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and "
+                      "software (SwiftShader) WebGL, clock resolution 5 µs; one headless Chrome for Testing "
+                      "159.0.8154.59 per launch, the frames uncapped (setImmediate)", text)
+        self.assertIn("These WebGL players do not probe: " + H.WEB_NO_PROBES, text)
+        # A desktop run that skipped its probes is not published, and its report says why.
+        run = PlayerRun(os.path.join(self.tmp, "desktop"))
+        run.gc_off, run.probe, run.probe_error = {}, "skipped", H.WEB_NO_PROBES
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertIn("the probes were skipped, but only a WebGL player, which has no threads, skips them (#214)",
+                      t["problems"])
+
+    def test_a_webgl_run_in_another_browser_or_with_capped_frames_is_not_judged(self):
+        for web, want in (({"chrome": "given"}, "not the Chrome for Testing that tools/web pins"),
+                          ({"isolated": False}, "was not cross-origin isolated"),
+                          ({"loop": 1}, "launches ran their frames by requestAnimationFrame, not uncapped"),
+                          ({"launches": 3}, "the browser record lists 3 launches, but verify and 1 pass(es) of mixed "
+                                            "mode are 10")):
+            with self.subTest(web=web):
+                self.assertTrue(any(want in p for p in self.analyse(**web)["problems"]), want)
+        run = web_run(PlayerRun(os.path.join(self.tmp, "none")))
+        run.gc_off = {}
+        run.env["browser"] = None
+        self.assertIn("a WebGL run without the record of the browser that ran it (players-run writes it, #214)",
+                      H.analyse_player(run.write(), run.cfg)["problems"])
+
+    def test_the_server_isolates_the_page_and_serves_the_launch_page(self):
+        import urllib.request
+        root = os.path.join(self.tmp, "builds")
+        os.makedirs(os.path.join(root, "H2HNope", "web", "Build"))
+        with open(os.path.join(root, "H2HNope", "web", "Build", "web.wasm"), "wb") as fh:
+            fh.write(b"\0asm")
+        with H.WebServer(root) as server:
+            url = server.url("H2HNope/web", ["-regressionRole", "nope"])
+            self.assertIn("player=H2HNope%2Fweb", url)
+            self.assertIn("args=%5B%22-regressionRole%22%2C+%22nope%22%5D", url)
+            with urllib.request.urlopen(url) as r:
+                self.assertEqual(r.headers["Cross-Origin-Opener-Policy"], "same-origin")
+                self.assertEqual(r.headers["Cross-Origin-Embedder-Policy"], "require-corp")
+                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                with open(H.WEB_PAGE_FILE, "rb") as fh:
+                    self.assertEqual(r.read(), fh.read())
+            with urllib.request.urlopen(url.split(H.WEB_PAGE)[0] + "H2HNope/web/Build/web.wasm") as r:
+                self.assertEqual((r.headers["Content-Type"], r.read()), ("application/wasm", b"\0asm"))
+
+    def test_a_launch_keeps_the_players_file_and_refuses_what_a_desktop_launch_refuses(self):
+        logs = os.path.join(self.tmp, "logs")
+        os.makedirs(logs)
+        server = mock.Mock()
+        server.url.return_value = "http://127.0.0.1:1/nope-run.html"
+        options = ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"]
+
+        def page(**got):
+            def run(cmd, **kwargs):
+                result = dict({"browser": "Chrome/159.0.8154.59", "chrome": "pinned", "crossOriginIsolated": True,
+                               "mainLoop": {"timingMode": 2, "timingValue": 1}, "timerResolutionUs": 5, "code": 0,
+                               "files": {"verify-nope.json": '{"reasons": ["P-13: not optimized"]}'},
+                               "console": ["[log] hi"], "timedOut": False}, **got)
+                with open(cmd[cmd.index("--out") + 1], "w") as fh:
+                    json.dump(result, fh)
+                return subprocess.CompletedProcess(cmd, 0)
+            return run
+
+        def launch(players=None, **got):
+            players = players or H.WebPlayers(server, logs)
+            out_file = os.path.join(self.tmp, "verify-nope.json")
+            if os.path.exists(out_file):
+                os.remove(out_file)
+            with mock.patch.object(subprocess, "run", page(**got)):
+                quiet(players.launch, "H2HNope/web", "verify-nope.json", options, os.path.join(self.tmp, "run.log"),
+                      out_file)
+            return players, out_file
+
+        players, out_file = launch()
+        self.assertTrue(os.path.exists(out_file))
+        self.assertEqual(players.browser()["launches"][0]["main_loop"], "setImmediate")
+        self.assertEqual(read(os.path.join(logs, "verify-nope.log"), False), "[log] hi\n")
+        with self.assertRaisesRegex(P.Refused, "P-13: not optimized"):
+            launch(code=P.EXIT_REFUSED)
+        with self.assertRaisesRegex(H.GateError, "the player exited with 1 writing verify-nope.json: boom"):
+            launch(code=1, errors=["boom"])
+        with self.assertRaisesRegex(H.GateError, "did not finish within"):
+            launch(timedOut=True, code=None)
+        with self.assertRaisesRegex(H.GateError, r"saved \['other.json'\], not only verify-nope.json"):
+            launch(files={"other.json": "{}"})
+        with self.assertRaisesRegex(H.GateError, "the browser differs from the run's first launch"):
+            launch(players, browser="Chrome/160.0.0.0")
+
+    def test_players_run_runs_a_webgl_build_in_the_browser_without_probes(self):
+        builds = os.path.join(self.tmp, "builds")
+        for role in H.ROLES:
+            d = os.path.join(builds, CFG["variants"][role])
+            os.makedirs(os.path.join(d, "web"))
+            with open(os.path.join(d, "build.txt"), "w") as fh:
+                fh.write("result=Succeeded\nconfig=il2cpp-release\nvariant={}\ntarget=WebGL\nunity_version=6000.0.85f2\n"
+                         "executable=web\n".format(CFG["variants"][role]))
+        launched = []
+
+        class Players:
+            def __init__(self, server, logs, chrome=None):
+                self.chrome = chrome
+
+            def launch(self, player, name, options, log, out_file):
+                launched.append((player, name, options))
+                return 1.0
+
+            def browser(self):
+                return {"browser": "Chrome/159.0.8154.59", "launches": []}
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="il2cpp-release", project=os.path.join(self.tmp, "Unity"), builds=builds,
+                                  out=out, passes=1, frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
+        manifest = {"cfe": {}, "unity_packages": {}, "build_toolchain": [], "managed": {}}
+        with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]), \
+                mock.patch.object(H, "player_manifest", return_value=manifest), \
+                mock.patch.object(H, "WebPlayers", Players), \
+                mock.patch.object(P, "player_process", side_effect=AssertionError("no desktop process")):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        self.assertEqual([n for _, n, _ in launched][:2], ["verify-nope.json", "verify-cfe.json"])
+        self.assertEqual(len(launched), 2 + len(list(H.mixed_plan(1))))
+        self.assertEqual(launched[0][0], CFG["variants"]["nope"] + "/web")
+        self.assertEqual(launched[0][2][:4], ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"])
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual((env["probe"], env["probe_error"]), ("skipped", H.WEB_NO_PROBES))
+        self.assertEqual(env["browser"]["browser"], "Chrome/159.0.8154.59")
+        for bad, want in (({"launcher": "xvfb-run"}, "--launcher prefixes a desktop player's command"),):
+            with self.subTest(bad=bad):
+                with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                        mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]):
+                    with self.assertRaisesRegex(H.GateError, want):
+                        quiet(H.players_run, argparse.Namespace(**dict(vars(args), **bad)))
+
+    def publish_web(self, extra_edit=None):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        web = lambda run: web_run(run)
+        return pub, pub.player("11", tweak=web), pub.player("13", tweak=web, edit=extra_edit)
+
+    def test_a_webgl_series_has_its_own_section_and_says_what_it_measured(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        self.assertTrue(os.path.exists(os.path.join(pub.data, self.SERIES + "-run1.json")))
+        text = read(pub.page, False)
+        section = text.split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn(H.PLAYER_TWO_RUNS, section)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", section)
+        for want in ("Unity players: Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, WebGL "
+                     "in headless Chrome for Testing 159.0.8154.59",
+                     "Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59: AMD EPYC 7763, 4 "
+                     "cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and software "
+                     "(SwiftShader) WebGL, clock resolution 5 µs",
+                     "- Desktop (CoreCLR) and WebGL: the Unity 6000.0.85f2 IL2CPP player's WebAssembly in headless "
+                     "Chrome for Testing 159.0.8154.59 on a CI runner's AMD EPYC 7763 (Linux x64), software WebGL, one "
+                     "thread. Nothing here is a claim about Android, iOS, another browser or a browser on another "
+                     "machine (#214).",
+                     H.WEB_RULE.strip()):
+            self.assertIn(want, text)
+        self.assertNotIn("nothing here is a claim about Android, iOS or WebGL", text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+
+    def test_two_webgl_runs_in_two_chrome_versions_are_not_a_reproduction(self):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        run1 = pub.player("11", tweak=lambda run: web_run(run))
+        run2 = pub.player("13", tweak=lambda run: web_run(run, version="160.0.8200.1"))
+        with self.assertRaisesRegex(H.GateError, "the two runs differ in their browser"):
+            pub.publish(run1, run2)
 
 
 class SourceTests(unittest.TestCase):
