@@ -124,10 +124,15 @@ class Repo(unittest.TestCase):
     def flags(self):
         return cr.loosened(self.root, cr.resolve(self.root, "HEAD"))
 
-    def run_main(self, *args, lookup=None):
+    def run_main(self, *args, lookup=None, approval=None):
         out = io.StringIO()
+        kwargs = {}
+        if lookup:
+            kwargs["lookup"] = lookup
+        if approval:
+            kwargs["approval"] = approval
         with contextlib.redirect_stdout(out):
-            code = cr.main(["--root", self.root] + list(args), **({"lookup": lookup} if lookup else {}))
+            code = cr.main(["--root", self.root] + list(args), **kwargs)
         return code, out.getvalue()
 
 
@@ -1030,30 +1035,47 @@ class CommandLineTests(Repo):
         self.assertIn("::warning title=Ratchet (allowed)::test-floors.json: the floor of P (net8.0)", out)
         self.assertIn("allowed: label ratchet-loosening", summary.read_text(encoding="utf-8"))
 
-    def test_a_push_needs_a_merged_pull_request_with_the_label(self):
+    def test_a_push_needs_a_merged_pull_request_with_the_label_and_commit_bound_review(self):
         self.lower()
         sha = "a" * 40
-        for found, code_ in (((142, True), 0), ((142, False), 1), (None, 1)):
-            with self.subTest(found=found):
+        pr_head = "b" * 40
+        approved = lambda repo, num, head, label: (True, "review 1 by @kwan3854 (admin) on commit " + head[:12])
+        unapproved = lambda repo, num, head, label: (False, "PR #{} has no commit-bound review".format(num))
+        for found, appr, code_ in (
+            ((142, True, pr_head), approved, 0),
+            ((142, True, pr_head), unapproved, 1),
+            ((142, True, ""), approved, 2),
+            ((142, True), approved, 2),
+            ((142, False, pr_head), approved, 1),
+            (None, approved, 1),
+        ):
+            with self.subTest(found=found, approved=appr is approved):
                 code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
-                                          lookup=lambda repo, s, found=found: found)
+                                          lookup=lambda repo, s, found=found: found, approval=appr)
                 self.assertEqual(code, code_, out)
+        # API failures during lookup or review check fail closed (exit 2).
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
-                                  lookup=lambda repo, s: (_ for _ in ()).throw(RuntimeError("HTTP 502")))
-        self.assertEqual(code, 1, out)
+                                  lookup=lambda repo, s: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+        self.assertEqual(code, 2, out)
         self.assertIn("HTTP 502", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
+                                  lookup=lambda repo, s: (142, True, pr_head),
+                                  approval=lambda *a: (_ for _ in ()).throw(cr.CannotRead("HTTP 503")))
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 503", out)
 
     def test_a_push_says_how_to_allow_it(self):
         self.lower()
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
-                                  lookup=lambda repo, s: (142, False))
+                                  lookup=lambda repo, s: (142, False, "b" * 40))
         self.assertEqual(code, 1, out)
-        self.assertIn("A label added to a merged pull request does not run this check again: add it, then re-run", out)
-        self.assertNotIn("adding it runs this check again", out)
+        self.assertIn("Approval added to a merged pull request does not run this check again: add it, then re-run", out)
+        self.assertNotIn("either event runs this check again", out)
 
     def test_a_push_without_a_loosening_does_not_ask_github(self):
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
-                                  lookup=lambda repo, s: self.fail("asked GitHub"))
+                                  lookup=lambda repo, s: self.fail("asked GitHub"),
+                                  approval=lambda *a: self.fail("asked GitHub"))
         self.assertEqual(code, 0, out)
 
     def test_the_repository_files_can_be_read(self):
@@ -1062,7 +1084,7 @@ class CommandLineTests(Repo):
         self.assertIsInstance(cr.loosened(root, cr.resolve(root, "HEAD")), list)
 
 
-HEAD_SHA = "h" * 40
+HEAD_SHA = "f" * 40
 
 
 def pull(number, head=HEAD_SHA, base="develop", state="open", labels=()):
@@ -1086,9 +1108,10 @@ class ListPrsTests(unittest.TestCase):
             pulls.write_text(json.dumps([pull(42, labels=["ratchet-loosening"])]), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)]), 0)
-            self.assertEqual(output.read_text(encoding="utf-8"),
-                             'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
-            for broken in ("[{\"no\": 1}]", "not json"):
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
+            for broken in ("[{\"no\": 1}]", "not json", json.dumps([{"number": 42, "state": "open", "labels": []}])):
                 pulls.write_text(broken, encoding="utf-8")
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls)]), 2)
@@ -1115,14 +1138,21 @@ class ListPrsTests(unittest.TestCase):
                 cr.open_prs(text, HEAD_SHA)
         self.assertEqual(cr.open_prs("[]\n[]", HEAD_SHA), [])  # no open PR at all: an answer, count=0
 
-    def test_an_entry_that_is_not_a_pull_request_fails_closed(self):
-        # #237: a JSON true or false passed as a number (bool is an int in Python), and labels that are not label
-        # objects with a name failed with a traceback or not at all. Now each is CannotRead (exit 2, a clear message).
+    def test_an_entry_that_is_not_a_pull_request_or_misses_facts_fails_closed(self):
+        # #237, #161 (non-blocking 1): missing or malformed number, state, head.sha, base.ref, or labels fails closed.
         good = pull(42)
-        for bad in (dict(good, number=True), dict(good, number=False), dict(good, labels="ratchet-loosening"),
-                    dict(good, labels=["ratchet-loosening"]), dict(good, labels=[{"name": None}]), dict(good, labels=None)):
+        for bad in (
+            dict(good, number=True), dict(good, number=False),
+            dict(good, state=None), dict(good, state=""),
+            dict(good, head=None), dict(good, head={}), dict(good, head={"sha": ""}),
+            dict(good, base=None), dict(good, base={}), dict(good, base={"ref": ""}),
+            dict(good, labels="ratchet-loosening"), dict(good, labels=["ratchet-loosening"]),
+            dict(good, labels=[{"name": None}]), dict(good, labels=None),
+        ):
             with self.subTest(entry=bad), self.assertRaises(cr.CannotRead):
                 cr.open_prs(json.dumps([bad]), HEAD_SHA)
+        with self.assertRaises(cr.CannotRead):
+            cr.open_prs("[]", "")
         with tempfile.TemporaryDirectory() as tmp:
             pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
             pulls.write_text(json.dumps([dict(good, number=True)]), encoding="utf-8")
@@ -1135,6 +1165,8 @@ class ListPrsTests(unittest.TestCase):
         no_labels = {k: v for k, v in good.items() if k != "labels"}  # no key at all: no labels (the review of #240)
         self.assertNotIn("labels", no_labels)
         self.assertEqual(cr.open_prs(json.dumps([no_labels]), HEAD_SHA), [{"number": 42, "labels": []}])
+        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA),
+                         [{"number": 42, "labels": []}])
         for prs in ('[{"number": true, "labels": []}]', '[{"number": 42, "labels": [1]}]',
                     '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]'):
             with self.subTest(prs=prs), self.assertRaises(cr.CannotRead):
@@ -1171,8 +1203,203 @@ class ListPrsTests(unittest.TestCase):
         self.assertEqual(cr.open_prs(pages, HEAD_SHA), [{"number": 42, "labels": []}])
 
 
+class ReviewApprovalTests(unittest.TestCase):
+    """#161: loosening approval is bound to the exact head commit via commit_id and the exact SHA approval line."""
+
+    APPROVE_LINE = "Approve ratchet-loosening for " + HEAD_SHA
+    _DEFAULT = object()
+
+    def review(self, commit_id=HEAD_SHA, state="COMMENTED", body=_DEFAULT,
+               login="kwan3854", review_id=101):
+        return {
+            "id": review_id,
+            "state": state,
+            "commit_id": commit_id,
+            "body": self.APPROVE_LINE if body is self._DEFAULT else body,
+            "user": {"login": login} if login is not None else None,
+        }
+
+    def perms(self, mapping):
+        return lambda login: mapping[login]
+
+    def test_comment_or_approve_review_on_head_by_writer_maintainer_or_admin_approves(self):
+        for state in ("COMMENTED", "APPROVED"):
+            for perm in ("write", "maintain", "admin"):
+                for body in (
+                    self.APPROVE_LINE,
+                    "  " + self.APPROVE_LINE + "  ",
+                    "   " + self.APPROVE_LINE,
+                    self.APPROVE_LINE + "\n\nFloor change is intentional.",
+                    self.APPROVE_LINE + "\r\nChecked the summary.\r\n> quote",
+                    self.APPROVE_LINE + "\n<!-- trailing comment -->\n```text\nnotes\n```",
+                ):
+                    with self.subTest(state=state, perm=perm, body=body):
+                        raw = json.dumps([self.review(state=state, body=body, login="maint")])
+                        ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, self.perms({"maint": perm}))
+                        self.assertTrue(ok, detail)
+                        self.assertIn("@maint ({})".format(perm), detail)
+                        self.assertIn(HEAD_SHA[:12], detail)
+
+    def test_stale_commit_id_fails(self):
+        old_sha = "a" * 40
+        for body in (self.APPROVE_LINE, "Approve ratchet-loosening for " + old_sha):
+            with self.subTest(body=body):
+                raw = json.dumps([self.review(commit_id=old_sha, body=body)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for stale commit"))
+                self.assertFalse(ok, detail)
+                self.assertIn("only earlier commit(s)", detail)
+                self.assertIn("aaaaaaaaaaaa", detail)
+                self.assertIn(self.APPROVE_LINE, detail)
+
+    def test_dismissed_changes_requested_and_pending_reviews_fail(self):
+        for state, expected in (("DISMISSED", "were dismissed"), ("CHANGES_REQUESTED", "requested changes"), ("PENDING", "no non-dismissed")):
+            with self.subTest(state=state):
+                raw = json.dumps([self.review(state=state)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm"))
+                self.assertFalse(ok, detail)
+                self.assertIn(expected, detail)
+
+    def test_reviewer_without_write_access_or_deleted_user_fails(self):
+        for perm in ("read", "triage", "none", ""):
+            with self.subTest(perm=perm):
+                raw = json.dumps([self.review(login="outsider")])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, self.perms({"outsider": perm}))
+                self.assertFalse(ok, detail)
+                self.assertIn("without write/maintain/admin access", detail)
+                self.assertIn("@outsider", detail)
+        # Deleted/ghost user (user: null).
+        raw = json.dumps([self.review(login=None)])
+        ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for ghost"))
+        self.assertFalse(ok, detail)
+        self.assertIn("@ghost", detail)
+
+    def test_body_without_exact_approval_line_fails(self):
+        # Reviewer's false approvals, short SHAs, another commit's SHA, wrong casing/extra text, quotes,
+        # HTML comments, fenced/indented code, second-position lines, Unicode line separators, and
+        # tab/lazy-blockquote/closing-fence/details edge cases (#161 / #254 delta reviews) must all fail.
+        other_sha = "a" * 40
+        bodies = (
+            "",
+            None,
+            "LGTM",
+            "ratchet-loosening",
+            "`ratchet-loosening`",
+            "ratchet-loosening is NOT approved: the new floor drop hides a regression.",
+            "ratchet-loosening: rejected",
+            "ratchet-loosening must be removed and re-applied after the last push",
+            "`ratchet-loosening` approves only the head commit it was applied to",
+            "Do not approve ratchet-loosening on this commit.",
+            "- On 0781660, every check except Ratchet (maintainer-approved `ratchet-loosening` once reviews clear) passed.",
+            "Approve ratchet-loosening for " + HEAD_SHA[:7],
+            "Approve ratchet-loosening for " + HEAD_SHA[:12],
+            "Approve ratchet-loosening for " + HEAD_SHA[:39],
+            "Approve ratchet-loosening for " + other_sha,
+            "approve ratchet-loosening for " + HEAD_SHA,
+            "APPROVE ratchet-loosening for " + HEAD_SHA,
+            self.APPROVE_LINE + ": extra text",
+            "`" + self.APPROVE_LINE + "`",
+            "> " + self.APPROVE_LINE,
+            "- " + self.APPROVE_LINE,
+            "    " + self.APPROVE_LINE,
+            "\t" + self.APPROVE_LINE,
+            "  \t" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\t",
+            "\u200b" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u00a0",
+            # Second position / not the first line:
+            "\n" + self.APPROVE_LINE,
+            "\r\n" + self.APPROVE_LINE,
+            "Checked the summary.\n" + self.APPROVE_LINE,
+            "Checked the summary.\n\n" + self.APPROVE_LINE + "\n\nFloor change is intentional.",
+            "<!-- note -->\n" + self.APPROVE_LINE,
+            "> Ratchet asks for:\n" + self.APPROVE_LINE,
+            "```\n    ```\n" + self.APPROVE_LINE + "\n```",
+            "<details><summary>notes</summary>\n\n" + self.APPROVE_LINE + "\n</details>",
+            # HTML comments and code fences:
+            "<!--\n" + self.APPROVE_LINE + "\n-->",
+            "<!-- " + self.APPROVE_LINE + " -->",
+            "<!--\n" + self.APPROVE_LINE,
+            "Approve <!-- x -->ratchet-loosening for " + HEAD_SHA,
+            "<!-- x -->" + self.APPROVE_LINE,
+            "```\n" + self.APPROVE_LINE + "\n```",
+            "~~~\n" + self.APPROVE_LINE + "\n~~~",
+            # Unicode line separators, bare CR, VT, FF, and extra CR inside the first line (splitlines() hazards):
+            "    code\u2028" + self.APPROVE_LINE,
+            "> quote\u2028" + self.APPROVE_LINE,
+            "Do not paste\x85" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u2028more",
+            self.APPROVE_LINE + "\u2029more",
+            self.APPROVE_LINE + "\x85more",
+            self.APPROVE_LINE + "\x0bmore",
+            self.APPROVE_LINE + "\x0cmore",
+            self.APPROVE_LINE + "\rmore",
+            self.APPROVE_LINE + "\r\r\nmore",
+            "\r" + self.APPROVE_LINE,
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                raw = json.dumps([self.review(body=body)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm"))
+                self.assertFalse(ok, detail)
+                self.assertIn(self.APPROVE_LINE, detail)
+
+    def test_paginated_reviews_and_permission_caching_and_subsequent_writer_review(self):
+        # Page 1 has an outsider + a stale review; page 2 has an admin approval on HEAD_SHA.
+        page1 = json.dumps([
+            self.review(commit_id="a" * 40, body="Approve ratchet-loosening for " + "a" * 40, login="kwan3854", review_id=1),
+            self.review(commit_id=HEAD_SHA, login="outsider", review_id=2),
+            self.review(commit_id=HEAD_SHA, login="outsider", review_id=3),
+        ])
+        page2 = json.dumps([self.review(commit_id=HEAD_SHA, login="kwan3854", review_id=4)])
+        calls = []
+
+        def lookup_perm(login):
+            calls.append(login)
+            return {"outsider": "read", "kwan3854": "admin"}[login]
+
+        ok, detail = cr.check_review_approval(page1 + "\n" + page2, 42, HEAD_SHA, lookup_perm)
+        self.assertTrue(ok, detail)
+        self.assertEqual(calls, ["outsider", "kwan3854"])  # outsider cached across reviews 2 and 3
+        self.assertIn("review 4 by @kwan3854 (admin)", detail)
+
+    def test_empty_review_list_fails_without_error_and_api_errors_fail_closed(self):
+        ok, detail = cr.check_review_approval("[]", 42, HEAD_SHA, lambda u: self.fail("no review"))
+        self.assertFalse(ok, detail)
+        # Malformed reviews responses or non-40-hex head SHAs raise CannotRead (exit 2).
+        for broken in ("", "{}", "[1]", json.dumps([{"id": 1}])):
+            with self.subTest(broken=broken), self.assertRaises(cr.CannotRead):
+                cr.check_review_approval(broken, 42, HEAD_SHA, lambda u: "admin")
+        for bad_sha in ("", HEAD_SHA[:12], "g" * 40):
+            with self.subTest(bad_sha=bad_sha), self.assertRaises(cr.CannotRead):
+                cr.check_review_approval("[]", 42, bad_sha, lambda u: "admin")
+        # Permission API error propagates as CannotRead (exit 2).
+        with self.assertRaises(cr.CannotRead):
+            cr.check_review_approval(json.dumps([self.review()]), 42, HEAD_SHA,
+                                     lambda u: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+
+    def test_user_permission_url_encodes_bot_logins_handles_404_and_fails_closed_on_other_errors(self):
+        seen = []
+        orig = cr.gh_api
+        try:
+            cr.gh_api = lambda ep, paginate=False: (seen.append(ep), '{"permission":"none"}')[1]
+            self.assertEqual(cr.user_permission("o/r", "github-actions[bot]"), "none")
+            self.assertEqual(seen, ["repos/o/r/collaborators/github-actions%5Bbot%5D/permission"])
+            # Unknown reviewer login (HTTP 404) counts as unauthorized ('none'), not exit 2.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: gh: Not Found (HTTP 404)"))
+            self.assertEqual(cr.user_permission("o/r", "unknown-user"), "none")
+            # Server error (HTTP 502) still fails closed.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: HTTP 502"))
+            with self.assertRaises(cr.CannotRead):
+                cr.user_permission("o/r", "kwan3854")
+            cr.gh_api = lambda ep, paginate=False: '{"role_name":"admin"}'
+            with self.assertRaises(cr.CannotRead):
+                cr.user_permission("o/r", "kwan3854")
+        finally:
+            cr.gh_api = orig
+
+
 class JudgeHeadTests(Repo):
-    """A pull_request run: the head is merged afresh into origin's develop, and the labels of --prs decide."""
+    """A pull_request or pull_request_review run: merges head into develop and requires label + commit-bound review."""
 
     def setUp(self):
         super().setUp()
@@ -1191,8 +1418,11 @@ class JudgeHeadTests(Repo):
         git(self.root, "commit", "-q", "-m", message)
         return subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-    def judge(self, head, *prs):
-        return self.run_main("--judge-head", head, "--prs", json.dumps([{"number": n, "labels": list(l)} for n, l in prs]))
+    def judge(self, head, *prs, approval=None):
+        stub = approval or (lambda repo, num, sha, label: (True, "review 1 by @kwan3854 (admin) on commit " + sha[:12]))
+        return self.run_main("--judge-head", head, "--prs",
+                             json.dumps([{"number": n, "labels": list(l)} for n, l in prs]),
+                             approval=stub)
 
     def lowered_head(self):
         floors = copy.deepcopy(FLOORS)
@@ -1206,11 +1436,45 @@ class JudgeHeadTests(Repo):
                               ([(42, ("ratchet-loosening",)), (46, ("documentation",))], 1)):
             with self.subTest(prs=prs):
                 git(self.root, "checkout", "-q", "feature")
-                code, out = self.judge(head, *prs)
+                # Without the label on any PR, the review API must not even be called.
+                appr = (lambda *a: self.fail("should not query reviews without label")) if expected else None
+                code, out = self.judge(head, *prs, approval=appr)
                 self.assertEqual(code, expected, out)
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:
                     self.assertIn("the pull request #{} does not carry the label ratchet-loosening".format(prs[-1][0]), out)
+
+    def test_missing_or_stale_review_on_any_pr_fails_and_api_error_fails_closed(self):
+        head = self.lowered_head()
+        # Label carried, but no commit-bound review for head.
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (False, "PR #42 has no review on head"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #42 has no review on head", out)
+        self.assertIn("Approve ratchet-loosening for " + head, out)
+
+        # Two PRs both carry the label, but #46 lacks a commit-bound review.
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)), (46, ("ratchet-loosening",)),
+                               approval=lambda repo, num, *a: (
+                                   (True, "review 1 by @kwan3854 (admin)") if num == 42 else (False, "PR #46 review is stale")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #46 review is stale", out)
+
+        # API lookup failure fails closed (exit 2).
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 502", out)
+
+    def test_nothing_loosened_does_not_check_review_approval(self):
+        self.write("README.md", "hi\n")
+        head = self.commit("no loosening")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: self.fail("should not query GitHub when nothing is loosened"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing loosened", out)
 
     def test_it_judges_a_fresh_merge_into_the_tip_of_develop(self):
         head = self.lowered_head()
@@ -1265,7 +1529,8 @@ class JudgeHeadTests(Repo):
         for name, pulls, expected in cases:
             with self.subTest(name):
                 git(self.root, "checkout", "-q", "feature")
-                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls))
+                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls),
+                                          approval=lambda *a: (True, "review 1 by @kwan3854 (admin)"))
                 self.assertEqual(code, expected, out)
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:
