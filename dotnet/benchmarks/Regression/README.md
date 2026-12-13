@@ -842,9 +842,9 @@ rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ 
 
 `build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
-runs the baseline player in both roles; `run --frames N` runs frame-sliced, at most N operations per frame (CI
-runs `--frames 65536`, players.py `FRAMES`; without it the tight loop's time gate is advisory, #202). Local times are not
-evidence: other work on the machine moves them.
+runs the baseline player in both roles. `run` runs every pass frame-sliced at players.py `FRAMES` (65,536 operations
+per frame), as CI does; `--frames N` runs at most N operations per frame, and `--tight` every pass in one frame, the
+tight loop, whose time gate is advisory (#202). Local times are not evidence: other work on the machine moves them.
 
 **Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
 with a project of its own, so that the Unity 6 project is not upgraded.

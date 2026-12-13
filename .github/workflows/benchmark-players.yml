@@ -92,7 +92,6 @@ jobs:
       configs_text: ${{ steps.plan.outputs.configs_text }}
       mode: ${{ steps.plan.outputs.mode }}
       confirm: ${{ steps.plan.outputs.confirm }}
-      frames: ${{ steps.plan.outputs.frames }}
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,8 +156,6 @@ jobs:
       actions: read # the CoreCLR job's artifact, of the attempt that ran it (attempt_artifacts.py)
     env:
       CONFIG: ${{ matrix.config }}
-      # Every pass frame-sliced (#202, players.py FRAMES): UniTask's runners go back to their pool between frames.
-      FRAMES: ${{ needs.plan.outputs.frames }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,7 +196,7 @@ jobs:
       - name: A virtual X display for the players
         # Every player now runs a few frames before it quits (Player/Runtime/PlayerExit.cs, #192: quitting before the
         # first frame crashed one process in twelve at shutdown), and a Linux player that runs frames needs an X display
-        # even with -nographics (README, "Frame-sliced mode"), as every pass now runs frame-sliced too (#202).
+        # even with -nographics (README, "Frame-sliced mode"). What is measured runs before those frames.
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
@@ -208,7 +205,7 @@ jobs:
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
-            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" --frames "$FRAMES" "${aa[@]}"
+            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" "${aa[@]}"
       - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         env:
@@ -301,8 +298,6 @@ jobs:
       actions: read # the first run's and the CoreCLR job's artifacts, of the attempts that ran them (attempt_artifacts.py)
     env:
       CONFIG: ${{ matrix.config }}
-      # Every pass frame-sliced (#202, players.py FRAMES): UniTask's runners go back to their pool between frames.
-      FRAMES: ${{ needs.plan.outputs.frames }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -352,7 +347,7 @@ jobs:
       - name: A virtual X display for the players
         # Every player now runs a few frames before it quits (Player/Runtime/PlayerExit.cs, #192: quitting before the
         # first frame crashed one process in twelve at shutdown), and a Linux player that runs frames needs an X display
-        # even with -nographics (README, "Frame-sliced mode"), as every pass now runs frame-sliced too (#202).
+        # even with -nographics (README, "Frame-sliced mode"). What is measured runs before those frames.
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
@@ -361,7 +356,7 @@ jobs:
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
-            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" --frames "$FRAMES" "${aa[@]}"
+            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" "${aa[@]}"
       - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         env:

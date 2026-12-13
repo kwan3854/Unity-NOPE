@@ -1908,7 +1908,7 @@ class PlanTests(unittest.TestCase):
     def test_the_mode_of_a_run(self):
         self.assertEqual(self.plan("--suite", "nightly"),
                          {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full",
-                          "confirm": '["il2cpp-release"]', "frames": str(P.FRAMES)})
+                          "confirm": '["il2cpp-release"]'})
         self.assertEqual(self.plan("--suite", "pre-release")["confirm"], "[]")
         self.assertEqual(self.plan("--suite", "nightly", "--aa", "true")["mode"], "A/A")
         self.assertEqual(self.plan("--suite", "pre-release", "--passes", "1")["mode"], "1 passes")
@@ -2108,10 +2108,12 @@ def player_builds(test, config="mono"):
 
 
 class FrameSlicedRunTests(unittest.TestCase):
-    """#86 phase 2 (PR #205 reviews): the frame-sliced mode is opt-in. The nightly's run passes no -regressionFrames to
-    any process, and a run with --frames passes it to every one, the candidate's `since` process included."""
+    """#202: every process of a run runs frame-sliced, at FRAMES unless told otherwise, the candidate's `since` process
+    included; the tight loop (frames None, --tight) passes no -regressionFrames to any process."""
 
-    def run_players(self, frames=None, launcher=None):
+    DEFAULT = object()
+
+    def run_players(self, frames=DEFAULT, launcher=None):
         builds = player_builds(self)
         _, config = since_player_run(self)
         out = tempfile.mkdtemp(prefix="players-run-")
@@ -2126,16 +2128,24 @@ class FrameSlicedRunTests(unittest.TestCase):
                          variants="Baseline,Candidate", launcher=launcher)
         with mock.patch.object(P, "player_process", process), \
                 mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
-            self.assertEqual(P.run(args) if frames is None else P.run(args, frames=frames), 0)
+            self.assertEqual(P.run(args) if frames is self.DEFAULT else P.run(args, frames=frames), 0)
         return commands, R.load(os.path.join(out, "environment.json"))
 
     @staticmethod
     def outputs(commands):
         return [os.path.basename(cmd[cmd.index("-regressionOut") + 1]) for cmd in commands]
 
-    def test_without_frames_no_process_runs_frame_sliced(self):
+    def test_by_default_every_process_runs_frame_sliced_at_frames(self):
         commands, env = self.run_players()
         self.assertIn(R.VERIFY_SINCE, self.outputs(commands))  # verify, the candidate's `since` process and mixed
+        self.assertEqual(len(commands), 3 + 8)
+        for cmd in commands:
+            self.assertEqual(cmd[-2:], [P.FRAMES_OPTION, str(P.FRAMES)])
+            self.assertEqual(cmd.count(P.FRAMES_OPTION), 1)
+        self.assertEqual(env["frame_slice_ops"], P.FRAMES)
+
+    def test_the_tight_loop_passes_no_frames_to_any_process(self):
+        commands, env = self.run_players(frames=None)
         self.assertEqual(len(commands), 3 + 8)
         for cmd in commands:
             self.assertNotIn(P.FRAMES_OPTION, cmd)
@@ -2158,7 +2168,9 @@ class FrameSlicedRunTests(unittest.TestCase):
             self.assertTrue(cmd[2].endswith("regression.x86_64"))
         self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
 
-    def test_the_command_line_has_no_frames_unless_given_and_refuses_fewer_than_one(self):
+    def test_the_command_line_runs_frames_unless_told_otherwise_and_refuses_fewer_than_one(self):
+        # The mode lives in players.py, not in the workflow (#202): the scheduled nightly runs the default branch's
+        # workflow file, which passes neither option, against develop's players.py.
         seen = []
 
         def run(args, frames=None):
@@ -2169,7 +2181,12 @@ class FrameSlicedRunTests(unittest.TestCase):
         with mock.patch.object(P, "run", run):
             self.assertEqual(P.main(base), 0)
             self.assertEqual(P.main(base + ["--frames", "4096"]), 0)
-        self.assertEqual(seen, [None, 4096])
+            self.assertEqual(P.main(base + ["--tight"]), 0)
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, mock.patch("sys.stderr"):
+                self.assertEqual(P.main(base + ["--tight", "--frames", "4096"]), 1)
+            self.assertIn("--tight runs every pass in one frame; --frames runs frame-sliced: give one of them",
+                          stdout.getvalue())
+        self.assertEqual(seen, [P.FRAMES, 4096, None])
         builds = player_builds(self)
         for frames in ("0", "-5"):
             with self.subTest(frames=frames):
@@ -2792,12 +2809,11 @@ class PlayerSourceTests(unittest.TestCase):
         main = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
         self.assertNotIn("GcOff", main)
         self.assertNotIn("GarbageCollector", main)
-        # players.py runs frame-sliced with run --frames (FrameSlicedRunTests): CI passes the plan's FRAMES to both of its
-        # run steps (#202), never the player option itself.
+        # players.py run runs frame-sliced at FRAMES by default (FrameSlicedRunTests, #202), so the workflow passes no
+        # mode at all: the scheduled nightly runs the default branch's file, whose run steps pass none either.
         workflow = read(os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml"))
-        self.assertEqual(workflow.count('--frames "$FRAMES"'), 2)
-        self.assertEqual(workflow.count("FRAMES: ${{ needs.plan.outputs.frames }}"), 2)
-        self.assertIn("frames: ${{ steps.plan.outputs.frames }}", workflow)
+        self.assertNotIn("--frames", workflow)
+        self.assertNotIn("--tight", workflow)
         self.assertNotIn("-regressionFrames", workflow)
 
 

@@ -13,14 +13,14 @@
       Builds one release player per variant on this machine (CI builds them with game-ci/unity-builder and the same
       Editor method). Logs go next to the players.
   players.py run --config CONFIG --builds DIR --out DIR [--passes 3] [--aa] [--quick] [--variants Baseline,Candidate]
-                 [--frames OPS]
+                 [--frames OPS | --tight]
       Starts the players in the documented orders: verify for each role, then B-4's mixed plan (the processes and
       file names of regression.py run). The candidate runs baseline.json's `since` scenarios apart, as on CoreCLR: in
       a verify process of their own (verify-candidate-since.json) and in no other process (#189). A player that refuses
       to report (P-13) stops the run. --frames runs every process frame-sliced, at most OPS operations per frame with
-      the player loop between slices (Player/Runtime/FrameSliced.cs, #202); CI runs --frames FRAMES (65536; plan
-      prints it), and the noise floor describes that mode. Without --frames every pass runs in one frame (the tight
-      loop), whose time gate is advisory: no floor describes it.
+      the player loop between slices (Player/Runtime/FrameSliced.cs, #202); without it, at FRAMES (65536), the mode
+      the noise floor describes and CI runs. --tight runs every pass in one frame (the tight loop), whose time gate is
+      advisory: no floor describes it.
   players.py noise [TABLE.json...] [--samples results/players/samples.json] [--write results/players/noise-floor.json]
       The players' noise floor, per player configuration, from results/players/samples.json and the given tables of A/A
       runs or runs whose two variants have the same runtime (git diff of the commits; anything else is refused). With
@@ -142,7 +142,8 @@ EXCEPT_OPTION = "-regressionExcept"
 # it measures (PlayerMain.MeasuredAssemblyKey, P-13; #86).
 FRAMES_OPTION = "-regressionFrames"
 MEASURED_ASSEMBLY_KEY = "NopeMeasuredAssembly"
-# The operations per frame of every player run CI makes (#202; plan prints it, benchmark-players.yml passes it to run).
+# The operations per frame of every player run (#202): players.py run's default, so that every workflow that runs it,
+# the scheduled nightly's (the default branch's file, against develop) among them, runs the mode the floor describes.
 # In one frame, UniTask's async runners never go back to their pool on IL2CPP (positioning.md 8.2, trap 2): A2 and A3
 # then measured a new runner per suspended method and per operation (about 2 and 0.9 kB/op) and about twice their
 # time, which halves any slowdown of NOPE in them. Frame-sliced, the player loop runs between slices and the runners
@@ -572,7 +573,15 @@ def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     return time.time() - start
 
 
-def run(args, frames=None):
+def run_command(args):
+    """players.py run: frame-sliced at FRAMES unless --frames or --tight says otherwise (#202). The mode lives here, not
+    in the workflow: the scheduled nightly runs the default branch's workflow file against develop's players.py."""
+    if args.tight and args.frames is not None:
+        raise GateError("--tight runs every pass in one frame; --frames runs frame-sliced: give one of them")
+    return run(args, frames=None if args.tight else (FRAMES if args.frames is None else args.frames))
+
+
+def run(args, frames=FRAMES):
     if args.config not in CONFIGS:
         raise GateError("unknown configuration {}".format(args.config))
     if args.passes < 1:
@@ -2236,9 +2245,7 @@ def plan(args):
     outputs = {"configs": json.dumps(configs), "configs_text": ",".join(configs),
                "mode": run_mode(args.aa == "true", args.passes),
                # The configurations whose time failures the confirmation job confirms (#188).
-               "confirm": json.dumps([c for c in configs if CONFIGS[c]["confirm"]]),
-               # The operations per frame of every player run (#202): run --frames, as the noise floor was measured.
-               "frames": str(FRAMES)}
+               "confirm": json.dumps([c for c in configs if CONFIGS[c]["confirm"]])}
     for key, value in outputs.items():
         print("{}={}".format(key, value))
     if args.github_output:
@@ -2330,7 +2337,10 @@ def main(argv=None):
     r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE', or "
                    "'xvfb-run --auto-servernum' on Linux, where a player that runs frames needs an X display (every "
                    "player runs a few before it quits, #192)")
-    r.add_argument("--frames", type=int, help="the frame-sliced mode (#202): at most this many operations per frame")
+    r.add_argument("--frames", type=int, help="at most this many operations per frame (default: FRAMES, {}, the mode "
+                   "the noise floor describes; #202)".format(FRAMES))
+    r.add_argument("--tight", action="store_true", help="every pass in one frame (the tight loop, before #202): its time "
+                   "gate is advisory, as no noise floor describes it")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "
                                              "runs whose two variants have the same runtime)")
@@ -2362,7 +2372,7 @@ def main(argv=None):
     c.add_argument("--limit", type=int, default=100, help="how many of the workflow's newest runs to look at")
     args = p.parse_args(argv)
     try:
-        return {"setup": setup, "build": build, "run": lambda a: run(a, frames=a.frames), "noise": noise,
+        return {"setup": setup, "build": build, "run": run_command, "noise": noise,
                 "tracking-issue": tracking_issue,
                 "release-check": release_check, "plan": plan, "confirm-needed": confirm_needed}[args.command](args)
     except GateError as e:
