@@ -194,19 +194,27 @@ public class MoreShots : Shots
 ").Referencing(UnityObjects.All.Add(References.NUnit)).Verify();
         }
 
-        /// <summary>A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework: all of it is test code.</summary>
+        /// <summary>
+        /// A reference to Unity's Test Framework says nothing either: Unity 6 compiles every Editor assembly against
+        /// UnityEngine.TestRunner and UnityEditor.TestRunner (#84). Only test classes are left alone there.
+        /// </summary>
         [Test]
-        public void MaybeOfUnityObject_TestAssemblyOfUnity_IsNotAnalyzed()
+        public void MaybeOfUnityObject_AssemblyThatSeesUnitysTestFramework_IsAnalyzedOutsideTestClasses()
         {
-            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var engine = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class EngineRunner { }").Referencing(new[] { References.NetStandard }));
+            var editor = Probe.Image(AnalyzerCase.Empty().Named("UnityEditor.TestRunner").File("Runner.cs", "public static class EditorRunner { }").Referencing(new[] { References.NetStandard }));
 
             AnalyzerCase.Of(World.With(Members + @"
     void M()
     {
-        Log(Maybe<Texture2D>.From(icon));
-        Maybe<Texture2D> converted = icon;
-        Log(converted);
-    }")).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Verify();
+        Log(Maybe<Texture2D>.From(icon)); // expect NOPE005
+    }") + @"
+public class Shots : Game
+{
+    [NUnit.Framework.Test]
+    public void Destroyed() => Log(Maybe<Texture2D>.From(icon));
+}
+").Referencing(UnityObjects.All.Add(References.NUnit).Add(engine).Add(editor)).Verify();
         }
 
         [Test]

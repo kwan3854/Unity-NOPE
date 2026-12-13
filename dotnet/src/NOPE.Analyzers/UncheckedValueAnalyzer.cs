@@ -26,8 +26,8 @@ namespace NOPE.Analyzers
     /// may have checked it); a read where the paths disagree (a success on one, a failure on another).
     /// A read in a lambda that becomes an expression tree is not reported either: it is never run.
     ///
-    /// Test code is not analyzed (<see cref="TestCode"/>): a test class, or a test assembly of Unity's Test
-    /// Framework. In a test a read that throws fails the test, and that is how a test says what it expects:
+    /// Test classes are not analyzed (<see cref="TestCode"/>), whatever the assembly references. In a test a read that
+    /// throws fails the test, and that is how a test says what it expects:
     /// <c>Assert.That(Parse("1").Value, Is.EqualTo(1))</c>. NOPE's own suite has 82 such reads (#84), all of them
     /// in assertions or in code that a test runs.
     /// </summary>
@@ -45,7 +45,7 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
+                if (result == null) return;
                 var types = new StateTypes(result, NopeRuntime.FindMaybe(result));
                 var tests = new TestCode();
                 start.RegisterOperationBlockAction(block => Analyze(block, types, tests));

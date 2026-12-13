@@ -20,9 +20,8 @@ namespace NOPE.Analyzers
     /// Not reported: a value whose type does not derive from <c>UnityEngine.Object</c> (<c>object</c>, an interface),
     /// although it may hold one; a constant (<c>null</c>, <c>default</c>) and a new object, which cannot be destroyed;
     /// a From or conversion whose Maybe goes straight to NOPE's <c>WhereAlive</c> or <c>TryGetAlive</c>, which ask Unity
-    /// themselves. Test code is not analyzed (<see cref="TestCode"/>: a test class, or a test assembly of Unity's Test
-    /// Framework; a reference to NUnit alone is not test code): a test makes a Maybe of a destroyed object to show what
-    /// From does with it.
+    /// themselves. Test classes are not analyzed (<see cref="TestCode"/>), whatever the assembly references: a test
+    /// makes a Maybe of a destroyed object to show what From does with it.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class MaybeOfUnityObjectAnalyzer : DiagnosticAnalyzer
@@ -45,7 +44,7 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
+                if (result == null) return;
                 var maybe = NopeRuntime.FindMaybe(result);
                 var unityObject = start.Compilation.GetTypeByMetadataName(UnityObjectMetadataName);
                 if (maybe == null || unityObject == null || SymbolEqualityComparer.Default.Equals(unityObject.ContainingAssembly, start.Compilation.Assembly)) return;
