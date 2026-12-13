@@ -40,12 +40,13 @@ namespace NOPE.Analyzers
 
         private static bool[] Find(IMethodSymbol definition)
         {
+            var first = definition.IsExtensionMethod ? 1 : 0;
             foreach (var candidate in definition.ContainingType.GetMembers(definition.Name).OfType<IMethodSymbol>())
             {
-                if (candidate.DeclaredAccessibility != Accessibility.Public) continue;
+                if (candidate.DeclaredAccessibility != Accessibility.Public || IsObsoleteError(candidate)) continue;
                 if (candidate.Parameters.Length != definition.Parameters.Length + 1 || candidate.TypeParameters.Length != definition.TypeParameters.Length + 1) continue;
                 if (candidate.IsStatic != definition.IsStatic || candidate.IsExtensionMethod != definition.IsExtensionMethod) continue;
-                for (var index = 0; index < candidate.Parameters.Length; index++)
+                for (var index = first; index < candidate.Parameters.Length; index++)
                 {
                     var stated = new Match(definition, candidate, index).Stated();
                     if (stated != null) return stated;
@@ -53,6 +54,18 @@ namespace NOPE.Analyzers
             }
 
             return None;
+        }
+
+        /// <summary>True when <paramref name="method"/> carries <c>[Obsolete(..., true)]</c>, so a call to it would not compile (CS0619).</summary>
+        private static bool IsObsoleteError(IMethodSymbol method)
+        {
+            foreach (var attribute in method.GetAttributes())
+            {
+                if (!NopeRuntime.IsInNamespace(attribute.AttributeClass, "System") || attribute.AttributeClass.Name != "ObsoleteAttribute") continue;
+                if (attribute.ConstructorArguments.Length == 2 && true.Equals(attribute.ConstructorArguments[1].Value)) return true;
+            }
+
+            return false;
         }
 
         /// <summary>One way to read <c>candidate</c> as <c>definition</c> with a state: the state is its parameter at one index.</summary>

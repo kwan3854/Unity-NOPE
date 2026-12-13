@@ -113,7 +113,7 @@ namespace NOPE.Analyzers.Tests
         Save().TapError(e => Log(e)); // expect NOPE001 NOPE004
         Save().Check(x => SaveStatic()); // expect NOPE001
         Save().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
-        await Save().TapError(e => WorkUniTask()); // expect NOPE001 NOPE004
+        await Save().TapError(e => WorkUniTask()); // expect NOPE001
         await SaveUniTask().TapError(e => Log(e)); // expect NOPE001
         await SaveUniTask().Check(x => SaveStatic()); // expect NOPE001
         await SaveUniTask().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
