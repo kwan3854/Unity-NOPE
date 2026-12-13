@@ -106,7 +106,7 @@ each name once over every result type and every asynchronous shape. In NOPE they
 | <a id="r-bindzip"></a>`BindZip` | skipped (deferred) | | `result.Bind(x => step(x).Map(y => (x, y)))` |
 | <a id="r-check"></a>`Check` | same name | `Check` | Since 1.7.0 (#91), every shape |
 | <a id="r-checkif"></a>`CheckIf` | skipped (conditional variant) | | `condition ? result.Check(step) : result` |
-| <a id="r-combine"></a>`Combine` | renamed to | `Result.CombineValues` | CFE's `Combine()` on a list of results is NOPE's static `Result.CombineValues(results.ToArray())`, or `Result.Combine(…)` for results of `Unit`. NOPE returns the first failure: [behaviour differences](#behaviour-differences). Overloads for lists: #103 |
+| <a id="r-combine"></a>`Combine` | renamed to | `Result.CombineValues` | CFE's `Combine()` on a list of results is NOPE's static `Result.CombineValues(results)` for a `List` or any `IReadOnlyList` (another sequence needs `ToArray()`), or `Result.Combine(results)` to drop the values. NOPE returns the first failure: [behaviour differences](#behaviour-differences) |
 | <a id="r-combineinorder"></a>`CombineInOrder` | skipped (deferred) | | Await the tasks one after the other, then `Result.CombineValues` |
 | <a id="r-compensate"></a>`Compensate` | renamed to | `OrElse` | `OrElse(() => fallback)` takes no argument and keeps `E`. For a fallback that reads the error or changes its type: `result.Match(v => Result<T, E2>.Success(v), e => fallback(e))`. `Or(fallbackResult)` is the eager form |
 | <a id="r-deconstruct"></a>`Deconstruct` | same name | `Deconstruct` | Since 1.7.0 (#90), one shape: `var (isSuccess, value, error) = result;`. Replace `isFailure` with `!isSuccess`. The three-element form is a trap: [behaviour differences](#behaviour-differences) |
@@ -169,7 +169,7 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 | <a id="m-tolist"></a>`ToList` | skipped (composition) | | `maybe.Match(v => new List<T> { v }, () => new List<T>())` (#91) |
 | <a id="m-toresult"></a>`ToResult` | same name | `ToResult(error)` | CFE's `ToResult(message)` for a `Result<T>` is `ToResult<T, string>(message)`. CFE's `ToResult(Func<E> errorFactory)`: [Passing state without a closure](#passing-state-without-a-closure) |
 | <a id="m-tounitresult"></a>`ToUnitResult` | skipped (composition) | | `maybe.ToResult(error).Map(_ => Unit.Value)`; CFE's `ToUnitResult()` on a `Maybe<E>`: `maybe.HasValue ? Result<Unit, E>.Failure(maybe.Value) : Result<Unit, E>.Success(Unit.Value)` |
-| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IDictionary<TKey, TValue>` (a `Dictionary` works with both). CFE's is on `IReadOnlyDictionary`: not yet in NOPE (#103) |
+| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IReadOnlyDictionary<TKey, TValue>`, as CFE's, and on `Dictionary<TKey, TValue>` and `IDictionary<TKey, TValue>` (#103). With both libraries imported at the top of a file, an `IReadOnlyDictionary` receiver keeps CFE's and a `Dictionary` receiver binds NOPE's; a `using NOPE.Runtime.Core.Maybe;` inside the `namespace` block binds NOPE's for both. Both return the same |
 | <a id="m-tryfirst"></a>`TryFirst` | same name | `TryFirst` | |
 | <a id="m-trylast"></a>`TryLast` | same name | `TryLast` | |
 | <a id="m-where"></a>`Where` | same name | `Where` | |

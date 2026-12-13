@@ -186,6 +186,8 @@ Assert.IsFalse(m4.HasValue);
   Assert.IsFalse(notFound.HasValue);
   ```
 
+  `TryFind`는 `Dictionary<TKey, TValue>`, `IDictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>`를 받습니다. `Dictionary`는 인터페이스를 거치지 않고 바로 조회합니다. `SortedDictionary`, `ConcurrentDictionary`, `ReadOnlyDictionary`, `SortedList`, 그리고 두 인터페이스를 모두 구현한 직접 만든 타입은 이전처럼 `IDictionary` 오버로드를 씁니다. 값이 `null`인 키는 `None`을 돌려줍니다. **프로젝트에 딕셔너리용 `TryFind` 확장 메서드가 직접 있거나 CSharpFunctionalExtensions의 것을 쓴다면 #103의 CHANGELOG 항목을 읽으세요.** NOPE의 네임스페이스와 같은 수준에서 가져온 `Dictionary`용은 이제 모호한 호출(CS0121)이 되고, `IReadOnlyDictionary`용은 `using NOPE.Runtime.Core.Maybe;`가 `namespace` 블록 안에 있으면 더 이상 호출되지 않습니다.
+
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp
   List<int> list = new() { 1, 2, 3 };
@@ -204,6 +206,8 @@ Assert.IsFalse(m4.HasValue);
   
   Assert.IsFalse(none.HasValue);
   ```
+
+  배열, `List<T>`, 그 밖의 `IList<T>` / `IReadOnlyList<T>`는 인덱스로 읽습니다. `TryFirst()`와 `TryLast()`는 할당하지 않고, `TryLast()`는 리스트 전체를 순회하지 않습니다. 조건자를 넘겨도 배열과 `List<T>`는 할당하지 않습니다. 첫(또는 마지막) 요소가 `null`이면 빈 시퀀스와 똑같이 `None`을 돌려줍니다.
 
 - `Choose(...)`로 `Maybe<T>` 시퀀스에서 None을 필터링합니다.
   ```csharp

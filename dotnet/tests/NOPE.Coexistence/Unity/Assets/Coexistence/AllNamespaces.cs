@@ -62,6 +62,8 @@ namespace Coexistence
             var list = new List<int> { 1, 2 };
             var maybes = new List<Maybe<int>> { some, Maybe<int>.None };
             IDictionary<string, int> dictionary = new Dictionary<string, int> { ["one"] = 1 };
+            var concreteDictionary = new Dictionary<string, int> { ["one"] = 1 };
+            IReadOnlyDictionary<string, int> readOnlyDictionary = concreteDictionary;
 
             // Types and static members.
             _ = Maybe<int>.From(1);
@@ -130,6 +132,8 @@ namespace Coexistence
             _ = list.TryLast();
             _ = maybes.Choose();
             _ = dictionary.TryFind("one");
+            _ = concreteDictionary.TryFind("one");
+            _ = readOnlyDictionary.TryFind("one");
             _ = request.ToResult();
         }
 

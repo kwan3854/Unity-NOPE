@@ -70,6 +70,15 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
     Assert.AreEqual("Fail", combinedArray.Error)
    ```
 
+3. **結果のリスト**
+    - `Result.Combine(list)`と`Result.CombineValues(list)`は、`List<Result<T, E>>`やその他の`IReadOnlyList<Result<T, E>>`を`ToArray()`なしで受け取ります。`CombineValues`は値を配列で返します。配列を渡した場合は、これまでどおり`params`のオーバーロードが呼ばれます。
+
+   ```csharp
+    var results = new List<Result<int, string>> { r1, r2 };
+    var values = Result.CombineValues(results); // Success(new[] { 2, 3 })
+    var combined = Result.Combine(results);     // Success(Unit.Value)
+   ```
+
 ## 3) SuccessIf, FailureIf, Of
 
 - **`SuccessIf(condition, successValue, error)`**  

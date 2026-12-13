@@ -186,6 +186,8 @@ We provide **collection** helpers returning a `Maybe<T>`:
   Assert.IsFalse(notFound.HasValue);
   ```
 
+  `TryFind` takes a `Dictionary<TKey, TValue>`, an `IDictionary<TKey, TValue>` or an `IReadOnlyDictionary<TKey, TValue>`. A `Dictionary` is searched directly, not through an interface. `SortedDictionary`, `ConcurrentDictionary`, `ReadOnlyDictionary`, `SortedList` and your own types that implement both interfaces use the `IDictionary` overload, as before. A key that maps to `null` gives `None`. **If your project has a `TryFind` extension of its own on a dictionary (or uses CSharpFunctionalExtensions'), read the CHANGELOG entry of #103:** one on `Dictionary` imported next to NOPE's namespace is now ambiguous (CS0121), and one on `IReadOnlyDictionary` stops being called when `using NOPE.Runtime.Core.Maybe;` sits inside your `namespace` block.
+
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp
   List<int> list = new() { 1, 2, 3 };
@@ -204,6 +206,8 @@ We provide **collection** helpers returning a `Maybe<T>`:
   
   Assert.IsFalse(none.HasValue);
   ```
+
+  An array, a `List<T>` or any other `IList<T>` / `IReadOnlyList<T>` is read by index: `TryFirst()` and `TryLast()` allocate nothing, and `TryLast()` does not walk the list. With a predicate, an array or a `List<T>` allocates nothing either. A first (or last) element that is `null` gives `None`, the same as an empty sequence.
 
 - `Choose(...)` to filter out None from a sequence of `Maybe<T>`.
   ```csharp

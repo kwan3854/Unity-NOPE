@@ -186,6 +186,8 @@ Assert.IsFalse(m4.HasValue);
   Assert.IsFalse(notFound.HasValue);
   ```
 
+  `TryFind`接受`Dictionary<TKey, TValue>`、`IDictionary<TKey, TValue>`或`IReadOnlyDictionary<TKey, TValue>`。`Dictionary`直接查找，不经过接口。`SortedDictionary`、`ConcurrentDictionary`、`ReadOnlyDictionary`、`SortedList`以及同时实现这两个接口的自定义类型，仍像以前一样使用`IDictionary`重载。值为`null`的键返回`None`。**如果你的项目有自己的字典`TryFind`扩展方法（或使用CSharpFunctionalExtensions的），请阅读#103的CHANGELOG条目：** 与NOPE命名空间在同一层导入的`Dictionary`版本现在会产生歧义（CS0121）；当`using NOPE.Runtime.Core.Maybe;`位于你的`namespace`块内时，`IReadOnlyDictionary`版本将不再被调用。
+
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp
   List<int> list = new() { 1, 2, 3 };
@@ -204,6 +206,8 @@ Assert.IsFalse(m4.HasValue);
   
   Assert.IsFalse(none.HasValue);
   ```
+
+  数组、`List<T>`以及其他`IList<T>` / `IReadOnlyList<T>`按索引读取：`TryFirst()`和`TryLast()`不分配内存，`TryLast()`也不会遍历整个列表。传入谓词时，数组和`List<T>`同样不分配内存。第一个（或最后一个）元素为`null`时返回`None`，与空序列相同。
 
 - `Choose(...)`从`Maybe<T>`序列中过滤出有值的项目。
   ```csharp

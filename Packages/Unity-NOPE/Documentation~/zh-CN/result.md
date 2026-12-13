@@ -70,6 +70,15 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
     Assert.AreEqual("Fail", combinedArray.Error)
    ```
 
+3. **结果列表**
+    - `Result.Combine(list)`和`Result.CombineValues(list)`直接接受`List<Result<T, E>>`或其他`IReadOnlyList<Result<T, E>>`，无需`ToArray()`。`CombineValues`以数组返回各个值。传入数组时，仍然调用`params`重载。
+
+   ```csharp
+    var results = new List<Result<int, string>> { r1, r2 };
+    var values = Result.CombineValues(results); // Success(new[] { 2, 3 })
+    var combined = Result.Combine(results);     // Success(Unit.Value)
+   ```
+
 ## 3) SuccessIf, FailureIf, Of
 
 - **`SuccessIf(condition, successValue, error)`**  

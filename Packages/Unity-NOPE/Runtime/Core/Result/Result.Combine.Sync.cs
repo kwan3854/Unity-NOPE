@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 #if NOPE_AWAITABLE
 // using NOPE.Runtime.Core.Awaitable;
@@ -95,12 +96,71 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
+        /// Combines a list of Results into a single Result that holds their values in order. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        /// <remarks>
+        /// Takes a <see cref="List{T}"/> or any other <see cref="IReadOnlyList{T}"/> without <c>ToArray()</c> (#103). An
+        /// array still binds to the <c>params</c> overload. An empty list gives an empty array.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">Thrown if the list is null.</exception>
+        public static Result<T[], E> CombineValues<T, E>(
+            IReadOnlyList<Result<T, E>> results)
+        {
+            if (results == null) throw new ArgumentNullException(nameof(results));
+
+            // As the params overload (#100): the first failure wins, then the values are copied in order.
+            var count = results.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var result = results[i];
+                if (!result.IsSuccess)
+                    return new Result<T[], E>(default, false, result._error);
+            }
+
+            if (count == 0)
+                return new Result<T[], E>(Array.Empty<T>(), true, default);
+
+            var values = new T[count];
+            for (var i = 0; i < count; i++)
+            {
+                values[i] = results[i]._value;
+            }
+
+            return new Result<T[], E>(values, true, default);
+        }
+
+        /// <summary>
         /// Combines multiple Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
         public static Result<Unit, E> Combine<E>(params Result<Unit, E>[] results)
         {
             foreach (var result in results)
             {
+                if (!result.IsSuccess)
+                    return new Result<Unit, E>(default, false, result._error);
+            }
+
+            return new Result<Unit, E>(Unit.Value, true, default);
+        }
+
+        /// <summary>
+        /// Combines a list of Results into a single Unit Result. If any of the input Results are failures, the first failure is returned.
+        /// </summary>
+        /// <remarks>
+        /// Takes a <see cref="List{T}"/> or any other <see cref="IReadOnlyList{T}"/> without <c>ToArray()</c> (#103), of
+        /// Results of any value type; the values are not kept. An array of <c>Result&lt;Unit, E&gt;</c> still binds to the
+        /// <c>params</c> overload. An empty list is a success.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">Thrown if the list is null.</exception>
+        public static Result<Unit, E> Combine<T, E>(
+            IReadOnlyList<Result<T, E>> results)
+        {
+            if (results == null) throw new ArgumentNullException(nameof(results));
+
+            var count = results.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var result = results[i];
                 if (!result.IsSuccess)
                     return new Result<Unit, E>(default, false, result._error);
             }

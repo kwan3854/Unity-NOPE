@@ -186,6 +186,8 @@ Assert.IsFalse(m4.HasValue);
   Assert.IsFalse(notFound.HasValue);
   ```
 
+  `TryFind`は`Dictionary<TKey, TValue>`、`IDictionary<TKey, TValue>`、`IReadOnlyDictionary<TKey, TValue>`を受け取ります。`Dictionary`はインターフェースを経由せずに直接検索します。`SortedDictionary`、`ConcurrentDictionary`、`ReadOnlyDictionary`、`SortedList`、そして両方のインターフェースを実装した独自の型は、これまでどおり`IDictionary`のオーバーロードを使います。値が`null`のキーは`None`を返します。**プロジェクトに辞書用の独自の`TryFind`拡張メソッドがある場合（CSharpFunctionalExtensionsのものを含む）、#103のCHANGELOGの項目を読んでください。** NOPEの名前空間と同じレベルでインポートした`Dictionary`用のものはあいまいな呼び出し（CS0121）になり、`IReadOnlyDictionary`用のものは`using NOPE.Runtime.Core.Maybe;`が`namespace`ブロックの中にあると呼ばれなくなります。
+
 - `source.TryFirst()`, `source.TryLast()` → Maybe<T>
   ```csharp
   List<int> list = new() { 1, 2, 3 };
@@ -204,6 +206,8 @@ Assert.IsFalse(m4.HasValue);
   
   Assert.IsFalse(none.HasValue);
   ```
+
+  配列、`List<T>`、その他の`IList<T>` / `IReadOnlyList<T>`はインデックスで読み取ります。`TryFirst()`と`TryLast()`はアロケーションせず、`TryLast()`はリスト全体を走査しません。述語を渡した場合も、配列と`List<T>`はアロケーションしません。最初（または最後）の要素が`null`の場合は、空のシーケンスと同じく`None`を返します。
 
 - `Choose(...)`で`Maybe<T>`シーケンスからNoneをフィルタリングします。
   ```csharp

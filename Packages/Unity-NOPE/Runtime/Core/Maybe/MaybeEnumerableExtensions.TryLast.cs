@@ -16,6 +16,12 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>
+        /// <remarks>
+        /// <para>A last element that is <c>null</c> gives <see cref="Maybe{T}.None"/>, the same as an empty sequence
+        /// (#62).</para>
+        /// <para>An <see cref="IList{T}"/> or <see cref="IReadOnlyList{T}"/>, such as an array or a
+        /// <see cref="List{T}"/>, is read by index: the call allocates nothing and does not walk the sequence (#103).</para>
+        /// </remarks>
         /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
         /// <param name="source">The sequence to search.</param>
         /// <returns>A <see cref="Maybe{T}"/> containing the last element if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
@@ -24,6 +30,10 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<T> source)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
+
+            // #103: a list is read by index, as LINQ's Last() does, instead of walking every element.
+            if (source is IList<T> list) return LastOf(list);
+            if (source is IReadOnlyList<T> readOnlyList) return LastOf(readOnlyList);
 
             var found = false;
             var last = default(T);
@@ -51,8 +61,46 @@ namespace NOPE.Runtime.Core.Maybe
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
 
+            // #103: an array is read by index and a List<T> through its struct enumerator, so neither allocates. The
+            // predicate still sees every element, in order, and a List<T> that it changes still throws, as before.
+            if (source is T[] array) return LastIn(array, predicate);
+            if (source is List<T> list) return LastIn(list, predicate);
+
             Maybe<T> result = default(Maybe<T>);
             foreach (var item in source)
+                if (predicate(item))
+                    result = Maybe<T>.From(item);
+            return result;
+        }
+
+        private static Maybe<T> LastOf<T>(IList<T> list)
+        {
+            var count = list.Count;
+            return count > 0 ? Maybe<T>.From(list[count - 1]) : default(Maybe<T>);
+        }
+
+        private static Maybe<T> LastOf<T>(IReadOnlyList<T> list)
+        {
+            var count = list.Count;
+            return count > 0 ? Maybe<T>.From(list[count - 1]) : default(Maybe<T>);
+        }
+
+        private static Maybe<T> LastIn<T>(T[] array, Func<T, bool> predicate)
+        {
+            Maybe<T> result = default(Maybe<T>);
+            for (var i = 0; i < array.Length; i++)
+            {
+                var item = array[i];
+                if (predicate(item))
+                    result = Maybe<T>.From(item);
+            }
+            return result;
+        }
+
+        private static Maybe<T> LastIn<T>(List<T> list, Func<T, bool> predicate)
+        {
+            Maybe<T> result = default(Maybe<T>);
+            foreach (var item in list)
                 if (predicate(item))
                     result = Maybe<T>.From(item);
             return result;
