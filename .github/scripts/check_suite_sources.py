@@ -23,7 +23,8 @@
           RunContinuationsAsynchronously / TaskCreationOptions / TaskContinuationOptions / ConfigureAwaitOptions,
           Activator.CreateInstance<T> / multi-arg CreateInstance / CreateInstanceFrom, Thread.CurrentThread,
           Type.GetType / Assembly.GetType (.GetType(...)), typeof(...) mentioning banned types (including arrays and
-          generic arguments), and references to UnitySmoke outside Suite/UnitySmoke.
+          generic arguments), and references to UnitySmoke outside Suite/UnitySmoke. An object creation is read with
+          or without an argument list: `new X { ... }` creates X as `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
           tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay, Task<...>.Yield, Task<...>.WaitAll/WaitAny and
@@ -32,7 +33,9 @@
         - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
           or `typeof(...)`, and no type declaration deriving (directly or across files, including via Suite/UnitySmoke)
           from a banned type (such as Task, TaskScheduler, TaskCompletionSource, Thread, Timer, WaitHandle, Time or
-          Assert), outside Suite/UnitySmoke (#181, #283);
+          Assert), outside Suite/UnitySmoke (#181, #283). A file-local `using` alias is resolved wherever a written
+          type name is looked up (base lists, `new`, `typeof`), in the file that declares a type and in the file that
+          uses it (#283);
         - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
           an argument whose parameter another file declares); the one exception is the constructor constraint of
           a type parameter, `where T : ..., new()` with nothing between the parentheses;
@@ -233,10 +236,10 @@ HOPS = [
                 r"\bThreadPool\s*\.\s*(?:QueueUserWorkItem|UnsafeQueueUserWorkItem|UnsafeQueueNativeOverlapped|"
                 r"RegisterWaitForSingleObject|UnsafeRegisterWaitForSingleObject)\b|"
                 r"\bParallel\s*\.\s*(?:For|ForEach|Invoke|ForAsync|ForEachAsync)\b"), POOL),
-    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*\(|\bLongRunning\b"), TASK),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*[({]|\bLongRunning\b"), TASK),
     (re.compile(r"\bTaskScheduler\s*\.\s*Default\b"),
      "TaskScheduler.Default is the thread pool (#179); complete a kit source on the test's thread instead"),
-    (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*\("), THREAD),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*[({]"), THREAD),
     # Any use of the name, but not a variable or a member named Timer that is assigned (`var Timer = 1;`): no type is
     # followed by '='. Reading such a variable (`_ = Timer;`) fails too: the text half cannot tell it from the type.
     (re.compile(r"\bTimer\b(?!\s*=(?!=))"), "a timer is a wait that fires on the thread pool (#179); complete a kit source instead"),
@@ -247,7 +250,7 @@ HOPS = [
      "PLINQ runs work on the thread pool (#181); run sequentially on the test's thread instead"),
     (re.compile(r"\bBackgroundWorker\b"),
      "BackgroundWorker runs work on the thread pool (#181); complete a kit source on the test's thread instead"),
-    (re.compile(r"\.\s*Post\b|\bnew\s+" + QUALIFIER + r"SynchronizationContext\s*\("), SYNC_POST),
+    (re.compile(r"\.\s*Post\b|\bnew\s+" + QUALIFIER + r"SynchronizationContext\s*[({]"), SYNC_POST),
     (re.compile(r"\bRunContinuationsAsynchronously\b"),
      "RunContinuationsAsynchronously dispatches continuations to the thread pool (#181); "
      "complete a kit source inline on the test's thread instead"),
@@ -371,6 +374,13 @@ def type_arguments_end(tokens, k):
     return None
 
 
+def creation_follows(tok):
+    """The token after the type of `new <type>` starts an object creation: an argument list `(`, or an object or
+    collection initializer `{` with no argument list (`new SynchronizationContext { }` calls the same constructor as
+    `new SynchronizationContext()`, #283). An array creation (`new Thread[1]`, `new Thread[] { }`) is neither."""
+    return tok.is_("(") or tok.is_("{")
+
+
 def generic_task_sites(tokens, code):
     """[(offset, construct, banned, why, member offset)] of the forms whose type arguments hide them from the patterns:
     Task<...>.Delay (a rule of BANNED), Task<...>.Run, Task<...>.Factory and new Task<...>(...) (thread hops), read token by
@@ -393,7 +403,7 @@ def generic_task_sites(tokens, code):
             while (first >= 2 and tl[first - 1].kind == "punct" and tl[first - 1].text in (".", "::")
                    and tl[first - 2].kind == "ident"):
                 first -= 2  # the qualifier of new System.Threading.Tasks.Task<int>(
-            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and tl[close + 1].is_("("):
+            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and creation_follows(tl[close + 1]):
                 sites.append((tl[first - 1].start, construct(code[tl[first - 1].start:tl[close + 1].end]), False, TASK, None))
     return sites
 
@@ -438,17 +448,19 @@ def target_typed_new_sites(tokens):
                   if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and not constructor_constraint(tl, k))
 
 
-def banned_typeof_sites(tokens, code, extra_types=()):
+def banned_typeof_sites(tokens, code, extra_types=(), aliases=None):
     """[(offset, construct, why)] for typeof(...) mentioning any identifier in BANNED_TYPEOF_TYPES or extra_types
-    (including arrays, nullable types, generic type arguments, and cross-file SynchronizationContext/banned-base
-    subclasses, #181/#283)."""
+    (including arrays, nullable types, generic type arguments, cross-file SynchronizationContext/banned-base
+    subclasses, and a file-local `using` alias of one of them, #181/#283)."""
     banned_names = set(BANNED_TYPEOF_TYPES) | set(extra_types)
+    aliases = aliases or {}
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
             if tok.is_("typeof") and k + 1 < len(tl) and tl[k + 1].is_("("):
                 end = closing(tl, k + 1)
-                if any(t.kind == "ident" and t.text in banned_names for t in tl[k + 2:end]):
+                if any(t.kind == "ident" and any(n in banned_names for n in alias_names(t.text, aliases))
+                       for t in tl[k + 2:end]):
                     sites.append((tok.start, construct(code[tok.start:tl[end].end]), REFLECTION_TYPEOF))
     return sites
 
@@ -488,11 +500,13 @@ def activator_sites(tokens, code):
     return sites
 
 
-def smoke_instantiation_sites(tokens, code, smoke_derived_names):
-    """[(offset, construct, why)] for `new <SmokeDerived>(...)` instantiating a SynchronizationContext or banned-base
-    subclass declared inside exempt Suite/UnitySmoke (#283)."""
+def smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases=None):
+    """[(offset, construct, why)] for `new <SmokeDerived>(...)` or `new <SmokeDerived> { ... }` instantiating a
+    SynchronizationContext or banned-base subclass declared inside exempt Suite/UnitySmoke, also through a file-local
+    `using` alias (#283)."""
     if not smoke_derived_names:
         return []
+    aliases = aliases or {}
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
@@ -508,12 +522,12 @@ def smoke_instantiation_sites(tokens, code, smoke_derived_names):
                         j += 1
                         continue
                 break
-            if last is not None and last.text in smoke_derived_names:
+            if last is not None and any(n in smoke_derived_names for n in alias_names(last.text, aliases)):
                 if j < len(tl) and tl[j].is_("<"):
                     close = type_arguments_end(tl, j)
                     if close is not None:
                         j = close + 1
-                if j < len(tl) and tl[j].is_("("):
+                if j < len(tl) and creation_follows(tl[j]):
                     sites.append((tok.start, construct(code[tok.start:tl[j].end]), UNITY_SMOKE_REF))
     return sites
 
@@ -522,11 +536,12 @@ def banned_sites(code, tokens, extra_typeof_types=(), smoke_derived_names=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
     Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations,
     and every target-typed new(."""
+    aliases = using_aliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
-    sites += banned_typeof_sites(tokens, code, extra_typeof_types)
+    sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
     sites += activator_sites(tokens, code)
-    sites += smoke_instantiation_sites(tokens, code, smoke_derived_names)
+    sites += smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases)
     sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
     return sites
 
@@ -622,6 +637,21 @@ def using_aliases(tokens):
     return aliases
 
 
+def alias_names(name, aliases):
+    """The names a simple name written in a file can stand for: itself and, when a file-local `using` alias of that
+    file has this name, the simple name of the alias's target (`using H = NOPE.Tests.Suite.Hidden;` makes `H` read as
+    `Hidden` too, #283). Every check that looks a written type name up in a set of names goes through here, in the file
+    that declares a type and in the file that uses it, so an alias hides nothing."""
+    target = aliases.get(name)
+    return (name,) if target is None or target == name else (target, name)
+
+
+def resolved_base_names(decl, tokens, aliases):
+    """[(Token, name)] of the simple names in a type declaration's base list, with each name that a file-local `using`
+    alias stands for: `class Leaf : H` with `using H = Hidden;` gives (H, Hidden) and (H, H)."""
+    return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in alias_names(tok.text, aliases)]
+
+
 def collect_derived_types(root, parsed_suite):
     """Cross-file transitive closure of types deriving from SynchronizationContext or BANNED_BASE_TYPES across
     SUPPRESSION_SCOPE (including Suite/UnitySmoke, Regression and dotnet/tests, #283). Also returns the subset of
@@ -635,14 +665,14 @@ def collect_derived_types(root, parsed_suite):
             try:
                 declarations, parser = cs_source.parse(read(root, rel))
             except cs_source.CsSyntaxError:
-                continue
+                continue  # check_shape fails on it anyway: the RS0030 suppression scan reads all of SUPPRESSION_SCOPE
         aliases = using_aliases(parser.tokens)
         is_smoke = rel.startswith(SMOKE_DIR)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and decl.name:
                 if is_smoke:
                     smoke_declared.add(decl.name)
-                bases = {aliases.get(tok.text, tok.text) for tok in base_type_tokens(decl, parser.tokens)}
+                bases = {name for _, name in resolved_base_names(decl, parser.tokens, aliases)}
                 if bases:
                     all_types.append((decl.name, bases))
     sync_context_names = {"SynchronizationContext"}
@@ -665,17 +695,21 @@ def collect_derived_types(root, parsed_suite):
 
 
 def banned_base_sites(declarations, tokens, banned_base_map=None):
-    """[(token, derived_name, base_name, root_banned)] of types whose base list names a banned base type (directly or
-    via another file such as Suite/UnitySmoke, #181/#283)."""
+    """[(token, derived_name, base_name, root_banned)] of types whose base list names a banned base type (directly,
+    via another file such as Suite/UnitySmoke, or through a file-local `using` alias, #181/#283). base_name is the
+    name the alias stands for, or the name as written."""
     if banned_base_map is None:
         banned_base_map = {name: name for name in BANNED_BASE_TYPES}
+    aliases = using_aliases(tokens)
     sites = []
     for decl in cs_source.walk(declarations):
         if decl.kind != "type":
             continue
-        for tok in base_type_tokens(decl, tokens):
-            if tok.text in banned_base_map:
-                sites.append((tok, decl.name, tok.text, banned_base_map[tok.text]))
+        seen = set()
+        for tok, name in resolved_base_names(decl, tokens, aliases):
+            if name in banned_base_map and id(tok) not in seen:
+                seen.add(id(tok))
+                sites.append((tok, decl.name, name, banned_base_map[name]))
     return sites
 
 
@@ -683,7 +717,8 @@ def sync_context_subclasses(declarations, tokens, known_sync_context_names=None)
     """Type declarations deriving from SynchronizationContext directly or through another type in the file or another
     file of the suite/smoke/regression scope (#181, #283)."""
     types = [decl for decl in cs_source.walk(declarations) if decl.kind == "type"]
-    bases = {id(decl): {tok.text for tok in base_type_tokens(decl, tokens)} for decl in types}
+    aliases = using_aliases(tokens)
+    bases = {id(decl): {name for _, name in resolved_base_names(decl, tokens, aliases)} for decl in types}
     derived_names = set(known_sync_context_names) if known_sync_context_names else {"SynchronizationContext"}
     derived = []
     seen = set()
@@ -949,10 +984,12 @@ def check_shape(root):
                             "gate 7 (#179); write the type's name where it is used (test-architecture.md section 3)"
                             .format(rel, line(tok.start), directive, " and ".join(names)))
         for tok, derived, base, root_banned in banned_base_sites(declarations, parser.tokens, banned_base_map):
-            via = "" if base == root_banned else " (via `{}`)".format(root_banned)
+            notes = (["the alias `{}` stands for `{}`".format(tok.text, base)] if tok.text != base else []) + \
+                (["via `{}`".format(root_banned)] if base != root_banned else [])
+            via = " ({})".format(", ".join(notes)) if notes else ""
             problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
-                                rel, line(tok.start), derived, base, via))
+                                rel, line(tok.start), derived, tok.text, via))
         for tok, derived, missing in incomplete_sync_context_sites(declarations, parser.tokens, sync_context_names):
             problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181, #283): an "
                             "inherited Post, Send or CreateCopy can queue work to the thread pool or return a base "

@@ -882,6 +882,110 @@ class ThreadHopTests(Repo):
             '[Test] public void X() { _ = "UnitySmoke"; }'
         ), [])
 
+    def test_issue_283_an_alias_in_the_using_file_hides_no_cross_file_base(self):
+        # Review of PR #292 (B1): a file-local `using` alias in the file that derives, creates or names a cross-file type
+        # is resolved as in the file that declares it, so `using H = <cross-file context>; class Leaf : H { }` fails.
+        smoke_hidden_ns = ("namespace NOPE.Tests.Suite { "
+                           "public class HiddenSmokeContext : System.Threading.SynchronizationContext { } }")
+        smoke_task = "namespace NOPE.Tests.Suite { public class SmokeTask : System.Threading.Tasks.Task { } }"
+        regression_context = ("namespace NOPE.Tests.Regression { "
+                              "public class RegressionContext : System.Threading.SynchronizationContext { } }")
+        overrides = ("public override void Post(SendOrPostCallback d, object s) { } "
+                     "public override void Send(SendOrPostCallback d, object s) { d(s); } "
+                     "public override SynchronizationContext CreateCopy() => this; ")
+        for extra, alias, body, expected in (
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns}, "using H = NOPE.Tests.Suite.HiddenSmokeContext;",
+             "private sealed class Leaf : H { }",
+             ["`Leaf` derives from SynchronizationContext without overriding Post, Send, CreateCopy"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns}, "using H = NOPE.Tests.Suite.HiddenSmokeContext;",
+             "private sealed class Leaf : H { " + overrides + "public void Go() => Post(_ => { }, null); }",
+             ["SynchronizationContext.Post on the base class queues to the thread pool"]),
+            ({"Assets/Tests/Regression/R.cs": regression_context},
+             "using R = global::NOPE.Tests.Regression.RegressionContext;",
+             "private sealed class Leaf : R { }",
+             ["`Leaf` derives from SynchronizationContext without overriding Post, Send, CreateCopy"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_task}, "using T2 = NOPE.Tests.Suite.SmokeTask;",
+             "private sealed class BadTask : T2 { }",
+             ["`BadTask : T2` (the alias `T2` stands for `SmokeTask`, via `Task`)"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns}, "using H = NOPE.Tests.Suite.HiddenSmokeContext;",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new H()); }",
+             ["new H(", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns}, "using H = NOPE.Tests.Suite.HiddenSmokeContext;",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new H { }); }",
+             ["new H{", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns}, "using H = NOPE.Tests.Suite.HiddenSmokeContext;",
+             "[Test] public void X() { _ = typeof(H[]); }",
+             ["typeof(H[])"]),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(alias=alias, body=body, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    for rel, content in extra.items():
+                        self.add(rel, content)
+                    self.add("Assets/Tests/Suite/A.cs", alias + "\nusing System.Threading;\n" + SOURCE.format(
+                        body=wrap.format(body)))
+                    problems = c.check_shape(self.root)
+                    for needle in expected:
+                        self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # Green: an alias of a complete cross-file context whose leaf overrides all three, and an alias of an unrelated
+        # type, pass.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/Base.cs",
+                 "namespace NOPE.Tests.Suite { public class GoodBaseContext : System.Threading.SynchronizationContext { "
+                 "public override void Post(System.Threading.SendOrPostCallback d, object s) { } "
+                 "public override void Send(System.Threading.SendOrPostCallback d, object s) { d(s); } "
+                 "public override System.Threading.SynchronizationContext CreateCopy() => this; } }")
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using G = NOPE.Tests.Suite.GoodBaseContext;\nusing L = System.Collections.Generic.List<int>;\n"
+                 "using System.Threading;\n" + SOURCE.format(
+                     body="private sealed class Leaf : G { " + overrides + "}\n"
+                          "private sealed class Items : L { }\n"
+                          "[Test] public void X() { _ = new L { 1 }; _ = typeof(L); }"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+    def test_issue_283_an_object_initializer_without_arguments_creates_like_a_constructor_call(self):
+        # Review of PR #292 (B2): `new X { ... }` calls X's constructor as `new X(...)` does. Every rule of the text half
+        # that bans `new X(...)` bans it too: the base SynchronizationContext, Thread, Task, Task<...> and a context
+        # declared in Suite/UnitySmoke. The gate prints the construct without spaces: `new Thread{`.
+        smoke_hidden_ns = ("namespace NOPE.Tests.Suite { "
+                           "public class HiddenSmokeContext : System.Threading.SynchronizationContext { } }")
+        for extra, code, expected in (
+            ({}, "SynchronizationContext.SetSynchronizationContext(new SynchronizationContext { });",
+             "new SynchronizationContext{"),
+            ({}, "var ctx = new global::System.Threading.SynchronizationContext\n{\n};",
+             "new global::System.Threading.SynchronizationContext{"),
+            ({}, "var t = new Thread { IsBackground = true };", "new Thread{"),
+            ({}, "var t = new Task { };", "new Task{"),
+            ({}, "var t = new Task<int> { };", "new Task<int>{"),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns},
+             "SynchronizationContext.SetSynchronizationContext(new HiddenSmokeContext { });", "new HiddenSmokeContext{"),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns},
+             "SynchronizationContext.SetSynchronizationContext(new NOPE.Tests.Suite.HiddenSmokeContext { });",
+             "new NOPE.Tests.Suite.HiddenSmokeContext{"),
+        ):
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    for extra_rel, content in extra.items():
+                        self.add(extra_rel, content)
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any(expected in p for p in problems), (expected, problems))
+
+        # Green: collection and anonymous initializers, and an array of a banned type, create no banned object.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test]\npublic void X() {\n"
+            "  var items = new List<int> { 1, 2 };\n"
+            "  var pair = new { A = 1 };\n"
+            "  var map = new Dictionary<string, SynchronizationContext> { };\n}"
+        ), [])
+
     def test_issue_283_activator_timed_waits_and_indirect_reflection(self):
         # #283: Activator generic/multi-arg/CreateInstanceFrom, timed/multi-handle waits, Thread.CurrentThread,
         # Type.GetType / Assembly.GetType, and typeof(...) mentioning banned types (including arrays and generics).
