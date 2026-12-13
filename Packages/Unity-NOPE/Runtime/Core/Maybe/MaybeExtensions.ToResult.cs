@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using NOPE.Runtime.Core.Result;
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.ToResult.template

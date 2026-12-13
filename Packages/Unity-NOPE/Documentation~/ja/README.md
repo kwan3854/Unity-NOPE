@@ -6,11 +6,12 @@
 
 | ガイド | 内容 |
 |---|---|
-| [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、サンプル、同じファイルでのR3 |
+| [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、Null許容参照型、サンプル、同じファイルでのR3 |
 | [Result\<T, E\>](result.md) | Resultの作成と結合、`Bind`・`Map`・`Ensure`・`Tap`・`Match`・`Finally` など、表示と分解、状態渡しのオーバーロード |
 | [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認 |
 | [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
+| [R3アダプター](r3.md) | `Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3`、要素あたり 0 B |
 | [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）、`NOPE002`（キャンセルを飲み込むcatch）、`NOPE003`（確認なしの `Value` 読み取り）: 報告する内容、重大度、抑制 |
 | [使用例](examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](performance.md) | head-to-headの数値の全体、ライブラリの選択以上に数値を変える設定、そしてBurst（型のみ） |
@@ -68,5 +69,10 @@
 **Unityアダプター**（`NOPE.Runtime.UnityKit`）
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable**版、**ToResult**。
 - **NopeJson**: **FromJson**、**FromJsonOverwrite**。エラー型**NopeError** / **NopeErrorKind**。
+
+**R3アダプター**（`NOPE.R3`、`com.cysharp.r3` >= 1.0.4 導入時に自動有効化 — 全 21 メソッド）
+- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**SelectSuccess**、**SelectFailure**、**BindSuccess**、**BindAwait**、**DoSuccess**、**DoFailure**、**EnsureSuccess**、**SubscribeResult**、**ToResultObservable**（同期変換・副作用・購読・変換演算子には `TState` 状態渡しオーバーロードあり）。
+- **MaybeObservableExtensions**: **WhereHasValue**。
+- **R3ResultExtensions**: **ToNopeResult**。
 
 > 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`の`.cs`ファイルを参照してください。

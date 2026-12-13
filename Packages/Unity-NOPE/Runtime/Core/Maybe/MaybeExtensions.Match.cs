@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
@@ -100,7 +102,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
-            TResult outcome = default;
+            TResult outcome = default!;
             try
             {
                 if (asyncMaybe.Status == UniTaskStatus.Succeeded)

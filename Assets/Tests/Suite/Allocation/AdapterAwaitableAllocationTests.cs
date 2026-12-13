@@ -26,7 +26,8 @@ namespace NOPE.Tests.Suite.Allocation
 #if UNITY_5_3_OR_NEWER
             Assert.Ignore(
                 "Not measured in Unity: a request completes in a later frame, and the allocation suite measures calls that "
-                + "complete within one frame (test-architecture.md section 3). Measuring the requests of the adapters in Unity is #164.");
+                + "complete within one frame (test-architecture.md section 3). The release players of the code-size gate measure them "
+                + "over frames (#164: dotnet/benchmarks/HeadToHead/README.md, \"NOPE's Unity adapters in stripped players\").");
 #else
             // The double records what was created and sent unless told not to; that list would grow in the measurement.
             WebRequestDouble.Reset();

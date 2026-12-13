@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Globalization;
 
@@ -39,13 +41,13 @@ namespace NOPE.Runtime.UnityKit
     /// </summary>
     public readonly struct NopeError : IEquatable<NopeError>
     {
-        private readonly string _message;
+        private readonly string? _message;
 
         /// <summary>Creates an error.</summary>
         /// <param name="kind">What went wrong.</param>
         /// <param name="message">Unity's description; <c>null</c> is stored as an empty string.</param>
         /// <param name="responseCode">The HTTP status code, or 0 when there is none.</param>
-        public NopeError(NopeErrorKind kind, string message, long responseCode = 0)
+        public NopeError(NopeErrorKind kind, string? message, long responseCode = 0)
         {
             Kind = kind;
             _message = message;
@@ -74,7 +76,7 @@ namespace NOPE.Runtime.UnityKit
         }
 
         /// <inheritdoc />
-        public override bool Equals(object obj) => obj is NopeError other && Equals(other);
+        public override bool Equals(object? obj) => obj is NopeError other && Equals(other);
 
         /// <inheritdoc />
         public override int GetHashCode() => HashCode.Combine(Kind, ResponseCode, StringComparer.Ordinal.GetHashCode(Message));

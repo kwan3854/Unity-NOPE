@@ -127,7 +127,7 @@ The 16 sections that only kept drift from the hand-written copies are gone since
         {
             // #82: the synchronous fast path, …     // or the @comment lines
             var completed = false;
-            T outcome = default;
+            T outcome = default;                     // default! when T is a type parameter (#107)
             try
             {
                 if (receiver.Status == UniTaskStatus.Succeeded)

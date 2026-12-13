@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Behavioral and zero-allocation tests for the optional R3 adapter (Packages/Unity-NOPE/Integrations/R3, #88).
+    Compiles the exact same sources that NOPE.Coexistence/Unity runs in Unity EditMode, against NOPE.R3 and
+    NOPE.Runtime.Plain (proving NOPE.R3 works without UniTask, Awaitable or UnityEngine).
+    In NOPE.sln: .NET CI runs this project on net8.0 and net9.0 with its floor in dotnet/tests/test-floors.json.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Coexistence.Tests.R3</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../NOPE.Coexistence/Unity/Assets/Coexistence/Tests/R3/*.cs" Link="R3/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.Plain/NOPE.Runtime.Plain.csproj" />
+    <ProjectReference Include="../../src/NOPE.R3.Plain/NOPE.R3.Plain.csproj" />
+    <PackageReference Include="R3" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>
