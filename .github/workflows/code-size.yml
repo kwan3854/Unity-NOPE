@@ -316,14 +316,18 @@ jobs:
           retention-days: 90
 
   verdict:
-    # The required check. It always runs (a skipped job would count as passed), and reads only this attempt's files:
-    # "Re-run failed jobs" leaves the jobs that passed with an earlier attempt's artifacts, so it cannot pass. Re-run
-    # all jobs. (A dispatch builds the branch's head, not a pull request's merge, so it does not judge a pull request.)
+    # The required check. It always runs (a skipped job would count as passed). It reads each build job's files from
+    # the newest attempt of this run that has them (.github/scripts/attempt_artifacts.py; #224, #193): "Re-run failed
+    # jobs" runs again only what failed, and the jobs it keeps keep their earlier attempt's artifacts, of the same
+    # commit. (A dispatch builds the branch's head, not a pull request's merge, so it does not judge a pull request.)
     name: Code size and stripped players
     needs: [changes, sizes, mono-players]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the run's artifacts, of every attempt (attempt_artifacts.py)
     env:
       CHANGES: ${{ needs.changes.result }}
       RUN: ${{ needs.changes.outputs.run }}
@@ -370,12 +374,16 @@ jobs:
         if: ${{ steps.what.outputs.judge == 'true' }}
         with:
           ref: ${{ github.sha }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: The build jobs' files, each from the newest attempt that has them
         if: ${{ steps.what.outputs.judge == 'true' }}
-        with:
-          # One folder per artifact, of this attempt only.
-          pattern: code-size-*-attempt${{ github.run_attempt }}
-          path: dotnet/artifacts/code-size/run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # One folder per artifact, as download-artifact lays them out. Fails on an artifact of another run, commit or
+        # later attempt; a missing one is the gate's to name.
+        run: >-
+          python3 -B ../.github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$H2H_HEAD_SHA" --pattern 'code-size-(sizes-[a-z0-9-]+|mono-players)'
+          --out artifacts/code-size/run --summary "$GITHUB_STEP_SUMMARY"
       - name: The gate (and the job summary)
         # Also after a failed download: the gate then names the files it lacks.
         if: ${{ always() && steps.what.outputs.judge == 'true' }}
@@ -386,7 +394,7 @@ jobs:
           python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate "${files[@]}" --summary "$GITHUB_STEP_SUMMARY" \
             --tables artifacts/code-size/gate.json --markdown artifacts/code-size/gate.md || status=1
           if [ "$SIZES" != "success" ] || [ "$MONO" != "success" ]; then
-            echo "::error title=Code size and stripped players::the IL2CPP players ended with $SIZES and the Mono players with $MONO; after a fix, re-run all jobs (a re-run of the failed jobs alone cannot pass: it reads this attempt's files only)"
+            echo "::error title=Code size and stripped players::the IL2CPP players ended with $SIZES and the Mono players with $MONO; after a fix, or for a flaky build, re-run the failed jobs (the verdict reads the files of the jobs that passed from their attempt)"
             status=1
           fi
           exit "$status"

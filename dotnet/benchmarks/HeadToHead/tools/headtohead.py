@@ -5434,14 +5434,19 @@ def gate_write(records, stripped, path):
     problems = gate_run_problems(records, stripped)
     if problems:
         raise GateError("a budget is recorded from a clean run only:\n" + "\n".join("- " + p for p in problems))
-    runs = {name: gate_run({GATE_CONFIGS[0]: r}) for name, r in list(records.items()) + [(GATE_MONO, stripped)]}
+    files = list(records.items()) + [(GATE_MONO, stripped)]
+    runs = {name: gate_run({GATE_CONFIGS[0]: r}) for name, r in files}
     if not all(runs.values()):
         raise GateError("the size files do not name the run of CI that wrote them ({}): a budget is measured on "
                         "CI".format(", ".join(name for name, run in runs.items() if not run)))
-    if len(set(runs.values())) != 1:
+    # One run, whatever attempt wrote each file: a re-run of the failed jobs keeps the files of the jobs that passed,
+    # of the same commit, as the verdict reads them (#224, #193). The budget names the newest of those attempts.
+    whole = {name: re.sub(r"/attempts/\d+$", "", run) for name, run in runs.items()}
+    if len(set(whole.values())) != 1:
         raise GateError("the size files come from different runs: {}".format(
             "; ".join("{} {}".format(name, run) for name, run in runs.items())))
-    run = runs[GATE_CONFIGS[0]]
+    attempt = lambda r: int((r.get("github") or {}).get("run_attempt") or 1)  # noqa: E731
+    run = runs[max(files, key=lambda f: attempt(f[1]))[0]]
     if any(r.get("changes") for r in list(records.values()) + [stripped]):
         raise GateError("the size files were built from a working tree with uncommitted changes")
     budget = {"schema": 1, "kind": SIZE_BUDGET_KIND, "about": GATE_ABOUT,

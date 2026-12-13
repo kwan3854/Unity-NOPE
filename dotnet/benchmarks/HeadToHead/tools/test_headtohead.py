@@ -3660,6 +3660,20 @@ class SizeTests(unittest.TestCase):
         changed["changes"] = True
         refused(stripped=changed, message="built from a working tree with uncommitted changes")
         self.assertEqual(read(path)["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+        # #224, #193: the files of one run's attempts, as a re-run of the failed jobs leaves them (the verdict reads
+        # them so): one run, and the budget names the newest attempt.
+        rerun = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        rerun[1]["github"] = dict(rerun[1]["github"], run_attempt="3")
+        rerun_stripped = self.stripped()
+        rerun_stripped["github"] = dict(rerun_stripped["github"], run_attempt="2")
+        quiet(H.gate_write, *H.gate_inputs(self.gate_files(rerun, rerun_stripped)), path)
+        self.assertEqual(read(path)["measured"]["run"], "https://github.com/o/r/actions/runs/9/attempts/3")
+        quiet(H.gate_write, *H.gate_inputs(self.gate_files()), path)
+        self.assertEqual(read(path)["measured"]["run"], "https://github.com/o/r/actions/runs/9")
+        other = self.stripped()
+        other["github"] = dict(other["github"], run_id="10", run_attempt="2")
+        refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*nope \\(Mono\\) "
+                                        ".*runs/10/attempts/2")
 
     def test_the_gate_builds_when_a_file_its_builds_read_changed(self):
         # #83 (.github/workflows/code-size.yml, job changes): the inputs of the gate's builds, and what is not one.
