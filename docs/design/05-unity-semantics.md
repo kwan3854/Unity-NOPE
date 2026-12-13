@@ -179,8 +179,9 @@ This rule is also why the cancellation policy in
   NOPE code stays in the build: all of it at the default level, none at *High*
   ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
 - **Inspector serialization.** `Maybe<T>` and `Result<T, E>` have private `readonly` fields and are not
-  serializable. That is correct for them. A serializable optional for the Inspector would be a separate,
-  mutable type in a Unity-specific assembly; the positioning work filed it as part of #85.
+  serializable. That is correct for them. The serializable optional for the Inspector is a separate, mutable
+  type, `SerializableMaybe<T>` (#85): in `NOPE.Runtime` under `NOPE.Runtime.UnityKit`, like the liveness helpers of
+  #148, with `ToMaybe()` built on `Maybe<T>.FromAlive`, and its property drawer in the Editor-only `NOPE.Editor`.
 - **Burst and jobs.** `Result<T, E>` and `Maybe<T>` with unmanaged arguments are themselves unmanaged and compile
   under Burst (`TryGetValue`, `Deconstruct`, `GetValueOrDefault` included), but every combinator takes a
   delegate, which Burst cannot compile (`BC1016`). Type-level compatibility is documented

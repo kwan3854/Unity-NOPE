@@ -151,7 +151,7 @@ NOPE 在 Minimal（Unity 的默认值）下更小，在 High 下更大（[详情
 <table>
 <tr>
 <td width="50%" valign="top"><b><code>Result&lt;T, E&gt;</code></b><br>成功，或你自己定义的类型的错误，用 <code>Bind</code>、<code>Map</code>、<code>Ensure</code>、<code>Tap</code>、<code>Match</code>、<code>Combine</code> 等链接。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/result.md">指南</a></td>
-<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br>不用 <code>null</code> 的值或无值：LINQ、集合辅助方法，以及把已销毁的 Unity 对象视为无值。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md">指南</a></td>
+<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br>不用 <code>null</code> 的值或无值：LINQ、集合辅助方法、把已销毁的 Unity 对象视为无值，以及用于 Inspector 字段的 <code>SerializableMaybe&lt;T&gt;</code>。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md">指南</a></td>
 </tr>
 <tr>
 <td valign="top"><b>同步与异步</b><br>UniTask 或 Unity 6 <code>Awaitable</code> 上的相同运算符，同步与异步步骤可以任意组合。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/async.md">指南</a></td>

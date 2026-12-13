@@ -17,7 +17,8 @@ namespace NOPE.Analyzers.Tests
     /// <c>Maybe.FromAlive</c>, <c>WhereAlive</c> and <c>TryGetAlive</c>, and <c>ENABLE_MONO</c>, <c>ENABLE_IL2CPP</c> or
     /// <c>ENABLE_CORECLR</c> picks the form of #82's fast path. Each case is one define set Unity or the .NET build uses,
     /// at C# 9, against the references a Unity assembly has: the class library, UniTask, the stubs of
-    /// <c>UnityEngine.Awaitable</c> and of the built-in modules, and for the Unity sets a stub of <c>UnityEngine.Object</c>.
+    /// <c>UnityEngine.Awaitable</c> and of the built-in modules, and for the Unity sets stubs of <c>UnityEngine.Object</c> and
+    /// of <c>UnityEngine.SerializeField</c> (the fields of <c>SerializableMaybe&lt;T&gt;</c>, #85).
     /// The class library is the netstandard2.1 reference assembly (Unity's .NET Standard 2.1 profile), or for Unity 7 the
     /// net10.0 reference pack its CoreCLR compiles against. Only the latter is annotated for nullability, so only those cases
     /// see a callback whose parameter the class library declares <c>object?</c> (<c>SendOrPostCallback</c>,
@@ -38,6 +39,11 @@ namespace UnityEngine
         public override bool Equals(object other) => ReferenceEquals(this, other);
 
         public override int GetHashCode() => 0;
+    }
+
+    [System.AttributeUsage(System.AttributeTargets.Field)]
+    public sealed class SerializeField : System.Attribute
+    {
     }
 }
 ";
