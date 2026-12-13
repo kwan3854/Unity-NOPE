@@ -64,9 +64,6 @@ namespace NOPE.Regression.Player
         {
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
-#if UNITY_WEBGL && !UNITY_EDITOR
-            WebGLHost.UncappedFrames(); // the browser's counterpart of the line above (WebGLHost.cs)
-#endif
             var host = new GameObject("NOPE.Regression.Player (frame-sliced)").AddComponent<Host>();
             UnityEngine.Object.DontDestroyOnLoad(host.gameObject);
             host.StartCoroutine(host.Drive(work, text, save));
@@ -76,6 +73,13 @@ namespace NOPE.Regression.Player
         {
             internal IEnumerator Drive(IEnumerator work, Func<string> text, Action<string> save)
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // The browser's counterpart of vSync off and no target frame rate (WebGLHost.cs), from the first frame:
+                // Unity starts the page's main loop at the display's rate after OnLoad, which called Start, and would
+                // undo a call made before.
+                yield return null;
+                WebGLHost.UncappedFrames();
+#endif
                 while (true)
                 {
                     bool more;

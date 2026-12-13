@@ -178,6 +178,14 @@ class PublicationRuleTests(unittest.TestCase):
         self.assertIn("· headless Chrome 159 ·", detail)
         svg = C.chart_time(C.time_data(runs), "light")
         self.assertIn(">Unity 6 WebGL<", svg)
+        # Its players measured bytes with the collector off: a group of the allocation chart too. A WebGL player that
+        # could not turn it off (setting GarbageCollector.GCMode throws there) measured none: no group.
+        name = "player-6000.0.85f2-il2cpp-release-webgl"
+        self.assertTrue(all(any(g["series"] == name for g in fam["groups"]) for fam in C.alloc_data(runs)))
+        for t in web:
+            for role in H.ROLES:
+                t["gc_off"][role]["mode_applied"] = False
+        self.assertFalse(any(g["series"] == name for fam in C.alloc_data(runs) for g in fam["groups"]))
 
     def test_a_ratio_the_second_run_did_not_reproduce_draws_no_bars(self):
         with mock.patch.object(H, "reproduction", return_value={}):

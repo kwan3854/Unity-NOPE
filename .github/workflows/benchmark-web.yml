@@ -18,9 +18,6 @@ on:
         default: 3
   schedule:
     - cron: "17 4 * * 0"
-  # TEMPORARY (#214): registers the workflow from its branch, so that it can be dispatched there. Removed before review.
-  push:
-    branches: [kwan3854/nope-webgl-head-to-head-214]
 
 permissions:
   contents: read

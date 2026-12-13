@@ -12,9 +12,10 @@
 // players-run serves this page beside the players and opens it in headless Chrome (run-page.mjs) as
 //   nope-run.html?player=<variant>/web&args=<the options, a JSON array>
 // It defines window.nopeHost, which the player's WebGLHost.jslib calls: args (the options), buildFacts (the build's
-// StreamingAssets/regression-build.txt, fetched before the player starts), save(path, text) (the file the options name)
-// and exit(code, mainLoop) (the exit code, and the timing the player's main loop ran with). run-page.mjs is told at the
-// exit (window.nopeNotify) and reads window.nopeHost.result().
+// StreamingAssets/regression-build.txt, fetched before the player starts), save(path, text, mainLoop) (the file the
+// options name, and the timing the player's main loop ran with when its work ended) and exit(code, mainLoop) (the exit
+// code; its timing is kept only when nothing was saved). run-page.mjs is told at the exit (window.nopeNotify) and reads
+// window.nopeHost.result().
 (async () => {
   const query = new URLSearchParams(location.search);
   const player = query.get('player');
@@ -28,11 +29,14 @@
     started: performance.now(),
     timerResolutionUs: null,
     webglRenderer: null,
-    save(path, text) { host.files[path] = text; },
+    save(path, text, mainLoop) {
+      host.files[path] = text;
+      host.mainLoop = mainLoop || null;
+    },
     exit(code, mainLoop) {
       if (host.code !== null) return;
       host.code = code;
-      host.mainLoop = mainLoop || null;
+      if (host.mainLoop === null) host.mainLoop = mainLoop || null;
       host.seconds = (performance.now() - host.started) / 1000;
       if (window.nopeNotify) window.nopeNotify();
     },

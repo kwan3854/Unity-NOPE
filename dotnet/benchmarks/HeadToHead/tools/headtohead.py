@@ -2213,6 +2213,14 @@ WEB_RULE = (" A WebGL series ran its players' WebAssembly in headless Chrome on 
             "browser per launch, the frames uncapped (setImmediate, not the screen's refresh): its own series, whose "
             "ratios are never set against a desktop series'. A browser gives a player no threads, so a WebGL series has "
             "no thread-affinity probes.")
+WEB_GC_RULE = (" Nor can a WebGL player turn automatic collection off (setting `GarbageCollector.GCMode` throws), so a WebGL "
+               "series' \"Heap B/op, GC off\" column is withheld.")
+
+
+def gc_off_never_applied(tables):
+    """Whether a player run's processes could not turn automatic collection off in any measurement (#214: WebGL)."""
+    gc = tables.get("gc_off") or {}
+    return bool(gc) and not all((gc.get(role) or {}).get("mode_applied", True) for role in ROLES)
 
 
 def page_text(runs, cfg, not_measured, records=None, sizes=None):
@@ -2229,7 +2237,8 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
             workstation=(" A workstation's series ran on one machine by hand, and its two runs measured one build an "
                          "hour or more apart (header, \"Workstation runs\")." if any(
                              workstation(t) for t, _ in players.values()) else "") + (WEB_RULE if any(
-                                 web_target(t) for t, _ in players.values()) else "") + (
+                                 web_target(t) for t, _ in players.values()) else "") + (WEB_GC_RULE if any(
+                                     web_target(t) and gc_off_never_applied(t) for t, _ in players.values()) else "") + (
                 " Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
                 "throws), so its \"Heap B/op, GC off\" column is withheld." if any(
                     t["config"] == "unity7-coreclr" for t, _ in players.values()) else "")))
@@ -3585,7 +3594,9 @@ def player_gc_off(verify):
     """Heap bytes per operation with automatic collection off (#86 phase 2b; Regression/Player/Runtime/FrameSliced.cs,
     GcOff), per role: {calibration: [{id, name, expected, b_op, ops}], calibrated, rows: {id: {b_op, ops, ...}}}.
     calibrated: each allocation of GC_OFF_CALIBRATION read within GC_OFF_TOLERANCE B/op of its size; when it did not,
-    every row's b_op is None (withheld). None for a run from before the measurement. GateError for a run in which one
+    every row's b_op is None (withheld). mode_applied: whether GarbageCollector.GCMode = Manual applied in any of the
+    process's measurements (#214: setting it throws in a WebGL player, so nothing is measured there). None for a run
+    from before the measurement. GateError for a run in which one
     process measured and the other did not, or a calibration that is not GC_OFF_CALIBRATION's."""
     measured = [role for role in ROLES if "gc_off_rows" in verify[role] or "gc_off_calibration" in verify[role]]
     if not measured:
@@ -3622,7 +3633,8 @@ def player_gc_off(verify):
         calibrated = all(c["b_op"] is not None and abs(c["b_op"] - c["expected"]) < GC_OFF_TOLERANCE for c in cal)
         if not calibrated:
             rows = {i: dict(m, b_op=None) for i, m in rows.items()}
-        out[role] = {"calibration": cal, "calibrated": calibrated, "rows": rows}
+        applied = any(r["gc_off_mode"] for r in v["gc_off_rows"] + v["gc_off_calibration"])
+        out[role] = {"calibration": cal, "calibrated": calibrated, "mode_applied": applied, "rows": rows}
     return out
 
 
@@ -3670,7 +3682,10 @@ def gc_off_warnings(gc):
     """A process whose calibration missed: its column is withheld, and the job summary says so."""
     out = []
     for role in ROLES if gc else ():
-        if not gc[role]["calibrated"]:
+        if not gc[role].get("mode_applied", True):
+            out.append("the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed "
+                       "in every measurement): its Heap B/op column is not measured".format(role))
+        elif not gc[role]["calibrated"]:
             out.append("the {} process's GC-off calibration missed ({}): its Heap B/op column is withheld".format(
                 role, "; ".join("{} read {}, known {}".format(c["id"], "not valid" if c["b_op"] is None else
                                                               "{:g} B/op".format(c["b_op"]), c["expected"])
@@ -3774,7 +3789,7 @@ def analyse_player(run_dir, cfg):
     }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES},
         # #86 phase 2b; a run from before it has neither key.
         **({"probes": {k: v for k, v in probes.items() if k != "problems"}} if probes["state"] != "not run" else {}),
-        **({"gc_off": {role: {k: gc_off[role][k] for k in ("calibration", "calibrated")} for role in ROLES}}
+        **({"gc_off": {role: {k: gc_off[role][k] for k in ("calibration", "calibrated", "mode_applied")} for role in ROLES}}
            if gc_off else {}))
 
 

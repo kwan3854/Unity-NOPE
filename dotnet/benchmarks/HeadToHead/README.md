@@ -429,13 +429,16 @@ suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest)
     `.jslib`). `players-run` writes the file where a desktop player writes it, and each launch's console to
     `logs/<launch>.log`.
   - The frames run through `setImmediate`, not the screen's 60 Hz `requestAnimationFrame`: uncapped, as the desktop
-    players' frames are.
+    players' frames are. The player asks for it on its first frame: Unity starts the page's loop at the screen's rate
+    after the player's start-up code, which would undo an earlier call (the first CI run, 49074070974, ran at 60 Hz
+    and took 7 minutes a launch).
 - **No threads, no probes.** A browser gives a player no threads, so the thread-affinity probes are skipped
   (`probe: skipped`), and the tables say why. A desktop run that skipped them is refused.
 - **What the run records.**
   - The browser: version, headless, Puppeteer's version, the flags, and what the page saw (user agent, logical
     processors, WebGL renderer, cross-origin isolation).
-  - Per launch: the main loop's timing and the clock's resolution.
+  - Per launch: the main loop's timing when the player saved its file (the end of the measured work) and the clock's
+    resolution.
   - The report refuses a run in another Chrome (`--chrome`, for trying the pipeline), a page that was not
     cross-origin isolated, a launch whose frames waited for the screen, and a record without the browser or the sizes.
 - **Sizes, exact to the byte.** Each player's `Build/web.wasm` is read section by section: its preamble and every

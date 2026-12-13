@@ -256,6 +256,9 @@ def alloc_data(runs):
         groups = []
         for name in series_order(runs):
             a = runs[name][0]
+            if is_player(a) and H.gc_off_never_applied(a):
+                # #214: a player that could not turn the collector off (WebGL) measured no bytes: no group to draw.
+                continue
             f = family(a, fid)
             n, k = alloc(a, f, ids(fid, "nope"), "nope"), alloc(a, f, ids(fid, "cfe"), "cfe")
             groups.append({"series": name, "names": series_names(a), "player": is_player(a), "nope": n, "cfe": k,

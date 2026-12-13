@@ -921,6 +921,8 @@ class PlayerRun:
         # mode)} overrides of the default 0 B for twins and 48 B/op for library rows), and the probes (None: before them;
         # else the state players-run recorded).
         self.gc_off = None
+        # False: setting GarbageCollector.GCMode threw in every GC-off measurement, as in a WebGL player (#214).
+        self.gc_mode = True
         self.calibration = {role: {"gc_off.none": 0, "gc_off.longs3": 48, "gc_off.refs3": 48, "gc_off.longs7x2": 160}
                             for role in H.ROLES}
         self.probe = None
@@ -952,6 +954,8 @@ class PlayerRun:
                       "frame_slice_ops": self.frames.get((role, "verify"), self.frame_ops)}
             if self.gc_off is not None:
                 def gc(bpo, ops=65536, collections=0, mode=True):
+                    if not self.gc_mode:
+                        bpo, ops, mode = 0, 0, False
                     return {"gc_off_drain_ops": 65536, "gc_off_drain_heap_growth_bytes": 4096, "gc_off_ops": ops,
                             "gc_off_heap_growth_bytes": int(bpo * ops), "gc_off_collections": collections,
                             "gc_off_mode": mode}
@@ -6276,6 +6280,27 @@ def web_run(run, chrome="pinned", isolated=True, loop=2, launches=None, version=
 class WebPlayerTests(unittest.TestCase):
     """#214: the WebGL players' run, its tables and its series on the page."""
 
+    def test_the_player_uncaps_the_browser_loop_from_its_first_frame(self):
+        """Unity starts the page's main loop at the display's rate after OnLoad, which starts the frame-sliced work: a
+        call made there is undone, as on the first CI run (49074070974: requestAnimationFrame, 7 minutes a launch)."""
+        runtime = os.path.join(P.PLAYER_SRC, "Runtime")
+        with open(os.path.join(runtime, "FrameSliced.cs"), encoding="utf-8") as fh:
+            src = fh.read()
+        start = src[src.index("internal static void Start("):src.index("private sealed class Host")]
+        self.assertNotIn("UncappedFrames", start)
+        drive = src[src.index("internal IEnumerator Drive("):]
+        self.assertLess(drive.index("yield return null;"), drive.index("WebGLHost.UncappedFrames();"))
+        self.assertLess(drive.index("WebGLHost.UncappedFrames();"), drive.index("work.MoveNext()"))
+        # The page keeps the timing of the save, the end of the measured work, not the one at the exit.
+        with open(os.path.join(runtime, "WebGLHost.jslib"), encoding="utf-8") as fh:
+            jslib = fh.read()
+        save = jslib[jslib.index("NopeWebSave: function"):jslib.index("NopeWebUncappedFrames__deps")]
+        self.assertIn("timingMode: loop.timingMode", save)
+        with open(H.WEB_PAGE_FILE, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertIn("save(path, text, mainLoop) {", page)
+        self.assertIn("if (host.mainLoop === null) host.mainLoop = mainLoop || null;", page)
+
     SERIES = "player-6000.0.85f2-il2cpp-release-webgl"
     HEADING = ("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release), WebGL "
                "in headless Chrome for Testing 159.0.8154.59\n")
@@ -6447,6 +6472,31 @@ class WebPlayerTests(unittest.TestCase):
         web = lambda run: web_run(run)
         return pub, pub.player("11", tweak=web), pub.player("13", tweak=web, edit=extra_edit)
 
+    def test_a_webgl_player_that_cannot_turn_the_collector_off_says_so(self):
+        """As the first CI run's players (49074070974): setting GarbageCollector.GCMode threw in every measurement. The
+        column is withheld, as Unity 7's CoreCLR player's, the summary and the page say why, and the README's
+        allocation chart draws no group for the series."""
+        def no_gc(run):
+            web_run(run)
+            run.gc_mode = False
+        t = self.analyse()
+        self.assertFalse(H.gc_off_never_applied(t))
+        run = PlayerRun(os.path.join(self.tmp, "no-gc"))
+        run.gc_off = {}
+        no_gc(run)
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        self.assertTrue(H.gc_off_never_applied(t))
+        self.assertEqual(t["warnings"], [
+            "the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed in every "
+            "measurement): its Heap B/op column is not measured".format(role) for role in H.ROLES])
+        self.assertIn("| withheld (calibration) |", H.player_markdown(t))
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        pub.publish(pub.player("11", tweak=no_gc), pub.player("13", tweak=no_gc))
+        self.assertIn(H.WEB_GC_RULE.strip(), read(pub.page, False))
+
     def test_a_webgl_series_has_its_own_section_and_says_what_it_measured(self):
         pub, run1, run2 = self.publish_web()
         pub.publish(run1, run2)
@@ -6467,6 +6517,8 @@ class WebPlayerTests(unittest.TestCase):
                      H.WEB_RULE.strip()):
             self.assertIn(want, text)
         self.assertNotIn("nothing here is a claim about Android, iOS or WebGL", text)
+        # Its players turned the collector off: no word of a WebGL player that cannot.
+        self.assertNotIn(H.WEB_GC_RULE.strip(), text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
 
     def test_a_modules_sections_are_read_exact_to_the_byte(self):

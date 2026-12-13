@@ -8,7 +8,8 @@
 // - Exit: the exit code, after which the page closes;
 // - UncappedFrames: the main loop runs its next frame as soon as the browser lets it (Emscripten's setImmediate
 //   timing), not at the display's rate (requestAnimationFrame): the counterpart of a desktop player's frames with
-//   vSync off and no target frame rate, which FrameSliced asks for. The page records the timing the loop ran with.
+//   vSync off and no target frame rate, which FrameSliced asks for from its first frame (Unity starts the loop at the
+//   display's rate after OnLoad). The page records the timing the loop ran with when the work ended (Save).
 // Only a WebGL player compiles this file's code; a desktop player is built as before.
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System;
