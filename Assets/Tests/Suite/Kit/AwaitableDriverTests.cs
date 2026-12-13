@@ -894,6 +894,44 @@ namespace NOPE.Tests.Suite.Kit
             CollectionAssert.Contains(report, "value receiver, sync binder, async selector: receiver=3 binder=CompletedValue selector=CompletedFault" + message);
             CollectionAssert.Contains(report, "task receiver, async binder, sync selector: receiver=3/PendingValue binder=CompletedValue selector=SyncThrow" + message);
         }
+
+        /// <summary>
+        /// Each case faults or cancels with fresh exception instances rather than reusing one across
+        /// cases (#157), while still sharing that instance between the synchronous reference and the
+        /// asynchronous run.
+        /// </summary>
+        [Test]
+        public void EachCase_Awaitable_UsesFreshExceptionInstances()
+        {
+            var observed = new List<Exception>();
+
+            async Awaitable<int> Observe(Awaitable<int> source, Func<int, Awaitable<int>> callback)
+            {
+                try
+                {
+                    var value = await source;
+                    return value > 0 ? await callback(value) : value;
+                }
+                catch (Exception e)
+                {
+                    observed.Add(e);
+                    throw;
+                }
+            }
+
+            AwaitableEquivalence.Unary<int, int, int, int>("Toy.Observe", new[] { 3 }, v => v * 10,
+                (x, f) => x > 0 ? f(x) : x,
+                (x, f) => Observe(Done(x), f),
+                (x, f) => Observe(x, Lift(f)),
+                (x, f) => Observe(x, f));
+
+            Assert.That(observed.Count, Is.GreaterThan(1), "faulted and canceled cases must have run");
+            var distinct = new HashSet<Exception>();
+            foreach (var e in observed)
+            {
+                Assert.That(distinct.Add(e), Is.True, "two cases reused the same exception instance: " + Describe.Exception(e));
+            }
+        }
     }
 }
 #endif
