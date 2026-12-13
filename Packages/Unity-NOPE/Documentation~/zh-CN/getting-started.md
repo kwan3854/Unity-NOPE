@@ -1,0 +1,67 @@
+# 快速开始
+
+<sub>[← 指南](README.md) · [README](../../../../README-CN.md) · [English](../getting-started.md) · [한국어](../ko/getting-started.md) · [日本語](../ja/getting-started.md) · **中文**</sub>
+
+## 安装方法
+
+任选一种方式。每种方式安装的都是同一个包 `com.kwanjoong.nope`，它不依赖任何其他包。
+
+| 方式 | 做法 |
+|---|---|
+| OpenUPM | `openupm add com.kwanjoong.nope` |
+| Package Manager | **Window › Package Manager › + › Add package from git URL…**，然后粘贴 `https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE` |
+| `Packages/manifest.json` | 在 `dependencies` 中加入同一个 URL（见下） |
+| 复制 | 克隆或下载仓库，然后把 `Packages/Unity-NOPE` 放到项目的 `Packages/` 或 `Assets/Plugins` 中 |
+
+```json
+{
+  "dependencies": {
+    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.7.0"
+  }
+}
+```
+
+### 版本
+
+不带标签的 Git URL 安装 `main` 的最新提交，而 `main` 始终是最新的发布版本。Unity 会把安装的提交固定在 `Packages/packages-lock.json` 中，所以只有在你更新这个包时才会得到新的发布版本。要固定版本，请像上面那样附加该版本的标签。标签带有 `v` 前缀（是 `#v1.7.0`，不是 `#1.7.0`）；所有版本都列在 [Releases](https://github.com/kwan3854/Unity-NOPE/releases) 中。
+
+### 定义符号
+
+| 脚本定义符号 | 增加的内容 | 需要的条件 |
+|---|---|---|
+| （无） | 同步 API | 无 |
+| `NOPE_UNITASK` | `UniTask` 上的异步重载 | 项目中有 [UniTask](https://github.com/Cysharp/UniTask) |
+| `NOPE_AWAITABLE` | `Awaitable` 上的异步重载 | Unity 6 或更高版本 |
+
+在 **Player Settings › Other Settings › Scripting Define Symbols** 中设置，并为你发布的每个构建目标都设置（[原因](async.md#nope_unitask-与-nope_awaitable)）。也支持同时定义两者，但此时 `async` lambda 可能需要显式的返回类型（[同时定义两个符号](async.md#同时定义两个符号)）。
+
+### 经过裁剪的播放器
+
+NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7已移除Mono。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
+
+## 示例项目
+
+本仓库包含一个演示NOPE库实际应用的Unity示例项目。使用示例项目的步骤:
+
+1. 克隆整个仓库:
+   ```bash
+   git clone https://github.com/kwan3854/Unity-NOPE.git
+   ```
+2. 在Unity中打开克隆的仓库（仓库本身就是一个Unity项目）。
+3. 在Unity编辑器中，导航并打开位于`Assets/NOPE_Examples/Scene/`的示例场景。
+4. 运行示例场景，体验NOPE库的各种功能。
+5. 学习`Assets/NOPE_Examples/Scripts/`中的示例代码。
+
+## 从 CSharpFunctionalExtensions 迁移
+
+大多数运算符的名称与 CSharpFunctionalExtensions 相同，但仅仅替换名称并不等于完成迁移：在 CSharpFunctionalExtensions 中，`default(Result<T, E>)` 是成功，`Result.Of` 不捕获异常；在 NOPE 中，`default` 是失败，`Result.Of` 会捕获异常。[迁移指南](../migrating-from-csharpfunctionalextensions.md)（英文）列出了 CSharpFunctionalExtensions 3.7.0 的每个方法族在 NOPE 中对应什么，以及代码仍能编译但行为发生变化的每一处。并排运行两个库的测试保证其内容准确。
+
+如需分步迁移，请将本包的 **CSharpFunctionalExtensions interop** 示例（Package Manager → Unity NOPE → *Samples*）导入到已经安装了 CSharpFunctionalExtensions 的项目中：它可以双向转换 Result 和 Maybe。NOPE 本身不依赖 CSharpFunctionalExtensions。
+
+## 与 R3 一起使用
+
+R3 也声明了 `Unit` 和 `Result`，所以同时导入 `R3` 和 NOPE 命名空间的文件，会在 `Unit` 以及 `Result.Of(...)`、`Result.SuccessIf(...)` 等工厂方法上报错 CS0104（引用不明确）。在文件顶部加两行别名即可解决（[E-1](../../../../docs/design/04-ecosystem-coexistence.md#e-1-unit-and-result-collide-with-r3)）：
+```csharp
+using Result = NOPE.Runtime.Core.Result.Result;
+using Unit = NOPE.Runtime.Core.Unit;
+```
