@@ -66,6 +66,8 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 これにより、同期ステップを非同期ステップにシームレスにチェーンできます。同様に、**asyncResult + sync transform**オーバーロードもあります。
 
+`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`はこれらの形でもstateを受け取るので、コンテキストが必要なステップも、`CancellationToken`を含め、クロージャなしで受け取れます: [コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)。
+
 ## メインスレッド外のエラーハンドラー（NOPE_AWAITABLE）
 
 NOPEはスレッドを代わりに切り替えません。`NOPE_AWAITABLE`では、コールバックが`Awaitable`を返す`*Safe`メソッドと`Result.Of`のエラーハンドラーは次の場所で実行されます（#196）:

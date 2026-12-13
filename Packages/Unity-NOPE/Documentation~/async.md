@@ -66,6 +66,8 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 So you can seamlessly chain a synchronous step into an async step. Similarly, we have **asyncResult + sync transform** overloads.
 
+`Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` also take a state in these shapes, so a step that needs context, a `CancellationToken` included, can take it without a closure: [Pipelines that need context](result.md#6-pipelines-that-need-context).
+
 ## Error handlers off the main thread (NOPE_AWAITABLE)
 
 NOPE does not switch threads for you. With `NOPE_AWAITABLE`, the error handler of a `*Safe` method or of `Result.Of` whose callback returns an `Awaitable` runs here (#196):
