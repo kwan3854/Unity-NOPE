@@ -2039,6 +2039,56 @@ class GatePrsTests(unittest.TestCase):
         self.assertEqual(r.json_stream("[]\n"), [])
         self.assertEqual(r.json_stream("[]\n[]"), [])
 
+    def test_the_event_pr_alone_is_not_the_list(self):
+        # The review of #240 (non-blocking 2): a listing that printed nothing with exit 0, then the PR the workflow
+        # appends, is not empty, but it is not the list of open PRs: the other PRs on the commit would not be judged.
+        listed = [api_pr(42), api_pr(43)]
+        for text, count in ((json.dumps(api_pr(42)), 1), (json.dumps(api_pr(42)) + "\n" + json.dumps(api_pr(43)), 2)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn("the list of pull requests has no list of the open pull requests, only {} pull request(s) "
+                              "fetched on their own".format(count), out)
+                self.assertFalse(output.exists(), "no count for the jobs")
+        for text in ("[]\n" + json.dumps(api_pr(42)), json.dumps(listed) + "\n" + json.dumps(api_pr(42))):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:  # with the listing's array: as before
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 0, out)
+        # An error object alone keeps its own message (gate_prs judges the entries first).
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls = Path(tmp) / "pulls.json"
+            pulls.write_text('{"message": "Bad credentials", "status": "401"}', encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a pull request", out)
+        self.assertNotIn("has no list", out)
+
+    def test_gate_refuses_prs_that_gate_prs_would_not_write(self):
+        # The review of #243: cmd_gate checked the keys only. It now checks --prs as check_ratchet.py's read_prs does:
+        # a whole number (not a JSON true or false), a gate base, a branch name, a fork flag and label names.
+        good = gate_pr(1, "develop", "feature", labels=("skip-changelog",))
+        cases = {"number true": dict(good, number=True), "number false": dict(good, number=False),
+                 "number as text": dict(good, number="1"), "labels not names": dict(good, labels=[1]),
+                 "labels a string": dict(good, labels="skip-changelog"), "fork as text": dict(good, fork="false"),
+                 "another base": dict(good, base="feature-x"), "head_ref a number": dict(good, head_ref=7),
+                 "an entry that is no object": 7, "a key missing": {k: v for k, v in good.items() if k != "fork"}}
+        for name, entry in cases.items():
+            with self.subTest(name), TempRepo() as repo:
+                head = rev(repo)
+                code, out = quiet(r.main, ["gate", "--check", "rules", "--event", "pull_request", "--head-sha", head,
+                                           "--prs", json.dumps([entry]), "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("--prs is not the list that gate-prs writes", out)
+                self.assertNotIn("judging", out)
+        self.assertTrue(r.is_gate_prs_output([good, gate_pr(2, "main", "release/v1.7.0", fork=True)]))
+        self.assertTrue(r.is_gate_prs_output([]))  # cmd_gate then says there is nothing to judge
+
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
 BINARY_CHECK_PY = RELEASE_PY.parent / "check_analyzer_binary.py"
