@@ -78,8 +78,8 @@ NOPE는 Minimal에서 더 작고 High에서 더 큽니다. 두 수준 모두에�
 
 비관리(unmanaged) 타입 인수(기본형, enum, 비관리 struct)와 함께 쓰면 `Result<T, E>`와 `Maybe<T>`는 비관리 struct이며 Unity Burst(`[BurstCompile]`)에서 컴파일됩니다:
 
-- **Burst 안에서 되는 것:** 생성(`Success`, `Failure`, 암시적 변환, `Maybe<T>.From`, `Maybe<T>.None`), 분기(`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), 값과 오류 읽기(`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct`(위치 패턴 포함), `GetValueOrDefault`.
-- **Burst 안에서 안 되는 것:** NOPE의 파이프라인 연산자(`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check` 및 상태 전달 오버로드). 모든 연산자는 관리 델리게이트(`Func<>` 또는 `Action<>`)를 받기 때문에 Burst가 `BC1016`(`The managed function ... is not supported`)으로 거부합니다. 어셈블리 안에 `BC1016`이 하나만 있어도 Burst는 그 어셈블리의 모든 진입점을 관리 코드로 폴백하며, Burst AOT 플레이어 빌드가 실패합니다. `string`을 할당하는 `ToString()`과, `IEquatable<T>`가 없는 struct에서 박싱이 일어나는 `Equals`/`==`/`!=`(`BC1020`)도 Burst에서 사용할 수 없습니다.
+- **Burst 안에서 되는 것:** 생성(`Success`, `Failure`, 암시적 변환, `Maybe<T>.From`, `Maybe<T>.None`), 분기(`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), 값과 오류 읽기(`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct`(위치 패턴 포함), `GetValueOrDefault`. Burst 플레이어 빌드에서는 실패한 결과의 `Value`나 성공한 결과의 `Error`를 읽으면 예외를 던지는 대신 애플리케이션이 중단됩니다(Burst가 `throw`를 abort로 바꾸기 때문입니다). 잡 안에서는 `TryGetValue`와 `TryGetError`를 쓰는 편이 안전합니다.
+- **Burst 안에서 안 되는 것:** NOPE의 파이프라인 연산자(`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check` 및 상태 전달 오버로드). 이 연산자들은 모두 관리 델리게이트(`Func<>` 또는 `Action<>`)를 받기 때문에 Burst가 `BC1016`(`The managed function ... is not supported`)으로 거부합니다. 어셈블리 안에 `BC1016`이 하나만 있어도 Burst는 그 어셈블리의 모든 진입점을 관리 코드로 폴백하며, Burst AOT 플레이어 빌드가 실패합니다. `Equals`, `==`, `!=`(어떤 `T`와 `E`든 `EqualityComparer<T>.Default`를 호출하므로 `BC1016`)과 `ToString()`(`string` 할당)도 Burst에서 사용할 수 없습니다. 비교할 때는 `TryGetValue` / `TryGetError`와 페이로드 자체의 `==`를 쓰세요.
 
 Burst 잡 안에서는 연산자를 체이닝하는 대신 `Result<T, E>`와 `Maybe<T>`를 데이터로 다루고 직접 분기하세요:
 
@@ -104,7 +104,7 @@ public struct ComputeScoreJob : IJob
         Result<int, StepError> step = Validate(Input);
         if (!step.TryGetValue(out int valid))
         {
-            Error[0] = step.Error;
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
             return;
         }
 
@@ -121,5 +121,7 @@ public struct ComputeScoreJob : IJob
     }
 }
 ```
+
+`NOPE_UNITASK`가 정의되어 있을 때 `GetValueOrDefault` 같은 NOPE 확장 메서드를 호출하는 Burst 어셈블리는 `.asmdef`에서 `UniTask`도 참조해야 합니다(그렇지 않으면 C# 오버로드 해석이 `CS0012`로 실패합니다). UniTask 백엔드에서 NOPE를 쓰는 다른 어셈블리와 같습니다.
 
 NOPE는 Burst 호환 파이프라인 연산자를 제공하지 않습니다. 델리게이트 없는 struct 펑터 연산자(`MapF<..., TFunc>`)는 Burst에서 컴파일되지만, IL2CPP와 Mono에서 캐시된 델리게이트보다 빠르지 않았고, 호출할 때마다 타입 인수를 명시해야 하며 람다를 받을 수 없습니다([포지셔닝 4.7](../../../../docs/design/positioning.md#47-unity-semantics-and-burst), [6.3](../../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)). Burst 연산자가 요청되면 `NOPE.Runtime`이 아니라 별도 어셈블리로 추가합니다. 배포 패키지 `com.kwanjoong.nope`는 `com.unity.burst`에 의존하지 않으며, 저장소의 Unity CI가 `Assets/Tests/Burst`(`NOPE.Tests.Burst`)로 타입 수준의 Burst 컴파일을 검증합니다.

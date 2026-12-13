@@ -8,6 +8,11 @@
 // Delegate-taking operators (Map, Bind, Ensure, etc.) are intentionally absent from this assembly:
 // Burst rejects delegates with BC1016, and a single BC1016 in an assembly forces Burst to fall back
 // to managed code for every entry point in that assembly (and fails AOT player builds).
+//
+// NOPE.Tests.Burst.asmdef references UniTask solely because MaybeUtilExtensions.GetValueOrDefault
+// declares a UniTask<Maybe<T>> overload under NOPE_UNITASK; without the reference, C# overload
+// resolution on GetValueOrDefault fails with CS0012 (the same reason NOPE.Tests.EditMode.asmdef
+// references UniTask).
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NUnit.Framework;
@@ -59,6 +64,7 @@ namespace NOPE.Tests.Burst
             AssertBurstEnabled();
 
             Assert.That(RunResultIntEnumBranch(41), Is.EqualTo(41));
+            Assert.That(RunResultIntEnumBranch(1), Is.EqualTo(1));
             Assert.That(RunResultIntEnumBranch(0), Is.EqualTo(-(int)BurstError.NotFound));
             Assert.That(RunResultIntEnumBranch(-5), Is.EqualTo(-(int)BurstError.OutOfRange));
         }
@@ -96,6 +102,7 @@ namespace NOPE.Tests.Burst
             AssertBurstEnabled();
 
             Assert.That(RunMaybeIntBranch(41), Is.EqualTo(41));
+            Assert.That(RunMaybeIntBranch(1), Is.EqualTo(1));
             Assert.That(RunMaybeIntBranch(0), Is.EqualTo(-1));
         }
 
@@ -276,7 +283,11 @@ namespace NOPE.Tests.Burst
                 RanManaged[0] = managed;
 
                 Result<int, BurstError> r;
-                if (Input > 0)
+                if (Input == 1)
+                {
+                    r = Input;
+                }
+                else if (Input > 0)
                 {
                     r = Result<int, BurstError>.Success(Input);
                 }
@@ -406,7 +417,15 @@ namespace NOPE.Tests.Burst
                 BurstProbe.MarkManaged(ref managed);
                 RanManaged[0] = managed;
 
-                Maybe<int> m = Input > 0 ? Maybe<int>.From(Input) : Maybe<int>.None;
+                Maybe<int> m;
+                if (Input == 1)
+                {
+                    m = Input;
+                }
+                else
+                {
+                    m = Input > 0 ? Maybe<int>.From(Input) : Maybe<int>.None;
+                }
                 Output[0] = m.HasValue && !m.HasNoValue ? m.Value : -1;
             }
         }

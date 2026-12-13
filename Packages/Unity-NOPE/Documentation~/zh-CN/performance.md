@@ -78,8 +78,8 @@ NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个
 
 当类型参数是非托管类型（基本类型、enum 和非托管 struct）时，`Result<T, E>` 和 `Maybe<T>` 本身也是非托管 struct，可以在 Unity Burst（`[BurstCompile]`）下编译：
 
-- **在 Burst 内可用：** 构造（`Success`、`Failure`、隐式转换、`Maybe<T>.From`、`Maybe<T>.None`）、分支判断（`IsSuccess`、`IsFailure`、`HasValue`、`HasNoValue`）、读取（`Value`、`Error`）、`TryGetValue`、`TryGetError`、`Deconstruct`（含位置模式）以及 `GetValueOrDefault`。
-- **在 Burst 内不可用：** NOPE 的管道运算符（`Map`、`Bind`、`Ensure`、`Tap`、`Match`、`Finally`、`OrElse`、`Check` 以及它们的状态传递重载）。每个运算符都接收托管委托（`Func<>` 或 `Action<>`），Burst 会以 `BC1016`（`The managed function ... is not supported`）拒绝编译。程序集中只要有一处 `BC1016`，Burst 就会把该程序集的全部入口点回退到托管代码，并在 Burst AOT 播放器构建中失败。分配 `string` 的 `ToString()` 以及对未实现 `IEquatable<T>` 的 struct 装箱的 `Equals`/`==`/`!=`（`BC1020`）同样不兼容 Burst。
+- **在 Burst 内可用：** 构造（`Success`、`Failure`、隐式转换、`Maybe<T>.From`、`Maybe<T>.None`）、分支判断（`IsSuccess`、`IsFailure`、`HasValue`、`HasNoValue`）、读取（`Value`、`Error`）、`TryGetValue`、`TryGetError`、`Deconstruct`（含位置模式）以及 `GetValueOrDefault`。在 Burst 播放器构建中，对失败结果读取 `Value` 或对成功结果读取 `Error` 会中止应用程序而不是抛出异常，因为 Burst 会把 `throw` 变为中止；在作业中请优先使用 `TryGetValue` 和 `TryGetError`。
+- **在 Burst 内不可用：** NOPE 的管道运算符（`Map`、`Bind`、`Ensure`、`Tap`、`Match`、`Finally`、`OrElse`、`Check` 以及它们的状态传递重载）。这些运算符都接收托管委托（`Func<>` 或 `Action<>`），Burst 会以 `BC1016`（`The managed function ... is not supported`）拒绝编译。程序集中只要有一处 `BC1016`，Burst 就会把该程序集的全部入口点回退到托管代码，并在 Burst AOT 播放器构建中失败。`Equals`、`==` 和 `!=`（无论 `T` 和 `E` 是什么，都会调用 `EqualityComparer<T>.Default`：`BC1016`）以及 `ToString()`（会分配 `string`）也不兼容 Burst；需要比较时请用 `TryGetValue` / `TryGetError` 配合载荷自身的 `==`。
 
 在 Burst 作业中，请把 `Result<T, E>` 和 `Maybe<T>` 作为数据使用并手写分支，而不是链式调用运算符：
 
@@ -104,7 +104,7 @@ public struct ComputeScoreJob : IJob
         Result<int, StepError> step = Validate(Input);
         if (!step.TryGetValue(out int valid))
         {
-            Error[0] = step.Error;
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
             return;
         }
 
@@ -121,5 +121,7 @@ public struct ComputeScoreJob : IJob
     }
 }
 ```
+
+定义了 `NOPE_UNITASK` 时，调用 `GetValueOrDefault` 等 NOPE 扩展方法的 Burst 程序集也必须在 `.asmdef` 中引用 `UniTask`（否则 C# 重载解析会报 `CS0012`），与在 UniTask 后端下使用 NOPE 的其他程序集一样。
 
 NOPE 不提供兼容 Burst 的管道运算符。无委托的 struct 仿函数运算符（`MapF<..., TFunc>`）虽然能在 Burst 下编译，但实测在 IL2CPP 和 Mono 上并不比缓存委托更快，每次调用都需要显式写出类型参数，也无法传入 lambda（[定位文档 4.7](../../../../docs/design/positioning.md#47-unity-semantics-and-burst)、[6.3](../../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)）。如果以后有用户请求 Burst 运算符，它们会放在独立的单独程序集中，而不是 `NOPE.Runtime`。发布的包 `com.kwanjoong.nope` 本身不依赖 `com.unity.burst`；仓库的 Unity CI 通过 `Assets/Tests/Burst`（`NOPE.Tests.Burst`）持续验证类型级别的 Burst 编译。

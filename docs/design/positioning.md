@@ -648,11 +648,12 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
 - **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`; rerun with #90 and #91): code that constructs,
-  branches on and reads a `Result<int, MyEnum>`, `Result<float, MyStruct>` or `Maybe<int>` compiles, including
-  `TryGetValue`, `TryGetError`, `GetValueOrDefault` (#91), and `Deconstruct` / positional patterns (#90). NOPE's
-  operators do not (`BC1016: The managed function ... is not supported`, because they take delegates). The
-  struct-functor prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is
-  possible but is the only place where struct functors earn their cost.**
+  branches on and reads a `Result<int, MyEnum>` or `Maybe<int>` compiles, including `TryGetValue`,
+  `GetValueOrDefault` (#91), and `Deconstruct` / positional patterns (#90); `Assets/Tests/Burst` (#93) also tests
+  `Result<float, MyStruct>` and `TryGetError`. NOPE's operators do not (`BC1016: The managed function ... is not
+  supported`, because they take delegates). The struct-functor prototype compiles. **Verdict: the types are
+  Burst-compatible data; a Burst operator set is possible but is the only place where struct functors earn their
+  cost.**
   **Decision (#93):** type-level compatibility is documented in `Packages/Unity-NOPE/Documentation~/performance.md#burst`
   and kept verified in Unity CI by `Assets/Tests/Burst` (`NOPE.Tests.Burst`, with `CompileSynchronously = true` and a
   `[BurstDiscard]` probe; the shipped package `Packages/Unity-NOPE` does not depend on `com.unity.burst`).

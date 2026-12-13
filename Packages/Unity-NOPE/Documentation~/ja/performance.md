@@ -78,8 +78,8 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 
 アンマネージ型の型引数（プリミティブ、enum、アンマネージstruct）と組み合わせると、`Result<T, E>`と`Maybe<T>`はアンマネージstructになり、Unity Burst（`[BurstCompile]`）でコンパイルされます:
 
-- **Burst内で動くもの:** 構築（`Success`、`Failure`、暗黙の変換、`Maybe<T>.From`、`Maybe<T>.None`）、分岐（`IsSuccess`、`IsFailure`、`HasValue`、`HasNoValue`）、読み取り（`Value`、`Error`）、`TryGetValue`、`TryGetError`、`Deconstruct`（位置パターンを含む）、`GetValueOrDefault`。
-- **Burst内で動かないもの:** NOPEのパイプライン演算子（`Map`、`Bind`、`Ensure`、`Tap`、`Match`、`Finally`、`OrElse`、`Check`、およびステート渡しオーバーロード）。演算子はすべてマネージデリゲート（`Func<>`または`Action<>`）を取るため、Burstは`BC1016`（`The managed function ... is not supported`）で拒否します。アセンブリ内に`BC1016`が1つでもあると、Burstはそのアセンブリのすべてのエントリポイントをマネージコードへフォールバックさせ、Burst AOTのプレイヤービルドも失敗します。`string`を割り当てる`ToString()`や、`IEquatable<T>`のないstructでボックス化する`Equals`/`==`/`!=`（`BC1020`）もBurst非対応です。
+- **Burst内で動くもの:** 構築（`Success`、`Failure`、暗黙の変換、`Maybe<T>.From`、`Maybe<T>.None`）、分岐（`IsSuccess`、`IsFailure`、`HasValue`、`HasNoValue`）、読み取り（`Value`、`Error`）、`TryGetValue`、`TryGetError`、`Deconstruct`（位置パターンを含む）、`GetValueOrDefault`。Burstのプレイヤービルドでは、失敗時の`Value`や成功時の`Error`を読むと例外を投げる代わりにアプリケーションが強制終了します（Burstが`throw`をアボートに変えるため）。ジョブの中では`TryGetValue`と`TryGetError`を優先してください。
+- **Burst内で動かないもの:** NOPEのパイプライン演算子（`Map`、`Bind`、`Ensure`、`Tap`、`Match`、`Finally`、`OrElse`、`Check`、およびステート渡しオーバーロード）。これらの演算子はいずれもマネージデリゲート（`Func<>`または`Action<>`）を取るため、Burstは`BC1016`（`The managed function ... is not supported`）で拒否します。アセンブリ内に`BC1016`が1つでもあると、Burstはそのアセンブリのすべてのエントリポイントをマネージコードへフォールバックさせ、Burst AOTのプレイヤービルドも失敗します。`Equals`、`==`、`!=`（`T`と`E`が何であっても`EqualityComparer<T>.Default`を呼ぶため`BC1016`）と`ToString()`（`string`を割り当て）もBurst非対応です。比較には`TryGetValue` / `TryGetError`とペイロード自身の`==`を使ってください。
 
 Burstジョブの中では、演算子をチェーンする代わりに`Result<T, E>`と`Maybe<T>`をデータとして扱い、手書きで分岐してください:
 
@@ -104,7 +104,7 @@ public struct ComputeScoreJob : IJob
         Result<int, StepError> step = Validate(Input);
         if (!step.TryGetValue(out int valid))
         {
-            Error[0] = step.Error;
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
             return;
         }
 
@@ -121,5 +121,7 @@ public struct ComputeScoreJob : IJob
     }
 }
 ```
+
+`NOPE_UNITASK`が定義されている場合、`GetValueOrDefault`などのNOPEの拡張メソッドを呼ぶBurstアセンブリは`.asmdef`で`UniTask`も参照する必要があります（参照しないとC#のオーバーロード解決が`CS0012`で失敗します）。UniTaskバックエンドでNOPEを使うほかのアセンブリと同じです。
 
 NOPEはBurst対応のパイプライン演算子を提供していません。デリゲートを使わないstructファンクター演算子（`MapF<..., TFunc>`）はBurstでコンパイルできますが、IL2CPPとMonoでキャッシュされたデリゲートより速くならず、呼び出しごとに明示的な型引数が必要で、ラムダを渡せません（[ポジショニング 4.7](../../../../docs/design/positioning.md#47-unity-semantics-and-burst)、[6.3](../../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)）。Burst演算子への要望があれば、`NOPE.Runtime`ではなく独立した別アセンブリとして追加します。配布パッケージ`com.kwanjoong.nope`自体は`com.unity.burst`に依存せず、リポジトリのUnity CIが`Assets/Tests/Burst`（`NOPE.Tests.Burst`）で型レベルのBurstコンパイルを検証しています。

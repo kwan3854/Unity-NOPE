@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- Burst documentation (`Documentation~/performance.md#burst`, in English, Korean, Japanese and Chinese) covering type-level Burst compatibility for `Result<T, E>` and `Maybe<T>` with unmanaged type arguments, the hand-written `IJob` branching pattern, and why NOPE's delegate-taking operators do not compile under Burst; backed by Unity CI tests (`Assets/Tests/Burst`) without adding a `com.unity.burst` dependency to the package (#93).
 
 ## [1.7.0] - 2026-12-12
 ### Added

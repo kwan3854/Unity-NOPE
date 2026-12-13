@@ -78,8 +78,8 @@ Settings and patterns that change the numbers more than the choice of library do
 
 With unmanaged type arguments (primitives, enums, and unmanaged structs), `Result<T, E>` and `Maybe<T>` are unmanaged structs and compile under Unity Burst (`[BurstCompile]`):
 
-- **Works inside Burst:** constructing (`Success`, `Failure`, implicit conversions, `Maybe<T>.From`, `Maybe<T>.None`), branching (`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), reading (`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct` (including positional patterns), and `GetValueOrDefault`.
-- **Does not work inside Burst:** NOPE's pipeline operators (`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check`, and their state-passing overloads). Every operator takes a managed delegate (`Func<>` or `Action<>`), which Burst rejects with `BC1016` (`The managed function ... is not supported`). A single `BC1016` makes Burst fall back to managed code for every entry point in that assembly, and fails Burst AOT player builds. `ToString()` (allocates a `string`) and `Equals`/`==`/`!=` on structs without `IEquatable<T>` (`BC1020`, boxing) are also not Burst-compatible.
+- **Works inside Burst:** constructing (`Success`, `Failure`, implicit conversions, `Maybe<T>.From`, `Maybe<T>.None`), branching (`IsSuccess`, `IsFailure`, `HasValue`, `HasNoValue`), reading (`Value`, `Error`), `TryGetValue`, `TryGetError`, `Deconstruct` (including positional patterns), and `GetValueOrDefault`. In a Burst player build, reading `Value` on a failure or `Error` on a success aborts the application instead of throwing, because Burst turns a `throw` into an abort; prefer `TryGetValue` and `TryGetError` inside jobs.
+- **Does not work inside Burst:** NOPE's pipeline operators (`Map`, `Bind`, `Ensure`, `Tap`, `Match`, `Finally`, `OrElse`, `Check`, and their state-passing overloads). Each of these operators takes a managed delegate (`Func<>` or `Action<>`), which Burst rejects with `BC1016` (`The managed function ... is not supported`). A single `BC1016` makes Burst fall back to managed code for every entry point in that assembly, and fails Burst AOT player builds. `Equals`, `==` and `!=` (they call `EqualityComparer<T>.Default`: `BC1016`, whatever `T` and `E` are) and `ToString()` (allocates a `string`) are also not Burst-compatible; compare with `TryGetValue` / `TryGetError` and the payloads' own `==`.
 
 Inside a Burst job, use `Result<T, E>` and `Maybe<T>` as data and branch by hand instead of chaining operators:
 
@@ -104,7 +104,7 @@ public struct ComputeScoreJob : IJob
         Result<int, StepError> step = Validate(Input);
         if (!step.TryGetValue(out int valid))
         {
-            Error[0] = step.Error;
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
             return;
         }
 
@@ -121,5 +121,7 @@ public struct ComputeScoreJob : IJob
     }
 }
 ```
+
+With `NOPE_UNITASK` defined, a Burst assembly that calls NOPE extension methods such as `GetValueOrDefault` must also reference `UniTask` in its `.asmdef` (otherwise C# overload resolution fails with `CS0012`), as any assembly using NOPE under the UniTask backend must.
 
 NOPE does not ship Burst-compatible pipeline operators. Delegate-free struct-functor operators (`MapF<..., TFunc>`) compile under Burst, but were measured no faster than a cached delegate on IL2CPP or Mono, require explicit type arguments at every call site, and cannot take lambdas ([positioning, 4.7](../../../docs/design/positioning.md#47-unity-semantics-and-burst), [6.3](../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)). If Burst operators are requested, they belong in their own separate assembly rather than `NOPE.Runtime`. The shipped package `com.kwanjoong.nope` does not depend on `com.unity.burst`; the repository's Unity CI verifies type-level Burst compilation with `Assets/Tests/Burst` (`NOPE.Tests.Burst`).
