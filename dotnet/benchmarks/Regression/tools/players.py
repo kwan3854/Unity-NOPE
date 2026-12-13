@@ -55,6 +55,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -127,12 +128,23 @@ HEAP_BLOCK = 8192
 PLAYER_MODES = ("verify", "mixed")
 PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
 PROCESS_TIMEOUT_S = 900
+# After a player times out on POSIX, SIGTERM the whole process group (so xvfb-run's Xvfb can remove its lock file) and
+# wait this long before SIGKILLing anything left (#298).
+TIMEOUT_GRACE_S = 5
 # A player that crashed while it shut down (#192): the crash handler's line on IL2CPP ("Received signal SIGSEGV (11)
 # ...") and on Mono. When the players quit in the frame that measured, about one process in twelve crashed so after its
 # file was complete, mostly with exit 0; they now quit a few frames later (Player/Runtime/PlayerExit.cs). players.py run
-# counts every crash in environment.json, whatever the exit code, and the report shows the count. headtohead.py's
-# PLAYER_CRASH is the same pattern.
-SHUTDOWN_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code")
+# counts every crash in environment.json, whatever the exit code, and the report shows the count. The Mono players of
+# the nightly of #298, which ran their frames without an X display, printed a third line ("Caught fatal signal -
+# signo:11 ...", PlayerMain at the top of the stack). headtohead.py's PLAYER_CRASH is this pattern.
+SHUTDOWN_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code"
+                            r"|Caught fatal signal - signo:\d+")
+# A Linux player that runs frames needs an X display, even with -nographics: without one it crashes in its first frame
+# (README, "Frame-sliced mode"), and since #192 every player runs a few frames before it quits. players.py run therefore
+# starts each player under xvfb-run on Linux when there is no DISPLAY and --launcher gives no other prefix (#298): the
+# scheduled nightly runs develop's players.py with the workflow of the default branch (main), so the display cannot
+# depend on the workflow passing --launcher.
+XVFB_LAUNCHER = ("xvfb-run", "--auto-servernum")
 # The selection of a player process (Player/Runtime/PlayerMain.cs, Harness/CaseSelection.cs): only these scenarios, or
 # all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
 SCENARIOS_OPTION = "-regressionScenarios"
@@ -534,27 +546,109 @@ def shutdown_crash(path, role=None, wrote=True):
     return {"line": lines[crash].strip(), "after_output": after}
 
 
+def player_launcher(text, platform=None, environ=None, which=None):
+    """The command prefix of every player process (#298): --launcher's words when it gives some; otherwise, on Linux
+    without an X display (no DISPLAY), xvfb-run --auto-servernum (XVFB_LAUNCHER); otherwise none. A Linux run with no
+    display and no xvfb-run is refused before any player starts: its players would crash in their first frame."""
+    if text:
+        try:
+            words = shlex.split(text)
+        except ValueError as e:
+            raise GateError("--launcher cannot be parsed: {}".format(e))
+        if words:
+            return words
+    platform = sys.platform if platform is None else platform
+    environ = os.environ if environ is None else environ
+    if not platform.startswith("linux") or environ.get("DISPLAY"):
+        return []
+    if (which or shutil.which)(XVFB_LAUNCHER[0]) is None:
+        raise GateError("a Linux player runs frames before it quits (#192) and needs an X display for them, but there "
+                        "is no DISPLAY and no {}: install it (apt-get install xvfb), or give --launcher a command that "
+                        "provides a display (#298)".format(XVFB_LAUNCHER[0]))
+    return list(XVFB_LAUNCHER)
+
+
+def _kill_process_group(proc, grace=None):
+    """Terminates a POSIX child's process group (start_new_session=True, pgid == proc.pid) so a wrapper like xvfb-run
+    cannot leave its player or Xvfb orphaned on timeout (#298): SIGTERM, a short grace window, then SIGKILL and reap."""
+    grace = TIMEOUT_GRACE_S if grace is None else grace
+    pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        proc.terminate()
+    deadline = time.monotonic() + grace
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        try:
+            proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            pass
+    # Even if the wrapper (proc) exited on SIGTERM and was reaped above, a descendant (e.g. a hung player ignoring
+    # SIGTERM, or Xvfb still removing its lock file) can stay in the group; wait out the grace window while any member
+    # is still alive, then SIGKILL the whole group.
+    while proc.poll() is not None and time.monotonic() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            break
+        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        proc.kill()
+    proc.wait()
+    # Reaping proc does not wait for grandchildren reparented after SIGKILL; wait briefly for the group to vanish so
+    # callers never race with a dying child.
+    kill_deadline = time.monotonic() + 1.0
+    while time.monotonic() < kill_deadline:
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            break
+        time.sleep(0.02)
+
+
 def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     start = time.time()
-    print("$ " + " ".join(cmd), flush=True)
+    shown = " ".join(shlex.quote(c) for c in cmd)
+    print("$ " + shown, flush=True)
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write("$ " + " ".join(cmd) + "\n")
+        fh.write("$ " + shown + "\n")
         fh.flush()
-        try:
-            r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
-    if r.returncode == EXIT_REFUSED and os.path.exists(out_file):
+        if os.name == "posix":
+            proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_process_group(proc)
+                raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
+            except BaseException:
+                _kill_process_group(proc)
+                raise
+        else:
+            try:
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
+            returncode = r.returncode
+    if returncode == EXIT_REFUSED and os.path.exists(out_file):
         data = rg.load(out_file)
         reasons = data.get("reasons") if isinstance(data, dict) else None
         raise Refused("; ".join(reasons) if isinstance(reasons, list) and reasons else "no reason given")
-    if r.returncode != 0:
+    if returncode != 0:
         with open(log, encoding="utf-8") as fh:
             tail = fh.read()[-3000:]
         crash = shutdown_crash(player_log(cmd))
         raise PlayerExited("the player exited with {} writing {}{}:\n{}".format(
-            r.returncode, os.path.basename(out_file),
-            " (it crashed: {}; #192)".format(crash["line"]) if crash else "", tail), r.returncode)
+            returncode, os.path.basename(out_file),
+            " (it crashed: {}; #192)".format(crash["line"]) if crash else "", tail), returncode)
     if not os.path.exists(out_file):
         # A crash that still exits 0 before the file is written fails the run too, and run() records it (#250 review).
         crash = shutdown_crash(player_log(cmd))
@@ -590,6 +684,7 @@ def run(args, frames=None):
         if not os.path.exists(exes[role]):
             raise GateError("{} is missing".format(exes[role]))
         facts[role]["regression_assemblies"] = check_variant(d, role, variant)
+    launcher = player_launcher(args.launcher)
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
     os.makedirs(logs, exist_ok=True)
@@ -597,7 +692,6 @@ def run(args, frames=None):
         os.remove(old)
     log = os.path.join(out, "run.log")
     open(log, "w", encoding="utf-8").close()
-    launcher = shlex.split(args.launcher) if args.launcher else []
     # The scenarios the candidate runs apart, as regression.py run does (#182, #189); an A/A run has none, since the
     # release lacks them.
     apart = [] if args.aa else rg.since_scenarios(cfg)
@@ -611,7 +705,7 @@ def run(args, frames=None):
         "event": os.environ.get("GITHUB_EVENT_NAME") or "local",
         "modes": {"verify": "pending", "mixed": "pending"},
         "machine": rg.machine(),
-        "launcher": " ".join(launcher) or None,
+        "launcher": " ".join(shlex.quote(c) for c in launcher) or None,
         "candidate_commit": rg.git("rev-parse", "HEAD"),
         "candidate_describe": rg.git("log", "-1", "--format=%h %s"),
         "candidate_head": os.environ.get("REGRESSION_HEAD_SHA") or None,
@@ -2295,9 +2389,9 @@ def main(argv=None):
     r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     r.add_argument("--variants", default="Baseline,Candidate",
                    help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
-    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE', or "
-                   "'xvfb-run --auto-servernum' on Linux, where a player that runs frames needs an X display (every "
-                   "player runs a few before it quits, #192)")
+    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'. "
+                   "Without it a Linux run with no DISPLAY uses 'xvfb-run --auto-servernum' (#298): a player that runs "
+                   "frames needs an X display, and every player runs a few before it quits (#192)")
     r.add_argument("--frames", type=int, help="the frame-sliced mode (#202): at most this many operations per frame")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "

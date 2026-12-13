@@ -12,6 +12,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
 | [R3 adapter](r3.md) | Optional `NOPE.R3` assembly for `Observable<Result<T, E>>` and `Maybe<T>` streams, 0 B per item |
+| [MemoryPack adapter](memorypack.md) | Optional `NOPE.MemoryPack` formatters and IL2CPP-safe registration for `Result<T, E>` and `Maybe<T>` |
 | [Analyzers](analyzers.md) | `NOPE001` (a dropped result), `NOPE002` (a catch that swallows cancellation), `NOPE003` (a `Value` read without a check) and `NOPE004` (a capturing lambda where a state can be passed): what they report, severity, suppression |
 | [Examples](examples.md) | Before and after, and short recipes |
 | [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
@@ -74,5 +75,8 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **SelectSuccess**, **SelectFailure**, **BindSuccess**, **BindAwait**, **DoSuccess**, **DoFailure**, **EnsureSuccess**, **SubscribeResult**, **ToResultObservable** (synchronous transform, side-effect, subscribe, and conversion operators also have `TState` state-passing overloads).
 - **MaybeObservableExtensions**: **WhereHasValue**.
 - **R3ResultExtensions**: **ToNopeResult**.
+
+**MemoryPack adapter** (`NOPE.MemoryPack`, optional when `com.cysharp.memorypack` is installed)
+- **NopeMemoryPack**: **RegisterResult\<T, TError\>**, **RegisterMaybe\<T\>** (explicit IL2CPP-safe registration).
 
 > For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.

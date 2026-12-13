@@ -1,0 +1,10 @@
+{
+  "name": "nope-head-to-head-web",
+  "private": true,
+  "description": "Runs the head-to-head suite's WebGL players in headless Chrome (#214): headtohead.py players-run starts run-page.mjs once per launch.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "puppeteer": "26.1.0"
+  }
+}

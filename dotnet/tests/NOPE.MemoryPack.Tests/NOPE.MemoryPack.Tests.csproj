@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Behavioral, wire-size, layout, and golden-byte tests for the optional MemoryPack adapter
+    (Packages/Unity-NOPE/Integrations/MemoryPack, #88). Compiles the exact same sources that
+    NOPE.Coexistence/Unity runs in Unity PlayMode (Mono) and Standalone (IL2CPP), against
+    NOPE.MemoryPack.Plain and NOPE.Runtime.Plain (proving NOPE.MemoryPack works without UniTask,
+    Awaitable, or UnityEngine).
+    LangVersion 11.0 is needed only for MemoryPack.Generator's NET7_0_OR_GREATER generated code
+    (static abstract IMemoryPackable<T> + scoped ref); the hand-written test sources remain C# 9
+    compatible (verified by Unity 6000.0.85f2).
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <LangVersion>11.0</LangVersion>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Coexistence.Tests.MemoryPack</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../NOPE.Coexistence/Unity/Assets/Coexistence/Tests/MemoryPack/*.cs" Link="MemoryPack/%(Filename)%(Extension)" />
+    <Content Include="../NOPE.Coexistence/Unity/Assets/Coexistence/Tests/MemoryPack/Resources/MemoryPackGolden/*.bytes" Link="MemoryPackGolden/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.Plain/NOPE.Runtime.Plain.csproj" />
+    <ProjectReference Include="../../src/NOPE.MemoryPack.Plain/NOPE.MemoryPack.Plain.csproj" />
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>
