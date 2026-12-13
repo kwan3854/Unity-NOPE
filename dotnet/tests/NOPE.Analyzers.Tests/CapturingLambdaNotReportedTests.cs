@@ -200,17 +200,27 @@ public class Levels : Game
 ").Referencing(References.All.Add(References.NUnit)).Verify();
         }
 
-        /// <summary>A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework: all of it is test code.</summary>
+        /// <summary>
+        /// A reference to Unity's Test Framework says nothing either: Unity 6 compiles every Editor assembly against
+        /// UnityEngine.TestRunner and UnityEditor.TestRunner (#84). Only test classes are left alone there.
+        /// </summary>
         [Test]
-        public void CapturingLambda_TestAssemblyOfUnity_IsNotAnalyzed()
+        public void CapturingLambda_AssemblyThatSeesUnitysTestFramework_IsAnalyzedOutsideTestClasses()
         {
-            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var engine = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class EngineRunner { }").Referencing(new[] { References.NetStandard }));
+            var editor = Probe.Image(AnalyzerCase.Empty().Named("UnityEditor.TestRunner").File("Runner.cs", "public static class EditorRunner { }").Referencing(new[] { References.NetStandard }));
 
             AnalyzerCase.Of(World.With(@"
     void M(int bonus)
     {
-        Use(Save().Map(x => x + bonus));
-    }")).Referencing(References.All.Add(References.NUnit).Add(runner)).Verify();
+        Use(Save().Map(x => x + bonus)); // expect NOPE004
+    }") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Loads() => Use(Save().Map(x => x + Count()));
+}
+").Referencing(References.All.Add(References.NUnit).Add(engine).Add(editor)).Verify();
         }
 
         /// <summary>Reserved #105 overloads are marked [Obsolete(..., true)] (CS0619), so no usable state overload exists.</summary>

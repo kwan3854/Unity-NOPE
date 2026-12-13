@@ -23,16 +23,16 @@ namespace NOPE.Analyzers
     /// An attribute counts by its namespace and name, so every build of NUnit does (Unity's Test Framework brings its
     /// own), and so does an attribute that derives from one.
     ///
-    /// One signal per assembly is kept, because only test assemblies have it: a reference to UnityEngine.TestRunner,
-    /// the assembly of Unity's Test Framework. Its asmdef says <c>autoReferenced: false</c>, so an assembly references
-    /// it only by naming it, as a test assembly does (the Test Framework's template, <c>optionalUnityReferences:
-    /// TestAssemblies</c>). There the helpers, fakes and builders that carry no attribute are test code too. A .NET
-    /// test project has no such signal (its NUnit reference is all NUnit gives), so there test classes count alone.
+    /// No signal per assembly is used, because no reference or compiler option belongs to test assemblies alone.
+    /// Unity 6000.0.85f2 with com.unity.test-framework 1.6.0 compiles every Editor assembly (an asmdef for the Editor
+    /// only, Assembly-CSharp-Editor) against UnityEngine.TestRunner and UnityEditor.TestRunner, although their
+    /// asmdefs say <c>autoReferenced: false</c>; the assemblies of a game reference UnityEditor's modules in the
+    /// Editor too, and a test assembly gets the same defines and options as any other (#84, measured from the
+    /// response files of Unity's compiler). So a helper or a fake without a test attribute in a test assembly is
+    /// analyzed: a project that wants a rule off there sets it in a ruleset or .globalconfig of that assembly.
     /// </summary>
     internal sealed class TestCode
     {
-        private const string TestRunnerAssemblyName = "UnityEngine.TestRunner";
-
         private static readonly string[] NUnitAttributes =
         {
             "TestAttribute", "TestCaseAttribute", "TestCaseSourceAttribute", "TheoryAttribute", "SetUpAttribute", "TearDownAttribute",
@@ -42,9 +42,6 @@ namespace NOPE.Analyzers
         private static readonly string[] UnityAttributes = { "UnityTestAttribute", "UnitySetUpAttribute", "UnityTearDownAttribute" };
 
         private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _classes = new ConcurrentDictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
-
-        /// <summary>True when the compilation references UnityEngine.TestRunner: a test assembly of Unity's Test Framework, all of it test code.</summary>
-        public static bool IsTestAssembly(Compilation compilation) => compilation.ReferencedAssemblyNames.Any(assembly => assembly.Name == TestRunnerAssemblyName);
 
         /// <summary>True when <paramref name="member"/>, the member that holds the analyzed code, is in a test class.</summary>
         public bool Contains(ISymbol member)

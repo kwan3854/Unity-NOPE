@@ -21,8 +21,8 @@ namespace NOPE.Analyzers
     /// that is written after its declaration (anywhere in the method, the lambda included), or a variable of a
     /// struct that is not read-only (the state is a copy); a lambda that calls <c>base</c> or a local function
     /// from outside it (what that function captures is not seen here); a lambda of a query expression. Test
-    /// code is not analyzed either (<see cref="TestCode"/>: a test class, or a test assembly of Unity's Test
-    /// Framework): what a test allocates never reaches a player.
+    /// classes are not analyzed either (<see cref="TestCode"/>), whatever the assembly references: what a test
+    /// allocates never reaches a player.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class CapturingLambdaAnalyzer : DiagnosticAnalyzer
@@ -36,7 +36,7 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
+                if (result == null) return;
                 var overloads = new StateOverloads(result.ContainingAssembly);
                 var tests = new TestCode();
                 start.RegisterOperationAction(operation => Analyze(operation, overloads, tests), OperationKind.Invocation);
