@@ -16,18 +16,12 @@ on:
       - Packages/Unity-NOPE/Samples~/**
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
-      - dotnet/migration/Unity/**
-      - .github/workflows/unity-samples.yml
-      - .github/scripts/prepare_sample_project.py
   push:
     branches: [develop, main]
     paths:
       - Packages/Unity-NOPE/Samples~/**
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
-      - dotnet/migration/Unity/**
-      - .github/workflows/unity-samples.yml
-      - .github/scripts/prepare_sample_project.py
   workflow_dispatch:
 
 concurrency:
