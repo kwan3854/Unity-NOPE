@@ -181,7 +181,7 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 
 ## 분석기
 
-패키지에 Roslyn 분석기 네 개가 들어 있으며, Unity 2022.3 이상에서 `NOPE.Runtime`을 참조하는 모든 어셈블리에서 실행됩니다. 설치할 것이 없고, 플레이어 빌드에는 아무것도 들어가지 않습니다.
+패키지에 Roslyn 분석기 다섯 개가 들어 있으며, Unity 2022.3 이상에서 `NOPE.Runtime`을 참조하는 모든 어셈블리에서 실행됩니다. 설치할 것이 없고, 플레이어 빌드에는 아무것도 들어가지 않습니다.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
@@ -189,6 +189,7 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 | `NOPE002` | Off | `await` 뒤의 `catch (Exception)`. 취소도 함께 잡습니다. |
 | `NOPE003` | Off | 예외가 날 수 있는 `Value`나 `Error` 읽기. 경로에 확인이 없거나 상태가 반대인 경우입니다. |
 | `NOPE004` | Off | state를 받는 오버로드가 있는 연산자에 넘긴, 캡처하는 람다. 호출마다 클로저를 할당합니다. |
+| `NOPE005` | Off | `UnityEngine.Object`의 `Maybe<T>.From`. 파괴된 오브젝트를 값으로 가집니다. `FromAlive`는 그것을 `None`으로 만듭니다. |
 
 ```csharp
 Save(data);       // NOPE001: 실패가 사라짐

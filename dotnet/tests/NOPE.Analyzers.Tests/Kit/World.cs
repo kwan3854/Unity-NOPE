@@ -85,6 +85,18 @@ public partial class Game
             return AnalyzerCase.Of(World.With(members)).Referencing(References.AllWithAwaitable).Verify();
         }
 
+        /// <summary>As <see cref="Members"/>, in a compilation that also references UnityEngine.Object (<see cref="UnityObjects"/>).</summary>
+        public static Outcome MembersWithUnityObjects(string members)
+        {
+            return AnalyzerCase.Of(World.With(members)).Referencing(UnityObjects.All).Verify();
+        }
+
+        /// <summary>As <see cref="MembersWithUnityObjects"/>, against NOPE.Runtime with its Awaitable overloads.</summary>
+        public static Outcome MembersWithUnityObjectsAndAwaitable(string members)
+        {
+            return AnalyzerCase.Of(World.With(members)).Referencing(UnityObjects.AllWithAwaitable).Verify();
+        }
+
         /// <summary>Analyzes a complete source file and compares the reported lines with the markers.</summary>
         public static Outcome Source(string source)
         {

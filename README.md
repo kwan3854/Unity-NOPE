@@ -179,7 +179,7 @@ The benchmark page lists every measured case [where CFE is as good or better](do
 
 ## Analyzers
 
-Four Roslyn analyzers ship in the package and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and later. There is nothing to install, and nothing reaches a player build.
+Five Roslyn analyzers ship in the package and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and later. There is nothing to install, and nothing reaches a player build.
 
 | Rule | Default | Reports |
 |---|---|---|
@@ -187,6 +187,7 @@ Four Roslyn analyzers ship in the package and run in every assembly that referen
 | `NOPE002` | Off | A `catch (Exception)` after an `await`, which also catches cancellation. |
 | `NOPE003` | Off | A `Value` or `Error` read that can throw: no check on the path, or the wrong state. |
 | `NOPE004` | Off | A lambda that captures, passed to an operator that has a state-passing overload: a closure on every call. |
+| `NOPE005` | Off | `Maybe<T>.From` of a `UnityEngine.Object`, which keeps a destroyed object as a value; `FromAlive` makes it `None`. |
 
 ```csharp
 Save(data);       // NOPE001: the failure is lost

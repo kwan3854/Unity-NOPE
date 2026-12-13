@@ -10,7 +10,7 @@ namespace NOPE.Analyzers.Tests
 {
     /// <summary>
     /// The severity of the rules (#146, "Severity"): what a project gets without asking, and what the
-    /// options of a build make of it. NOPE001 is a warning. NOPE002, NOPE003 and NOPE004 are off until a project names them.
+    /// options of a build make of it. NOPE001 is a warning. NOPE002 to NOPE005 are off until a project names them.
     /// The options are the ones a build sets: -warnaserror, a ruleset line, a .globalconfig line, -nowarn.
     /// Every case here starts from the options the compiler derives from a command line: nothing turns
     /// a rule on behind the case's back (Kit/AnalyzerCase.cs does that for the other fixtures).
@@ -293,6 +293,40 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(
                 "NOPE001 Error, NOPE004 Warning",
                 RunWithConfig("dotnet_analyzer_diagnostic.severity = error\ndotnet_diagnostic.NOPE004.severity = warning"));
+        }
+
+        /// <summary>
+        /// NOPE005 is off as NOPE002 to NOPE004 are, and only a line that names it turns it on. It needs
+        /// UnityEngine.Object, so it has its own source, which every other rule leaves alone.
+        /// </summary>
+        [Test]
+        public void Severity_MaybeOfUnityObjectNamed_IsOnAtThatSeverity()
+        {
+            string RunUnity(string config, params string[] arguments)
+            {
+                var source = World.With(@"
+    public Texture2D icon;
+
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(icon)); // expect NOPE005
+    }");
+                var unity = AnalyzerCase.Of(source).Referencing(UnityObjects.All).Options(_ => Probe.Options(arguments));
+                if (config != null) unity = unity.Config("Assets/Default.globalconfig", "is_global = true\n" + config + "\n");
+                return Text(unity.Run().Findings);
+            }
+
+            Assert.AreEqual("", RunUnity(null));
+            Assert.AreEqual("", RunUnity(null, "/warnaserror+"));
+            Assert.AreEqual("", RunUnity(EveryAnalyzerAnError));
+            Assert.AreEqual("", RunUnity("dotnet_analyzer_diagnostic.category-NOPE.severity = error"));
+            Assert.AreEqual("NOPE005 Info", RunUnity("dotnet_diagnostic.NOPE005.severity = suggestion"));
+            Assert.AreEqual("NOPE005 Warning", RunUnity("dotnet_diagnostic.NOPE005.severity = warning"));
+            Assert.AreEqual("NOPE005 Error", RunUnity("dotnet_diagnostic.NOPE005.severity = warning", "/warnaserror+"));
+            Assert.AreEqual("NOPE005 Info", RunUnity("dotnet_diagnostic.NOPE005.severity = suggestion", "/warnaserror+"));
+            Assert.AreEqual("NOPE005 Warning", RunUnity(null, RaisingRuleset));
+            Assert.AreEqual("NOPE005 Error", RunUnity(null, "/warnaserror+:NOPE005"));
+            Assert.AreEqual("", RunUnity(null, RaisingRuleset, "/nowarn:NOPE005"));
         }
 
         [Test]

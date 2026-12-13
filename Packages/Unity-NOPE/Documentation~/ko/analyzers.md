@@ -2,7 +2,7 @@
 
 <sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../analyzers.md) · **한국어** · [日本語](../ja/analyzers.md) · [中文](../zh-CN/analyzers.md)</sub>
 
-패키지에는 Roslyn 분석기 네 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+패키지에는 Roslyn 분석기 다섯 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
@@ -10,6 +10,7 @@
 | `NOPE002` | 꺼짐 | `await`가 있는 `try` 블록 뒤에 `catch (Exception)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
 | `NOPE003` | 꺼짐 | `Value`나 `Error`를 읽는 곳에서 예외가 날 수 있는 경우. 호출이나 `await`에서 받은 `Result<T, E>` 또는 `Maybe<T>`의 `Value`를 확인 없는 경로로 읽는 경우, 또는 상태가 틀린 쪽으로 정해진 곳에서 읽는 경우(`if (r.IsFailure)` 안의 `Value`). |
 | `NOPE004` | 꺼짐 | NOPE 연산자에 넘긴 람다가 지역 변수, 매개변수 또는 `this`를 캡처하고, 그 연산자에 람다로 state를 넘기는 오버로드가 있는 경우. 캡처하는 형태는 호출할 때마다 클로저와 델리게이트를 할당합니다. [state를 받는 오버로드](result.md#6-컨텍스트가-필요한-파이프라인)를 쓰면 람다는 아무것도 캡처하지 않습니다. |
+| `NOPE005` | 꺼짐 | `x`가 `UnityEngine.Object`(`GameObject`, 컴포넌트, 에셋)일 때의 `Maybe<T>.From(x)`, 또는 `x`를 `Maybe<T>`로 바꾸는 변환. 파괴된 오브젝트는 C#에서 `null`이 아니므로 `Maybe`가 그것을 값으로 가집니다. [`Maybe<T>.FromAlive`](maybe.md#5-unity-오브젝트-생존-확인-파괴된-오브젝트)는 그것을 `None`으로 만듭니다. 에디터에서 없는 컴포넌트의 `GetComponent<T>()`도 마찬가지입니다. C#에서 `null`이 아닌 대체 오브젝트를 반환하므로, 그것의 `From`은 플레이 모드에서는 값을 가지고 플레이어에서는 값이 없습니다. |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -53,6 +54,10 @@ Show(Load(id).Map(x => x + bonus));                  // NOPE004: 'bonus'를 캡�
 Show(Load(id).Ensure(x => x <= player.Level, err));  // NOPE004: 'player'를 캡처함
 Show(Load(id).Map(bonus, static (x, b) => x + b));   // 괜찮음: state를 넘김
 Show(Load(id).Map(x => x + 1));                      // 괜찮음: 아무것도 캡처하지 않음
+
+Show(Maybe<Texture2D>.From(icon));                   // NOPE005: 파괴된 icon도 값이 됨
+Maybe<Transform> anchor = transform;                 // NOPE005: 변환도 마찬가지
+Show(Maybe<Texture2D>.FromAlive(icon));              // 괜찮음: 파괴된 icon은 None
 ```
 
 **일부러 보고하지 않는 것.**
@@ -60,6 +65,7 @@ Show(Load(id).Map(x => x + 1));                      // 괜찮음: 아무것도 
 - `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). `mock.Verify(s => s.Save())`처럼 식 트리가 되는 람다: 그 자리에서는 아무것도 실행되지 않고, 식 트리 안에서는 `_ =`가 컴파일되지 않습니다. `Assert.Throws(() => Save())`처럼 NUnit이 테스트 대리자로 받는 람다.
 - `NOPE003`은 메서드가 호출이나 `await`에서 받아 지역 변수에 둔 값과, 바로 읽는 값(`Load(id).Value`)만 따라갑니다. 매개변수, 필드, 속성, 배열, `foreach`, 패턴, `out` 인자에서 온 값은 건드리지 않습니다. 호출자나 다른 메서드가 이미 확인했을 수 있기 때문입니다. 그 값의 다른 사용은 모두 확인으로 칩니다. 메서드에 넘기기, `IsSuccess`를 변수에 읽어 두기, 분해하기, `Match` 호출이 그렇습니다. 람다나 로컬 함수가 캡처한 지역 변수, `finally` 블록이 쓰는 지역 변수, `ref` 지역 변수가 가리키는 지역 변수는 따라가지 않습니다. 경로마다 상태가 다르면(한쪽은 성공, 다른 쪽은 실패) 보고하지 않습니다. `Success(...)`와 `Result`로 변환된 값은 성공으로, `Failure(...)`, `Result`로 변환된 오류, `Maybe<T>.None`은 실패로 압니다. `Maybe<T>.From`과 `Maybe`로 변환된 값은 따라가지 않습니다. `null`에서는 빈 `Maybe`가 만들어지지만, 호출자는 `null`이 아님을 알고 있을 수 있기 때문입니다. 식 트리가 되는 람다는 실행되지 않으므로 보지 않습니다. **테스트 코드는 분석하지 않습니다.** NUnit을 참조하는 어셈블리(Unity의 테스트 어셈블리가 그렇습니다)에서 `Assert.That(Load(id).Value, Is.EqualTo(level))`은 테스트가 기대하는 값을 쓰는 방법이고, 예외가 나는 읽기는 그 테스트를 실패시킵니다.
 - `NOPE004`는 같은 연산자에 state를 받고, 같은 콜백의 마지막 매개변수로 그 state를 더한 오버로드가 NOPE에 있을 때만 람다를 보고합니다. `Map(x => ...)`에 대한 `Map(state, (x, s) => ...)`가 그런 예입니다. 아무것도 캡처하지 않는 람다, 이미 state를 넘기는 호출, 그런 오버로드가 없는 연산자(`UniTask<Maybe<T>>`의 `Map`, 값을 받지 않는 콜백의 `Tap` 등), 메서드 그룹이나 변수에 담아 둔 델리게이트는 보고하지 않습니다. state를 쓰면 코드의 동작이 바뀌는 곳도 보고하지 않습니다. 선언 뒤에 값이 바뀌는 캡처 변수(state는 복사본이라 람다가 그 변경을 보지 못하게 됩니다), `readonly`가 아닌 구조체의 캡처(같은 이유), `base`를 쓰거나 메서드 안의 `static`이 아닌 로컬 함수를 호출하는 람다입니다. `NOPE003`처럼 **테스트 코드는 분석하지 않습니다**.
+- `NOPE005`는 쓰여 있는 그대로의 값의 타입을 봅니다. `object`나 인터페이스 타입의 값(`Maybe<ITarget>.From(target)`)은 `UnityEngine.Object`를 담고 있을 수 있지만 보고하지 않습니다. 파괴될 수 없는 `null`, `default`, `new`로 만든 오브젝트도 보고하지 않고, 결과 `Maybe`가 곧바로 `WhereAlive()`나 `TryGetAlive(...)`로 가는 `From`도 보고하지 않습니다. 이 둘은 스스로 Unity에 묻습니다. `NOPE003`처럼 **테스트 코드는 분석하지 않습니다**. 테스트는 `From`이 무엇을 하는지 보이려고 파괴된 오브젝트의 `Maybe`를 만듭니다.
 - `NOPE002`: `when` 필터가 있는 catch, 앞에 모든 `OperationCanceledException`을 받는 절이 있는 catch(필터 없는 `catch (OperationCanceledException)`, `catch (Exception e) when (e is OperationCanceledException)`, UniTask의 `when (e.IsOperationCanceledException())`), 앞에 `catch (OperationCanceledException) when (token.IsCancellationRequested)`처럼 `CancellationToken`을 보는 필터가 달린 절이 있는 catch(자기 취소와 타임아웃을 구별하는 흔한 방법), 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`), 자체 `await`가 없거나 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)만 await하는 `try` 블록, `catch (IOException)`처럼 더 좁은 catch.
 
 **알려진 한계.**
@@ -69,6 +75,7 @@ Show(Load(id).Map(x => x + 1));                      // 괜찮음: 아무것도 
 - `NOPE002`는 모든 예외를 받는 catch만 봅니다. `catch (SystemException)`도 취소를 삼키지만 보고하지 않습니다. 조건은 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 칩니다. 토큰을 보는 필터는 믿습니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 안쪽 `try`가 취소를 직접 처리해도 그 안의 `await`는 바깥 `try`의 `await`로 칩니다.
 - `NOPE003`은 NOPE 자체 메서드가 무엇을 반환하는지 모릅니다. `Result<int, string>.Success(1).Map(f).Value`도 다른 호출처럼 보고합니다. 다른 메서드 안의 확인은 보지 못하고, 대신 거기서 추적을 멈춥니다. `Validate(result)` 뒤에서 `result`를 읽어도 확인 없는 읽기로 보고하지 않습니다. 변수에 담은 확인(`var ok = r.IsSuccess; if (ok) ...`)도 추적을 끝냅니다. 실패인 `default(Result<T, E>)`는 따라가지 않습니다.
 - `NOPE004`는 호출이 얼마나 자주 실행되는지 모릅니다. 한 번만 실행되는 코드의 캡처 람다는 클로저 하나로 끝나지만 똑같이 보고됩니다. NOPE의 연산자만 보고, 호출 안에 직접 쓴 람다만 봅니다. 먼저 변수에 담은 람다는 따라가지 않습니다. 람다가 변수를 여러 개 캡처하면, 메시지는 그 변수들의 튜플을 state로 제안합니다.
+- `NOPE005`는 `Maybe<T>.From`과 변환만 압니다. 다른 메서드가 `UnityEngine.Object`로 만드는 `Maybe`(예: 컴포넌트 리스트의 `TryFirst()`)는 보고하지 않습니다. `Maybe`를 만드는 시점에 오브젝트가 파괴되었을 수 있는지 알 수 없으므로, 컴포넌트 자신의 `transform`도 보고합니다. `FromAlive`는 Unity에 묻는데, 에디터에서 파괴된 `GameObject`나 `Transform`에 대해서는 메인 스레드가 필요합니다. 메인 스레드 밖에서는 `From`을 그대로 두고 보고를 억제하십시오.
 
 **심각도.** `NOPE001`은 경고입니다. Unity 콘솔에 표시되며, 그것만으로는 컴파일을 멈추지 않습니다.
 
@@ -96,19 +103,20 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 
 `NOPE002`는 꺼져 있습니다. 켜면 `Assembly-CSharp`와 NOPE를 참조하는 모든 어셈블리에서 `await` 뒤의 `catch (Exception)`마다 보고하므로, 원하는 프로젝트만 켭니다. ruleset에서는 `<Rule Id="NOPE002" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE002.severity = warning`입니다. `NOPE002`를 이름으로 지정한 줄만 이 규칙을 켭니다. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity`, `dotnet_analyzer_diagnostic.category-<이름>.severity`는 어떤 값이든 이 규칙을 켜지 않습니다.
 
-`NOPE003`도 같은 방식으로 꺼져 있고, 같은 방식으로 켭니다. ruleset에서는 `<Rule Id="NOPE003" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE003.severity = warning`입니다. 코드가 규칙이 보지 못하는 방법으로 결과의 상태를 알 수도 있으므로, 프로젝트가 선택합니다. `NOPE004`도 마찬가지입니다. `<Rule Id="NOPE004" Action="Warning" />` 또는 `dotnet_diagnostic.NOPE004.severity = warning`입니다. 클로저는 호출마다 할당을 하나 만듭니다. 이것은 매 프레임 실행되는 코드에서 중요하고 그 밖에서는 거의 중요하지 않으므로, 프로젝트는 그 비용이 중요한 곳에서 이 규칙을 켭니다. 예를 들어 게임플레이 코드의 `.asmdef` 옆에 둔 `.ruleset`이나 `.globalconfig`입니다. Unity 콘솔은 경고와 오류를 보여 주고, `Info`(`suggestion`)는 IDE에서만 보입니다.
+`NOPE003`도 같은 방식으로 꺼져 있고, 같은 방식으로 켭니다. ruleset에서는 `<Rule Id="NOPE003" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE003.severity = warning`입니다. 코드가 규칙이 보지 못하는 방법으로 결과의 상태를 알 수도 있으므로, 프로젝트가 선택합니다. `NOPE004`도 마찬가지입니다. `<Rule Id="NOPE004" Action="Warning" />` 또는 `dotnet_diagnostic.NOPE004.severity = warning`입니다. 클로저는 호출마다 할당을 하나 만듭니다. 이것은 매 프레임 실행되는 코드에서 중요하고 그 밖에서는 거의 중요하지 않으므로, 프로젝트는 그 비용이 중요한 곳에서 이 규칙을 켭니다. 예를 들어 게임플레이 코드의 `.asmdef` 옆에 둔 `.ruleset`이나 `.globalconfig`입니다. `NOPE005`도 같은 방식으로 꺼져 있고 같은 방식으로 켭니다. `<Rule Id="NOPE005" Action="Warning" />` 또는 `dotnet_diagnostic.NOPE005.severity = warning`입니다. 코드는 `Maybe`를 만들 때 오브젝트가 살아 있다는 것을 아는 경우가 많고 규칙은 그것을 볼 수 없으므로, 프로젝트가 선택합니다. Unity 콘솔은 경고와 오류를 보여 주고, `Info`(`suggestion`)는 IDE에서만 보입니다.
 
 ```ini
 is_global = true
 dotnet_diagnostic.NOPE002.severity = warning
 dotnet_diagnostic.NOPE003.severity = warning
 dotnet_diagnostic.NOPE004.severity = warning
+dotnet_diagnostic.NOPE005.severity = warning
 ```
 
 - `Assets/Default.ruleset`은 프로젝트의 모든 어셈블리에 적용됩니다. `.asmdef` 옆의 `.ruleset` 파일은 그 어셈블리에 적용되며, 그 어셈블리에서는 `Default.ruleset`을 대신합니다.
 - `Assets/Default.globalconfig`도 모든 어셈블리에 적용되며, `.asmdef` 옆의 `.globalconfig`가 그 어셈블리에서 이를 대신합니다. ruleset은 `.globalconfig`를 대신하지 않으므로, 한 규칙은 두 파일 중 한 곳에만 쓰세요.
 - `Action`은 `Error`, `Warning`, `Info`, `Hidden`, `None`(끔) 중 하나입니다. `.globalconfig`의 값은 `error`, `warning`, `suggestion`, `silent`, `none`입니다.
 - 모든 규칙의 범주는 `NOPE`입니다. `dotnet_analyzer_diagnostic.category-NOPE.severity`는 `NOPE001`을 설정하고, 다른 범주에 대한 줄은 이 규칙들에 닿지 않습니다.
-- `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다. `-warnaserror+:NOPE003`과 `-warnaserror+:NOPE004`도 마찬가지입니다.
+- `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다. `-warnaserror+:NOPE003`, `-warnaserror+:NOPE004`, `-warnaserror+:NOPE005`도 마찬가지입니다.
 
 **한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("NOPE", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001`은 그 어셈블리에서 규칙을 끕니다.

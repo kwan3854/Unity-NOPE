@@ -1,0 +1,196 @@
+using NOPE.Analyzers.Tests.Kit;
+using NUnit.Framework;
+
+namespace NOPE.Analyzers.Tests
+{
+    /// <summary>
+    /// NOPE005, the cases that are not reported: a value whose type does not say it is a UnityEngine.Object, a
+    /// value that cannot be destroyed, a Maybe that asks Unity itself, and compilations the rule does not reach (#84).
+    /// </summary>
+    [TestFixture]
+    public class MaybeOfUnityObjectNotReportedTests
+    {
+        private const string Members = @"
+    public Texture2D icon;
+    public static Texture2D sharedIcon;
+    public UnityEngine.Object asset;
+    public UniTask<Texture2D> LoadIconUniTask() => throw null;
+    public Awaitable<Texture2D> LoadIconAwaitable() => throw null;
+    public interface IDamageable { }
+";
+
+        [Test]
+        public void MaybeOfUnityObject_FromAlive_IsNotReported()
+        {
+            Check.MembersWithUnityObjects(Members + @"
+    Maybe<Texture2D> Alive() => Maybe<Texture2D>.FromAlive(icon);
+
+    async UniTask<Maybe<Texture2D>> AliveUniTask() => Maybe<Texture2D>.FromAlive(await LoadIconUniTask());
+
+    void M()
+    {
+        Log(Maybe<UnityEngine.Object>.FromAlive(asset));
+        Log(Maybe<Texture2D>.None);
+    }");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_AwaitableFromAlive_IsNotReported()
+        {
+            Check.MembersWithUnityObjectsAndAwaitable(Members + @"
+    async Awaitable<Maybe<Texture2D>> Alive() => Maybe<Texture2D>.FromAlive(await LoadIconAwaitable());
+
+    async Awaitable<Maybe<int>> Counted() => Maybe<int>.From(await CountAwaitable());");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_TypeThatIsNotAUnityObject_IsNotReported()
+        {
+            Check.MembersWithUnityObjects(Members + @"
+    void M(object boxed, IDamageable target, string text)
+    {
+        Log(Maybe<int>.From(Count()));
+        Log(Maybe<string>.From(text));
+        Log(Maybe<object>.From(boxed));
+        Log(Maybe<IDamageable>.From(target));
+        Maybe<object> converted = boxed;
+        Maybe<string> name = asset.name;
+        Log(Maybe<Action>.From(() => Log(asset)));
+        Log(Maybe<Func<Texture2D>>.From(LoadIcon));
+    }
+
+    Texture2D LoadIcon() => throw null;
+
+    Maybe<T> Wrap<T>(T value) => Maybe<T>.From(value);
+    Maybe<T> WrapClass<T>(T value) where T : class => value;");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_ValueThatCannotBeDestroyed_IsNotReported()
+        {
+            Check.MembersWithUnityObjects(Members + @"
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(null));
+        Log(Maybe<Texture2D>.From(default));
+        Log(Maybe<Texture2D>.From(default(Texture2D)));
+        Maybe<Texture2D> empty = null;
+        Log(empty);
+        Log(Maybe<GameObject>.From(new GameObject()));
+        Maybe<GameObject> created = new GameObject();
+        Log(created);
+    }");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_MaybeThatAsksUnityItself_IsNotReported()
+        {
+            AnalyzerCase.Of(World.Usings + "using NOPE.Runtime.UnityKit;\n" + World.Declarations + @"
+public partial class Game
+{
+    public Texture2D icon;
+
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(icon).WhereAlive());
+        if (Maybe<Texture2D>.From(icon).TryGetAlive(out var alive)) Log(alive);
+        Log(MaybeAliveExtensions.WhereAlive(Maybe<Texture2D>.From(icon)));
+        Log(Maybe<Texture2D>.From(icon).WhereAlive().HasValue);
+    }
+
+    void Elsewhere()
+    {
+        Log(Maybe<Texture2D>.From(icon).Where(t => t.name != null)); // expect NOPE005
+    }
+}
+").Referencing(UnityObjects.All).Verify();
+        }
+
+        /// <summary>Constraints that close a cycle do not compile (CS0454): the rule still ends, and reports the rest.</summary>
+        [Test]
+        public void MaybeOfUnityObject_ConstraintsInACycle_AreNotReported()
+        {
+            AnalyzerCase.Of(World.With(Members + @"
+    Maybe<T> Cycle<T, U>(T value) where T : U where U : T => Maybe<T>.From(value);
+    Maybe<T> Longer<T, U, V>(T value) where T : U where U : V where V : T => value;
+
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(icon)); // expect NOPE005
+    }")).Referencing(UnityObjects.All).NotCompiling().Verify();
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_MaybeAndFromThatAreNotNopes_AreNotReported()
+        {
+            Check.MembersWithUnityObjects(Members + @"
+    public readonly struct OtherMaybe<T>
+    {
+        public static OtherMaybe<T> From(T value) => default;
+        public static implicit operator OtherMaybe<T>(T value) => default;
+    }
+
+    public static Maybe<T> From<T>(T value) => default;
+
+    void M()
+    {
+        Log(OtherMaybe<Texture2D>.From(icon));
+        OtherMaybe<Texture2D> converted = icon;
+        Log(converted);
+        Log(From(icon));
+    }");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_IdentityAndMaybeToMaybe_AreNotReported()
+        {
+            Check.MembersWithUnityObjects(Members + @"
+    void M(Maybe<Texture2D> given)
+    {
+        Maybe<Texture2D> copied = given;
+        Log(copied);
+        Log(Maybe<Maybe<Texture2D>>.From(given));
+        Log(given.Map(t => t.name));
+    }");
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_TestCode_IsNotAnalyzed()
+        {
+            var outcome = AnalyzerCase.Of(World.With(Members + @"
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(icon));
+        Maybe<Texture2D> converted = icon;
+        Log(converted);
+    }")).Referencing(UnityObjects.All.Add(References.NUnit)).Run();
+
+            CollectionAssert.IsEmpty(outcome.Findings);
+        }
+
+        [Test]
+        public void MaybeOfUnityObject_CompilationWithoutUnityObject_IsNotAnalyzed()
+        {
+            var outcome = AnalyzerCase.Of(World.With(@"
+    void M(object boxed)
+    {
+        Log(Maybe<object>.From(boxed));
+    }")).Run();
+
+            CollectionAssert.IsEmpty(outcome.Findings);
+        }
+
+        /// <summary>A UnityEngine.Object of the compilation's own source is not Unity's: the rule needs it from a referenced assembly.</summary>
+        [Test]
+        public void MaybeOfUnityObject_UnityObjectDeclaredInTheSource_IsNotAnalyzed()
+        {
+            var outcome = AnalyzerCase.Of(World.With(@"
+    void M(UnityEngine.Object own)
+    {
+        Log(Maybe<UnityEngine.Object>.From(own));
+    }") + "namespace UnityEngine { public class Object { } }\n").Run();
+
+            CollectionAssert.IsEmpty(outcome.Findings);
+        }
+    }
+}

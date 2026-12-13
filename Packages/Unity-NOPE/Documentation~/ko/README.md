@@ -11,7 +11,7 @@
 | [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
-| [분석기](analyzers.md) | `NOPE001`(버려진 Result), `NOPE002`(취소를 삼키는 catch), `NOPE003`(확인 없는 `Value` 읽기), `NOPE004`(state를 넘길 수 있는 곳의 캡처 람다): 보고하는 것, 심각도, 억제 |
+| [분석기](analyzers.md) | `NOPE001`(버려진 Result), `NOPE002`(취소를 삼키는 catch), `NOPE003`(확인 없는 `Value` 읽기), `NOPE004`(state를 넘길 수 있는 곳의 캡처 람다), `NOPE005`(`UnityEngine.Object`의 `Maybe.From`): 보고하는 것, 심각도, 억제 |
 | [예제](examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](performance.md) | head-to-head 숫자 전체, 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정, 그리고 Burst(타입만) |
 | [CSharpFunctionalExtensions가 더 나은 경우](when-cfe-is-better.md) | CFE가 대등하거나 더 나은 모든 경우와 그 숫자 |

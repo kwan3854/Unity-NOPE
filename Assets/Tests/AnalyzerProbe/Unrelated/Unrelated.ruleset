@@ -5,5 +5,6 @@
     <Rule Id="NOPE002" Action="Warning" />
     <Rule Id="NOPE003" Action="Warning" />
     <Rule Id="NOPE004" Action="Warning" />
+    <Rule Id="NOPE005" Action="Warning" />
   </Rules>
 </RuleSet>

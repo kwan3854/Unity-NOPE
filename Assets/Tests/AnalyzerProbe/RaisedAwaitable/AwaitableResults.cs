@@ -3,6 +3,7 @@
 // ../Raised/IgnoredResults.cs.
 using System;
 using System.Threading.Tasks;
+using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using UnityEngine;
 
@@ -53,6 +54,12 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             return await SaveAsync().Map(x => x + bonus); // expect NOPE004
         }
 
+        public async Awaitable<Maybe<Texture2D>> ReportedMaybe(Texture2D icon)
+        {
+            _ = await SaveAsync();
+            return icon; // expect NOPE005
+        }
+
         public async Awaitable<Result<int, string>> NotReported()
         {
             _ = await SaveAsync();
@@ -68,6 +75,12 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
         public async Awaitable<Result<int, string>> NotReportedCapture(int bonus)
         {
             return await SaveAsync().Map(bonus, (x, b) => x + b);
+        }
+
+        public async Awaitable<Maybe<Texture2D>> NotReportedMaybe(Texture2D icon)
+        {
+            _ = await SaveAsync();
+            return Maybe<Texture2D>.FromAlive(icon);
         }
     }
 }
