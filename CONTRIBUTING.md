@@ -236,7 +236,7 @@ Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs(97): differ
 1 problem(s). Fix the template or the file, then run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 ```
 
-It exits with 1. The same message names a hand edit inside a generated block, with the line that differs (`file:      await asyncAction(result._error).ConfigureAwait(false);` / `generated: await asyncAction(result._error);`): change the template instead, and run `generate`. A hand-written `#if NOPE_UNITASK` without the marker fails too (`a hand-written '#if NOPE_UNITASK'. Async overloads are generated: …`); the few files that cannot be generated are listed, with the reason, in `dotnet/tools/AsyncOverloads/HandWritten.cs`.
+It exits with 1. The same message names a hand edit inside a generated block, with the line that differs (`file:      await asyncAction(result._error).ConfigureAwait(false);` / `generated: await asyncAction(result._error);`): change the template instead, and run `generate`. A hand-written `#if NOPE_UNITASK` without the marker fails too (`a hand-written '#if NOPE_UNITASK'. Async overloads are generated: …`); a file that cannot be generated would be listed, with the reason, in `dotnet/tools/AsyncOverloads/HandWritten.cs`, which is empty since #206. Async code that needs one of Unity's modules is generated with `@condition <symbol>` in its template, as the web-request adapter is.
 
 **5. The rest of the PR**, as for any new public API:
 

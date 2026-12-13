@@ -29,6 +29,8 @@ A **generated block** is an `#if` whose line carries the marker, up to its `#end
 #endif
 ```
 
+A template with `@condition` (below) puts its symbol before the backend's condition in every `#if` of its file: `#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from …`.
+
 Generated blocks come in pairs: UniTask, one blank line, Awaitable.
 - The first pair of a file holds the `using` directive of each backend.
 - Each further pair holds one `@block` of the template, in order.
@@ -58,26 +60,23 @@ It also holds the condition of #82's fast path. To change a condition, for examp
 
 The other places follow from `Backend.cs`, or fail until they are changed too:
 - **The symbols `check` refuses** in a hand-written `#if`, `#define` or `#undef` are every identifier of the two conditions (`Backend.AllSymbols`). A symbol that #104 adds, such as `NOPE_UNITASK_INSTALLED`, is refused with no other edit.
-- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`, `Backend.Within`). The hand-written files still open with the old condition, so `check` fails on them until they are changed: the web-request adapter, `Core/Unity/NopeWebRequest.UniTask.cs` and `.Awaitable.cs`.
+- **The blocks of a template with `@condition`** open with that symbol and the backend's condition (`Backend.Within`), so `generate` rewrites them too.
+- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`). A hand-written file that still opens with the old condition fails `check` until it is changed. The list is empty since #206.
 - **`dotnet/tools/ApiCoverage/BuildRegions.cs`.** A test fails unless:
-  - its conditions include both backend conditions and every condition of `HandWritten.cs`, each in its backend's region;
+  - its conditions include both backend conditions, the conditions of the generated blocks of every template with `@condition` (built as `generate` builds them), and every condition of `HandWritten.cs`, each in its backend's region;
   - every key of its conditions that names a backend symbol is one of those conditions, so no stale key stays behind.
 - **`NOPE.Runtime.asmdef`** is the one place that stays by hand. Its `versionDefines` define the symbols; they do not name the condition.
 
-### The web-request adapter, a hand-written twin
+### A module's condition: `@condition`
 
-The two adapter files are one adapter written twice. The tool cannot generate them yet:
-- one template fills one file, with the pairs of both backends;
-- the adapter needs the module's condition around the backend's, and a generated pair inside another `#if` is refused.
+Some async code needs one of Unity's modules too. The UnityWebRequest adapter (#147) compiles only where `NOPE_WEBREQUEST_SUPPORT` is defined. `@condition NOPE_WEBREQUEST_SUPPORT` at the top of its template, before the first `@block`, makes every generated `#if` of the file read `#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK` and `#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE`. A backend condition that is not one symbol goes in parentheses (`Backend.Within`).
 
-#206 adds a per-template extra condition for that.
+A generated block is never nested in another `#if`, not even in one of the same symbol. So the hand-written part of such a file, with the `using` directives it shares with the blocks, sits in an `#if` of the symbol alone. Each block brings its own `namespace` and class. `Core/Unity/NopeWebRequest.cs` has this layout:
+- the `using` pair, under both conditions;
+- the hand-written adapter, under `#if NOPE_WEBREQUEST_SUPPORT`;
+- the generated pair with `GetText$Task`, `GetBytes$Task` and `Send$Task`, each block in its own `namespace NOPE.Runtime.UnityKit` and `partial class NopeWebRequest`.
 
-Until then, `check` compares the Awaitable file with the UniTask file, the backend names swapped (`TwinOf` in `HandWritten.cs`, the way `tools/FlavorTwins` compares the test twins). The swap replaces three things:
-- the `#if` condition;
-- the `using` of the task type's namespace;
-- the task type in every name, as in `GetTextUniTask`.
-
-The order of a run of `using` directives does not count. A change to one file must be made to the other.
+Until #206, the adapter was two hand-written files, `NopeWebRequest.UniTask.cs` and `NopeWebRequest.Awaitable.cs`, kept equal by a twin check. Both are gone, and so is the check.
 
 ## Template syntax
 
@@ -86,6 +85,7 @@ A template is C# text with a few line directives. A directive starts with `@` at
 | Line | Meaning |
 |---|---|
 | `@// text` | A comment of the template. It is not copied. |
+| `@condition SYMBOL` | Once, before the first `@block`: every generated `#if` of the file needs `SYMBOL` too ([above](#a-modules-condition-condition)). One symbol, never a backend's. |
 | `@block` | Starts the next block. Its text goes into both backends' blocks of the next generated pair. |
 | `@fastpath` | The method that follows gets #82's fast path in the UniTask block. See [The fast path](#the-fast-path). |
 | `@comment` … `@end` | Right after `@fastpath`: the comment at the top of the entry, instead of the default one-liner. |
@@ -195,15 +195,15 @@ Each of these is a failure, with the file and the line:
   - an unclosed section, or nested sections;
   - a misplaced `@fastpath`, `@comment` or `@entry`, or an empty `@comment`, `@entry` or `@block`;
   - text before the first `@block`;
+  - a `@condition` that is not one symbol, comes twice or after the first `@block`, or names a backend symbol;
   - a name that starts with `UniTask` or `Awaitable` on a line both backends share, such as `UniTaskStatus` or `AwaitableCompletionSource`. Write `$Task`, or use a section;
   - a `@fastpath` method with a type constraint (`where`), which the hook does not copy yet.
 - **A template whose output breaks the layout of its file**, such as an unbalanced `#if` or `#endif`, or an `#if` that names a backend inside a block. `generate` writes nothing then, and names the template.
 - **A hand-written `#if` that names a backend symbol** (`Backend.AllSymbols`: today `NOPE_UNITASK`, `NOPE_AWAITABLE`) anywhere in `Packages/Unity-NOPE/Runtime`, outside a generated block. Directives are read as C# reads them: `# if`, `#if(…)`, `#if!…` and `#elif` count too.
-  - Async overloads belong in a template.
-  - The exceptions are listed, each with its reason, in `HandWritten.cs`.
+  - Async overloads belong in a template, with `@condition` when they need a module too.
+  - An exception would be listed, with its reason, in `HandWritten.cs`; there is none since #206.
   - An entry there that no longer matches the file fails too.
 - **A `#define` or `#undef` of a backend symbol** in a runtime file. The backends are selected by the asmdef and the project's defines.
-- **A hand-written twin that is not its UniTask file with the backend names swapped** (the web-request adapter, above).
 
 CI runs `check` in the job *Build, analyzers, API gate, tests*, on Linux and on Windows. Line endings do not matter, because a Windows checkout has CRLF. `NOPE.Tools.Tests` runs it too.
 

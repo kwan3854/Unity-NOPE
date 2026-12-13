@@ -22,7 +22,12 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
 A loosening is:
   - docs/testing/baseline.json (gates 2 to 4): an entry removed, a metric whose lowest allowed ratio is lower
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
-    deleted;
+    deleted. An entry whose code moved to another file is not removed when the move is declared and checked (#206,
+    baseline_moves): an entry that is new at the head names the old file in "movedFrom", the old file is gone at the
+    head and was a file of the base, the base has the old file's entry in the same region, the head no longer has
+    it, no other entry claims it, and every number of the new entry is at least the old one's (unreferenced at most),
+    each end of a range too, with no lower ratio. Anything else about a "movedFrom" is a loosening of its own, and the
+    old entry still counts as removed;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
     docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
     may hop threads): a line added, or the file new with lines;
@@ -89,7 +94,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
+from check_baseline import ANALYZER_PREFIX, METRICS, high, is_analyzer, low, lowest_ratio, read_entries, text  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
@@ -275,11 +280,92 @@ def floors_of(spec):
     return [(f, value) for f in (spec.get("frameworks") or [])]
 
 
-def baseline_loosened(before, after, where):
+# The roots of baseline.json's files (its "root", and check_baseline.ANALYZER_PREFIX's files under dotnet/src/).
+RUNTIME_ROOT = "Packages/Unity-NOPE/Runtime/Core/"
+ANALYZER_ROOT = "dotnet/src/"
+# The numbers of an entry that a move must keep or raise, and the one it must keep or lower.
+MOVE_AT_LEAST = ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered", "members")
+MOVE_AT_MOST = ("unreferenced",)
+
+
+def entry_path(file):
+    """The repository path of a file of baseline.json."""
+    return (ANALYZER_ROOT if is_analyzer(file) else RUNTIME_ROOT) + file
+
+
+def number_ends(entry, field, where):
+    """(lowest, highest) of a number or a [lowest, highest] range of an entry; what is missing or not whole fails closed."""
+    if field not in entry:
+        raise CannotRead("{} has no {}".format(where, field))
+    value = entry[field]
+    ends = value if isinstance(value, list) else [value]
+    if (len(ends) not in (1, 2) or not all(isinstance(v, int) and not isinstance(v, bool) for v in ends)
+            or ends[0] > ends[-1]):
+        raise CannotRead("{}: {} is not a whole number or a [lowest, highest] range: {!r}".format(where, field, value))
+    return low(value), high(value)
+
+
+def baseline_moves(old, new, files):
+    """(moved, flags): the base's entries that moved to an entry new at the head (#206), and what is wrong with the
+    head's "movedFrom" claims. files(file) gives (in the base's tree, in the head's tree) for a file of baseline.json.
+    Only an entry that is new at the head may claim: an entry the base has keeps its own key, and its movedFrom (left
+    over from the PR that moved it) is not read."""
+    moved, flags, claims = set(), [], {}
+    for key in sorted(set(new) - set(old)):
+        entry = new[key]
+        if "movedFrom" not in entry:
+            continue
+        source = entry["movedFrom"]
+        if not isinstance(source, str) or not source:
+            raise CannotRead("baseline.json: the movedFrom of {} ({}) is not a file name: {!r}".format(key[0], key[1], source))
+        claims.setdefault((source, key[1]), []).append(key)
+    for claimed, by in sorted(claims.items()):
+        file, region = claimed
+        who = ", ".join("{} ({})".format(*k) for k in by)
+        problems = []
+        if len(by) > 1:
+            problems.append("{} entries claim it ({}); one old entry moves to one new entry".format(len(by), who))
+        if claimed not in old:
+            regions = sorted(r for f, r in old if f == file)
+            problems.append("the base has no {} entry of {}{}".format(
+                region, file, " (it has {}; a move keeps its region)".format(", ".join(regions)) if regions else ""))
+        elif claimed in new:
+            problems.append("the head still has that entry")
+        in_base, in_head = files(file)
+        if not in_base:
+            problems.append("{} is not a file of the base".format(entry_path(file)))
+        if in_head:
+            problems.append("{} is still there at the head".format(entry_path(file)))
+        if not problems:
+            before, after = old[claimed], new[by[0]]
+            where = "baseline.json: {} ({})".format(*by[0])
+            for field in MOVE_AT_LEAST + MOVE_AT_MOST:
+                then = number_ends(before, field, "the base's baseline.json: {} ({})".format(*claimed))
+                now = number_ends(after, field, where)
+                lower = now[0] < then[0] or now[1] < then[1]
+                if lower if field in MOVE_AT_LEAST else (now[0] > then[0] or now[1] > then[1]):
+                    problems.append("its {} is {} {} the old entry's {}".format(
+                        field, list(now) if now[0] != now[1] else now[0], "below" if field in MOVE_AT_LEAST else "above",
+                        list(then) if then[0] != then[1] else then[0]))
+            for label, num, den in METRICS:
+                if lowest_ratio(after, num, den) < lowest_ratio(before, num, den):
+                    problems.append("its {} is lower: {} against {}".format(label, text(after, num, den), text(before, num, den)))
+        if problems:
+            flags.append("baseline.json: {} claims to be the moved entry {} ({}), but {}".format(
+                who, file, region, "; ".join(problems)))
+        else:
+            moved.add(claimed)
+    return moved, flags
+
+
+def baseline_loosened(before, after, where, files=None):
+    """files: as baseline_moves; without it, no move is accepted (every removed entry is a loosening)."""
     flags = []
     old = read_entries(before, where)
     new = read_entries(after, BASELINE)
-    for key in sorted(set(old) - set(new)):
+    moved, move_flags = baseline_moves(old, new, files) if files else (set(), [])
+    flags += move_flags
+    for key in sorted(set(old) - set(new) - moved):
         flags.append("baseline.json: the entry {} ({}) was removed".format(*key))
     for key in sorted(set(old) & set(new)):
         for label, num, den in METRICS:
@@ -753,9 +839,15 @@ def loosened(root, sha):
     if old is not None and new is None:
         flags.append("{} was deleted".format(BASELINE))
     elif old is not None:
+        base_files = tracked(root, sha)
+
+        def files(file):
+            path = entry_path(file)
+            return path in base_files, os.path.exists(os.path.join(root, path))
+
         try:
             flags += baseline_loosened(parse_json(old, "the base's " + BASELINE), parse_json(new, BASELINE),
-                                       "the base's " + BASELINE)
+                                       "the base's " + BASELINE, files)
         except (ValueError, KeyError, TypeError) as e:
             raise CannotRead("{}: {!r}".format(BASELINE, e))
 
