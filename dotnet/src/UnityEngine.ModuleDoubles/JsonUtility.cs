@@ -9,6 +9,9 @@
 // It is not Unity's serializer: no [SerializeField], nested objects, arrays or lists in fields, or
 // ScriptableObject / MonoBehaviour. The JSON tests in Assets/Tests/Suite/Adapters run the same texts against the
 // real JsonUtility in Unity, which checks that this double agrees with Unity on them.
+// ToJson is not modelled: it throws NotSupportedException. It is declared so that the Unity-only round trip of
+// SerializableMaybe<T> (Assets/Tests/Suite/Maybe/SerializableMaybeTests.cs, #85) compiles in tests/NOPE.BothDefines,
+// which never runs it.
 // NOPE.ModuleDoubles.JsonDouble.Override replaces FromJson for a test (a JsonUtility that returns null), and
 // JsonDouble.OverwriteOverride replaces FromJsonOverwrite (a JsonUtility that throws something else).
 using System;
@@ -38,6 +41,11 @@ namespace UnityEngine
             var instance = Activator.CreateInstance(type);
             Apply(members, instance);
             return instance;
+        }
+
+        public static string ToJson(object obj)
+        {
+            throw new NotSupportedException("The JsonUtility double does not model ToJson; Unity's serializer is not modelled.");
         }
 
         public static void FromJsonOverwrite(string json, object objectToOverwrite)

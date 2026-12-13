@@ -70,6 +70,7 @@ namespace NOPE.Tools.ApiCoverage
         {
             "Maybe/Maybe.Alive.cs",
             "Maybe/MaybeAliveExtensions.cs",
+            "Maybe/SerializableMaybe.cs", // [SerializeField] on the private fields (#85)
         };
 
         private const string RuntimeCorePrefix = "Packages/Unity-NOPE/Runtime/Core/";
