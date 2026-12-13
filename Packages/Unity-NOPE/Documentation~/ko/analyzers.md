@@ -2,12 +2,13 @@
 
 <sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../analyzers.md) · **한국어** · [日本語](../ja/analyzers.md) · [中文](../zh-CN/analyzers.md)</sub>
 
-패키지에는 Roslyn 분석기 두 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+패키지에는 Roslyn 분석기 세 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
 | `NOPE001` | Warning | 문장이 `Result<T, E>`를 버려서 실패가 사라지는 경우. 결과가 `Task`, `ValueTask`, `UniTask`, `Awaitable` 안에 있어도, `await` 여부와 관계없이 보고합니다. |
 | `NOPE002` | 꺼짐 | `await`가 있는 `try` 블록 뒤에 `catch (Exception)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
+| `NOPE003` | 꺼짐 | `Value`나 `Error`를 읽는 곳에서 예외가 날 수 있는 경우. 호출이나 `await`에서 받은 `Result<T, E>` 또는 `Maybe<T>`의 `Value`를 확인 없는 경로로 읽는 경우, 또는 상태가 틀린 쪽으로 정해진 곳에서 읽는 경우(`if (r.IsFailure)` 안의 `Value`). |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -36,11 +37,22 @@ catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message
 try { await LoadAsync(token); }
 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
 catch (Exception e) { return e.Message; }   // 괜찮음: 여기서는 타임아웃을 일부러 실패로 다룸
+
+var level = await LoadLevelAsync(id);
+Show(level.Value);                  // NOPE003: 로드가 실패하면 여기서 예외가 남
+Show(Load(id).Value);               // NOPE003
+if (level.IsFailure) Log(level.Value);      // NOPE003: 여기서는 실패
+
+if (level.IsFailure) return;
+Show(level.Value);                  // 괜찮음: 모든 경로가 확인함
+Show(found.HasValue ? found.Value : fallback);       // 괜찮음
+if (Find(id).TryGetValue(out var item)) Show(item);  // 괜찮음: 읽기 자체가 없음
 ```
 
 **일부러 보고하지 않는 것.**
 
 - `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). `mock.Verify(s => s.Save())`처럼 식 트리가 되는 람다: 그 자리에서는 아무것도 실행되지 않고, 식 트리 안에서는 `_ =`가 컴파일되지 않습니다. `Assert.Throws(() => Save())`처럼 NUnit이 테스트 대리자로 받는 람다.
+- `NOPE003`은 메서드가 호출이나 `await`에서 받아 지역 변수에 둔 값과, 바로 읽는 값(`Load(id).Value`)만 따라갑니다. 매개변수, 필드, 속성, 배열, `foreach`, 패턴, `out` 인자에서 온 값은 건드리지 않습니다. 호출자나 다른 메서드가 이미 확인했을 수 있기 때문입니다. 그 값의 다른 사용은 모두 확인으로 칩니다. 메서드에 넘기기, `IsSuccess`를 변수에 읽어 두기, 분해하기, `Match` 호출이 그렇습니다. 람다나 로컬 함수가 캡처한 지역 변수, `finally` 블록이 쓰는 지역 변수, `ref` 지역 변수가 가리키는 지역 변수는 따라가지 않습니다. 경로마다 상태가 다르면(한쪽은 성공, 다른 쪽은 실패) 보고하지 않습니다. `Success(...)`와 `Result`로 변환된 값은 성공으로, `Failure(...)`, `Result`로 변환된 오류, `Maybe<T>.None`은 실패로 압니다. `Maybe<T>.From`과 `Maybe`로 변환된 값은 따라가지 않습니다. `null`에서는 빈 `Maybe`가 만들어지지만, 호출자는 `null`이 아님을 알고 있을 수 있기 때문입니다. 식 트리가 되는 람다는 실행되지 않으므로 보지 않습니다. **테스트 코드는 분석하지 않습니다.** 테스트가 있는 클래스(NUnit의 `Test`, `TestCase`, `TestCaseSource`, `Theory`, `SetUp`, `TearDown`과 그 `OneTime` 형태, 또는 Unity의 `UnityTest`, `UnitySetUp`, `UnityTearDown`이 붙은 메서드가 있는 클래스), `TestFixture`나 `TestFixtureSource`가 붙은 클래스, 이들에서 파생되었거나 이들 안에 중첩된 클래스가 테스트 코드입니다. 그곳에서 `Assert.That(Load(id).Value, Is.EqualTo(level))`은 테스트가 기대하는 값을 쓰는 방법이고, 예외가 나는 읽기는 그 테스트를 실패시킵니다. NUnit이나 Unity Test Framework를 참조하는 것만으로는 테스트 코드가 되지 않습니다. Unity 6에서는 모든 어셈블리가 NUnit을, 모든 Editor 어셈블리가 `UnityEngine.TestRunner`를 참조하기 때문입니다. 그래서 테스트 특성이 없는 헬퍼는 테스트 어셈블리 안에서도 분석됩니다. 어셈블리 전체에서 규칙을 끄려면 그 `.asmdef` 옆의 ruleset이나 `.globalconfig`에서 설정하세요.
 - `NOPE002`: `when` 필터가 있는 catch, 앞에 모든 `OperationCanceledException`을 받는 절이 있는 catch(필터 없는 `catch (OperationCanceledException)`, `catch (Exception e) when (e is OperationCanceledException)`, UniTask의 `when (e.IsOperationCanceledException())`), 앞에 `catch (OperationCanceledException) when (token.IsCancellationRequested)`처럼 `CancellationToken`을 보는 필터가 달린 절이 있는 catch(자기 취소와 타임아웃을 구별하는 흔한 방법), 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`), 자체 `await`가 없거나 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)만 await하는 `try` 블록, `catch (IOException)`처럼 더 좁은 catch.
 
 **알려진 한계.**
@@ -48,6 +60,7 @@ catch (Exception e) { return e.Message; }   // 괜찮음: 여기서는 타임아
 - `NOPE001`은 태스크가 값 없는 태스크로 쓰이면 결과를 놓칩니다. `Task t = SaveAsync(); await t;`, 메서드 `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`가 그렇습니다. 다른 값 안도 보지 않습니다. 튜플, 배열, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, `Maybe<Result<T, E>>`가 그렇습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
 - `NOPE001`은 결과를 담은 태스크들에 대한 `await Task.WhenAny(a, b);`를 보고합니다. 그 문장이 먼저 끝난 태스크를 버리기 때문입니다. 태스크를 나중에 읽는다면 `_ = await Task.WhenAny(a, b);`로 쓰세요.
 - `NOPE002`는 모든 예외를 받는 catch만 봅니다. `catch (SystemException)`도 취소를 삼키지만 보고하지 않습니다. 조건은 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 칩니다. 토큰을 보는 필터는 믿습니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 안쪽 `try`가 취소를 직접 처리해도 그 안의 `await`는 바깥 `try`의 `await`로 칩니다.
+- `NOPE003`은 NOPE 자체 메서드가 무엇을 반환하는지 모릅니다. `Result<int, string>.Success(1).Map(f).Value`도 다른 호출처럼 보고합니다. 다른 메서드 안의 확인은 보지 못하고, 대신 거기서 추적을 멈춥니다. `Validate(result)` 뒤에서 `result`를 읽어도 확인 없는 읽기로 보고하지 않습니다. 변수에 담은 확인(`var ok = r.IsSuccess; if (ok) ...`)도 추적을 끝냅니다. 실패인 `default(Result<T, E>)`는 따라가지 않습니다.
 
 **심각도.** `NOPE001`은 경고입니다. Unity 콘솔에 표시되며, 그것만으로는 컴파일을 멈추지 않습니다.
 
@@ -75,10 +88,18 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 
 `NOPE002`는 꺼져 있습니다. 켜면 `Assembly-CSharp`와 NOPE를 참조하는 모든 어셈블리에서 `await` 뒤의 `catch (Exception)`마다 보고하므로, 원하는 프로젝트만 켭니다. ruleset에서는 `<Rule Id="NOPE002" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE002.severity = warning`입니다. `NOPE002`를 이름으로 지정한 줄만 이 규칙을 켭니다. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity`, `dotnet_analyzer_diagnostic.category-<이름>.severity`는 어떤 값이든 이 규칙을 켜지 않습니다.
 
+`NOPE003`도 같은 방식으로 꺼져 있고, 같은 방식으로 켭니다. ruleset에서는 `<Rule Id="NOPE003" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE003.severity = warning`입니다. 코드가 규칙이 보지 못하는 방법으로 결과의 상태를 알 수도 있으므로, 프로젝트가 선택합니다. Unity 콘솔은 경고와 오류를 보여 주고, `Info`(`suggestion`)는 IDE에서만 보입니다.
+
+```ini
+is_global = true
+dotnet_diagnostic.NOPE002.severity = warning
+dotnet_diagnostic.NOPE003.severity = warning
+```
+
 - `Assets/Default.ruleset`은 프로젝트의 모든 어셈블리에 적용됩니다. `.asmdef` 옆의 `.ruleset` 파일은 그 어셈블리에 적용되며, 그 어셈블리에서는 `Default.ruleset`을 대신합니다.
 - `Assets/Default.globalconfig`도 모든 어셈블리에 적용되며, `.asmdef` 옆의 `.globalconfig`가 그 어셈블리에서 이를 대신합니다. ruleset은 `.globalconfig`를 대신하지 않으므로, 한 규칙은 두 파일 중 한 곳에만 쓰세요.
 - `Action`은 `Error`, `Warning`, `Info`, `Hidden`, `None`(끔) 중 하나입니다. `.globalconfig`의 값은 `error`, `warning`, `suggestion`, `silent`, `none`입니다.
-- 두 규칙의 범주는 `NOPE`입니다. `dotnet_analyzer_diagnostic.category-NOPE.severity`는 `NOPE001`을 설정하고, 다른 범주에 대한 줄은 이 규칙들에 닿지 않습니다.
-- `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다.
+- 모든 규칙의 범주는 `NOPE`입니다. `dotnet_analyzer_diagnostic.category-NOPE.severity`는 `NOPE001`을 설정하고, 다른 범주에 대한 줄은 이 규칙들에 닿지 않습니다.
+- `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다. `-warnaserror+:NOPE003`도 마찬가지입니다.
 
 **한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("NOPE", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001`은 그 어셈블리에서 규칙을 끕니다.

@@ -6,7 +6,7 @@ namespace NOPE.Analyzers
     internal static class Rules
     {
         /// <summary>
-        /// The category of both rules, and theirs alone. A project that raises a whole category of
+        /// The category of every rule here, and theirs alone. A project that raises a whole category of
         /// analyzer diagnostics (dotnet_analyzer_diagnostic.category-Reliability.severity = error, for the
         /// CA2xxx rules) does not raise these rules with it.
         /// </summary>
@@ -32,6 +32,17 @@ namespace NOPE.Analyzers
         /// <summary>See <see cref="SwallowedCancellationSeverity"/>.</summary>
         public const bool SwallowedCancellationEnabledByDefault = false;
 
+        /// <summary>
+        /// NOPE003 is off until a project asks for it by its id, like NOPE002, and Info when on. Code can
+        /// know a result's state without a check the rule sees (a test that asserts it, a helper that
+        /// validated it), so the rule asks to be chosen. Turning a rule on by default is the maintainer's
+        /// decision (CONTRIBUTING.md).
+        /// </summary>
+        public const DiagnosticSeverity UncheckedValueSeverity = DiagnosticSeverity.Info;
+
+        /// <summary>See <see cref="UncheckedValueSeverity"/>.</summary>
+        public const bool UncheckedValueEnabledByDefault = false;
+
         private const string HelpLink = "https://github.com/kwan3854/Unity-NOPE#analyzers";
 
         public static readonly DiagnosticDescriptor IgnoredResult = new DiagnosticDescriptor(
@@ -52,6 +63,16 @@ namespace NOPE.Analyzers
             SwallowedCancellationSeverity,
             isEnabledByDefault: SwallowedCancellationEnabledByDefault,
             description: "A catch of System.Exception, or a catch without a type, follows a try block that awaits. Cancelling an awaited operation throws OperationCanceledException, which this catch handles like any failure. Let cancellation pass: catch OperationCanceledException in an earlier clause, exclude it with a filter, or rethrow.",
+            helpLinkUri: HelpLink);
+
+        public static readonly DiagnosticDescriptor UncheckedValue = new DiagnosticDescriptor(
+            "NOPE003",
+            "Value or Error is read without a check",
+            "'{0}' can throw: {1}",
+            Category,
+            UncheckedValueSeverity,
+            isEnabledByDefault: UncheckedValueEnabledByDefault,
+            description: "Value throws on a failed Result and on an empty Maybe, and Error throws on a successful Result. The rule follows the Results and Maybes that a method gets from calls and awaits, and reports a read that a path reaches without a check of IsSuccess, IsFailure, HasValue or HasNoValue, or that every path reaches in the wrong state. Values from parameters, fields and properties, and values the code has passed on, are not followed.",
             helpLinkUri: HelpLink);
     }
 }

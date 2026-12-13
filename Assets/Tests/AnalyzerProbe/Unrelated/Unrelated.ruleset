@@ -3,5 +3,6 @@
   <Rules AnalyzerId="NOPE.Analyzers" RuleNamespace="NOPE.Analyzers">
     <Rule Id="NOPE001" Action="Warning" />
     <Rule Id="NOPE002" Action="Warning" />
+    <Rule Id="NOPE003" Action="Warning" />
   </Rules>
 </RuleSet>

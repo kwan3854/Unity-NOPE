@@ -21,6 +21,7 @@ namespace NOPE.Analyzers.Tests.Kit
         Save(); // expect NOPE001
         try { await WorkTask(); }
         catch (Exception) { } // expect NOPE002
+        Log(Save().Value); // expect NOPE003
     }";
 
         private const string EveryAnalyzerAnError = "dotnet_analyzer_diagnostic.severity = error";
@@ -91,7 +92,7 @@ namespace NOPE.Analyzers.Tests.Kit
 
         /// <summary>
         /// What the compiler of that version reports for the ignored result: "NOPE001 Error", "NOPE001
-        /// Warning", "NOPE001 Info", or "" for nothing. NOPE002 is off in every row.
+        /// Warning", "NOPE001 Info", or "" for nothing. NOPE002 and NOPE003 are off in every row.
         /// </summary>
         public string Expected(Version compiler)
         {

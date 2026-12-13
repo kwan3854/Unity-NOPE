@@ -45,12 +45,12 @@ namespace NOPE.Analyzers.Tests
         }
 
         [Test]
-        public void Host_Loader_FindsBothAnalyzersWithoutAComplaint()
+        public void Host_Loader_FindsEveryAnalyzerWithoutAComplaint()
         {
             var analyzers = Shipped.Load(out var failures);
 
             CollectionAssert.IsEmpty(failures);
-            CollectionAssert.AreEquivalent(new[] { "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer" }, analyzers.Select(analyzer => analyzer.GetType().Name).ToList());
+            CollectionAssert.AreEquivalent(new[] { "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer", "UncheckedValueAnalyzer" }, analyzers.Select(analyzer => analyzer.GetType().Name).ToList());
         }
 
         [Test]
@@ -80,7 +80,7 @@ namespace NOPE.Analyzers.Tests
         public void Host_AnalyzerAssembly_ExportsOnlyTheAnalyzers()
         {
             CollectionAssert.AreEquivalent(
-                new[] { "NOPE.Analyzers.IgnoredResultAnalyzer", "NOPE.Analyzers.SwallowedCancellationAnalyzer" },
+                new[] { "NOPE.Analyzers.IgnoredResultAnalyzer", "NOPE.Analyzers.SwallowedCancellationAnalyzer", "NOPE.Analyzers.UncheckedValueAnalyzer" },
                 Shipped.Assembly.GetExportedTypes().Select(type => type.FullName).ToList());
         }
 
@@ -88,7 +88,8 @@ namespace NOPE.Analyzers.Tests
         public void Host_AnalyzerAssembly_HasItsOwnFixedVersion()
         {
             Assert.AreEqual("NOPE.Analyzers", Shipped.Assembly.GetName().Name);
-            Assert.AreEqual(new Version(1, 0, 0, 0), Shipped.Assembly.GetName().Version);
+            // 1.1: NOPE003 (#84).
+            Assert.AreEqual(new Version(1, 1, 0, 0), Shipped.Assembly.GetName().Version);
         }
     }
 }

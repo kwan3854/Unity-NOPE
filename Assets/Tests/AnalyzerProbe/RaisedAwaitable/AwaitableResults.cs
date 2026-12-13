@@ -42,10 +42,22 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             }
         }
 
+        public async Awaitable<int> ReportedRead()
+        {
+            var level = await SaveAsync();
+            return level.Value; // expect NOPE003
+        }
+
         public async Awaitable<Result<int, string>> NotReported()
         {
             _ = await SaveAsync();
             return await SaveAsync();
+        }
+
+        public async Awaitable<int> NotReportedRead()
+        {
+            var level = await SaveAsync();
+            return level.IsSuccess ? level.Value : 0;
         }
     }
 }

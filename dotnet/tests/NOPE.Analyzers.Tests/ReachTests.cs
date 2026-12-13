@@ -12,7 +12,7 @@ namespace NOPE.Analyzers.Tests
     [TestFixture]
     public class ReachTests
     {
-        /// <summary>Both rule shapes, with a Result type of the namespace and name of NOPE's.</summary>
+        /// <summary>A shape of each rule, with a Result type of the namespace and name of NOPE's.</summary>
         private const string Shapes = @"
 using System;
 using System.Threading.Tasks;
@@ -31,6 +31,12 @@ public class Service
     {
         try { await Task.Yield(); }
         catch (Exception) { }
+    }
+
+    int Unchecked()
+    {
+        var result = Save();
+        return result.Value;
     }
 }
 ";
@@ -54,13 +60,22 @@ public class Service
         try { await Task.Yield(); }
         catch (Exception) { } // expect NOPE002
     }
+
+    int Unchecked()
+    {
+        var result = Save();
+        return result.Value; // expect NOPE003
+    }
 }
 ";
 
         private const string ResultType = @"
 namespace NOPE.Runtime.Core.Result
 {
-    public readonly struct Result<T, E> { }
+    public readonly struct Result<T, E>
+    {
+        public T Value => default;
+    }
 }
 ";
 
@@ -83,8 +98,21 @@ namespace NOPE.Runtime.Core.Result
             var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
             var with = AnalyzerCase.Of(Shapes).Actions();
 
-            Assert.AreEqual("IgnoredResultAnalyzer: 0 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 syntax node", without);
-            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 1 syntax node", with);
+            Assert.AreEqual("IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
+            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
+        }
+
+        [Test]
+        public void Reach_AssemblyThatSeesTheTestFrameworks_RegistersEveryAction()
+        {
+            // NOPE003 leaves test classes alone, not assemblies (TestCode): in Unity every assembly sees NUnit, and
+            // every Editor assembly sees UnityEngine.TestRunner.
+            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit).Add(runner)).Actions();
+            var nunit = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+
+            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
+            Assert.AreEqual(tests, nunit);
         }
 
         [Test]

@@ -11,9 +11,9 @@ Markers (at the end of a line of a probe source, the whole comment):
     // expect NOPE001     the compiler must print a warning NOPE001 for this line
     // silent NOPE001     the analyzer reports this line at a severity the compiler does not print as a
                           warning (Info: a ruleset or a .globalconfig next to the asmdef lowered the
-                          rule, or turned NOPE002 on at its own severity); a warning or an error for it fails
+                          rule, or turned NOPE002 or NOPE003 on at its own severity); a warning or an error for it fails
 A line without a marker must get no NOPE warning or error at all: nothing is ignored there, the place is
-silenced with a pragma or an attribute, or the rule is off (NOPE002 is off until a project names it).
+silenced with a pragma or an attribute, or the rule is off (NOPE002 and NOPE003 are off until a project names them).
 The .NET analyzer tests read the same markers (dotnet/tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs), so
 both sides mean the same lines.
 
@@ -292,7 +292,7 @@ def summary(version_text, assemblies, printed, problems, observations, files, co
         lines.append("| `{}` | {} | {} | {} | {} | {} |".format(
             assembly.name, "yes" if assembly.active else "no", len(expect), len(here & expect), len(assembly.silent), len(here - expect)))
     lines.append("")
-    for rule in ("NOPE001", "NOPE002"):
+    for rule in ("NOPE001", "NOPE002", "NOPE003"):
         example = next((w for w in sorted(warnings) if w[2] == rule), None)
         if example:
             lines.append("- `{}({}): warning {}` is in the log".format(example[0], example[1], example[2]))

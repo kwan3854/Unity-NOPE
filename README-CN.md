@@ -194,12 +194,13 @@ NOPE 在 Minimal（Unity 的默认值）下更小，在 High 下更大（[详情
 
 ## 分析器
 
-包中带有两个 Roslyn 分析器，在 Unity 2022.3 及更高版本中，它们会在每个引用 `NOPE.Runtime` 的程序集中运行。无需安装，也不会进入播放器构建。
+包中带有三个 Roslyn 分析器，在 Unity 2022.3 及更高版本中，它们会在每个引用 `NOPE.Runtime` 的程序集中运行。无需安装，也不会进入播放器构建。
 
 | 规则 | 默认 | 报告的内容 |
 |---|---|---|
 | `NOPE001` | Warning | 语句丢弃了 `Result<T, E>`（无论是否 await），失败就此消失。 |
 | `NOPE002` | Off | `await` 之后的 `catch (Exception)`，它也会捕获取消。 |
+| `NOPE003` | Off | 可能抛出异常的 `Value` 或 `Error` 读取：路径上没有检查，或状态正好相反。 |
 
 ```csharp
 Save(data);       // NOPE001：失败丢失了

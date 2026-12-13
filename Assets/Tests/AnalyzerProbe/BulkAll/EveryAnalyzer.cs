@@ -1,7 +1,7 @@
 // Analyzer probe (#146): the .globalconfig next to the asmdef turns every analyzer diagnostic into an
-// error. A line for many rules at once does not turn on a rule that is off, so NOPE002 stays off: if the
-// catch below were reported, it would be an error, this assembly would not compile and the Unity job
-// would fail. NOPE001 is on, so here an ignored result is an error (the .NET tests show that with these
+// error. A line for many rules at once does not turn on a rule that is off, so NOPE002 and NOPE003 stay
+// off: if the catch or the read of Value below were reported, it would be an error, this assembly would
+// not compile and the Unity job would fail. NOPE001 is on, so here an ignored result is an error (the .NET tests show that with these
 // sources, ProbeSourceTests); the one below is silenced in place, which works for an error too.
 using System;
 using Cysharp.Threading.Tasks;
@@ -21,6 +21,8 @@ namespace NOPE.AnalyzerProbe.BulkAll
             Save();
 #pragma warning restore NOPE001
         }
+
+        public int Unchecked() => Save().Value;
 
         public async UniTask<Result<int, string>> Swallowed()
         {
