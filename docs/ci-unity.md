@@ -22,7 +22,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
-| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (lower by the allocation cases skipped under `NOPE_DEBUG_CODE` for #162 plus the #164 Unity request cases; exact skipped count pinned in `unitySkipped`, #163) |
+| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (lower by the allocation cases skipped under `NOPE_DEBUG_CODE` for #162 plus the #164 Unity request cases; exact skipped count pinned in `unitySkipped`, #163 — *Ratchet* allows raising the debug PlayMode pin without a label only when the optimized twin `ci-mono-6000.0.85f2` PlayMode floor rises by at least the skip increase plus any debug floor increase, and allows lowering it; every other raise or removal is flagged; the pin goes away once #162 makes the allocation suite run on debug C#) |
 | `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
 | `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 | `ci-coexistence-unitask-6000.0.85f2`, `ci-coexistence-awaitable-6000.0.85f2` | `editmode` (the coexistence project's tests) |

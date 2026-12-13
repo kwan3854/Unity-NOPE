@@ -266,38 +266,90 @@ class LooseningTests(Repo):
         self.assertFlags(["dotnet/tests/test-floors.json was deleted"])
 
     def test_unity_skipped_pin_tightening_and_loosening(self):
-        # Adding unitySkipped or lowering a pinned skip count (#162/#164) is a tightening;
-        # raising a pinned skip count, corrupting it, or removing it is a loosening (#163).
+        # Adding unitySkipped or lowering a pinned skip count (#162/#164) is a tightening; raising the debug
+        # job's playmode skip count is allowed only when the optimized twin's playmode floor rises by at least
+        # skip_rise + debug_rise (without lowering the debug floor); every other raise, corruption, or removal
+        # is a loosening (#163).
         base = copy.deepcopy(FLOORS)
-        base["unitySkipped"] = {"ci-mono": {"editmode": 0, "playmode": 100}}
+        base["unity"]["ci-mono-6000.0.85f2"] = {"editmode": 23, "playmode": 1100}
+        base["unity"]["ci-mono-debug-6000.0.85f2"] = {"editmode": 23, "playmode": 1002}
+        base["unitySkipped"] = {"ci-mono-debug-6000.0.85f2": {"editmode": 0, "playmode": 100}}
         self.write("dotnet/tests/test-floors.json", base)
         self.assertFlags([])  # adding unitySkipped where base had none tightens
         git(self.root, "add", ".")
         git(self.root, "commit", "-q", "-m", "pinned skips")
 
+        # Lowering the pin (fewer skips, e.g. #162 / #164) is fine without a label.
         tighter = copy.deepcopy(base)
-        tighter["unitySkipped"]["ci-mono"]["playmode"] = 2
+        tighter["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 2
         self.write("dotnet/tests/test-floors.json", tighter)
         self.assertFlags([])
 
-        looser = copy.deepcopy(base)
-        looser["unitySkipped"]["ci-mono"]["playmode"] = 105
-        del looser["unitySkipped"]["ci-mono"]["editmode"]
-        self.write("dotnet/tests/test-floors.json", looser)
+        # Raise covered by the optimized twin: pure allocation tests (+5 twin, +0 debug, +5 skipped).
+        covered_pure = copy.deepcopy(base)
+        covered_pure["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        covered_pure["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_pure)
+        self.assertFlags([])
+
+        # Raise covered by the optimized twin alongside regular tests (#242/#268 shape: +20 twin, +15 debug, +5 skipped).
+        covered_mixed = copy.deepcopy(base)
+        covered_mixed["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1120
+        covered_mixed["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1017
+        covered_mixed["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_mixed)
+        self.assertFlags([])
+
+        # Raise beyond the twin: twin rises less than skip_rise + debug_rise (+4 twin vs +5 skipped).
+        beyond_twin = copy.deepcopy(base)
+        beyond_twin["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1104
+        beyond_twin["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", beyond_twin)
         self.assertFlags([
-            "test-floors.json: the pinned skip count of ci-mono editmode was removed",
-            "test-floors.json: the pinned skip count of ci-mono playmode was raised from 100 to 105",
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
         ])
 
+        # Raise beyond the twin when regular tests already consume the twin rise (+5 twin, +5 debug, +3 skipped).
+        consumed_by_debug = copy.deepcopy(base)
+        consumed_by_debug["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        consumed_by_debug["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1007
+        consumed_by_debug["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 103
+        self.write("dotnet/tests/test-floors.json", consumed_by_debug)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 103",
+        ])
+
+        # Raise on editmode (no twin exception) or without raising the twin, plus removing a platform pin.
+        looser = copy.deepcopy(base)
+        looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        del looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"]
+        self.write("dotnet/tests/test-floors.json", looser)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was removed",
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
+        ])
+
+        editmode_raise = copy.deepcopy(base)
+        editmode_raise["unity"]["ci-mono-6000.0.85f2"]["editmode"] = 25
+        editmode_raise["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"] = 2
+        self.write("dotnet/tests/test-floors.json", editmode_raise)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was raised from 0 to 2",
+        ])
+
+        # Removing the entire unitySkipped section flags the removal.
         removed = copy.deepcopy(base)
         del removed["unitySkipped"]
         self.write("dotnet/tests/test-floors.json", removed)
-        self.assertFlags(["test-floors.json: the pinned skip count of Unity job ci-mono was removed"])
+        self.assertFlags(["test-floors.json: the pinned skip count of Unity job ci-mono-debug-6000.0.85f2 was removed"])
 
+        # Corrupting the value flags it.
         corrupt = copy.deepcopy(base)
-        corrupt["unitySkipped"]["ci-mono"]["playmode"] = True
+        corrupt["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = True
         self.write("dotnet/tests/test-floors.json", corrupt)
-        self.assertFlags(["test-floors.json: the pinned skip count of ci-mono playmode is not a number any more: True"])
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode is not a number any more: True",
+        ])
 
     def test_banned_symbols_and_the_analyzer_scope(self):
         self.write("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n")

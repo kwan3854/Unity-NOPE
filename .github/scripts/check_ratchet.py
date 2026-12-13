@@ -311,6 +311,15 @@ def smoke_loosened(before, after):
     return flags
 
 
+# Optimized twin of each Unity job/platform whose pinned skipped count may rise without a label when new
+# allocation tests are added (#163): raising unitySkipped[job][platform] by skip_rise is allowed only when
+# the same diff does not lower unity[job][platform] and raises unity[twin_job][twin_platform] by at least
+# skip_rise + debug_rise (so the extra skips are newly added tests executing in the optimized twin).
+UNITY_SKIPPED_TWINS = {
+    ("ci-mono-debug-6000.0.85f2", "playmode"): ("ci-mono-6000.0.85f2", "playmode"),
+}
+
+
 def floors_loosened(before, after):
     flags = []
     old_max, new_max = before.get("maxAboveFloor"), after.get("maxAboveFloor")
@@ -368,8 +377,23 @@ def floors_loosened(before, after):
                 flags.append("test-floors.json: the pinned skip count of {} {} is not a number any more: {!r}".format(
                     job, platform, now))
             elif isinstance(count, int) and not isinstance(count, bool) and now > count:
-                flags.append("test-floors.json: the pinned skip count of {} {} was raised from {} to {}".format(
-                    job, platform, count, now))
+                skip_rise = now - count
+                twin = UNITY_SKIPPED_TWINS.get((job, platform))
+                covered = False
+                if twin is not None:
+                    twin_job, twin_platform = twin
+                    old_debug = (old_unity.get(job) or {}).get(platform)
+                    new_debug = (new_unity.get(job) or {}).get(platform)
+                    old_twin = (old_unity.get(twin_job) or {}).get(twin_platform)
+                    new_twin = (new_unity.get(twin_job) or {}).get(twin_platform)
+                    if all(isinstance(v, int) and not isinstance(v, bool)
+                           for v in (old_debug, new_debug, old_twin, new_twin)):
+                        debug_rise = new_debug - old_debug
+                        twin_rise = new_twin - old_twin
+                        covered = debug_rise >= 0 and twin_rise >= skip_rise + debug_rise
+                if not covered:
+                    flags.append("test-floors.json: the pinned skip count of {} {} was raised from {} to {}".format(
+                        job, platform, count, now))
     return flags
 
 
