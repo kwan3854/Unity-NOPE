@@ -827,23 +827,33 @@ public class Levels : Game
         }
 
         /// <summary>
-        /// A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework (no other
-        /// assembly references it: it is not auto-referenced), and all of it is test code. An assembly of another name is not.
+        /// A reference to Unity's Test Framework says nothing either: Unity 6 compiles every Editor assembly against
+        /// UnityEngine.TestRunner and UnityEditor.TestRunner (#84). There, as anywhere, only test classes are left alone:
+        /// a helper without a test attribute is analyzed.
         /// </summary>
-        [TestCase("UnityEngine.TestRunner", false)]
-        [TestCase("UnityEditor.TestRunner", true)]
-        [TestCase("UnityEngine.TestRunner.Extras", true)]
-        public void UncheckedValue_TestAssemblyOfUnity_IsNotAnalyzed(string referenced, bool analyzed)
+        [Test]
+        public void UncheckedValue_AssemblyThatSeesUnitysTestFramework_IsAnalyzedOutsideTestClasses()
         {
-            var runner = Probe.Image(AnalyzerCase.Empty().Named(referenced).File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
-            var expect = analyzed ? " // expect NOPE003" : "";
+            var engine = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class EngineRunner { }").Referencing(new[] { References.NetStandard }));
+            var editor = Probe.Image(AnalyzerCase.Empty().Named("UnityEditor.TestRunner").File("Runner.cs", "public static class EditorRunner { }").Referencing(new[] { References.NetStandard }));
 
             AnalyzerCase.Of(World.With(@"
     void M()
     {
         var result = Save();
-        Log(result.Value);" + expect + @"
-    }")).Referencing(References.All.Add(runner)).Verify();
+        Log(result.Value); // expect NOPE003
+    }") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Loads() => Log(Save().Value);
+}
+
+public static class LevelData
+{
+    public static int First(Game game) => game.Save().Value; // expect NOPE003
+}
+").Referencing(References.All.Add(References.NUnit).Add(engine).Add(editor)).Verify();
         }
 
         /// <summary>The Unity attributes of the tests above, as UnityEngine.TestRunner declares them; NUnit's come from its assembly.</summary>

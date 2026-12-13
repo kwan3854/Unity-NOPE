@@ -1,5 +1,5 @@
 // Analyzer probe (#84): NOPE003. Raised.ruleset turns it on as a warning. The markers are explained in
-// IgnoredResults.cs. In Unity 6 this assembly sees NUnit (auto-referenced) and is analyzed: it has no test class.
+// IgnoredResults.cs. In Unity 6 it sees NUnit and UnityEngine.TestRunner, like every Editor assembly; it is analyzed.
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
