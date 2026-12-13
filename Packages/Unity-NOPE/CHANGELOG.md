@@ -22,6 +22,9 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 - Internal: the UniTask and `Awaitable` methods of `NopeWebRequest` (`GetText`, `GetBytes`, `Send`) are generated from one template, like the other async overloads, at the end of `Runtime/Core/Unity/NopeWebRequest.cs` (#206). `NopeWebRequest.UniTask.cs` and `NopeWebRequest.Awaitable.cs` are gone. The methods, their doc comments and their IL do not change.
 - Internal: the 16 places where #101's generator still wrote the UniTask and `Awaitable` overloads differently, only to keep the drift between the old hand-written copies, are written once for both backends (#203). Nothing a caller can observe changes. The `Awaitable` overloads of `GetValueOrThrow` and `GetValueOrDefault` on an async `Maybe` get the doc comments of the UniTask ones. Four UniTask state machines are 2 to 5 IL bytes smaller, 14 in all: `Match` and `OrElse` with a task receiver and a task callback now use `if` and `return`, as the `Awaitable` ones did, instead of a conditional expression (`docs/design/experiments/issue203/`).
 
+### Fixed
+- The docs of the async `WhereAlive` of the `Awaitable` flavor said that it checks liveness on the thread that completes the receiver. That holds for UniTask and for an `Awaitable` of an `AwaitableCompletionSource`; an `Awaitable` returned by an `async Awaitable` method resumes on the kind of thread that started that method, so on the main thread when it was started there. The XML docs and the Maybe guide now say so (#160). The behaviour is unchanged.
+
 ### Performance
 - `Maybe<T>.From` no longer allocates on unoptimized (Debug) code for value types other than `Nullable<T>` (#162).
 
