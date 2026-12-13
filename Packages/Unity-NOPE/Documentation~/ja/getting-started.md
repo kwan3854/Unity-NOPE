@@ -48,11 +48,12 @@ NOPEの公開APIにはnullable注釈が付いています。注釈が意味を�
 | `Maybe<T>.From`、`T`からの変換、`Or(fallbackValue)`、`Maybe.FromAlive` | `T?`を受け取る | nullを受け取ると`None`になります。`Value`は`T`で、`HasValue`の確認後はnullではありません |
 | `TryGetValue`、`TryGetError`、`TryGetAlive` | `[MaybeNullWhen(false)] out T` | 呼び出しが`true`を返した側ではout値はnullではありません |
 | `GetValueOrDefault(defaultValue = default)` | `T?`を返す、`[NotNullIfNotNull]` | nullでない既定値を渡せばnullではなく、渡さなければnullの可能性があります（使うとCS8602） |
+| `UniTask<Maybe<T>>`や`Awaitable<Maybe<T>>`の`GetValueOrDefault(defaultValue)` | `UniTask<T?>`や`Awaitable<T?>`を返す | nullでない既定値を渡してもnullの可能性があります（使うとCS8602）。属性はタスクの型引数には届きません。先に`Maybe`を`await`してから、同期の`GetValueOrDefault(defaultValue)`を呼んでください |
 | `Deconstruct` | `out T? value`、`out E? error` | ない側は`default`です。`isSuccess`や`hasValue`を確認してから`!`か`Value`を使ってください |
-| `Success(value)`、`Failure(error)`、`Ensure(…, error)`などその他の演算子 | `T`と`E`のまま | nullでない`T`や`E`にnullを渡すと警告します（CS8625、CS8604）。nullが正しい値なら`Result<string?, E>`と書いてください |
+| `Success(value)`、`Failure(error)`、`Result<T, E>`への変換、`Ensure(…, error)`などその他の演算子 | `T`と`E`のまま | nullでない`T`や`E`にnullを渡すと警告します（CS8625、CS8604）。nullが正しい値なら`Result<string?, E>`と書いてください |
 | `Value`、`Error` | `T`、`E` | nullでない型引数ではnullではなく、`IsSuccess`の後に追加の確認は要りません |
 
-コンパイラが見ないもの：`default(Result<T, E>)`は`Error`が`default(E)`の失敗で、参照型ならnullです（[U-2](../../../../docs/design/05-unity-semantics.md)）。nullの成功値を持つ`Result<string?, E>`は`GetValueOrDefault("x")`でnullを返します。Roslyn 4.3（Unity 2022.3から6000.3まで）も5.6（Unity 7）も、`Result<T, E>`への暗黙の変換を通るnullには警告しません。`E`がnullの引数から推論される場合（`result.Ensure(check, null)`）、Roslyn 4.3以降はnull（CS8625）ではなくレシーバー（CS8620）を報告します。
+コンパイラが見ないもの：`default(Result<T, E>)`は`Error`が`default(E)`の失敗で、参照型ならnullです（[U-2](../../../../docs/design/05-unity-semantics.md)）。nullの成功値を持つ`Result<string?, E>`は`GetValueOrDefault("x")`でnullを返します。`E`がnullの引数から推論される場合（`result.Ensure(check, null)`）、Roslyn 4.3以降はnull（CS8625）ではなくレシーバー（CS8620）を報告します。
 
 ## サンプルプロジェクト
 

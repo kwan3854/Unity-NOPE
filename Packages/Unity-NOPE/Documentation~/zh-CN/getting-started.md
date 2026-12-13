@@ -48,11 +48,12 @@ NOPE 的公共 API 带有 nullable 注解。只有启用了可为 null 引用类
 | `Maybe<T>.From`、从`T`的转换、`Or(fallbackValue)`、`Maybe.FromAlive` | 接受`T?` | 传入 null 得到`None`；`Value`是`T`，在检查`HasValue`之后不为 null |
 | `TryGetValue`、`TryGetError`、`TryGetAlive` | `[MaybeNullWhen(false)] out T` | 在调用返回`true`的分支中，out 值不为 null |
 | `GetValueOrDefault(defaultValue = default)` | 返回`T?`，`[NotNullIfNotNull]` | 传入非 null 的默认值时不为 null；不传时可能为 null（使用时 CS8602） |
+| `UniTask<Maybe<T>>`或`Awaitable<Maybe<T>>`上的`GetValueOrDefault(defaultValue)` | 返回`UniTask<T?>`或`Awaitable<T?>` | 即使传入非 null 的默认值也可能为 null（使用时 CS8602）：该特性无法作用于任务的类型实参。请先`await`得到`Maybe`，再调用同步的`GetValueOrDefault(defaultValue)` |
 | `Deconstruct` | `out T? value`、`out E? error` | 不存在的一侧是`default`：先检查`isSuccess`或`hasValue`，再使用`!`或`Value` |
-| `Success(value)`、`Failure(error)`、`Ensure(…, error)`及其他运算符 | 原样的`T`和`E` | 向非 null 的`T`或`E`传入 null 会警告（CS8625、CS8604）；若 null 是有效值，请写`Result<string?, E>` |
+| `Success(value)`、`Failure(error)`、到`Result<T, E>`的转换、`Ensure(…, error)`及其他运算符 | 原样的`T`和`E` | 向非 null 的`T`或`E`传入 null 会警告（CS8625、CS8604）；若 null 是有效值，请写`Result<string?, E>` |
 | `Value`、`Error` | `T`、`E` | 对非 null 的类型实参不为 null，在`IsSuccess`之后无需再检查 |
 
-编译器看不到的情况：`default(Result<T, E>)`是一个失败，其`Error`为`default(E)`，对引用类型而言为 null（[U-2](../../../../docs/design/05-unity-semantics.md)）；持有 null 成功值的`Result<string?, E>`在`GetValueOrDefault("x")`中返回 null；Roslyn 4.3（Unity 2022.3 至 6000.3）和 5.6（Unity 7）都不会对经由到`Result<T, E>`的隐式转换传入的 null 发出警告。当`E`由 null 实参推断时（`result.Ensure(check, null)`），Roslyn 4.3 及以后报告接收者（CS8620）而不是 null（CS8625）。
+编译器看不到的情况：`default(Result<T, E>)`是一个失败，其`Error`为`default(E)`，对引用类型而言为 null（[U-2](../../../../docs/design/05-unity-semantics.md)）；持有 null 成功值的`Result<string?, E>`在`GetValueOrDefault("x")`中返回 null。当`E`由 null 实参推断时（`result.Ensure(check, null)`），Roslyn 4.3 及以后报告接收者（CS8620）而不是 null（CS8625）。
 
 ## 示例项目
 

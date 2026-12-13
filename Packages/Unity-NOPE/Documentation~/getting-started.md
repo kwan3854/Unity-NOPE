@@ -48,11 +48,12 @@ NOPE's public API carries nullable annotations. They matter only in code that en
 | `Maybe<T>.From`, the conversion from `T`, `Or(fallbackValue)`, `Maybe.FromAlive` | take a `T?` | null is accepted and gives `None`; `Value` is a `T`, not null after `HasValue` |
 | `TryGetValue`, `TryGetError`, `TryGetAlive` | `[MaybeNullWhen(false)] out T` | the out value is not null where the call returned `true` |
 | `GetValueOrDefault(defaultValue = default)` | returns `T?`, `[NotNullIfNotNull]` | not null when you pass a non-null default; possibly null without one (CS8602 on use) |
+| `GetValueOrDefault(defaultValue)` on a `UniTask<Maybe<T>>` or `Awaitable<Maybe<T>>` | returns `UniTask<T?>` or `Awaitable<T?>` | possibly null even with a non-null default (CS8602 on use): the attribute cannot reach a task's type argument. `await` the `Maybe` first, then call the synchronous `GetValueOrDefault(defaultValue)` |
 | `Deconstruct` | `out T? value`, `out E? error` | the side that is absent is `default`: check `isSuccess` or `hasValue`, then use `!` or `Value` |
-| `Success(value)`, `Failure(error)`, `Ensure(…, error)` and the other operators | `T` and `E` as given | null for a non-null `T` or `E` warns (CS8625, CS8604); write `Result<string?, E>` when null is a valid value |
+| `Success(value)`, `Failure(error)`, the conversions to `Result<T, E>`, `Ensure(…, error)` and the other operators | `T` and `E` as given | null for a non-null `T` or `E` warns (CS8625, CS8604); write `Result<string?, E>` when null is a valid value |
 | `Value`, `Error` | `T`, `E` | not null for non-null type arguments, with no check needed after `IsSuccess` |
 
-What the compiler does not see: `default(Result<T, E>)` is a failure whose `Error` is `default(E)`, null for a reference type ([U-2](../../../docs/design/05-unity-semantics.md)); a `Result<string?, E>` that holds a null success value returns null from `GetValueOrDefault("x")`; and neither Roslyn 4.3 (Unity 2022.3 to 6000.3) nor 5.6 (Unity 7) warns on a null passed through the implicit conversion to `Result<T, E>`. Where `E` is inferred from a null argument (`result.Ensure(check, null)`), Roslyn 4.3 and later report the receiver (CS8620) rather than the null (CS8625).
+What the compiler does not see: `default(Result<T, E>)` is a failure whose `Error` is `default(E)`, null for a reference type ([U-2](../../../docs/design/05-unity-semantics.md)); and a `Result<string?, E>` that holds a null success value returns null from `GetValueOrDefault("x")`. Where `E` is inferred from a null argument (`result.Ensure(check, null)`), Roslyn 4.3 and later report the receiver (CS8620) rather than the null (CS8625).
 
 ## Example Project
 

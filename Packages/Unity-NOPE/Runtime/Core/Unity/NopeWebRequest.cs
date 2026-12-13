@@ -131,7 +131,7 @@ namespace NOPE.Runtime.UnityKit
     /// </summary>
     internal sealed class RequestBridge
     {
-        private static readonly Action<object> OnCanceledCallback = OnCanceled;
+        private static readonly Action<object?> OnCanceledCallback = OnCanceled;
         private static readonly SendOrPostCallback OnPostedAbortCallback = OnPostedAbort;
 
         [ThreadStatic]
@@ -197,9 +197,9 @@ namespace NOPE.Runtime.UnityKit
             continuation!();
         }
 
-        private static void OnCanceled(object state)
+        private static void OnCanceled(object? state)
         {
-            var bridge = (RequestBridge)state;
+            var bridge = (RequestBridge)state!;
             var context = bridge._context;
             if (context == null || context == SynchronizationContext.Current)
             {
@@ -214,9 +214,9 @@ namespace NOPE.Runtime.UnityKit
             }
         }
 
-        private static void OnPostedAbort(object state)
+        private static void OnPostedAbort(object? state)
         {
-            var posted = (PostedAbort)state;
+            var posted = (PostedAbort)state!;
             var bridge = posted.Bridge;
             if (bridge._version != posted.Version) return; // that request completed before the post arrived
             var request = bridge._request;

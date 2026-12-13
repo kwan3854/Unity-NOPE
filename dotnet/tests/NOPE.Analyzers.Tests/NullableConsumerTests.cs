@@ -21,13 +21,18 @@ namespace NOPE.Analyzers.Tests
     /// <c>T</c>, so it flows as non-null.</item>
     /// <item><c>TryGetValue</c>, <c>TryGetError</c> and <c>TryGetAlive</c> say <c>[MaybeNullWhen(false)]</c>: the out
     /// value is non-null where the call returned true.</item>
-    /// <item><c>GetValueOrDefault()</c> returns <c>T?</c>; with a non-null default it returns a non-null value.</item>
+    /// <item><c>GetValueOrDefault()</c> returns <c>T?</c>; with a non-null default it returns a non-null value. The async
+    /// <c>GetValueOrDefault</c> of a <c>UniTask&lt;Maybe&lt;T&gt;&gt;</c> (or <c>Awaitable</c>) returns a task of <c>T?</c>
+    /// even with a non-null default: <c>[NotNullIfNotNull]</c> cannot reach a task's type argument, and one overload serves
+    /// both forms. Awaiting the <c>Maybe</c> first and calling the synchronous one gives a non-null value.</item>
     /// <item><c>Deconstruct</c> gives <c>T?</c> and <c>E?</c>: the absent side is default.</item>
     /// <item><c>Success</c>, <c>Failure</c> and <c>Ensure</c> take <c>T</c> and <c>E</c>: null is a warning for a
     /// non-null type argument, and accepted for <c>string?</c>. Where <c>E</c> is inferred, Roslyn 4 and later infer
     /// <c>string?</c> from the null and report the receiver instead (CS8620 for CS8625).</item>
-    /// <item>The implicit conversions to <c>Result&lt;T, E&gt;</c> take <c>T</c> and <c>E</c>, but none of the three
-    /// compilers warns on a null converted through them.</item>
+    /// <item>The implicit conversions to <c>Result&lt;T, E&gt;</c> take <c>T</c> and <c>E</c>: a null converted through
+    /// them warns CS8604 on all three compilers, for a maybe-null value and for the null literal alike (the null reaches the
+    /// operator's parameter as an argument). The cases use fresh parameters: a value that has already been reported is not
+    /// null to the compiler from then on.</item>
     /// <item><c>Value</c> and <c>Error</c> stay <c>T</c> and <c>E</c>: no check after <c>IsSuccess</c> is needed, and
     /// <c>default(Result&lt;T, E&gt;)</c> is not caught (U-2 of docs/design/05-unity-semantics.md).</item>
     /// </list>
@@ -42,6 +47,7 @@ namespace NOPE.Analyzers.Tests
 
         private const string Source = @"using System;
 using System.Collections.Generic;
+using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
 using NOPE.Runtime.UnityKit;
@@ -91,6 +97,13 @@ public static class Consumer
         return count + value.Length; // expect CS8602
     }
 
+    public static async UniTask<int> GetValueOrDefaultAsync(UniTask<Maybe<string>> first, UniTask<Maybe<string>> second)
+    {
+        var fromTask = await first.GetValueOrDefault(""none"");
+        var awaited = (await second).GetValueOrDefault(""none"");
+        return awaited.Length + fromTask.Length; // expect CS8602
+    }
+
     public static int Deconstruct(Result<string, string> result, Maybe<string> maybe)
     {
         var (isSuccess, value, error) = result;
@@ -113,7 +126,15 @@ public static class Consumer
         var nullable = Result<string?, string>.Success(null);
         var ensured = success.Ensure<string, string>(text => text.Length > 0, null); // expect CS8625
         var inferred = success.Ensure(text => text.Length > 0, null); // expect CS8625<4 CS8620>=4
-        Result<string, int> converted = name;
+    }
+
+    public static void Conversions(string? value, string? error, string? either)
+    {
+        Result<string, int> success = value; // expect CS8604
+        Result<int, string> failure = error; // expect CS8604
+        Result<string, int> nullSuccess = null; // expect CS8604
+        Result<int, string> nullFailure = null; // expect CS8604
+        Result<string?, int> nullable = either;
     }
 
     public static Maybe<string> Map(Maybe<string> maybe)

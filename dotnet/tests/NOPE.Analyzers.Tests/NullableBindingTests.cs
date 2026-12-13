@@ -117,7 +117,8 @@ namespace NOPE.Analyzers.Tests
                     var text = File.ReadAllText(file);
                     if (!annotated)
                     {
-                        Assert.That(text, Does.StartWith("#nullable enable\n"), file);
+                        // The first line, whatever the line ending: a Windows checkout has CRLF.
+                        Assert.That(RuntimeNullableTests.FirstLine(text), Is.EqualTo("#nullable enable"), file);
                         text = "#nullable disable" + AnalysisAttribute.Replace(text.Substring("#nullable enable".Length), string.Empty);
                     }
 
