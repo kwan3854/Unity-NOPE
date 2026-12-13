@@ -612,6 +612,13 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   are in the scenario's own file, which suggests that IL2CPP inlined the `[AggressiveInlining]` `Ensure` and `Bind`
   overloads it calls instead of emitting an instantiation for the value-type state. Unity 7 was not measured for
   #81.
+  1.8.0, #105 and #212 (`Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` in the three async shapes, 15 overloads
+  per backend, three of them in place of reserved ones): +139,228 B of sections (+84,316 B of code) at Minimal against
+  develop `18e9670`, which measures 2,123,441 B, the figure above to the byte (**6.56 %** of the 10 % budget), and
+  0 B at High; the package footprint grows by +139,368 B (+84,448 B of code) with UniTask, +255,408 B (+153,916 B)
+  with both backends. A synchronous fast path for `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback
+  that returns a task added +8,720 B more at Minimal; it was left out until numbers show that it pays. All the async shapes of the 17 operators would have added about +459,704 B (21.6 %), so the
+  other verbs wait for #238. Unity 7 was not measured.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -648,11 +655,17 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
 - **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`; rerun with #90 and #91): code that constructs,
-  branches on and reads a `Result<int, MyEnum>` compiles, including `TryGetValue` and `GetValueOrDefault` (#91), and so do
-  `Deconstruct` and positional patterns of `Result` and `Maybe` (#90). NOPE's operators do not
-  (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
-  prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is possible but
-  is the only place where struct functors earn their cost.**
+  branches on and reads a `Result<int, MyEnum>` or `Maybe<int>` compiles, including `TryGetValue`,
+  `GetValueOrDefault` (#91), and `Deconstruct` / positional patterns (#90); `Assets/Tests/Burst` (#93) also tests
+  `Result<float, MyStruct>` and `TryGetError`. NOPE's operators do not (`BC1016: The managed function ... is not
+  supported`, because they take delegates). The struct-functor prototype compiles. **Verdict: the types are
+  Burst-compatible data; a Burst operator set is possible but is the only place where struct functors earn their
+  cost.**
+  **Decision (#93):** type-level compatibility is documented in `Packages/Unity-NOPE/Documentation~/performance.md#burst`
+  and kept verified in Unity CI by `Assets/Tests/Burst` (`NOPE.Tests.Burst`, with `CompileSynchronously = true` and a
+  `[BurstDiscard]` probe; the shipped package `Packages/Unity-NOPE` does not depend on `com.unity.burst`).
+  Burst-compatible operators (built on the struct-functor prototype in `Scenarios/NopePrototypes.cs`) are **not**
+  part of the core API and will be added **only on request, in their own separate assembly**.
 
 ### 4.8 Where CFE is as good or better
 
@@ -800,7 +813,7 @@ Before ranking candidate differentiators, separate what was measured or probed f
 | Thesis | Verdict | Why |
 |---|---|---|
 | Delegate-free struct-functor overloads as a general API ("inline everywhere") | **Rejected** | They help only where a JIT can devirtualise and inline: 4.6 ns against 12.2 ns on .NET 9, 6.4 ns against 11.7 ns on Unity 7 CoreCLR. Even there the JIT inlines a delegate by itself when its call site sees a single lambda. On the Unity 6 Mono player (79.4 against 73.7 ns), Unity 6 IL2CPP (28.3 against 28.6 ns) and Unity 7 IL2CPP (23.3 against 24.8 ns) they are not faster than a cached delegate. They need explicit type arguments at every call, cannot take a lambda, and add a generic parameter per call site on IL2CPP |
-| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst 1.8.30 (round 1 `04779a1`) compiles code that builds and reads a `Result<int, MyEnum>`. The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; document the type-level compatibility, test it (#93), and add operators only on request |
+| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst compiles code that builds, branches on and reads `Result<int, MyEnum>`, `Result<float, MyStruct>` and `Maybe<int>` (`TryGetValue`, `Deconstruct`, `GetValueOrDefault` included). The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; type-level compatibility is documented and tested in CI (#93), and **Burst operators are added only on request, in their own separate assembly** |
 | "Faster than CFE" as a headline on CoreCLR or as a 25x headline for Unity 7 | **Rejected as a headline** | On CoreCLR the sync gap is 2 to 4 ns and CFE `Task` matches or edges NOPE on sync-completed async time (at 484 B). On Unity 7 IL2CPP the 23x Unity 6 IL2CPP async gap shrinks to 2.4x (`Task`) and 1.4x (`ValueTask`, 0 B sync-completed). The honest cross-version headline is **0 B allocation** (async, struct errors, state-passing), not a Unity 6 `Task` multiplier |
 | "Continues on the main thread" as a property of NOPE | **Rejected** | Measured in `ThreadAffinity.cs`: `AsUniTask()` captures the context (0/20 off-main), whereas a `UniTaskCompletionSource` completed on a worker thread or `SwitchToThreadPool()` leaves NOPE off the main thread in 20 of 20 runs. CFE with `DefaultConfigureAwait = true` returns in 0 of 20 |
 | "No Unity package can depend on CFE" as a distribution moat | **Rejected** | `unity/upm-bridge-check.sh` resolved, compiled and ran a UPM package depending on OpenUPM's `org.nuget.csharpfunctionalextensions` in both Unity 6000.0.85f2 and Unity 7000.0.0a23 with no `MSBU0006`/`MSBU0007` |
@@ -898,6 +911,21 @@ rounds and one run over the whole list, minimum statistic. On IL2CPP the referen
 `static` lambdas and the `ValueTuple` state 0.98–1.03×, so #81's bounds (3× and 2.8×; 5 % and 20 %; 4× on Mono)
 hold there. CI's players cannot check them: the `since` scenarios are not timed, and its Linux IL2CPP player
 measures capturing at only 2.75–3.00× `static` lambdas (`P1`), so the 3× bound is not shown for that platform.
+
+Status (1.8.0, #105, #212): the async shapes are in for `Map`, `Bind`, `Tap`, `Ensure` and `Match` on `Result`, per
+backend: a plain receiver with a callback that returns a task, and a task receiver with a synchronous or an
+asynchronous callback. They replace the reserved `Map`, `Tap` and `Match` overloads with the same signatures; the
+other seven reserved overloads stay until #238 adds their shapes. A compile-and-run probe
+(`experiments/NopeAudit/probes/async-state`) shows that no call of NOPE's own API that compiles against 1.7.0 binds
+or runs differently, except that an untyped `null`, a `default` or a lambda that only throws, passed with a state to
+`Ensure` or to `Bind` with explicit type arguments, becomes CS0121 (`OrElse`, `Where`, `Check` and `Maybe`'s `Bind`
+follow with #238). A user's own extension method of one of the 12 shapes per backend that replaced no reserved
+overload loses positional calls to NOPE's overload without a diagnostic, as the synchronous helpers of #81 did; the
+1.8.0 entry of the changelog names the shapes and the remedies (behavior contract, section 10). The UniTask overloads
+with a task receiver take #82's fast path where their forms without a state do (a synchronous callback, and `Bind`
+with a binder that returns a task); `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback that
+returns a task are `async` methods, and a fast path for them waits for numbers. A pipeline that carries a
+`CancellationToken` through three steps allocates 0 B with completed sources (regression scenario A5).
 
 ### 7.2 Skip deliberately
 

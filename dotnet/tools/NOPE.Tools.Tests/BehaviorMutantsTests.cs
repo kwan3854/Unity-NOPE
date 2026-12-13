@@ -575,8 +575,11 @@ namespace NOPE.Tools.Tests
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
+            // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
             // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
             // that had no catalogued mutant).
+            // G81-G84: issue #103 (the array and List<T> paths of TryFirst(predicate) and TryLast(predicate), twins of
+            // G03 and G04).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -585,7 +588,7 @@ namespace NOPE.Tools.Tests
                     "B15", "B30", "B31", "B50", "B70", "C30", "C31", "C50", "C70", "D15", "D16", "D17", "D18", "D19",
                     "D20", "D30", "D31", "E09", "E10", "E11", "E12", "E30", "E31", "E32", "E50", "E70", "E71", "F02A",
                     "F11", "F12", "F13", "F30", "F31", "F32", "F50", "F51", "G09", "G10", "G11", "G12",
-                    "G70", "G71", "G72", "G73", "G74", "G75", "G76", "G77", "G78", "G79", "G80",
+                    "G70", "G71", "G72", "G73", "G74", "G75", "G76", "G77", "G78", "G79", "G80", "G81", "G82", "G83", "G84",
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",
@@ -607,6 +610,7 @@ namespace NOPE.Tools.Tests
                     "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
+                    "SP01", "SP02", "SP03", "SP04", "SP05", "SP06", "SP07", "SP08", "SP09", "SP10",
                     "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
                     "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
                 }));
@@ -896,9 +900,10 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_EveryFastPathMember_HasAMutant()
         {
-            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 22
-            // public fast-path entries plus the 2 fast-path-only helpers AwaitSelected and AwaitBound; excluding the
-            // split-header ...Core bodies whose spans extend past #endif) must be mutated directly by a catalogued mutant.
+            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 28
+            // public fast-path entries, the 22 of 1.7.0 and the 6 state overloads of #105 and #212, plus the 2
+            // fast-path-only helpers AwaitSelected and AwaitBound; excluding the split-header ...Core bodies whose spans
+            // extend past #endif) must be mutated directly by a catalogued mutant.
             var catalogue = LoadCatalogue();
             var runtimeRoot = Path.GetFullPath(Path.Combine(Repository.Root, catalogue.Root));
             var sources = Directory.GetFiles(runtimeRoot, "*.cs", SearchOption.AllDirectories)
@@ -954,7 +959,7 @@ namespace NOPE.Tools.Tests
                 }
             }
 
-            Assert.That(fastPathMembers, Is.EqualTo(24));
+            Assert.That(fastPathMembers, Is.EqualTo(30));
             Assert.That(uncovered, Is.Empty, "fast-path members without a catalogued mutant");
         }
 

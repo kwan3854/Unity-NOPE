@@ -25,7 +25,7 @@ CFE의 비동기 API는 모든 .NET 런타임에 있는 `Task`와 `ValueTask`에
 
 ## 람다가 캡처할 때
 
-그러면 두 라이브러리가 같은 클로저를 할당합니다: 모든 구매가 성공하는 경우 .NET 8.0.34와 .NET 9.0.23에서 구매 한 건당 각각 152.094 B, 두 Unity 6000.0.85f2 플레이어(Linux x64)에서 각각 325 B입니다. 그 시나리오에서 Mono 플레이어(AMD EPYC 7763; [Mono 행](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3))의 NOPE 우위는 CFE 시간의 0.83×로 줄고, CoreCLR의 여러 행은 편차를 넘는 차이가 없습니다. 동기 코드에서는 `static` 람다나 [상태 전달 오버로드](result.md#6-컨텍스트가-필요한-파이프라인)가 클로저를 없앱니다. 1.7.0의 상태 전달 오버로드는 동기 전용이므로, 컨텍스트가 필요한 비동기 단계는 여전히 그것을 캡처합니다.
+그러면 두 라이브러리가 같은 클로저를 할당합니다: 모든 구매가 성공하는 경우 .NET 8.0.34와 .NET 9.0.23에서 구매 한 건당 각각 152.094 B, 두 Unity 6000.0.85f2 플레이어(Linux x64)에서 각각 325 B입니다. 그 시나리오에서 Mono 플레이어(AMD EPYC 7763; [Mono 행](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3))의 NOPE 우위는 CFE 시간의 0.83×로 줄고, CoreCLR의 여러 행은 편차를 넘는 차이가 없습니다. 동기 코드에서는 `static` 람다나 [상태 전달 오버로드](result.md#6-컨텍스트가-필요한-파이프라인)가 클로저를 없앱니다. 1.7.0의 상태 전달 오버로드는 동기 전용입니다. 1.8.0부터는 `Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`가 비동기 단계에서도 state를 받습니다.
 
 ## *High*로 스트리핑할 때
 

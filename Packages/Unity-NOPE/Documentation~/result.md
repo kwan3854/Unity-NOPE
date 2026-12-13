@@ -375,10 +375,32 @@ When a step needs more than one value, pass a tuple: `.Ensure((player, shop), st
 
 | Type | Methods with a state |
 |---|---|
-| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
 | `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
 
+¹ Also in async pipelines, since 1.8.0: with a callback that returns a task, and on a `UniTask<Result<…>>` or `Awaitable<Result<…>>` (below).
+
 Each one behaves as the method without a state, with the state captured: the callbacks run on the same path, as often, and an exception passes through unchanged. `ToResultWith` runs its factory only for `None`.
+
+**A `CancellationToken` without a closure (1.8.0).** An async step that takes a token captures it, as any context. Pass the token as the state instead:
+
+```csharp
+// Captures ct and shop: a closure object and delegates on every call.
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(item => item.Price <= shop.Budget, GameError.InsufficientGold)
+        .Bind(item => shop.ReserveAsync(item, ct))
+        .Map(receipt => receipt.Paid);
+
+// The same with state: nothing is captured.
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(shop, static (item, s) => item.Price <= s.Budget, GameError.InsufficientGold)
+        .Bind((shop, ct), static (item, s) => s.shop.ReserveAsync(item, s.ct))
+        .Map(static receipt => receipt.Paid);
+```
+
+On a plain `Result` the same overloads take a callback that returns a task: `result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`. They exist for UniTask and for `Awaitable`, and each behaves as its async overload without a state. With completed tasks the pipeline allocates nothing ([allocation baseline](../../../docs/testing/allocation-baseline.md); the regression suite's scenario A5).
 
 The [allocation suite](../../../docs/testing/allocation-baseline.md#synchronous-api) asserts that every state-passing overload allocates nothing, with a reference state and with a `ValueTuple` state: 0 B on .NET 8 and .NET 9, and no allocation in the Unity test jobs of [CI run 48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491) on the merge of #211 (Mono on Unity 2022.3.62f2, 6000.0.85f2 and 6000.6.12f1; an IL2CPP Linux player on 6000.0.85f2).
 
@@ -395,6 +417,7 @@ What the closure costs on IL2CPP depends on what else the player runs: in nine r
 
 Notes:
 
-- **Synchronous only, for now.** These overloads exist on `Result<T, E>` and `Maybe<T>`, not on `UniTask<…>` or `Awaitable<…>` receivers, and they take synchronous callbacks. A callback that returns a task does not compile with a state, with or without `async`: `Map(state, static (x, s) => LoadAsync(x, s))` and `Tap(state, async (x, s) => await SaveAsync(x, s))` are error CS0619, "Reserved for #105" (an `async` lambda is CS0121 when both backends are defined). Those shapes are reserved for the asynchronous state overloads of #105, so that they can arrive without silently changing what any call that compiles today does. When they arrive, a few calls that compile today become CS0121, as their forms without a state already are: an untyped `null`, a `default` or a lambda that only throws, passed with a state to `Ensure`, `OrElse` or `Where` (to `Bind` or `Check` only with explicit type arguments). Pass a typed delegate. A lambda that only throws, given to `Tap` or `TapError`, is CS0619 too: declare the action with its type, `Action<T, TState>`. One shape is not reserved: `Finally(state, …)` with a callback that returns a task without a result returns that task, as `Finally` without a state does. In async code, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. State-passing overloads on task receivers are planned in #212, and with asynchronous callbacks in #105.
+- **Async shapes: five methods so far.** Since 1.8.0, `Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` take a state in their async shapes: on a `Result` with a callback that returns a task, and on a task receiver with a synchronous callback or one that returns a task (#105, #212). `Match` has no state overload that mixes a synchronous and an asynchronous callback. The others take a synchronous callback on a plain receiver only; their async shapes are planned in #238. For seven of them a callback that returns a task does not compile with a state, with or without `async`: `MapError`, `Finally` and `TapError` of `Result`, and `Map`, `Tap`, `Match` and `ToResultWith` of `Maybe`, are error CS0619, "Reserved for #105", so that their async overloads can arrive without silently changing what any call that compiles today does. In those, keep the async overloads with a capturing lambda, or `await` first and continue synchronously. One shape is not reserved: `Finally(state, …)` with a callback that returns a task without a result returns that task, as `Finally` without a state does.
+- **Calls that became CS0121 in 1.8.0.** An untyped `null`, a `default` or a lambda that only throws, passed with a state to `Ensure` (to `Bind` only with explicit type arguments), now fits the synchronous and the async overload, as its form without a state already does. Pass a typed delegate. So does a method group with a synchronous and an asynchronous overload (`Ensure(context, Check, error)`): name the one you mean with a cast. With both backends defined, an `async` lambda with a state on a plain `Result` fits UniTask and `Awaitable` alike (CS0121); on a task receiver the receiver picks the backend.
 - **IL2CPP code size.** A state of a reference type shares one compiled body per method. A value-type state, a tuple included, can get its own copy of each method it uses. In the purchase pipeline above, adding the tuple version to a build that has the class version added 312 B of sections (Unity 6000.0.85f2 IL2CPP, Managed Stripping Level Minimal, macOS arm64; [positioning, 4.6](../../../docs/design/positioning.md#46-code-size-and-stripping)).
 - The state comes first, before the callbacks, as in R3's `Select(state, …)`. `TState` is the last type parameter, so explicit type arguments keep the order of the method without a state.

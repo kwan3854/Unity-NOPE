@@ -375,10 +375,32 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 | 타입 | state를 받는 메서드 |
 |---|---|
-| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
 | `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
 
+¹ 1.8.0부터 비동기 파이프라인에서도 쓸 수 있습니다: 태스크를 반환하는 콜백과 함께, 그리고 `UniTask<Result<…>>`나 `Awaitable<Result<…>>` 위에서(아래 참고).
+
 각 메서드는 state를 캡처한 state 없는 메서드와 똑같이 동작합니다. 콜백은 같은 경로에서 같은 횟수만큼 실행되고, 예외는 그대로 전달됩니다. `ToResultWith`는 `None`일 때만 팩토리를 실행합니다.
+
+**클로저 없는 `CancellationToken` (1.8.0).** 토큰을 받는 비동기 단계는 다른 컨텍스트처럼 토큰을 캡처합니다. 대신 토큰을 state로 넘기세요:
+
+```csharp
+// ct와 shop을 캡처: 호출마다 클로저 객체와 델리게이트.
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(item => item.Price <= shop.Budget, GameError.InsufficientGold)
+        .Bind(item => shop.ReserveAsync(item, ct))
+        .Map(receipt => receipt.Paid);
+
+// state로 같은 일을: 아무것도 캡처하지 않습니다.
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(shop, static (item, s) => item.Price <= s.Budget, GameError.InsufficientGold)
+        .Bind((shop, ct), static (item, s) => s.shop.ReserveAsync(item, s.ct))
+        .Map(static receipt => receipt.Paid);
+```
+
+일반 `Result`에서는 같은 오버로드가 태스크를 반환하는 콜백을 받습니다: `result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`. UniTask와 `Awaitable` 모두에 있고, 각각 state 없는 같은 형태의 비동기 오버로드와 똑같이 동작합니다. 완료된 태스크라면 파이프라인은 아무것도 할당하지 않습니다([할당 기준선](../../../../docs/testing/allocation-baseline.md), 회귀 스위트의 시나리오 A5).
 
 상태 전달 오버로드가 아무것도 할당하지 않는다는 것은 [할당 스위트](../../../../docs/testing/allocation-baseline.md#synchronous-api)가 참조 타입 state와 `ValueTuple` state 모두에 대해 확인합니다: .NET 8과 .NET 9에서 0 B이고, #211 병합 커밋의 [CI 실행 48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491)에 있는 Unity 테스트 잡(Unity 2022.3.62f2, 6000.0.85f2, 6000.6.12f1의 Mono; 6000.0.85f2의 IL2CPP Linux 플레이어)에서 할당이 없었습니다.
 
@@ -395,6 +417,7 @@ IL2CPP에서 클로저의 비용은 플레이어가 그 밖에 무엇을 실행�
 
 참고:
 
-- **지금은 동기 전용입니다.** 이 오버로드는 `Result<T, E>`와 `Maybe<T>`에 있고 `UniTask<…>`나 `Awaitable<…>` 수신자에는 없으며, 동기 콜백을 받습니다. 태스크를 반환하는 콜백은 `async`가 있든 없든 상태와 함께 컴파일되지 않습니다: `Map(state, static (x, s) => LoadAsync(x, s))`와 `Tap(state, async (x, s) => await SaveAsync(x, s))`는 오류 CS0619 "Reserved for #105"입니다(두 백엔드를 모두 정의하면 `async` 람다는 CS0121). 이 형태들은 #105의 비동기 상태 전달 오버로드를 위해 예약되어 있어서, 나중에 추가되어도 지금 컴파일되는 어떤 호출도 조용히 다른 메서드로 바인딩되지 않습니다. 다만 그때, 지금 컴파일되는 몇몇 호출은 상태 없는 형태가 이미 그렇듯 CS0121이 됩니다: `Ensure`, `OrElse`, `Where`에 상태와 함께 넘긴 타입 없는 `null`, `default`, 예외만 던지는 람다입니다(`Bind`와 `Check`는 타입 인수를 명시한 경우만). 타입이 있는 델리게이트를 넘기세요. `Tap`이나 `TapError`에 넘긴, 예외만 던지는 람다도 CS0619입니다: 액션을 타입과 함께 선언하세요(`Action<T, TState>`). 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 상태 없는 `Finally`처럼 그 태스크를 반환합니다. 비동기 코드에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 태스크 수신자의 상태 전달 오버로드는 #212에서, 비동기 콜백을 받는 상태 전달 오버로드는 #105에서 계획되어 있습니다.
+- **비동기 형태: 아직 다섯 메서드.** 1.8.0부터 `Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 비동기 형태에서도 state를 받습니다: 태스크를 반환하는 콜백을 받는 `Result`, 그리고 동기 콜백이나 태스크를 반환하는 콜백을 받는 태스크 수신자입니다(#105, #212). `Match`에는 동기 콜백과 비동기 콜백을 섞는 state 오버로드가 없습니다. 나머지는 일반 수신자에서 동기 콜백만 받으며, 비동기 형태는 #238에서 계획되어 있습니다. 그중 일곱 개에서는 태스크를 반환하는 콜백이 `async`가 있든 없든 state와 함께 컴파일되지 않습니다: `Result`의 `MapError`, `Finally`, `TapError`와 `Maybe`의 `Map`, `Tap`, `Match`, `ToResultWith`는 오류 CS0619 "Reserved for #105"입니다. 이렇게 해 두면 나중에 비동기 오버로드가 추가되어도 지금 컴파일되는 어떤 호출도 조용히 다르게 동작하지 않습니다. 이 메서드들에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 state 없는 `Finally`처럼 그 태스크를 반환합니다.
+- **1.8.0에서 CS0121이 된 호출.** `Ensure`에(`Bind`는 타입 인수를 명시한 경우만) state와 함께 넘긴 타입 없는 `null`, `default`, 예외만 던지는 람다는 이제 동기 오버로드와 비동기 오버로드에 똑같이 맞습니다. state 없는 형태는 이미 그렇습니다. 타입이 있는 델리게이트를 넘기세요. 동기 오버로드와 비동기 오버로드가 있는 메서드 그룹(`Ensure(context, Check, error)`)도 마찬가지입니다: 캐스트로 원하는 쪽을 지정하세요. 두 백엔드를 모두 정의하면 일반 `Result`에 state와 함께 넘긴 `async` 람다는 UniTask와 `Awaitable`에 똑같이 맞습니다(CS0121). 태스크 수신자에서는 수신자가 백엔드를 정합니다.
 - **IL2CPP 코드 크기.** 참조 타입 state는 메서드마다 컴파일된 본문 하나를 공유합니다. 값 타입 state는 튜플을 포함해 사용하는 메서드마다 자기 사본을 가질 수 있습니다. 위의 구매 파이프라인에서는 클래스 버전이 있는 빌드에 튜플 버전을 더해도 섹션이 312 B만 늘었습니다(Unity 6000.0.85f2 IL2CPP, Managed Stripping Level Minimal, macOS arm64; [포지셔닝, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)).
 - state는 콜백보다 앞, 첫 번째 인자입니다 (R3의 `Select(state, …)`와 같은 순서). `TState`는 마지막 타입 매개변수이므로, 타입 인자를 명시해도 state 없는 메서드의 순서가 유지됩니다.
