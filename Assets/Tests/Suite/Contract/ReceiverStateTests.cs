@@ -23,9 +23,11 @@ namespace NOPE.Tests.Suite.Contract
     /// with and without the value, MapError, Match, OrElse, Finally, and since #91 TapError, Check and EnsureWith; Maybe:
     /// Map, Bind, Tap, Match, both OrElse, Finally), Bind with an asynchronous binder, MapSafe and BindSafe with an
     /// asynchronous callback, and since #212 and #105 the state-passing overloads of Result's Map, Bind, Ensure, Tap and
-    /// Match with a task receiver, with a synchronous or an asynchronous callback. Written against 1.6.0's code, before
-    /// #82 changed it (the state-passing overloads: against the state overload of the same operator with a plain
-    /// receiver), so that the fast path keeps, for every state of the receiver task (completed, pending, faulted,
+    /// Match with a task receiver and a synchronous callback, and Bind's with an asynchronous binder. The tests also run
+    /// the state overloads of Map, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105), which are
+    /// async methods, as their overloads without a state. Written against 1.6.0's code, before #82 changed it (the
+    /// state-passing overloads: against the state overload of the same operator with a plain receiver), so that the fast
+    /// path keeps, for every state of the receiver task (completed, pending, faulted,
     /// canceled with and without an exception instance) and of the callback (returns, throws, throws an
     /// OperationCanceledException; for an asynchronous callback, every state of its task):
     /// <list type="bullet">
@@ -224,8 +226,9 @@ namespace NOPE.Tests.Suite.Contract
 
         /// <summary>
         /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105),
-        /// as above. With UniTask, each forwards a receiver that has already succeeded to the overload with a plain receiver
-        /// (Bind returns its binder's task), so InCore checks that the callback did not run in the core.
+        /// as above. With UniTask, Bind has #82's fast path of Bind(UniTask&lt;Result&gt;, asyncBinder): it returns its
+        /// binder's task while that is pending, and InCore checks that the binder did not run in its core. Map, Ensure, Tap
+        /// and Match are async methods, as their overloads without a state, and have no core.
         /// </summary>
         [Test]
         public void ReceiverStates_UniTask_StateOverloads_AsyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue105()
@@ -280,13 +283,14 @@ namespace NOPE.Tests.Suite.Contract
         }
 
         /// <summary>
-        /// The overloads with a fast path: those of the two ReceiverStates_UniTask tests above, and the @fastpath lines of
-        /// dotnet/tools/AsyncOverloads/Templates (a tool test compares the two).
+        /// The overloads with a fast path: those of the ReceiverStates_UniTask tests above except the state overloads of Map,
+        /// Ensure, Tap and Match with an asynchronous callback, and the @fastpath lines of dotnet/tools/AsyncOverloads/Templates
+        /// (a tool test compares the two).
         /// </summary>
-        private const int FastPathOverloads = 32;
+        private const int FastPathOverloads = 28;
 
         /// <summary>
-        /// Which shape of the 32 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
+        /// Which shape of the 28 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
         /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
         /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
         /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
@@ -476,8 +480,7 @@ namespace NOPE.Tests.Suite.Contract
 
         /// <summary>
         /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105),
-        /// as above. With UniTask, each forwards a receiver that has already succeeded to the overload with a plain receiver
-        /// (Bind returns its binder's task), so InCore checks that the callback did not run in the core.
+        /// as above: async methods, with the receiver and the callback awaited once each.
         /// </summary>
         [Test]
         public void ReceiverStates_Awaitable_StateOverloads_AsyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue105()

@@ -259,45 +259,11 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
-        public static UniTask<TResult> Match<T, E, TResult, TState>(
-            this UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, UniTask<TResult>> onSuccessAsync,
-            Func<E, TState, UniTask<TResult>> onFailureAsync)
-        {
-            // #82's fast path, forwarded (#105): see Map(UniTask<Result>, state, asyncSelector) in ResultExtensions.Map.cs.
-            var completed = false;
-            Result<T, E> received = default;
-            try
-            {
-                if (asyncResult.Status == UniTaskStatus.Succeeded)
-                {
-                    received = asyncResult.GetAwaiter().GetResult();
-                    completed = true;
-                }
-            }
-            catch (Exception ex)
-            {
-                return UniTask.FromException<TResult>(ex);
-            }
-
-            if (!completed) return MatchCore(asyncResult, state, onSuccessAsync, onFailureAsync);
-            return received.Match(state, onSuccessAsync, onFailureAsync);
-        }
-
-        private static async UniTask<TResult> MatchCore<T, E, TResult, TState>(
-            UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, UniTask<TResult>> onSuccessAsync,
-            Func<E, TState, UniTask<TResult>> onFailureAsync)
-#else
         public static async UniTask<TResult> Match<T, E, TResult, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<TResult>> onSuccessAsync,
             Func<E, TState, UniTask<TResult>> onFailureAsync)
-#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)

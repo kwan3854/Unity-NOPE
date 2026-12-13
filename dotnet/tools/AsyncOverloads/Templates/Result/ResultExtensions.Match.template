@@ -187,8 +187,6 @@
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-@fastpath
-@forward
         public static async $Task<TResult> Match<T, E, TResult, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,

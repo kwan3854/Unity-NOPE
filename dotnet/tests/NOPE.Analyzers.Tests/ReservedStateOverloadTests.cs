@@ -1,5 +1,6 @@
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using static NOPE.Analyzers.Tests.StateOverloadBindingTests;
 
@@ -382,6 +383,79 @@ namespace Game
             Assert.That(top.Take(4).Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name),
                 Is.EqualTo(new[] { "TokenHelpers", "ResultExtensions", "TokenHelpers", "TokenHelpers" }),
                 "an exact argument keeps the helper, a converted one goes to #105's Tap, the remedies keep it");
+        }
+
+        // A user's own helper of one of the 12 shapes per backend that 1.8.0 adds without a reserved overload before them
+        // (#105's Bind and Ensure on a plain Result, and the 10 on a task receiver). In 1.7.0 no NOPE method fit these
+        // calls, so they compiled and bound the helper; now NOPE's overload competes with it as #81's synchronous ones do,
+        // and in the first layout it takes every positional call without a diagnostic. The remedies keep the helper: its
+        // own parameter names, a static call (or a new name). behavior-contract.md, section 10.
+        private static CSharpCompilation FirstLayout(string helpers, string calls) => Compile(@"
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+
+namespace Game
+{
+    public static class NewShapeHelpers
+    {
+" + helpers + @"
+    }
+}
+
+namespace Game.Battle
+{
+    using NOPE.Runtime.Core.Result;
+
+    public static class Calls
+    {
+        static UniTask<Result<int, string>> SaveAsync(int x, CancellationToken ct) => UniTask.FromResult(Result<int, string>.Success(x));
+
+        public static void Use(Result<int, string> r, UniTask<Result<int, string>> t, CancellationToken ct)
+        {
+" + calls + @"
+        }
+    }
+}
+");
+
+        private static string[] Owners(CSharpCompilation compilation, string name) =>
+            BoundMethods(compilation, name).Select(method => method == null ? "(nothing)" : IsReserved(method) ? "reserved" : method.ContainingType.Name).ToArray();
+
+        [Test]
+        public void AUserHelperOfTheNewBindShape_WithAToken_LosesThePositionalCallToNopesAsyncStateOverload_WithoutADiagnostic_Issue105()
+        {
+            var compilation = FirstLayout(@"
+        public static UniTask<NOPE.Runtime.Core.Result.Result<TNew, E>> Bind<T, TNew, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<NOPE.Runtime.Core.Result.Result<TNew, E>>> binder)
+        {
+            token.ThrowIfCancellationRequested();
+            return binder(result.Value, token);
+        }", @"
+            _ = r.Bind(ct, static (x, c) => SaveAsync(x, c));
+            _ = r.Bind(token: ct, binder: static (x, c) => SaveAsync(x, c));
+            _ = Game.NewShapeHelpers.Bind(r, ct, static (x, c) => SaveAsync(x, c));");
+
+            Assert.That(Errors(compilation), Is.Empty, "no diagnostic tells the user");
+            Assert.That(Owners(compilation, "Bind"), Is.EqualTo(new[] { "ResultExtensions", "NewShapeHelpers", "NewShapeHelpers" }),
+                "NOPE's Bind(state, asyncBinder) takes the positional call; the helper's parameter names and a static call keep it");
+            var bound = BoundMethods(compilation, "Bind")[0];
+            Assert.That(bound.Parameters.Select(parameter => parameter.Name), Is.EqualTo(new[] { "state", "asyncBinder" }));
+        }
+
+        [Test]
+        public void AUserHelperOfTheNewMapShape_OnATaskReceiver_LosesThePositionalCallToNopesStateOverload_WithoutADiagnostic_Issue212()
+        {
+            var compilation = FirstLayout(@"
+        public static UniTask<NOPE.Runtime.Core.Result.Result<TNew, E>> Map<T, TNew, E, S>(this UniTask<NOPE.Runtime.Core.Result.Result<T, E>> source, S context, Func<T, S, TNew> project) => default;", @"
+            _ = t.Map(ct, static (x, c) => x + 1);
+            _ = t.Map(context: ct, project: static (x, c) => x + 1);
+            _ = Game.NewShapeHelpers.Map(t, ct, static (x, c) => x + 1);");
+
+            Assert.That(Errors(compilation), Is.Empty, "no diagnostic tells the user");
+            Assert.That(Owners(compilation, "Map"), Is.EqualTo(new[] { "ResultExtensions", "NewShapeHelpers", "NewShapeHelpers" }),
+                "NOPE's Map(UniTask<Result>, state, selector) takes the positional call; the helper's parameter names and a static call keep it");
+            var bound = BoundMethods(compilation, "Map")[0];
+            Assert.That(bound.Parameters.Select(parameter => parameter.Name), Is.EqualTo(new[] { "state", "selector" }));
         }
     }
 }

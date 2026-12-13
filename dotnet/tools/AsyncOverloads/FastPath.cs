@@ -18,18 +18,13 @@ namespace NOPE.Tools.AsyncOverloads
     /// <item><c>#endif</c>, and the one body both signatures share.</item>
     /// </list>
     /// The entry computes the outcome with the synchronous operator of the same name, unless the template gives its own
-    /// lines (<c>@entry</c>: an async binder, the async callback of MapSafe and BindSafe), or forwards the receiver's value
-    /// (<c>@forward</c>, #105: an asynchronous callback): it then returns the task of the overload of the same name with
-    /// a plain receiver, an <c>async</c> method that awaits the callback's task as the core would, after the <c>try</c>.
-    /// The Awaitable block gets the plain <c>async</c> method, which is also what the <c>#else</c> branch compiles.
+    /// lines (<c>@entry</c>: an async binder, the async callback of MapSafe and BindSafe). The Awaitable block gets the
+    /// plain <c>async</c> method, which is also what the <c>#else</c> branch compiles.
     /// </summary>
     internal static class FastPath
     {
         /// <summary>The comment of an entry whose template gives none.</summary>
         public const string DefaultComment = "// #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.";
-
-        /// <summary>The comment of an entry marked <c>@forward</c> whose template gives none.</summary>
-        public const string ForwardComment = "// #82's fast path, forwarded (#105): see Map(UniTask<Result>, state, asyncSelector) in ResultExtensions.Map.cs.";
 
         private static readonly Regex Header = new Regex(
             @"^(?<indent>\s*)public static async (?<ret>\S.*) (?<name>[A-Za-z_][A-Za-z0-9_]*)(?<generics><[^()]*>)?\($",
@@ -117,18 +112,6 @@ namespace NOPE.Tools.AsyncOverloads
             var i2 = i1 + "    ";
             var i3 = i2 + "    ";
 
-            // @forward: the local that holds the receiver's value, of the receiver's type argument.
-            string received = null;
-            if (node.Forward)
-            {
-                var receiverType = Parameter.Match(signature[1].Trim()).Groups["type"].Value;
-                received = receiverType.Substring(taskPrefix.Length, receiverType.Length - taskPrefix.Length - 1);
-                foreach (var local in new[] { "completed", "received", "ex" })
-                {
-                    if (names.Contains(local)) throw Refused(template, node, "@forward declares a local '" + local + "' in the entry: rename the parameter of that name");
-                }
-            }
-
             output.Add("#if " + Backend.FastPathCondition);
             output.Add(indent + "public static " + ret + " " + name + generics + "(");
             output.AddRange(signature.GetRange(1, signature.Count - 1));
@@ -139,20 +122,16 @@ namespace NOPE.Tools.AsyncOverloads
             }
             else
             {
-                output.Add(i1 + (node.Forward ? ForwardComment : DefaultComment));
+                output.Add(i1 + DefaultComment);
             }
 
             output.Add(i1 + "var completed = false;");
-            output.Add(i1 + (node.Forward ? received + " received" : result + " outcome") + " = default;");
+            output.Add(i1 + result + " outcome = default;");
             output.Add(i1 + "try");
             output.Add(i1 + "{");
             output.Add(i2 + "if (" + receiver + ".Status == UniTaskStatus.Succeeded)");
             output.Add(i2 + "{");
-            if (node.Forward)
-            {
-                output.Add(i3 + "received = " + receiver + ".GetAwaiter().GetResult();");
-            }
-            else if (node.Entry != null)
+            if (node.Entry != null)
             {
                 foreach (var line in node.Entry) output.Add(Template.Substitute(line, backend));
             }
@@ -170,7 +149,7 @@ namespace NOPE.Tools.AsyncOverloads
             output.Add(i1 + "}");
             output.Add(string.Empty);
             output.Add(i1 + "if (!completed) return " + name + "Core(" + receiver + (arguments.Length == 0 ? string.Empty : ", " + arguments) + ");");
-            output.Add(i1 + (node.Forward ? "return received." + name + "(" + arguments + ");" : "return new UniTask<" + result + ">(outcome);"));
+            output.Add(i1 + "return new UniTask<" + result + ">(outcome);");
             output.Add(indent + "}");
             output.Add(string.Empty);
             output.Add(indent + "private static async " + ret + " " + name + "Core" + generics + "(");

@@ -13,9 +13,8 @@ namespace NOPE.Tests.Regression
     /// a task whose result it has already given is read. The fast path reads that status inside its try, as the async
     /// method's await reads it inside the method, so the exception faults the returned task instead of being thrown at the
     /// call, and no callback runs. Each receiver comes from AutoResetUniTaskCompletionSource, a pooled source, and is
-    /// awaited once before the call. For the state overloads of #105 and #212 a second receiver, whose every status read
-    /// throws a new instance, also checks that the status is read once and that its exception faults the returned task:
-    /// the forwarded entries (#105) run no callback inside their try, so only that shows a catch that was lost.
+    /// awaited once before the call. For the state overloads of #212 and #105 a second receiver, whose every status read
+    /// throws a new instance, also checks that the status is read once and that its exception faults the returned task.
     /// The test runs against the fast path (tests/NOPE.Tests; Unity's Mono and IL2CPP) and against the async methods as
     /// CoreCLR compiles them (tests/NOPE.Tests.NoFastPath): both give this outcome. Every faulted task is observed.
     /// </summary>
@@ -139,9 +138,8 @@ namespace NOPE.Tests.Regression
             FaultsWithoutCallingBack("Result.BindSafe with an async binder", c,
                 () => Consumed(success).BindSafe(x => c.Return(UniTask.FromResult(Result<int, string>.Success(x))), e => c.Return("handled")));
 
-            // #212 and #105: the state overloads with a task receiver. With a synchronous callback the entry runs it
-            // inside its try; with an asynchronous one it forwards the receiver's value, so only the status read of a
-            // consumed receiver reaches its catch.
+            // #212 and #105: the state overloads with a task receiver that have a fast path: those with a synchronous
+            // callback, and Bind with an asynchronous binder.
             FaultsWithoutCallingBack("Result.Map(state, selector)", c, () => Consumed(success).Map(c, static (x, cc) => cc.Return(x + 1)));
             FaultsWithoutCallingBack("Result.Bind(state, binder)", c,
                 () => Consumed(success).Bind(c, static (x, cc) => cc.Return(Result<int, string>.Success(x))));
@@ -149,16 +147,8 @@ namespace NOPE.Tests.Regression
             FaultsWithoutCallingBack("Result.Tap(state, action)", c, () => Consumed(success).Tap(c, static (x, cc) => cc.Act()));
             FaultsWithoutCallingBack("Result.Match(state, onSuccess, onFailure)", c,
                 () => Consumed(success).Match(c, static (x, cc) => cc.Return(x), static (e, cc) => cc.Return(-1)));
-            FaultsWithoutCallingBack("Result.Map(state, asyncSelector)", c,
-                () => Consumed(success).Map(c, static (x, cc) => cc.Return(UniTask.FromResult(x + 1))));
             FaultsWithoutCallingBack("Result.Bind(state, asyncBinder)", c,
                 () => Consumed(success).Bind(c, static (x, cc) => cc.Return(UniTask.FromResult(Result<int, string>.Success(x)))));
-            FaultsWithoutCallingBack("Result.Ensure(state, predicateAsync)", c,
-                () => Consumed(success).Ensure(c, static (x, cc) => cc.Return(UniTask.FromResult(x > 0)), "ensured"));
-            FaultsWithoutCallingBack("Result.Tap(state, asyncAction)", c,
-                () => Consumed(success).Tap(c, static (x, cc) => cc.Return(UniTask.CompletedTask)));
-            FaultsWithoutCallingBack("Result.Match(state, onSuccessAsync, onFailureAsync)", c,
-                () => Consumed(success).Match(c, static (x, cc) => cc.Return(UniTask.FromResult(x)), static (e, cc) => cc.Return(UniTask.FromResult(-1))));
 
             FaultsWithoutCallingBack("Maybe.Map", c, () => Consumed(value).Map(x => c.Return(x + 1)));
             FaultsWithoutCallingBack("Maybe.Bind", c, () => Consumed(value).Bind(x => c.Return(Maybe<int>.From(x))));
@@ -168,9 +158,8 @@ namespace NOPE.Tests.Regression
             FaultsWithoutCallingBack("Maybe.OrElse(Func<Result>)", c, () => Consumed(value).OrElse(() => c.Return(Result<int, string>.Failure("none"))));
             FaultsWithoutCallingBack("Maybe.Finally", c, () => Consumed(value).Finally(m => c.Act()));
 
-            // The forwarded entries (#105) and the entries with a synchronous callback (#212): the status is read once and
-            // its exception is the one the returned task gives. An entry that lost its catch would hand the receiver to its
-            // core, whose await reads the status a second time.
+            // The same state overloads: the status is read once and its exception is the one the returned task gives. An
+            // entry that lost its catch would hand the receiver to its core, whose await reads the status a second time.
             FaultsWithTheStatusException("Result.Map(state, selector)", c, r => r.Map(c, static (x, cc) => cc.Return(x + 1)));
             FaultsWithTheStatusException("Result.Bind(state, binder)", c,
                 r => r.Bind(c, static (x, cc) => cc.Return(Result<int, string>.Success(x))));
@@ -178,15 +167,8 @@ namespace NOPE.Tests.Regression
             FaultsWithTheStatusException("Result.Tap(state, action)", c, r => r.Tap(c, static (x, cc) => cc.Act()));
             FaultsWithTheStatusException("Result.Match(state, onSuccess, onFailure)", c,
                 r => r.Match(c, static (x, cc) => cc.Return(x), static (e, cc) => cc.Return(-1)));
-            FaultsWithTheStatusException("Result.Map(state, asyncSelector)", c,
-                r => r.Map(c, static (x, cc) => cc.Return(UniTask.FromResult(x + 1))));
             FaultsWithTheStatusException("Result.Bind(state, asyncBinder)", c,
                 r => r.Bind(c, static (x, cc) => cc.Return(UniTask.FromResult(Result<int, string>.Success(x)))));
-            FaultsWithTheStatusException("Result.Ensure(state, predicateAsync)", c,
-                r => r.Ensure(c, static (x, cc) => cc.Return(UniTask.FromResult(x > 0)), "ensured"));
-            FaultsWithTheStatusException("Result.Tap(state, asyncAction)", c, r => r.Tap(c, static (x, cc) => cc.Return(UniTask.CompletedTask)));
-            FaultsWithTheStatusException("Result.Match(state, onSuccessAsync, onFailureAsync)", c,
-                r => r.Match(c, static (x, cc) => cc.Return(UniTask.FromResult(x)), static (e, cc) => cc.Return(UniTask.FromResult(-1))));
         }
     }
 }

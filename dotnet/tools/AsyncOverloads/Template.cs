@@ -141,23 +141,16 @@ namespace NOPE.Tools.AsyncOverloads
                             if (fastPath == null) throw new TemplateException(name, number, directive + " must follow @fastpath, before the method's signature");
                             if (directive == "@comment")
                             {
-                                if (fastPath.Comment != null || fastPath.Entry != null || fastPath.Forward) throw new TemplateException(name, number, "@comment twice, or after @entry or @forward");
+                                if (fastPath.Comment != null || fastPath.Entry != null) throw new TemplateException(name, number, "@comment twice, or after @entry");
                                 fastPath.Comment = sub = new List<string>();
                             }
                             else
                             {
                                 if (fastPath.Entry != null) throw new TemplateException(name, number, "@entry twice");
-                                if (fastPath.Forward) throw new TemplateException(name, number, "@entry after @forward: an entry either computes the outcome or forwards the receiver's value, not both");
                                 fastPath.Entry = sub = new List<string>();
                             }
 
                             subName = directive + " (line " + number + ")";
-                            break;
-                        case "@forward":
-                            if (fastPath == null) throw new TemplateException(name, number, "@forward must follow @fastpath, before the method's signature");
-                            if (fastPath.Forward) throw new TemplateException(name, number, "@forward twice");
-                            if (fastPath.Entry != null) throw new TemplateException(name, number, "@forward after @entry: an entry either computes the outcome or forwards the receiver's value, not both");
-                            fastPath.Forward = true;
                             break;
                         default:
                             throw new TemplateException(name, number, "unknown directive '" + directive + "' (README.md, \"Template syntax\")");
@@ -306,12 +299,6 @@ namespace NOPE.Tools.AsyncOverloads
 
             /// <summary>What the entry does with a receiver that succeeded (<c>@entry</c>), or null for the default.</summary>
             public List<string> Entry { get; set; }
-
-            /// <summary>
-            /// <c>@forward</c>: the entry hands the receiver's value to the overload of the same name that takes it as a plain
-            /// value, and returns that overload's task (README.md, "The fast path").
-            /// </summary>
-            public bool Forward { get; set; }
         }
     }
 

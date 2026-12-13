@@ -103,16 +103,6 @@
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-@fastpath
-@comment
-            // #82's fast path, forwarded (#105). When the receiver has already succeeded, the entry takes its value and
-            // returns the overload of the same name with a plain receiver, Map(result, state, asyncSelector): an async
-            // method that awaits the selector's task where MapCore would, so the returned task, the exceptions (X7) and
-            // the callback's thread are MapCore's. A receiver that has not succeeded goes to MapCore, as in #82. The
-            // other overloads with a task receiver and an asynchronous callback with a state forward the same way, except
-            // Bind, which returns its binder's task as Bind(UniTask<Result>, asyncBinder) does.
-@end
-@forward
         public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,

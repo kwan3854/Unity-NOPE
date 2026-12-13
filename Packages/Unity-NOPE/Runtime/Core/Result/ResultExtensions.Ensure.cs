@@ -224,45 +224,11 @@ namespace NOPE.Runtime.Core.Result
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
-        public static UniTask<Result<T, E>> Ensure<T, E, TState>(
-            this UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, UniTask<bool>> predicateAsync,
-            E error)
-        {
-            // #82's fast path, forwarded (#105): see Map(UniTask<Result>, state, asyncSelector) in ResultExtensions.Map.cs.
-            var completed = false;
-            Result<T, E> received = default;
-            try
-            {
-                if (asyncResult.Status == UniTaskStatus.Succeeded)
-                {
-                    received = asyncResult.GetAwaiter().GetResult();
-                    completed = true;
-                }
-            }
-            catch (Exception ex)
-            {
-                return UniTask.FromException<Result<T, E>>(ex);
-            }
-
-            if (!completed) return EnsureCore(asyncResult, state, predicateAsync, error);
-            return received.Ensure(state, predicateAsync, error);
-        }
-
-        private static async UniTask<Result<T, E>> EnsureCore<T, E, TState>(
-            UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, UniTask<bool>> predicateAsync,
-            E error)
-#else
         public static async UniTask<Result<T, E>> Ensure<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<bool>> predicateAsync,
             E error)
-#endif
         {
             var result = await asyncResult;
             if (result.IsSuccess)

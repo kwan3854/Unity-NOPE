@@ -101,8 +101,6 @@
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
-@fastpath
-@forward
         public static async $Task<Result<T, E>> Ensure<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
