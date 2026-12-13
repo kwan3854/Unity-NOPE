@@ -62,6 +62,9 @@ namespace NOPE.Analyzers
             var parameter = argument.Parameter;
             if (!(parameter?.ContainingSymbol is IMethodSymbol method)) return;
             if (!SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, result.ContainingAssembly)) return;
+            var definition = method.OriginalDefinition;
+            var declaredReturn = DeclaredReturnType(definition, parameter);
+            if (declaredReturn == null) return;
             // The operation exists only for a conversion to a delegate type, so the type has an Invoke method.
             var invoke = ((INamedTypeSymbol)creation.Type).DelegateInvokeMethod;
 
@@ -73,8 +76,7 @@ namespace NOPE.Analyzers
             else
             {
                 if (!IsTaskType(invoke.ReturnType)) return;
-                var definition = method.OriginalDefinition;
-                if (!(DeclaredReturnType(definition, parameter) is ITypeParameterSymbol declared)) return;
+                if (!(declaredReturn is ITypeParameterSymbol declared)) return;
                 if (!HoldsInResult(definition.ReturnType, declared, result, maybe)) return;
                 reason = "its " + Display(invoke.ReturnType) + " ends up inside the returned " + Display(method.ReturnType) + ", and nothing awaits it";
             }

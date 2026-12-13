@@ -141,9 +141,16 @@ namespace NOPE.Analyzers.Tests
                 // The delegate is made before the call: its type is the code's own choice.
                 ("Action<int> a = async x => await WorkTask(); _ = Save().Tap(a);", "", PerBuild.Everywhere),
                 ("Func<int, Task> f = async x => await WorkTask(); _ = Save().Map(f);", "", PerBuild.Everywhere),
-                // A parameter that is not a delegate in NOPE's declaration: the Result stores the function.
+                // A parameter that is not a delegate in NOPE's declaration: the Result or Maybe stores the delegate,
+                // or passes it as state, whether its return type is a task or void (Action).
                 ("_ = Result<Func<Task>, string>.Success(async () => await WorkTask());", "", PerBuild.Everywhere),
                 ("_ = Maybe<Func<Task>>.From(async () => await WorkTask());", "", PerBuild.Everywhere),
+                ("_ = Result<Action, string>.Success(async () => await WorkTask());", "", PerBuild.Everywhere),
+                ("_ = Maybe<Action>.From(async () => await WorkTask());", "", PerBuild.Everywhere),
+                ("_ = Result<int, Action>.Failure(async () => await WorkTask());", "", PerBuild.Everywhere),
+                ("_ = Result<Action, string>.Failure(\"e\").GetValueOrDefault(async () => await WorkTask());", "", PerBuild.Everywhere),
+                ("_ = Result.SuccessIf<Action, string>(true, async () => await WorkTask(), \"e\");", "", PerBuild.Everywhere),
+                ("_ = Save().Tap<int, string, Action>(async () => await WorkTask(), (x, s) => s());", "", PerBuild.Everywhere),
                 // A method outside NOPE.Runtime.
                 ("new List<int>().ForEach(async x => await WorkTask());", "", PerBuild.Everywhere),
                 ("Task.Run(async () => await WorkTask()).Wait();", "", PerBuild.Everywhere),
@@ -151,6 +158,42 @@ namespace NOPE.Analyzers.Tests
                 ("_ = Save().Tap(Work);", "", PerBuild.Everywhere),
                 // A Func whose task ends up in a sequence, not in a Result or a Maybe: Choose returns IEnumerable<Task<int>>.
                 ("_ = new[] { Find() }.Choose<int, Task<int>>(async x => await CountTask());", "", PerBuild.Everywhere));
+        }
+
+        [TestCaseSource(nameof(Builds))]
+        public void AsyncCallback_AsyncMethodGroupAndLocalFunction_AreNotReported(Flavor flavor)
+        {
+            AnalyzerCase.Of(World.With(@"
+    async void AsyncVoidMethod(int x)
+    {
+        await WorkTask();
+    }
+
+    async Task<int> AsyncTaskMethod(int x)
+    {
+        await WorkTask();
+        return x;
+    }
+
+    void M()
+    {
+        async void LocalAsyncVoid(int x)
+        {
+            await WorkTask();
+        }
+
+        async Task<int> LocalAsyncTask(int x)
+        {
+            await WorkTask();
+            return x;
+        }
+
+        _ = Save().Tap(AsyncVoidMethod);
+        _ = Save().Map(AsyncTaskMethod);
+        _ = Save().Tap(LocalAsyncVoid);
+        _ = Save().Map(LocalAsyncTask);
+    }
+")).Built(flavor).Verify();
         }
 
         [TestCaseSource(nameof(Builds))]
