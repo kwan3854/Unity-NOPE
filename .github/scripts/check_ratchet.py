@@ -184,6 +184,23 @@ IMPORT_REDIRECT_RE = re.compile(
     re.IGNORECASE,
 )
 XML_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+# MSBuild elements that defer, skip, conditionally gate, or execute custom logic around child elements without
+# naming any analyzer keyword (#161 / #255 delta 2 B1). Adding or changing any of these in a watched build file
+# is flagged as a loosening, in addition to flagging any keyword element whose XML ancestor chain changed.
+MSBUILD_STRUCTURAL_ELEMENTS = (
+    "Target",
+    "ProjectExtensions",
+    "Choose",
+    "When",
+    "Otherwise",
+    "UsingTask",
+    "Task",
+)
+MSBUILD_STRUCTURAL_RE = re.compile(
+    r"<\s*/?\s*(?:" + "|".join(MSBUILD_STRUCTURAL_ELEMENTS) + r")\b",
+    re.IGNORECASE,
+)
+MSBUILD_STRUCTURAL_SET = {name.lower() for name in MSBUILD_STRUCTURAL_ELEMENTS}
 MSBUILD_ADDED = re.compile(
     r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|RunAnalyzersDuringBuild|EnableNETAnalyzers|"
     r"TreatWarningsAsErrors|WarningsNotAsErrors|NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|"
@@ -771,6 +788,83 @@ def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(
     return watched_msbuild, watched_ruleset_rsp, analyzed_projects
 
 
+def xml_element_structure(code):
+    """Returns (structural_tags, keyword_chains) for comment-stripped MSBuild XML (#161 / #255 delta 2 B1).
+
+    structural_tags: set of (tag_lower, attrs_tuple) for every MSBUILD_STRUCTURAL_SET element.
+    keyword_chains: {normalized_open_tag: set of 'a/b/c' ancestor chains} for elements matching MSBUILD_REMOVED."""
+    structural = set()
+    chains = {}
+    stack = []
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            break
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n:
+            break
+        if code[lt + 1] == "/":
+            j = lt + 2
+            while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+                j += 1
+            close_tag = code[lt + 2:j].lower()
+            gt = code.find(">", j)
+            i = n if gt < 0 else gt + 1
+            for idx in range(len(stack) - 1, -1, -1):
+                if stack[idx] == close_tag:
+                    del stack[idx:]
+                    break
+            continue
+        if not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j].lower()
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        if k >= n:
+            break
+        self_closing = k > j and code[k - 1] == "/"
+        snippet = re.sub(r"\s+", " ", code[lt:k + 1].strip())
+        if tag in MSBUILD_STRUCTURAL_SET:
+            attrs = {}
+            for m in XML_ATTR.finditer(code[j:k]):
+                attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+            structural.add((tag, tuple(sorted(attrs.items()))))
+        if MSBUILD_REMOVED.search(snippet):
+            chains.setdefault(snippet, set()).add("/".join(stack + [tag]))
+        if not self_closing:
+            stack.append(tag)
+        i = k + 1
+    return structural, chains
+
+
 def msbuild_lines(text_, where="build file"):
     code = strip_xml_comments(text_, where)
     return {re.sub(r"\s+", " ", line.strip()) for line in code.splitlines() if line.strip()}, code
@@ -817,12 +911,18 @@ def analyzer_loosened(path, old, new):
     flags += ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
               for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
     redirect_flagged_tags = set()
+    structural_flagged_tags = set()
     for line in sorted(now - then):
         m = IMPORT_REDIRECT_RE.search(line)
         if m:
             flags.append("{}: `{}` was added or changed (import-redirecting MSBuild property can load unwatched "
                          "build files or skip analyzer imports)".format(path, line))
             redirect_flagged_tags.add(m.group(0).lower())
+        elif MSBUILD_STRUCTURAL_RE.search(line):
+            flags.append("{}: `{}` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
+                         "analyzer evaluation)".format(path, line))
+            for sm in MSBUILD_STRUCTURAL_RE.finditer(line):
+                structural_flagged_tags.add(sm.group(0).lstrip("< /").lower())
         elif MSBUILD_ADDED.search(line):
             flags.append("{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line))
     # Also catch multi-line value/attribute edits to an existing import-redirecting property where only its inner
@@ -833,6 +933,19 @@ def analyzer_loosened(path, old, new):
         if tag not in redirect_flagged_tags:
             flags.append("{}: `<{}>` was added or changed to `{}` (import-redirecting MSBuild property can load "
                          "unwatched build files or skip analyzer imports)".format(path, tag, inner))
+    # Also catch multi-line edits to structural wrapper elements and any keyword element whose ancestor chain changed.
+    old_structural, old_chains = xml_element_structure(old_code)
+    new_structural, new_chains = xml_element_structure(new_code)
+    for tag, attrs_key in sorted(new_structural - old_structural):
+        if tag not in structural_flagged_tags:
+            attrs_desc = " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)
+            flags.append("{}: `<{}{}>` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
+                         "analyzer evaluation)".format(path, tag, (" " + attrs_desc) if attrs_desc else ""))
+    for elem in sorted(set(old_chains) & set(new_chains)):
+        moved_from = sorted(old_chains[elem] - new_chains[elem])
+        if moved_from:
+            flags.append("{}: `{}` moved from `{}` to `{}` (XML ancestor chain changed, which can prevent MSBuild "
+                         "from evaluating it)".format(path, elem, ", ".join(moved_from), ", ".join(sorted(new_chains[elem]))))
     for entry in sorted(compile_includes(new_code) - compile_includes(old_code)):
         if not is_in_suite_compile_scope(path, entry):
             flags.append("{}: `<Compile Include=\"{}\">` was added outside the suite scope "

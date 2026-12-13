@@ -575,6 +575,80 @@ class LooseningTests(Repo):
         flags = self.flags()
         self.assertTrue(any('ItemName="Compile"' in f for f in flags), flags)
 
+    # #161 / #255 delta 2 B1: wrapping analyzer lines in Target/ProjectExtensions/Choose/When/Otherwise/UsingTask
+    # or changing a keyword element's XML ancestor chain must be flagged.
+    def test_structural_wrappers_and_ancestor_chain_changes_are_flagged(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+        self.assertFlags([])
+
+        # Reviewer's exact seeded cases: wrapping ItemGroup (or only AdditionalFiles) in <Target Name="NopeLater">
+        # or <ProjectExtensions> without changing any keyword line.
+        wrapped_target = (
+            '<Project>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", wrapped_target)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedApiAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Smaller variant: move only AdditionalFiles into <Target Name="NopeLater"><ItemGroup>...</ItemGroup></Target>.
+        git(self.root, "checkout", "-q", "--", ".")
+        only_additional = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '  </ItemGroup>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", only_additional)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Every structural wrapper element: ProjectExtensions, Choose/When/Otherwise, UsingTask, and an unknown wrapper.
+        cases = (
+            ("ProjectExtensions",
+             banned_targets.replace("<ItemGroup>", "<ProjectExtensions>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </ProjectExtensions>"),
+             "ProjectExtensions", True),
+            ("Choose/When",
+             banned_targets.replace("<ItemGroup>", "<Choose><When Condition=\"'1'=='0'\">\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </When></Choose>"),
+             "Choose", True),
+            ("Choose/Otherwise",
+             banned_targets.replace("<ItemGroup>", "<Choose><Otherwise>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </Otherwise></Choose>"),
+             "Otherwise", True),
+            ("UsingTask",
+             banned_targets.replace("</Project>", '  <UsingTask TaskName="Skip" AssemblyFile="a.dll" />\n</Project>'),
+             "UsingTask", False),
+            ("unknown wrapper (ancestor chain catches it even without a wrapper keyword)",
+             banned_targets.replace("<ItemGroup>", "<CustomSkip>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </CustomSkip>"),
+             "project/customskip/itemgroup/additionalfiles", True),
+        )
+        for name, content, needle, expect_chain in cases:
+            with self.subTest(wrapper=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.BannedApis.targets", content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+                if expect_chain:
+                    self.assertTrue(any("XML ancestor chain changed" in f for f in flags), (name, flags))
+
+        # Multi-line attribute edit on an existing <Target> (without touching the <Target line itself) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        base_target = banned_targets.replace(
+            "</Project>",
+            '  <Target\n    Name="Hook"\n    BeforeTargets="Build">\n  </Target>\n</Project>')
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing target")
+        self.assertFlags([])
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target.replace('BeforeTargets="Build"', 'BeforeTargets="Never"'))
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<target" in f for f in flags), flags)
+
     # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
     def test_rs0030_build_file_vectors_are_each_flagged(self):
         banned_targets = (
