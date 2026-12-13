@@ -7,7 +7,7 @@
 **`NOPE_UNITASK`**を定義すると、Map/Bindなどに`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`オーバーロードが追加されます。  
 **`NOPE_AWAITABLE`**（Unity6+）を定義すると、`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`オーバーロードが追加されます。
 
-スクリプトシンボルはビルドターゲットごとに保存されます（Player Settings → *Other Settings* → *Scripting Define Symbols*）。Standaloneで`NOPE_UNITASK`を定義したプロジェクトは、Androidに切り替えると非同期オーバーロードを失い、ビルドが非同期呼び出しのコンパイルエラーで止まります。リリースするすべてのビルドターゲットでシンボルを定義してください（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。
+スクリプトシンボルはビルドターゲットごとに保存されます（Player Settings → *Other Settings* → *Scripting Define Symbols*）。Standaloneで`NOPE_UNITASK`を定義したプロジェクトは、Androidに切り替えると非同期オーバーロードを失い、ビルドが非同期呼び出しのコンパイルエラーで止まります。リリースするすべてのビルドターゲットでシンボルを定義してください（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。ほかのビルドターゲットに定義されているシンボルがアクティブなビルドターゲットにない場合は、エディターが警告します（[定義シンボル](getting-started.md#定義シンボル)）。
 
 ## 両方を定義する場合
 
@@ -91,3 +91,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 `NOPE_UNITASK`では、すべてのハンドラーは待機したタスクが完了する場所で実行されます（[メインスレッドに戻る](when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき)）。オーバーロードごとの規則: [動作契約 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
+
+## 例外：失敗ごとに1つのインスタンス
+
+タスクが失敗すると、その`async`メソッドやNOPEの非同期演算子が例外を`ExceptionDispatchInfo`でキャプチャし、タスクをawaitするとその例外が再スローされます。IL2CPPでは、同じインスタンスをこのように再スローするたびにスタックトレースが際限なく伸びます。例外を1つフィールドに置いて失敗のたびにスローせず、失敗ごとに新しく作るか、`Result<T, E>`でエラー値を返してください。数値は[パフォーマンス](performance.md#il2cppでの例外インスタンスの再利用)にあります。

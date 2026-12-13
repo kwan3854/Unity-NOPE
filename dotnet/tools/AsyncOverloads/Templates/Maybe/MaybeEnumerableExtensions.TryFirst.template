@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeEnumerableExtensions.TryFirst.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block SyncSource
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>
@@ -23,7 +23,7 @@
             }
             return default(Maybe<T>);
         }
-@block
+@block AsyncSource
         /// <summary>
         /// Tries to get the first element of the sequence that satisfies a condition.
         /// </summary>

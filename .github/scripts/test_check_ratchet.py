@@ -88,6 +88,20 @@ FILES = {
     "dotnet/tests/unity-smoke-tests.json": json.dumps(SMOKE),
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
+    "dotnet/Directory.Build.props": (
+        "<Project>\n  <PropertyGroup>\n    <EnableNETAnalyzers>true</EnableNETAnalyzers>\n"
+        "    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.BannedApis.targets": (
+        "<Project>\n  <ItemGroup>\n"
+        '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+        '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+        "  </ItemGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.Suite.targets": '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n',
+    "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj": (
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+    ),
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
     PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
@@ -270,6 +284,92 @@ class LooseningTests(Repo):
         self.remove("dotnet/tests/test-floors.json")
         self.assertFlags(["dotnet/tests/test-floors.json was deleted"])
 
+    def test_unity_skipped_pin_tightening_and_loosening(self):
+        # Adding unitySkipped or lowering a pinned skip count (#162/#164) is a tightening; raising the debug
+        # job's playmode skip count is allowed only when the optimized twin's playmode floor rises by at least
+        # skip_rise + debug_rise (without lowering the debug floor); every other raise, corruption, or removal
+        # is a loosening (#163).
+        base = copy.deepcopy(FLOORS)
+        base["unity"]["ci-mono-6000.0.85f2"] = {"editmode": 23, "playmode": 1100}
+        base["unity"]["ci-mono-debug-6000.0.85f2"] = {"editmode": 23, "playmode": 1002}
+        base["unitySkipped"] = {"ci-mono-debug-6000.0.85f2": {"editmode": 0, "playmode": 100}}
+        self.write("dotnet/tests/test-floors.json", base)
+        self.assertFlags([])  # adding unitySkipped where base had none tightens
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "pinned skips")
+
+        # Lowering the pin (fewer skips, e.g. #162 / #164) is fine without a label.
+        tighter = copy.deepcopy(base)
+        tighter["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 2
+        self.write("dotnet/tests/test-floors.json", tighter)
+        self.assertFlags([])
+
+        # Raise covered by the optimized twin: pure allocation tests (+5 twin, +0 debug, +5 skipped).
+        covered_pure = copy.deepcopy(base)
+        covered_pure["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        covered_pure["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_pure)
+        self.assertFlags([])
+
+        # Raise covered by the optimized twin alongside regular tests (#242/#268 shape: +20 twin, +15 debug, +5 skipped).
+        covered_mixed = copy.deepcopy(base)
+        covered_mixed["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1120
+        covered_mixed["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1017
+        covered_mixed["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_mixed)
+        self.assertFlags([])
+
+        # Raise beyond the twin: twin rises less than skip_rise + debug_rise (+4 twin vs +5 skipped).
+        beyond_twin = copy.deepcopy(base)
+        beyond_twin["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1104
+        beyond_twin["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", beyond_twin)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
+        ])
+
+        # Raise beyond the twin when regular tests already consume the twin rise (+5 twin, +5 debug, +3 skipped).
+        consumed_by_debug = copy.deepcopy(base)
+        consumed_by_debug["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        consumed_by_debug["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1007
+        consumed_by_debug["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 103
+        self.write("dotnet/tests/test-floors.json", consumed_by_debug)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 103",
+        ])
+
+        # Raise on editmode (no twin exception) or without raising the twin, plus removing a platform pin.
+        looser = copy.deepcopy(base)
+        looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        del looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"]
+        self.write("dotnet/tests/test-floors.json", looser)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was removed",
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
+        ])
+
+        editmode_raise = copy.deepcopy(base)
+        editmode_raise["unity"]["ci-mono-6000.0.85f2"]["editmode"] = 25
+        editmode_raise["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"] = 2
+        self.write("dotnet/tests/test-floors.json", editmode_raise)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was raised from 0 to 2",
+        ])
+
+        # Removing the entire unitySkipped section flags the removal.
+        removed = copy.deepcopy(base)
+        del removed["unitySkipped"]
+        self.write("dotnet/tests/test-floors.json", removed)
+        self.assertFlags(["test-floors.json: the pinned skip count of Unity job ci-mono-debug-6000.0.85f2 was removed"])
+
+        # Corrupting the value flags it.
+        corrupt = copy.deepcopy(base)
+        corrupt["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = True
+        self.write("dotnet/tests/test-floors.json", corrupt)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode is not a number any more: True",
+        ])
+
     def test_banned_symbols_and_the_analyzer_scope(self):
         self.write("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n")
         self.write(".editorconfig", EDITORCONFIG.replace("RS0030.severity = error", "RS0030.severity = warning"))
@@ -298,9 +398,12 @@ class LooseningTests(Repo):
                  '    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n  <ItemGroup>\n'
                  '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n  </ItemGroup>\n</Project>\n')
         self.write("dotnet/build/A.props", props)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n'
+                   '  <Import Project="../../build/A.props" />\n</Project>\n')
         git(self.root, "add", ".")
         git(self.root, "commit", "-q", "-m", "analyzer")
-        self.assertFlags([])  # adding the analyzer tightens
+        self.assertFlags([])  # committed baseline is clean
         self.write("dotnet/build/A.props", props.replace("<!-- RS0030 is an error in the suite -->",
                                                          "<!-- RS0030: a comment\n  over two lines -->"))
         self.assertFlags([])  # an XML comment is no switch
@@ -313,6 +416,545 @@ class LooseningTests(Repo):
             "dotnet/build/A.props: `<NoWarn>$(NoWarn);RS0030</NoWarn>` was added (it can switch the banned-API analyzer off)"])
         self.write("dotnet/build/A.props", props.replace(">true<", ">false<"))
         self.assertEqual(len(self.flags()), 2)
+
+    # #161 / #255 B1: build-file watch is derived from analyzed projects (no false positives on unrelated projects;
+    # fails closed if BannedSymbols.txt exists and no .csproj imports the analyzer).
+    def test_build_file_watch_is_scoped_to_analyzed_projects_and_fails_closed_when_empty(self):
+        self.write("dotnet/tools/Measure/Measure.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets", "<Project>\n</Project>\n")
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" /></Rules></RuleSet>\n')
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "unrelated projects")
+        self.assertFlags([])
+
+        # Edits to projects/targets/rulesets that do not reach BannedApiAnalyzers produce zero flags.
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(TargetFramework)\' == \'net9.0\'">\n'
+                   '    <NoWarn>$(NoWarn);CA1062</NoWarn>\n  </PropertyGroup>\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n'
+                   '    <ProjectReference Include="../../src/NOPE.Analyzers/NOPE.Analyzers.csproj" OutputItemType="Analyzer" />\n'
+                   '  </ItemGroup>\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets",
+                   '<Project>\n  <PropertyGroup Condition="\'$(H2HAdapters)\' == \'true\'" />\n</Project>\n')
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" />'
+                   '<Rule Id="NOPE003" Action="Warning" /></Rules></RuleSet>\n')
+        self.assertFlags([])
+
+        # Fail closed (CannotRead) when BannedSymbols.txt exists in base but no .csproj imports the analyzer.
+        self.remove("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "empty analyzed set")
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 B2 & B3: <Import, <Compile Include= outside suite scope, RunAnalyzersDuringBuild /
+    # EnableNETAnalyzers / TreatWarningsAsErrors=false, shadowing Directory.Build.props, and CDATA bypass.
+    def test_b2_b3_import_compile_outside_scope_and_cdata_vectors(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        csproj = FILES["dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"]
+        dir_props = FILES["dotnet/Directory.Build.props"]
+
+        # Reviewer B2 case 1: importing a non-standard .xml file with RunAnalyzers=false.
+        self.write("dotnet/build/NOPE.Suite.Local.xml", "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/build/NOPE.Suite.targets",
+                   suite_targets.replace("</Project>", '  <Import Project="NOPE.Suite.Local.xml" />\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any("<Import" in f and "NOPE.Suite.targets" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "NOPE.Suite.Local.xml" in f for f in flags), flags)
+
+        # Reviewer B2 case 2: <Compile Include= outside suite suppression scope (single-line and multi-line).
+        for snippet in (
+            '  <ItemGroup><Compile Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile\n    Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(UnknownDir)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(NopeTestsDir)Suite/../../Outside.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs" /></ItemGroup>\n',
+        ):
+            with self.subTest(compile_snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace("</Project>", snippet + "</Project>"))
+                flags = self.flags()
+                self.assertTrue(any("outside the suite scope" in f for f in flags), flags)
+
+        # Legitimate <Compile Include= inside suite scope (Assets/Tests/Regression/ or dotnet/tests/) passes.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   csproj.replace("</Project>",
+                                  '  <ItemGroup><Compile Include="$(NopeTestsDir)Regression/NewCase.cs" /></ItemGroup>\n'
+                                  '  <ItemGroup><Compile Include="Shims/Extra.cs" /></ItemGroup>\n</Project>'))
+        self.assertFlags([])
+
+        # Analyzer switches (RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors=false) and shadowing Directory.Build.props.
+        for name, rel, content, needle in (
+            ("RunAnalyzersDuringBuild", "dotnet/Directory.Build.props",
+             dir_props.replace("</PropertyGroup>", "    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>\n  </PropertyGroup>"),
+             "RunAnalyzersDuringBuild"),
+            ("EnableNETAnalyzers=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><EnableNETAnalyzers>false</EnableNETAnalyzers></PropertyGroup>\n</Project>"),
+             "EnableNETAnalyzers"),
+            ("TreatWarningsAsErrors=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><TreatWarningsAsErrors>false</TreatWarningsAsErrors></PropertyGroup>\n</Project>"),
+             "TreatWarningsAsErrors"),
+            ("empty shadowing Directory.Build.props", "dotnet/tests/Directory.Build.props",
+             "<Project />\n",
+             "shadow parent analyzer settings"),
+        ):
+            with self.subTest(case=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Reviewer B3 case: CDATA holding <!-- and --> cannot hide NoWarn / RunAnalyzers, and added <![CDATA[ is flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</Project>",
+            "  <PropertyGroup>\n"
+            "    <NopeNoteA><![CDATA[<!--]]></NopeNoteA>\n"
+            "    <NoWarn>$(NoWarn);RS0030</NoWarn>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeNoteB><![CDATA[-->]]></NopeNoteB>\n"
+            "  </PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("NoWarn" in f and "RS0030" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+
+        # Even a benign added <![CDATA[ in a watched build file is flagged; a pre-existing <![CDATA[ in base is not.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props",
+                   dir_props.replace("</Project>", "  <PropertyGroup><Note><![CDATA[benign]]></Note></PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing cdata")
+        self.assertFlags([])
+
+        # Unclosed CDATA or XML comment in a watched build file fails closed.
+        for bad in (
+            dir_props.replace("</Project>", "<Note><![CDATA[unclosed</Note></Project>\n"),
+            dir_props.replace("</Project>", "<!-- unclosed comment\n</Project>\n"),
+        ):
+            with self.subTest(bad=bad[-40:]):
+                self.write("dotnet/Directory.Build.props", bad)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+    # #161 / #255 delta B1: <!DOCTYPE and <!ENTITY in watched build files are flagged (exit 1, not CannotRead)
+    # and cannot open a fake XML comment to hide RunAnalyzers=false.
+    def test_doctype_and_entity_in_watched_build_file_are_flagged_not_cannot_read(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        # Reviewer's exact case: entity expanding to "<!--" followed by RunAnalyzers=false and "-->".
+        self.write(
+            "dotnet/build/NOPE.Suite.targets",
+            '<!DOCTYPE Project [ <!ENTITY nope "<!--"> ]>\n'
+            "<Project>\n"
+            "  <PropertyGroup>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeEnd>--></NopeEnd>\n"
+            "  </PropertyGroup>\n"
+            + suite_targets.split("\n", 1)[1],
+        )
+        flags = self.flags()
+        self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        # Reported as a loosening (exit 1) that can be approved if ever legitimate, not CannotRead (exit 2).
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("<!DOCTYPE or <!ENTITY", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-loosening", "label ratchet-loosening")
+        self.assertEqual(code, 0, out)
+
+        # Benign DOCTYPE or standalone ENTITY is also flagged as a loosening (exit 1), not CannotRead.
+        for snippet in ("<!DOCTYPE Project>\n", '<!ENTITY extra "1">\n'):
+            with self.subTest(snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.Suite.targets", snippet + suite_targets)
+                flags = self.flags()
+                self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 1, out)
+
+        # Unclosed DOCTYPE still fails closed (CannotRead).
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.Suite.targets", "<!DOCTYPE Project [\n" + suite_targets)
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 delta B2 + non-blocking CreateItem: import-redirecting MSBuild properties and ItemName="Compile".
+    def test_import_redirect_properties_and_create_item_compile_are_flagged(self):
+        dir_props = FILES["dotnet/Directory.Build.props"]
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+
+        # Reviewer's exact case: CustomAfterMicrosoftCommonTargets in Directory.Build.props pulling in an
+        # unwatched .xml file that sets RunAnalyzers=false. Both the redirect property and the target file are flagged.
+        self.write("dotnet/build/local.xml",
+                   "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)build/local.xml"
+            "</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>"))
+        flags = self.flags()
+        self.assertTrue(any("CustomAfterMicrosoftCommonTargets" in f and "Directory.Build.props" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "local.xml" in f for f in flags), flags)
+
+        # Every import-redirecting property family in IMPORT_REDIRECT_PROPERTIES is flagged when added.
+        props_to_test = (
+            ("CustomBeforeMicrosoftCommonTargets", "a.targets"),
+            ("CustomAfterMicrosoftCommonTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCSharpTargets", "a.targets"),
+            ("CustomAfterMicrosoftCSharpTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCommonProps", "a.props"),
+            ("CustomAfterMicrosoftCommonProps", "a.props"),
+            ("ImportDirectoryBuildProps", "false"),
+            ("ImportDirectoryBuildTargets", "false"),
+            ("DirectoryBuildPropsPath", "other.props"),
+            ("DirectoryBuildTargetsPath", "other.targets"),
+            ("ImportProjectExtensionProps", "false"),
+            ("ImportProjectExtensionTargets", "false"),
+            ("MSBuildProjectExtensionsPath", "other/"),
+            ("BaseIntermediateOutputPath", "other/"),
+            ("ImportByWildcardBeforeMicrosoftCommonTargets", "false"),
+            ("ImportUserLocationsByWildcardBeforeMicrosoftCommonProps", "false"),
+            ("UsingMicrosoftNETSdk", "false"),
+            ("AlternateCommonProps", "other.props"),
+        )
+        for prop, val in props_to_test:
+            with self.subTest(prop=prop):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/Directory.Build.props", dir_props.replace(
+                    "</PropertyGroup>",
+                    "    <{p}>{v}</{p}>\n  </PropertyGroup>".format(p=prop, v=val)))
+                flags = self.flags()
+                self.assertTrue(any(prop in f and "import-redirecting" in f for f in flags), (prop, flags))
+
+        # Changing the value of a multi-line import-redirecting property (without touching the tag line) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        base_ml = dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>\n      build/a.xml\n    </CustomAfterMicrosoftCommonTargets>\n"
+            "  </PropertyGroup>")
+        self.write("dotnet/Directory.Build.props", base_ml)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "multiline redirect baseline")
+        self.assertFlags([])
+        self.write("dotnet/Directory.Build.props", base_ml.replace("build/a.xml", "build/b.xml"))
+        flags = self.flags()
+        self.assertTrue(any("customaftermicrosoftcommontargets" in f and "build/b.xml" in f for f in flags), flags)
+
+        # Reviewer non-blocking: CreateItem adding to Compile via ItemName="Compile".
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace(
+            "</Project>",
+            '  <Target Name="AddExtra" BeforeTargets="CoreCompile">\n'
+            '    <CreateItem Include="$(MSBuildThisFileDirectory)Extra.cs">\n'
+            '      <Output TaskParameter="Include" ItemName="Compile" />\n'
+            '    </CreateItem>\n'
+            '  </Target>\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any('ItemName="Compile"' in f for f in flags), flags)
+
+    # #161 / #255 delta 2 B1: wrapping analyzer lines in Target/ProjectExtensions/Choose/When/Otherwise/UsingTask
+    # or changing a keyword element's XML ancestor chain must be flagged.
+    def test_structural_wrappers_and_ancestor_chain_changes_are_flagged(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+        self.assertFlags([])
+
+        # Reviewer's exact seeded cases: wrapping ItemGroup (or only AdditionalFiles) in <Target Name="NopeLater">
+        # or <ProjectExtensions> without changing any keyword line.
+        wrapped_target = (
+            '<Project>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", wrapped_target)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedApiAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Smaller variant: move only AdditionalFiles into <Target Name="NopeLater"><ItemGroup>...</ItemGroup></Target>.
+        git(self.root, "checkout", "-q", "--", ".")
+        only_additional = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '  </ItemGroup>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", only_additional)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Every structural wrapper element: ProjectExtensions, Choose/When/Otherwise, UsingTask, and an unknown wrapper.
+        cases = (
+            ("ProjectExtensions",
+             banned_targets.replace("<ItemGroup>", "<ProjectExtensions>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </ProjectExtensions>"),
+             "ProjectExtensions", True),
+            ("Choose/When",
+             banned_targets.replace("<ItemGroup>", "<Choose><When Condition=\"'1'=='0'\">\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </When></Choose>"),
+             "Choose", True),
+            ("Choose/Otherwise",
+             banned_targets.replace("<ItemGroup>", "<Choose><Otherwise>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </Otherwise></Choose>"),
+             "Otherwise", True),
+            ("UsingTask",
+             banned_targets.replace("</Project>", '  <UsingTask TaskName="Skip" AssemblyFile="a.dll" />\n</Project>'),
+             "UsingTask", False),
+            ("unknown wrapper (ancestor chain catches it even without a wrapper keyword)",
+             banned_targets.replace("<ItemGroup>", "<CustomSkip>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </CustomSkip>"),
+             "project/customskip/itemgroup/additionalfiles", True),
+        )
+        for name, content, needle, expect_chain in cases:
+            with self.subTest(wrapper=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.BannedApis.targets", content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+                if expect_chain:
+                    self.assertTrue(any("XML ancestor chain changed" in f for f in flags), (name, flags))
+
+        # Multi-line attribute edit on an existing <Target> (without touching the <Target line itself) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        base_target = banned_targets.replace(
+            "</Project>",
+            '  <Target\n    Name="Hook"\n    BeforeTargets="Build">\n  </Target>\n</Project>')
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing target")
+        self.assertFlags([])
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target.replace('BeforeTargets="Build"', 'BeforeTargets="Never"'))
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<target" in f for f in flags), flags)
+
+    # #161 / #255 delta 3 B1: escaped markup (&lt;/PropertyGroup&gt;) must NOT be unescaped before structural XML
+    # parsing; legitimate &amp; in conditions or benign text must not flag.
+    def test_escaped_markup_cannot_hide_property_wrap_and_legitimate_amp_passes(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+
+        # Reviewer's exact seeded case: wrapping AdditionalFiles inside <PropertyGroup><NopeHold> with escaped
+        # closing/opening tags (&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;) so decoded text looked
+        # like project/itemgroup/additionalfiles while MSBuild saw it inside NopeHold.
+        escaped_wrap = (
+            "<Project>\n  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            "  </ItemGroup>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;\n"
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  &lt;/ItemGroup&gt;&lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "  <ItemGroup>\n  </ItemGroup>\n</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_wrap)
+        flags = self.flags()
+        self.assertTrue(
+            any("XML ancestor chain changed" in f and "project/propertygroup/nopehold/additionalfiles" in f
+                for f in flags),
+            flags,
+        )
+
+        # Wrapping the entire ItemGroup with escaped markup also flags both PackageReference and AdditionalFiles.
+        git(self.root, "checkout", "-q", "--", ".")
+        escaped_group_wrap = (
+            "<Project>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;\n"
+            "  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  </ItemGroup>\n"
+            "  &lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_group_wrap)
+        flags = self.flags()
+        self.assertTrue(any("BannedApiAnalyzers" in f and "XML ancestor chain changed" in f for f in flags), flags)
+        self.assertTrue(any("BannedSymbols.txt" in f and "XML ancestor chain changed" in f for f in flags), flags)
+
+        # Entity-encoded keyword in text node (&#82;S0030) is still caught via text-node unescaping.
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   banned_targets.replace("</Project>", "  <PropertyGroup><NoWarn>&#82;S0030</NoWarn></PropertyGroup>\n</Project>"))
+        flags = self.flags()
+        self.assertTrue(any("RS0030" in f for f in flags), flags)
+
+        # Legitimate &amp; in a condition (pre-existing in a watched file or added in an unwatched project) and
+        # legitimate &amp; in benign text inside a watched file must NOT flag.
+        git(self.root, "checkout", "-q", "--", ".")
+        with_cond = banned_targets.replace(
+            "</Project>",
+            '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'">\n'
+            "    <Description>Alpha &amp; Beta</Description>\n"
+            "  </PropertyGroup>\n</Project>",
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", with_cond)
+        self.write("dotnet/tools/Measure/Measure.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "baseline with amp condition")
+        self.assertFlags([])
+        # Benign edit with &amp; in watched file + adding &amp;&amp; Condition in unwatched project: 0 flags.
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   with_cond.replace("Alpha &amp; Beta", "Gamma &amp; Delta"))
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'" />\n'
+                   "</Project>\n")
+        self.assertFlags([])
+
+    # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
+    def test_rs0030_build_file_vectors_are_each_flagged(self):
+        banned_targets = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
+        )
+        suite_targets = '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n'
+        csproj = '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+        self.write("dotnet/build/NOPE.BannedApis.targets", banned_targets)
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj", csproj)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "rs0030 baseline")
+        self.assertFlags([])
+
+        vectors = (
+            ("Directory.Build.props NoWarn with variable indirection",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);$(NopeRule)30</NoWarn></PropertyGroup></Project>\n",
+             "NoWarn"),
+            ("Directory.Build.targets WarningsNotAsErrors",
+             "dotnet/Directory.Build.targets",
+             "<Project><PropertyGroup><WarningsNotAsErrors>RS0030</WarningsNotAsErrors></PropertyGroup></Project>\n",
+             "WarningsNotAsErrors"),
+            ("Directory.Build.props WarningLevel=0",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><WarningLevel>0</WarningLevel></PropertyGroup></Project>\n",
+             "WarningLevel"),
+            ("CodeAnalysisRuleSet property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CodeAnalysisRuleSet>off.ruleset</CodeAnalysisRuleSet></PropertyGroup>\n</Project>"),
+             "CodeAnalysisRuleSet"),
+            ("new .ruleset file",
+             "dotnet/tests/NOPE.Tests/off.ruleset",
+             '<RuleSet Name="Off"><Rules AnalyzerId="x"><Rule Id="RS0030" Action="None" /></Rules></RuleSet>\n',
+             ".ruleset"),
+            ("CompilerResponseFile property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CompilerResponseFile>csc.rsp</CompilerResponseFile></PropertyGroup>\n</Project>"),
+             "CompilerResponseFile"),
+            ("new csc.rsp file",
+             "dotnet/tests/NOPE.Tests/csc.rsp",
+             "-nowarn:RS0030\n",
+             ".rsp"),
+            ("new Directory.Build.rsp file",
+             "dotnet/Directory.Build.rsp",
+             "-p:RunAnalyzers=false\n",
+             ".rsp"),
+            ("AdditionalFiles Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><ItemGroup><AdditionalFiles Remove="@(AdditionalFiles)" /></ItemGroup></Project>\n',
+             "AdditionalFiles"),
+            ("Analyzer Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><Target Name="D" BeforeTargets="CoreCompile"><ItemGroup><Analyzer Remove="@(Analyzer)" /></ItemGroup></Target></Project>\n',
+             "Analyzer"),
+            ("ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup Condition="false">'),
+             'Condition="false"'),
+            ("multi-line ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup\n    Condition="false">'),
+             'Condition="false"'),
+            ("ImportGroup Condition=false in NOPE.Suite.targets",
+             "dotnet/build/NOPE.Suite.targets",
+             '<Project>\n  <ImportGroup Condition="false">\n    <Import Project="NOPE.BannedApis.targets" />\n  </ImportGroup>\n</Project>\n',
+             'Condition="false"'),
+            ("removing NOPE.Suite.targets import from NOPE.Tests.csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n',
+             "NOPE.Suite.targets"),
+            ("XML character entity escape for RS0030 and WarningLevel",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);&#82;S0030</NoWarn><&#87;arningLevel>0</&#87;arningLevel></PropertyGroup></Project>\n",
+             "RS0030"),
+        )
+        for name, rel, content, needle in vectors:
+            with self.subTest(vector=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(flags, "{} produced no Ratchet flag".format(name))
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Deleting a .ruleset or .rsp file is a tightening, never a loosening.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.rsp", "-p:RunAnalyzers=false\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "add rsp")
+        self.remove("dotnet/Directory.Build.rsp")
+        self.assertFlags([])
+
+    # #150/#161: BuildRegions.UnityRegionAllowedFiles and its guards are watched by Ratchet.
+    def test_unity_region_allowed_files_ratchet(self):
+        build_regions = (
+            "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
+            '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n            "Maybe/MaybeAliveExtensions.cs",\n        };\n'
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
+        )
+        self.write(cr.BUILD_REGIONS, build_regions)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "build regions")
+        self.assertFlags([])
+
+        # Adding a file to UnityRegionAllowedFiles is a loosening.
+        self.write(cr.BUILD_REGIONS, build_regions.replace(
+            '"Maybe/MaybeAliveExtensions.cs",',
+            '"Maybe/MaybeAliveExtensions.cs",\n            "Result/Map.cs",'))
+        self.assertFlags([
+            "BuildRegions.cs: Result/Map.cs was added to UnityRegionAllowedFiles "
+            "(code inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4)"])
+
+        # Removing an entry tightens (no loosening).
+        self.write(cr.BUILD_REGIONS, build_regions.replace('            "Maybe/MaybeAliveExtensions.cs",\n', ""))
+        self.assertFlags([])
+
+        # Removing or weakening IsUnityRegionAllowed or PublicModifier fails closed (CannotRead).
+        for broken in (
+            build_regions.replace("if (!IsUnityRegionAllowed(name) || ", "if ("),
+            build_regions.replace("|| PublicModifier.IsMatch(name)", ""),
+            build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'),
+            build_regions.replace("return string.Equals(name, UnityRegionAllowedFiles[0]);", "return true;"),
+            build_regions.replace("string.Equals(name, UnityRegionAllowedFiles[0])", 'name.EndsWith("/" + UnityRegionAllowedFiles[0])'),
+            build_regions.replace("UnityRegionAllowedFiles", "RenamedList"),
+        ):
+            with self.subTest(broken=broken[:80]):
+                self.write(cr.BUILD_REGIONS, broken)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+        # Deleting BuildRegions.cs is a loosening.
+        self.remove(cr.BUILD_REGIONS)
+        self.assertFlags([cr.BUILD_REGIONS + " was deleted"])
 
     def test_a_floor_that_is_not_a_number(self):
         floors = copy.deepcopy(FLOORS)

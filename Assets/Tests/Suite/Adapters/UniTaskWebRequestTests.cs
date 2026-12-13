@@ -563,6 +563,13 @@ namespace NOPE.Tests.Suite.Adapters
                 lock (_posted) _posted.Enqueue((d, state));
             }
 
+            public override void Send(SendOrPostCallback d, object state)
+            {
+                d(state);
+            }
+
+            public override SynchronizationContext CreateCopy() => this;
+
             public void RunPending()
             {
                 while (true)

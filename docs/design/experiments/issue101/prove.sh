@@ -42,7 +42,7 @@ text_ok=0
 python3 -I - "$WORK/base/Packages/Unity-NOPE/Runtime" "$WORK/head/Packages/Unity-NOPE/Runtime" <<'PY' || text_ok=$?
 import os, re, sys
 base, head = sys.argv[1], sys.argv[2]
-MARKER = re.compile(r"^(#if .*?) // generated from dotnet/tools/AsyncOverloads/Templates/[A-Za-z0-9_./]+\.template$")
+MARKER = re.compile(r"^(#if .*?) // generated from dotnet/tools/AsyncOverloads/Templates/[A-Za-z0-9_./]+\.template(#[A-Za-z_][A-Za-z0-9_]*)?$")
 ENDIF = re.compile(r"^#endif // NOPE_(UNITASK|AWAITABLE)$")
 KINDS = ("marker on an #if line", "comment after #endif", "trailing white space on a directive line")
 counts = {"base": dict.fromkeys(KINDS, 0), "head": dict.fromkeys(KINDS, 0)}

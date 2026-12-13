@@ -133,7 +133,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template#WhereAlive
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
@@ -155,16 +155,20 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template#WhereAlive
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
         /// Faults and <see cref="System.OperationCanceledException"/> propagate unchanged.
         /// </summary>
         /// <remarks>
-        /// This method does not switch threads: it checks liveness on whichever thread completes
-        /// <paramref name="asyncMaybe"/>. When holding a <c>UnityEngine.Object</c>, ensure the
-        /// source completes on the Unity main thread (or switch back to the main thread before calling
+        /// This method adds no thread switch: it checks liveness where Unity resumes the code after it awaits
+        /// <paramref name="asyncMaybe"/>, and Unity decides that by the receiver. An <c>Awaitable</c> of an
+        /// <c>AwaitableCompletionSource</c> resumes on the thread that completes it, or on the calling thread
+        /// if it has already completed. An <c>Awaitable</c> returned by an <c>async Awaitable</c> method resumes
+        /// on the kind of thread, main or background, that started that method, whichever thread it finished on:
+        /// on the main thread when it was started there. When holding a <c>UnityEngine.Object</c>, ensure the
+        /// check runs on the Unity main thread (or switch back to the main thread before calling
         /// <c>WhereAlive</c>), because Unity's <c>== null</c> check throws
         /// <see cref="System.InvalidOperationException"/> off the main thread in the Unity Editor
         /// (seen on 6000.0 and 6000.3) for destroyed non-script objects such as <c>GameObject</c>

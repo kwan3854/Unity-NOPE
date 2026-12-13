@@ -26,7 +26,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe.Map(selector);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template#Select
         /// <summary>
         /// For LINQ comprehension: same as Map().
         /// </summary>
@@ -58,7 +58,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Select.template#Select
         /// <summary>
         /// For LINQ comprehension: same as Map().
         /// </summary>
