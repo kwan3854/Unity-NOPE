@@ -96,11 +96,15 @@ public partial class Game
         if (Maybe<Texture2D>.From(icon).TryGetAlive(out var alive)) Log(alive);
         Log(MaybeAliveExtensions.WhereAlive(Maybe<Texture2D>.From(icon)));
         Log(Maybe<Texture2D>.From(icon).WhereAlive().HasValue);
+        Log(((Maybe<Texture2D>)icon).WhereAlive());
+        if (((Maybe<Texture2D>)icon).TryGetAlive(out var aliveFromCast)) Log(aliveFromCast);
+        Log(MaybeAliveExtensions.WhereAlive<Texture2D>(icon));
     }
 
     void Elsewhere()
     {
         Log(Maybe<Texture2D>.From(icon).Where(t => t.name != null)); // expect NOPE005
+        Log(((Maybe<Texture2D>)icon).Where(t => t.name != null)); // expect NOPE005
     }
 }
 ").Referencing(UnityObjects.All).Verify();

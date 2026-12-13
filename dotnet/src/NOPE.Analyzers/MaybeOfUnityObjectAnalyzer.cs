@@ -19,7 +19,7 @@ namespace NOPE.Analyzers
     ///
     /// Not reported: a value whose type does not derive from <c>UnityEngine.Object</c> (<c>object</c>, an interface),
     /// although it may hold one; a constant (<c>null</c>, <c>default</c>) and a new object, which cannot be destroyed;
-    /// a From whose Maybe goes straight to NOPE's <c>WhereAlive</c> or <c>TryGetAlive</c>, which ask Unity
+    /// a From or conversion whose Maybe goes straight to NOPE's <c>WhereAlive</c> or <c>TryGetAlive</c>, which ask Unity
     /// themselves. Test code is not analyzed (<see cref="NopeRuntime.IsTestCode"/>): a test makes a Maybe of a
     /// destroyed object to show what From does with it.
     /// </summary>
@@ -72,7 +72,7 @@ namespace NOPE.Analyzers
             var method = conversion.OperatorMethod;
             if (method == null || method.MethodKind != MethodKind.Conversion || !types.IsMaybe(method.ContainingType)) return;
             var value = Written(conversion.Operand);
-            if (!types.MayBeDestroyed(value)) return;
+            if (!types.MayBeDestroyed(value) || types.ChecksAlive(conversion)) return;
             var maybe = method.ContainingType.ToDisplayString(Short);
             context.ReportDiagnostic(Diagnostic.Create(Rules.MaybeOfUnityObject, value.Syntax.GetLocation(), "The conversion to '" + maybe + "'", value.Type.ToDisplayString(Short), maybe));
         }
@@ -110,13 +110,13 @@ namespace NOPE.Analyzers
             }
 
             /// <summary>
-            /// True when the Maybe that <paramref name="from"/> makes goes straight, as the Maybe it works on, to a method
+            /// True when the Maybe that <paramref name="maybe"/> makes goes straight, as the Maybe it works on, to a method
             /// of NOPE's MaybeAliveExtensions (WhereAlive, TryGetAlive): each of them asks Unity whether the object is
             /// alive. A class of that name elsewhere is not NOPE's.
             /// </summary>
-            public bool ChecksAlive(IInvocationOperation from)
+            public bool ChecksAlive(IOperation maybe)
             {
-                var argument = from.Parent as IArgumentOperation;
+                var argument = maybe.Parent as IArgumentOperation;
                 return argument?.Parameter?.Ordinal == 0 && argument.Parent is IInvocationOperation consumer
                     && SymbolEqualityComparer.Default.Equals(consumer.TargetMethod.ContainingType, _aliveExtensions);
             }
