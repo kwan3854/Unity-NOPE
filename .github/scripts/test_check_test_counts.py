@@ -300,7 +300,7 @@ def matrix_values(job_text, key):
 
 
 def unity_jobs_from_workflow(workflow):
-    """Read unity-tests.yml without a YAML library: return ({job: platforms}, problems).
+    """Read a workflow (unity-tests.yml, unity-samples.yml) without a YAML library: return ({job: platforms}, problems).
 
     Every step that uses game-ci/unity-test-runner gives one job per matrix version (and per value of any other
     matrix key its artifactsPath names, such as the flavor of the coexistence job, #109), named by its
@@ -503,15 +503,24 @@ class UnityTests(unittest.TestCase):
             self.assertEqual(c.main(args), 0, out.getvalue())
 
     def test_repository_floors_cover_every_unity_job(self):
-        # The jobs come from unity-tests.yml: every unity-test-runner step, per matrix version, has a floor for
-        # each platform its testMode writes, an emptied results folder and a gate step.
+        # The jobs come from every workflow with a unity-test-runner step (unity-tests.yml, and unity-samples.yml
+        # since #216): each such step, per matrix value, has a floor for each platform its testMode writes, an
+        # emptied results folder and a gate step.
         root = Path(__file__).resolve().parents[2]
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"),
                             object_pairs_hook=c.unique_keys)
         self.assertEqual(c.unity_floor_problems(floors), [])
-        workflow = (root / ".github/workflows/unity-tests.yml").read_text(encoding="utf-8")
-        jobs, problems = unity_jobs_from_workflow(workflow)
-        self.assertEqual(problems, [])
+        jobs, readers = {}, []
+        for path in sorted((root / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text(encoding="utf-8")
+            if "game-ci/unity-test-runner@" not in workflow:
+                continue
+            readers.append(path.name)
+            found, problems = unity_jobs_from_workflow(workflow)
+            self.assertEqual(problems, [], path.name)
+            self.assertFalse(set(found) & set(jobs), "{}: a results folder of another workflow".format(path.name))
+            jobs.update(found)
+        self.assertEqual(readers, ["unity-samples.yml", "unity-tests.yml"])
         self.assertGreaterEqual(len(jobs), 4)  # 3 Mono versions + IL2CPP today
         self.assertEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
 

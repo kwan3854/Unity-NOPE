@@ -71,3 +71,57 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 - **マネージドストリッピングとコードサイズ。** *Minimal*では、何も呼び出さなくてもNOPEを参照するだけでネイティブコードが53 KB増え、UniTaskオーバーロード121個を一緒にコンパイルするとさらに575 KB増えました（代わりに`Awaitable`オーバーロード121個なら446 KB）。*High*では、使われないパッケージは64バイトでした（IL2CPP、*Faster runtime*。[A-10](../../../../docs/design/02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)）。
 - **structのペイロードとエラーの`IEquatable<T>`。** 結果の`==`と`Equals`は、`IEquatable<T>`を実装していないstructの`T`や`E`をボックス化します。48バイトのstructペイロードを持つ`Result`を100万回比較すると、Monoプレイヤーで1回193.4 nsとガベージコレクション1,551回、IL2CPPプレイヤーで99.8 nsと623回、Unity 7000.0.0a23（アルファ版）CoreCLRプレイヤーで196.2 nsと78回で、enumエラーを持つ`Result<int, ErrorCode>`は0.4〜13.7 nsでコレクションはありませんでした（[P-7](../../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)）。そのようなstructには`IEquatable<T>`を実装してください。NOPE自身の`Unit`は1.7.0から実装しています（#102）。
 - **`Awaitable`には割り当てのない高速パスがありません。** `Awaitable<T>`には完了済みの値を作る公開ファクトリがないため、NOPEの`Awaitable`オーバーロードは普通の`async`メソッドのままで、UniTaskバックエンドのように、すべてのステップが完了済みのときにその処理を省くことができません（[A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。呼び出しごとのコストが重要なら、UniTaskバックエンドを使うか、境界で`awaitable.AsUniTask()`を使ってください。
+
+## Burst
+
+**型は使え、演算子は使えません。**
+
+アンマネージ型の型引数（プリミティブ、enum、アンマネージstruct）と組み合わせると、`Result<T, E>`と`Maybe<T>`はアンマネージstructになり、Unity Burst（`[BurstCompile]`）でコンパイルされます:
+
+- **Burst内で動くもの:** 構築（`Success`、`Failure`、暗黙の変換、`Maybe<T>.From`、`Maybe<T>.None`）、分岐（`IsSuccess`、`IsFailure`、`HasValue`、`HasNoValue`）、読み取り（`Value`、`Error`）、`TryGetValue`、`TryGetError`、`Deconstruct`（位置パターンを含む）、`GetValueOrDefault`。Burstのプレイヤービルドでは、失敗時の`Value`や成功時の`Error`を読むと例外を投げる代わりにアプリケーションが強制終了します（Burstが`throw`をアボートに変えるため）。ジョブの中では`TryGetValue`と`TryGetError`を優先してください。
+- **Burst内で動かないもの:** NOPEのパイプライン演算子（`Map`、`Bind`、`Ensure`、`Tap`、`Match`、`Finally`、`OrElse`、`Check`、およびステート渡しオーバーロード）。これらの演算子はいずれもマネージデリゲート（`Func<>`または`Action<>`）を取るため、Burstは`BC1016`（`The managed function ... is not supported`）で拒否します。アセンブリ内に`BC1016`が1つでもあると、Burstはそのアセンブリのすべてのエントリポイントをマネージコードへフォールバックさせ、Burst AOTのプレイヤービルドも失敗します。`Equals`、`==`、`!=`（`T`と`E`が何であっても`EqualityComparer<T>.Default`を呼ぶため`BC1016`）と`ToString()`（`string`を割り当て）もBurst非対応です。比較には`TryGetValue` / `TryGetError`とペイロード自身の`==`を使ってください。
+
+Burstジョブの中では、演算子をチェーンする代わりに`Result<T, E>`と`Maybe<T>`をデータとして扱い、手書きで分岐してください:
+
+```csharp
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.Core.Result;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+
+public enum StepError { None, OutOfRange, InvalidWeight }
+
+[BurstCompile]
+public struct ComputeScoreJob : IJob
+{
+    public int Input;
+    public NativeArray<int> Output;
+    public NativeArray<StepError> Error;
+
+    public void Execute()
+    {
+        Result<int, StepError> step = Validate(Input);
+        if (!step.TryGetValue(out int valid))
+        {
+            Error[0] = step.TryGetError(out StepError error) ? error : StepError.None;
+            return;
+        }
+
+        Maybe<int> bonus = valid > 10 ? Maybe<int>.From(valid * 2) : Maybe<int>.None;
+        Output[0] = bonus.TryGetValue(out int b) ? b : valid;
+        Error[0] = StepError.None;
+    }
+
+    private static Result<int, StepError> Validate(int value)
+    {
+        if (value <= 0) return Result<int, StepError>.Failure(StepError.OutOfRange);
+        if (value > 1000) return Result<int, StepError>.Failure(StepError.InvalidWeight);
+        return Result<int, StepError>.Success(value);
+    }
+}
+```
+
+`NOPE_UNITASK`が定義されている場合、`GetValueOrDefault`などのNOPEの拡張メソッドを呼ぶBurstアセンブリは`.asmdef`で`UniTask`も参照する必要があります（参照しないとC#のオーバーロード解決が`CS0012`で失敗します）。UniTaskバックエンドでNOPEを使うほかのアセンブリと同じです。
+
+NOPEはBurst対応のパイプライン演算子を提供していません。デリゲートを使わないstructファンクター演算子（`MapF<..., TFunc>`）はBurstでコンパイルできますが、IL2CPPとMonoでキャッシュされたデリゲートより速くならず、呼び出しごとに明示的な型引数が必要で、ラムダを渡せません（[ポジショニング 4.7](../../../../docs/design/positioning.md#47-unity-semantics-and-burst)、[6.3](../../../../docs/design/positioning.md#63-rejected-with-the-measurement-that-rejected-it)）。Burst演算子への要望があれば、`NOPE.Runtime`ではなく独立した別アセンブリとして追加します。配布パッケージ`com.kwanjoong.nope`自体は`com.unity.burst`に依存せず、リポジトリのUnity CIが`Assets/Tests/Burst`（`NOPE.Tests.Burst`）で型レベルのBurstコンパイルを検証しています。

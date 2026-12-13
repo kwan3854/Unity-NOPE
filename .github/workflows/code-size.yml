@@ -449,11 +449,17 @@ jobs:
     # A push to develop that the gate judged (#224; Opus N5 of #222). Strict up-to-date checks are off on develop, so
     # two pull requests that each passed can together put it over the budget, and the push run of the second merge
     # fails. A failure opens one issue, or comments on the open one; a pass comments on the open one, which a person
-    # closes. A push that changed no input of the gate judged nothing and says nothing. The only job of this workflow
-    # with issues: write.
+    # closes. A push that changed no input of the gate judged nothing and says nothing, and a run cancelled by hand
+    # says nothing either: its verdict did not judge (#249). The only job of this workflow with issues: write.
     name: Tracking issue
     needs: [changes, verdict]
-    if: ${{ always() && github.event_name == 'push' && (needs.changes.result != 'success' || needs.changes.outputs.run == 'true') }}
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.changes.result != 'success' || needs.changes.outputs.run == 'true') }}
+    # One at a time across push runs (#249): two that fail together would each find no open issue and open one each.
+    # The later one waits, then finds the issue the first opened and comments on it. GitHub keeps one waiting job per
+    # group, so with a third the one that waited is cancelled and its comment left out; the issue stays one.
+    concurrency:
+      group: code-size-tracking-issue
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -486,7 +492,7 @@ jobs:
     # A dispatch: what a push run would do with the issue, read-only (--dry-run, and no issues: write).
     name: Tracking issue (dry run)
     needs: [changes, verdict]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

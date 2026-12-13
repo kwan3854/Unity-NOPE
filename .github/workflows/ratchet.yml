@@ -41,7 +41,7 @@ on:
 # GitHub counts a skipped job as passed; GitHub does not evaluate the name of a skipped job, its check run is named
 # after the text of the expression. If `prs` fails, `ratchet` is skipped the same way and the PRs wait for their
 # required check (fails closed). `prs` fails when the list it gets cannot be trusted: empty (the API prints [] when
-# no PR is open), not JSON, or not PRs (#237).
+# no PR is open), not JSON, not PRs (#237), or without the listing's array, only the PR fetched on its own.
 
 permissions:
   contents: read
@@ -73,7 +73,8 @@ jobs:
         run: |
           pulls="$RUNNER_TEMP/pulls.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=develop&per_page=100" > "$pulls"
-          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago).
+          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago). --list-prs
+          # fails when the file has no array of the listing (it printed nothing), only this PR.
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" >> "$pulls"
           python3 -B .github/scripts/check_ratchet.py --list-prs "$HEAD_SHA" --pulls "$pulls" --github-output "$GITHUB_OUTPUT"
 
