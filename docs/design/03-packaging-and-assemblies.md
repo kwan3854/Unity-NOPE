@@ -139,9 +139,10 @@ What 1.x does instead is make the real problem visible when it happens, not at t
 per build target and gets lost. The package has a second assembly for this, `NOPE.Editor`
 (`Packages/Unity-NOPE/Editor/`):
 
-- `includePlatforms: ["Editor"]`, `autoReferenced: false`, no references. It never reaches a player, so code size
-  is unchanged. `release.py package-check` holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does
-  not know fails, and so does `NOPE.Editor` with any other platform or a player assembly that references it).
+- `includePlatforms: ["Editor"]`, `autoReferenced: false`, and one reference, `NOPE.Runtime`, for the property drawer
+  of `SerializableMaybe<T>` (#85). It never reaches a player, so code size is unchanged. `release.py package-check`
+  holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does not know fails, and so does `NOPE.Editor`
+  with any other platform or a player assembly that references it).
 - Its own `versionDefines` entry defines `NOPE_UNITASK_INSTALLED` (`com.cysharp.unitask` 2.0.0 or later) for
   `NOPE.Editor` alone. It decides a warning, never what NOPE compiles.
 - After a domain reload it logs **one** warning when either holds for the active build target:
@@ -355,7 +356,7 @@ folders. `Assets/NOPE_Examples` is gone. `changelogUrl` and `licensesUrl` are st
 ```
 Packages/Unity-NOPE/
   Runtime/                        NOPE.Runtime      no UniTask detection (K-1: #104 chose option B)
-  Editor/                         NOPE.Editor       Editor only: the setup warning of K-1 (#104)
+  Editor/                         NOPE.Editor       Editor only: the setup warning of K-1 (#104), the drawer of SerializableMaybe<T> (#85)
   Integrations/R3/                NOPE.R3           1.6
   Analyzers/                      NOPE.Analyzers.dll (RoslynAnalyzer label)  1.6
   Samples~/                       importable samples  1.6

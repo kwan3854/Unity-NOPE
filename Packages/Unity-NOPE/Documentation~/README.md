@@ -8,7 +8,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 |---|---|
 | [Getting started](getting-started.md) | Installing (OpenUPM, a Git URL, a version tag), the defines `NOPE_UNITASK` and `NOPE_AWAITABLE`, stripped players, nullable reference types, the samples, R3 in the same file |
 | [Result\<T, E\>](result.md) | Creating and combining results; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` and the rest; printing and deconstructing; state-passing overloads |
-| [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness |
+| [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness, Inspector fields (`SerializableMaybe<T>`) |
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
 | [R3 adapter](r3.md) | Optional `NOPE.R3` assembly for `Observable<Result<T, E>>` and `Maybe<T>` streams, 0 B per item |
@@ -65,6 +65,7 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
 - With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](result.md#6-pipelines-that-need-context)).
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
+- **SerializableMaybe\<T\>** (`NOPE.Runtime.UnityKit`): an optional Inspector field, a toggle and the value; **ToMaybe** reads it ([Inspector fields](maybe.md#6-inspector-fields-serializablemaybet)).
 - LINQ operators: **Select**, **SelectMany**, **Where**.
 
 **Unity adapters** (`NOPE.Runtime.UnityKit`)

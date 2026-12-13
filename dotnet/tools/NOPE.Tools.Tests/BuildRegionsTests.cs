@@ -215,6 +215,7 @@ namespace NOPE.Tools.Tests
 
         [TestCase("Maybe/Maybe.Alive.cs")]
         [TestCase("Maybe/MaybeAliveExtensions.cs")]
+        [TestCase("Maybe/SerializableMaybe.cs")]
         [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs")]
         [TestCase(@"C:\repo\Packages\Unity-NOPE\Runtime\Core\Maybe\Maybe.Alive.cs")]
         public void OfLines_AllowsUnityRegionInAllowlistedFilesWithoutPublicMembers(string fileName)
