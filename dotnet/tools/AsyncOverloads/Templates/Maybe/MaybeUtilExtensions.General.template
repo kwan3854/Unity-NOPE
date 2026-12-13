@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeUtilExtensions.General.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block General
 
         /// <summary>
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.

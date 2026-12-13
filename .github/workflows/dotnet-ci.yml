@@ -160,9 +160,13 @@ jobs:
           dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
       - name: Build the test sources and the user-like call sites with both defines (tests/NOPE.BothDefines)
-        # TestKit and Suite as they are, Suite/UnitySmoke with UNITY_5_3_OR_NEWER, Assets/Tests/BothDefines; against
-        # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
-        run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
+        # TestKit and Suite with UNITY_5_3_OR_NEWER (default, #168), then TestKit and Suite outside UnitySmoke
+        # without UNITY_5_3_OR_NEWER so the .NET-only test regions stay checked with both defines too; plus
+        # Assets/Tests/BothDefines, against src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the
+        # overload it binds to (#159).
+        run: |
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -p:NopeUnitySuite=false
       - name: The ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
         # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121" and "// expect CS0619" (#81: a task-returning
         # callback with a state binds an overload reserved for #105): the build must fail (its exit code, not
@@ -172,13 +176,15 @@ jobs:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
           python3 -B ../.github/scripts/test_check_expected_errors.py
+          mkdir -p tests/NOPE.BothDefines/obj
+          log=tests/NOPE.BothDefines/obj/ambiguity-probe.log
           status=0
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
-            -p:NopeAmbiguityProbe=true > ambiguity-probe.log 2>&1 || status=$?
-          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe.log \
+            -p:NopeAmbiguityProbe=true > "$log" 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log "$log" \
               --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
-            echo "::group::ambiguity-probe.log (dotnet build exited with $status)"
-            cat ambiguity-probe.log
+            echo "::group::$log (dotnet build exited with $status)"
+            cat "$log"
             echo "::endgroup::"
             exit 1
           fi
@@ -189,19 +195,23 @@ jobs:
         run: |
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH"
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" -p:NopeUnitySuite=false
       - name: With the fast path too, the ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
         # The same check as above, against the fast-path entries.
         env:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
+          mkdir -p tests/NOPE.BothDefines/obj
+          log=tests/NOPE.BothDefines/obj/ambiguity-probe-fast-path.log
           status=0
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" \
-            -p:NopeAmbiguityProbe=true > ambiguity-probe-fast-path.log 2>&1 || status=$?
-          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe-fast-path.log \
+            -p:NopeAmbiguityProbe=true > "$log" 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log "$log" \
               --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
-            echo "::group::ambiguity-probe-fast-path.log (dotnet build exited with $status)"
-            cat ambiguity-probe-fast-path.log
+            echo "::group::$log (dotnet build exited with $status)"
+            cat "$log"
             echo "::endgroup::"
             exit 1
           fi

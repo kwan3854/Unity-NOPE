@@ -36,7 +36,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template#BindSafe
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -144,7 +144,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+            if (!completed) return BindSafeCore<TOriginal, TNew, E>(asyncResult, asyncBinder, errorHandler);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -185,7 +185,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template#BindSafe
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -200,7 +200,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {
@@ -246,7 +246,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {

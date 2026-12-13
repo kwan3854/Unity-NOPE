@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Check.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Check
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the
         /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.

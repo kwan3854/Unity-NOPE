@@ -266,7 +266,7 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 ```
 
 참고:
-- **메인 스레드:** `UnityEngine.Object`를 다룰 때는 (다른 모든 `UnityEngine.Object` 접근처럼) `FromAlive`, `WhereAlive`, `TryGetAlive`를 Unity 메인 스레드에서 호출하세요. Unity 에디터(6000.0과 6000.3에서 확인)에서는 `GameObject`나 `Transform`처럼 스크립트가 아닌 파괴된 오브젝트에 대해 Unity의 `== null` 검사가 메인 스레드 밖에서 `InvalidOperationException`을 던집니다. 비동기 `WhereAlive()`는 스레드를 전환하지 **않습니다**: 수신자를 완료한 스레드에서 생존 여부를 확인하므로, 앞 단계의 태스크가 백그라운드 스레드에서 완료된다면 `WhereAlive()`를 호출하기 전에 메인 스레드로 돌아오세요.
+- **메인 스레드:** `UnityEngine.Object`를 다룰 때는 (다른 모든 `UnityEngine.Object` 접근처럼) `FromAlive`, `WhereAlive`, `TryGetAlive`를 Unity 메인 스레드에서 호출하세요. Unity 에디터(6000.0과 6000.3에서 확인)에서는 `GameObject`나 `Transform`처럼 스크립트가 아닌 파괴된 오브젝트에 대해 Unity의 `== null` 검사가 메인 스레드 밖에서 `InvalidOperationException`을 던집니다. 비동기 `WhereAlive()`는 스레드 전환을 **추가하지 않습니다**: `await` 다음 코드가 재개되는 곳에서 생존 여부를 확인합니다. UniTask에서는 수신자를 완료한 스레드입니다. `Awaitable`에서는 Unity가 수신자에 따라 정합니다: `AwaitableCompletionSource`는 그것을 완료한 스레드에서 재개하고, `async Awaitable` 메서드는 그 메서드를 시작한 종류의 스레드에서 재개합니다. 즉 메인 스레드에서 시작했다면 어느 스레드에서 끝났든 메인 스레드에서 재개합니다. 수신자가 백그라운드 스레드에서 재개될 수 있다면 `WhereAlive()`를 호출하기 전에 메인 스레드로 돌아오세요.
 - 생존 여부는 캐시 없이 호출할 때마다 확인하므로, `Object.Destroy(obj)`한 오브젝트는 현재 프레임 동안 살아 있고 다음 프레임에 `None`이 됩니다(`Object.DestroyImmediate(obj)`는 즉시 `None`이 됩니다).
 - 사용자의 `Equals(null)` 재정의를 호출하지 않고 `T : UnityEngine.Object`, 인터페이스, `object`에서 동작합니다.
 - `Maybe<T>.From`과 `Maybe<T>`의 동등성(`==`, `Equals`, `GetHashCode`)은 바뀌지 않습니다. `FromAlive`나 `WhereAlive`가 반환한 `Maybe<T>`에서는 동등성과 해시가 생존 여부를 따릅니다(`maybe.WhereAlive() == Maybe<T>.None`).

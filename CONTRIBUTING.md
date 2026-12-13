@@ -76,7 +76,7 @@ Every async overload exists twice, once per backend: UniTask behind `NOPE_UNITAS
 
 The first users are #81, #91 and #105: any async overload they add goes through a template. The example below adds the async overloads of #91's `TapError`. It shows the steps; the operation itself is #91's to add.
 
-**1. Write the synchronous method by hand, and mark where the overloads go.** In a new file, `Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs`, the first marked pair holds the `using` of each backend; each further pair holds one `@block` of the template. Leave the pairs empty; `generate` fills them. The marker names the template, and the pairs are UniTask, one blank line, Awaitable:
+**1. Write the synchronous method by hand, and mark where the overloads go.** In a new file, `Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs`, the first marked pair holds the `using` of each backend; each further pair holds the `@block` of the template that its markers name after a `#` (#273). Leave the pairs empty; `generate` fills them. The marker names the template (and the block), and the pairs are UniTask, one blank line, Awaitable:
 
 ```csharp
 using System;
@@ -105,23 +105,23 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template#TapError
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template#TapError
 #endif
     }
 }
 ```
 
-In an existing file, the pairs are already there: add your overloads to the template's `@block` for that place.
+In an existing file, the pairs are already there: add your overloads to the template's `@block` that the pair's markers name. Pairs are matched by that name, so moving a pair (with its markers) in the file needs no change of the template.
 
 **2. Write the template**, `dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template` (the path of the runtime file under `Runtime/Core`). It holds the three shapes once: `$Task` is `UniTask` or `Awaitable`, and `@fastpath` gives the async-source overload with a synchronous delegate #82's fast path in the UniTask block:
 
 ```text
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block TapError
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// </summary>
@@ -194,7 +194,7 @@ The file now has `using Cysharp.Threading.Tasks;` and `using UnityEngine;` in th
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapErrorCore(asyncResult, action);
+            if (!completed) return TapErrorCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -230,7 +230,7 @@ Result/ResultExtensions.TapError.cs  Awaitable  TapError(this Awaitable<Result<T
 
 ```text
 $ dotnet run -c Release --project tools/AsyncOverloads -- check
-Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs(97): differs from what Templates/Result/ResultExtensions.TapError.template generates: the template changed without `generate`, the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead). Change the template, then run `generate`.
+Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs(97): differs from what Templates/Result/ResultExtensions.TapError.template generates: the template changed without `generate` or the block was edited by hand. Change the template, then run `generate`.
     file:      #endif
     generated: (blank line)
 1 problem(s). Fix the template or the file, then run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate

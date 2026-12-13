@@ -40,7 +40,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template#Bind
         // ------------------- UniTask-based Async Methods (BIND) -------------------
 
         /// <summary>
@@ -82,7 +82,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<TNew>>(ex);
             }
 
-            if (!completed) return BindCore(asyncMaybe, binder);
+            if (!completed) return BindCore<T, TNew>(asyncMaybe, binder);
             return new UniTask<Maybe<TNew>>(outcome);
         }
 
@@ -115,7 +115,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template#Bind
         // ------------------- Awaitable-based Async Methods (BIND) -------------------
 
         /// <summary>
