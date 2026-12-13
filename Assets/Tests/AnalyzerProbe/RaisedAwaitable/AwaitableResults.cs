@@ -64,10 +64,12 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             return icon; // expect NOPE005
         }
 
+#if !NOPE_UNITASK // With NOPE_UNITASK, NOPE's UniTask overloads of Map are candidates, and this assembly does not reference UniTask (CS0012)
         public Result<Awaitable<int>, string> ReportedCallback()
         {
             return Save().Map<int, Awaitable<int>, string>(async x => { await Task.Yield(); return x; }); // expect NOPE006
         }
+#endif
 
         public async Awaitable<Result<int, string>> ReportedDefault()
         {

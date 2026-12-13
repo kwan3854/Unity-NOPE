@@ -59,7 +59,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE005"));
-            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE006"));
+            Assert.AreEqual(0, outcome.Findings.Count(finding => finding.Id == "NOPE006"), "the NOPE006 line is left out with NOPE_UNITASK");
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE007"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
@@ -223,6 +223,7 @@ namespace NOPE.Analyzers.Tests
 
             Assert.AreEqual(symbols.Contains("NOPE_UNITASK") ? 5 : 4, raised.Findings.Count(finding => finding.Id == "NOPE004"));
             Assert.AreEqual(symbols.Contains("NOPE_AWAITABLE") ? 1 : 0, awaitable.Findings.Count(finding => finding.Id == "NOPE004"));
+            Assert.AreEqual(symbols.Contains("NOPE_UNITASK") ? 0 : 1, awaitable.Findings.Count(finding => finding.Id == "NOPE006"));
         }
 
         /// <summary>The defines of the project (ProjectSettings.asset, Standalone): the flavor of the runtime of <see cref="References.All"/>.</summary>
