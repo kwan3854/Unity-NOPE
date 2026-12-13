@@ -140,8 +140,9 @@ per build target and gets lost. The package has a second assembly for this, `NOP
 (`Packages/Unity-NOPE/Editor/`):
 
 - `includePlatforms: ["Editor"]`, `autoReferenced: false`, and one reference, `NOPE.Runtime`, for the property drawer
-  of `SerializableMaybe<T>` (#85). It never reaches a player, so code size is unchanged. `release.py package-check` holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does
-  not know fails, and so does `NOPE.Editor` with any other platform or a player assembly that references it).
+  of `SerializableMaybe<T>` (#85). It never reaches a player, so code size is unchanged. `release.py package-check`
+  holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does not know fails, and so does `NOPE.Editor`
+  with any other platform or a player assembly that references it).
 - Its own `versionDefines` entry defines `NOPE_UNITASK_INSTALLED` (`com.cysharp.unitask` 2.0.0 or later) for
   `NOPE.Editor` alone. It decides a warning, never what NOPE compiles.
 - After a domain reload it logs **one** warning when either holds for the active build target:
