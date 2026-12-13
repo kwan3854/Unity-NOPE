@@ -568,6 +568,7 @@ configuration. Allocation is advisory (B-6).
 ```
 Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
 Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), off unless asked for
+Player/Runtime/PlayerExit.cs         how every process quits: a few frames after its file is written (#192)
 Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
 Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
 tools/players.py setup               generates the Unity project (git-ignored, Player/obj/Unity)
@@ -659,8 +660,24 @@ nightly's tight loop until the nightly switches modes (#202). For the same reaso
 advisory: no noise floor describes frame-sliced runs yet. The
 head-to-head players always run frame-sliced. A Linux player that runs frames
 needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
-(SIGSEGV, run 48651046428), so a frame-sliced run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
---auto-servernum"`). The default mode quits before the first frame and needs none.
+(SIGSEGV, run 48651046428), so a player run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
+--auto-servernum"`, as benchmark-players.yml runs it). Since #192 that holds for the tight loop too, which now runs a
+few frames before it quits (below).
+
+**How a player quits** (#192). The tight loop used to call `Application.Quit` in the frame that measured, before the
+player loop had run a frame, and about one process in twelve then crashed while the player shut down, after its file
+was complete: `Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20` (IL2CPP) or `Got a SIGSEGV while executing
+native code` (Mono), on a thread of `UnityPlayer.so` other than the main one, with the same frames every time. That was
+225 of 2,782 processes in the 58 runs of 2026-12-09 to 12-12 (IL2CPP Release 10.5%, Master 10.7%, Faster (smaller)
+builds 8.0%, Mono 4.7%), in both roles, in verify and mixed processes. The exit code was mostly 0, so most of those
+runs passed. The frame-sliced players, which quit from a coroutine after frames, never crashed. Now every process ends in
+`Player/Runtime/PlayerExit.cs`: its file is written as before, then the player loop runs ten frames in which nothing is
+measured, then the player quits with its code. `players.py run` still counts what the logs say: `environment.json`
+records `player_processes` and `shutdown_crashes` (each crash's file, exit code, line, and whether it came after the
+process's complete output: its last line of output and its file written; only such a crash is called one while it
+shut down), the report shows the count (a warning when there is one, a note when there is none), and a run that stops
+on an exit code other than 0, or on an exit 0 without its file, names the crash. Any exit code other than 0 still
+fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is retried.
 
 ### The report
 

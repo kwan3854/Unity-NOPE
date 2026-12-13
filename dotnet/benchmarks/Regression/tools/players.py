@@ -104,6 +104,12 @@ HEAP_BLOCK = 8192
 PLAYER_MODES = ("verify", "mixed")
 PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
 PROCESS_TIMEOUT_S = 900
+# A player that crashed while it shut down (#192): the crash handler's line on IL2CPP ("Received signal SIGSEGV (11)
+# ...") and on Mono. When the players quit in the frame that measured, about one process in twelve crashed so after its
+# file was complete, mostly with exit 0; they now quit a few frames later (Player/Runtime/PlayerExit.cs). players.py run
+# counts every crash in environment.json, whatever the exit code, and the report shows the count. headtohead.py's
+# PLAYER_CRASH is the same pattern.
+SHUTDOWN_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code")
 # The selection of a player process (Player/Runtime/PlayerMain.cs, Harness/CaseSelection.cs): only these scenarios, or
 # all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
 SCENARIOS_OPTION = "-regressionScenarios"
@@ -465,6 +471,46 @@ class Refused(Exception):
     pass
 
 
+class PlayerExited(GateError):
+    """player_process: the player exited with `code`, neither 0 nor a refusal that wrote its file."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
+def player_log(cmd):
+    """The player's own log in a command line (-logFile), or None."""
+    return cmd[cmd.index("-logFile") + 1] if "-logFile" in cmd[:-1] else None
+
+
+def crash_words(after_output):
+    """What a crash of a player was, from shutdown_crash's after_output (#250 review): only one after the process's
+    complete output is a crash while it shut down."""
+    return {True: "crashed while it shut down, after its output", False: "crashed before its output was complete",
+            None: "crashed"}[after_output]
+
+
+def shutdown_crash(path, role=None, wrote=True):
+    """The first crash line (SHUTDOWN_CRASH) of a player's log: {"line", "after_output"}, or None when the log is missing
+    or has none. after_output: whether the crash comes after the role's last line of output (a verify row, which starts
+    with the role and a tab, or mixed's "<role> <order>: N cases measured") and the process wrote its file (`wrote`:
+    a verify process that crashed after its first row is not after its output); None without a role."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    crash = next((i for i, line in enumerate(lines) if SHUTDOWN_CRASH.search(line)), None)
+    if crash is None:
+        return None
+    after = None
+    if role is not None:
+        measured = re.compile(r"^{} \S+: \d+ cases measured".format(re.escape(role)))
+        output = [i for i, line in enumerate(lines) if line.startswith(role + "\t") or measured.match(line)]
+        after = bool(wrote) and bool(output) and crash > output[-1]
+    return {"line": lines[crash].strip(), "after_output": after}
+
+
 def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     start = time.time()
     print("$ " + " ".join(cmd), flush=True)
@@ -482,9 +528,15 @@ def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     if r.returncode != 0:
         with open(log, encoding="utf-8") as fh:
             tail = fh.read()[-3000:]
-        raise GateError("the player exited with {} writing {}:\n{}".format(r.returncode, os.path.basename(out_file), tail))
+        crash = shutdown_crash(player_log(cmd))
+        raise PlayerExited("the player exited with {} writing {}{}:\n{}".format(
+            r.returncode, os.path.basename(out_file),
+            " (it crashed: {}; #192)".format(crash["line"]) if crash else "", tail), r.returncode)
     if not os.path.exists(out_file):
-        raise GateError("the player exited with 0 but wrote no {} (see its log)".format(os.path.basename(out_file)))
+        # A crash that still exits 0 before the file is written fails the run too, and run() records it (#250 review).
+        crash = shutdown_crash(player_log(cmd))
+        raise PlayerExited("the player exited with 0 but wrote no {}{} (see its log)".format(
+            os.path.basename(out_file), " (it crashed: {}; #192)".format(crash["line"]) if crash else ""), 0)
     return time.time() - start
 
 
@@ -549,6 +601,10 @@ def run(args, frames=None):
         "since_scenarios": apart,
         # The frame-sliced mode (--frames, #202): the operations per frame, or None for the tight loop.
         "frame_slice_ops": frames,
+        # The player processes started, and those that crashed while they shut down (#192, SHUTDOWN_CRASH): {file, exit,
+        # line, after_output}, whatever their exit code.
+        "player_processes": 0,
+        "shutdown_crashes": [],
         "builds": facts,
         "refused": None,
         "durations_s": {},
@@ -563,11 +619,30 @@ def run(args, frames=None):
 
     sliced = [FRAMES_OPTION, str(frames)] if frames is not None else []
 
+    def crashed(name, path, role, code, out_file):
+        crash = shutdown_crash(path, role, wrote=os.path.exists(out_file))
+        if crash is None:
+            return
+        env["shutdown_crashes"].append(dict(file=name, exit=code, **crash))
+        text = "{}: the player {} (exit {}): {} (#192)".format(name, crash_words(crash["after_output"]), code,
+                                                              crash["line"])
+        print(text, flush=True)
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+
     def launch(role, name, extra):
         out_file = os.path.join(out, name)
-        cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
+        path = os.path.join(logs, name[:-5] + ".log")
+        cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", path,
                           "-regressionRole", role, "-regressionOut", out_file] + extra + sliced
-        return player_process(cmd, log, out_file)
+        env["player_processes"] += 1
+        try:
+            seconds = player_process(cmd, log, out_file)
+        except PlayerExited as e:
+            crashed(name, path, role, e.code, out_file)
+            raise
+        crashed(name, path, role, 0, out_file)
+        return seconds
 
     def phase(mode, work):
         try:
@@ -665,10 +740,18 @@ def read_player_environment(run_dir):
         ("since_scenarios", lambda v: isinstance(v, list) and all(rg.is_text(s) for s in v) and len(set(v)) == len(v),
          "a list of scenario ids, each once"),
         ("frame_slice_ops", lambda v: rg.is_int(v) and v >= 1, "a number of operations per frame (1 or more)"),
+        # #192: absent from the runs before it.
+        ("player_processes", lambda v: rg.is_int(v) and v >= 0, "a number of processes (0 or more)"),
+        ("shutdown_crashes", lambda v: isinstance(v, list) and all(
+            isinstance(c, dict) and rg.is_text(c.get("file")) and rg.is_int(c.get("exit")) and rg.is_text(c.get("line"))
+            and c.get("after_output") in (True, False, None) for c in v),
+         "a list of {file, exit, line, after_output}"),
     )
     for key, test, what in optional:
         if env.get(key) is not None and not test(env[key]):
             raise GateError("{}: '{}' must be null or {}, not {!r}".format(path, key, what, env[key]))
+    if env.get("shutdown_crashes") and env.get("player_processes") is None:
+        raise GateError("{}: shutdown_crashes without player_processes; players.py run records both (#192)".format(path))
     for role in rg.ROLES:
         b = env["builds"][role]
         if not rg.is_text(b.get("variant")) or b.get("regression_assemblies") != [b["variant"]]:
@@ -700,8 +783,12 @@ def read_player_environment(run_dir):
         raise GateError("the {} player refused to report: {}".format(env["config"], env["refused"]))
     for mode in PLAYER_MODES:
         if env["modes"][mode] != "done":
-            raise GateError("{} mode of the {} player run did not finish ({}): see its run.log".format(
-                mode, env["config"], env["modes"][mode]))
+            # The process that stopped the run is the last one started; a crash with an exit other than 0 is it.
+            last = (env.get("shutdown_crashes") or [None])[-1]
+            crash = (" ({} {}, exit {}: {}; #192)".format(last["file"], crash_words(last["after_output"]), last["exit"],
+                                                          last["line"]) if last and last["exit"] != 0 else "")
+            raise GateError("{} mode of the {} player run did not finish ({}){}: see its run.log".format(
+                mode, env["config"], env["modes"][mode], crash))
     return env
 
 
@@ -1020,6 +1107,14 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
         blocking += time_failures
     elif time_failures:
         warnings += ["time ({} on {}: {}): {}".format(gate, config, gate_why, t) for t in time_failures]
+    crashes = shutdown_crashes(env)
+    if crashes and crashes["crashes"]:
+        warnings.append("{} of {} player processes crashed (#192; the run finished, so their files were complete and are "
+                        "used): {}".format(len(crashes["crashes"]), crashes["processes"], "; ".join(
+                            "{} (exit {}, {})".format(c["file"], c["exit"], crash_words(c["after_output"]))
+                            for c in crashes["crashes"])))
+    elif crashes:
+        notes.append("no player process crashed while it shut down ({} processes; #192)".format(crashes["processes"]))
     calibration = rg.b4(cells[rg.MIXED_CALIBRATION]) if rg.MIXED_CALIBRATION in cells else None
     if calibration and any(abs(math.log(o["ratio"])) > math.log(rg.TIME_RATIO) for o in calibration["orders"].values()):
         notes.append("the calibration loop differs by more than {:.0%} between the roles' processes ({}): the machine was "
@@ -1038,10 +1133,18 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
         "scenarios": scenarios,
         "calibration": calibration,
         "declared": declared,
+        "shutdown_crashes": crashes,
         "blocking": blocking,
         "warnings": warnings,
         "notes": notes,
     }
+
+
+def shutdown_crashes(env):
+    """{processes, crashes} of a player run's environment (#192), or None for a run from before #192 that has no count."""
+    if env.get("player_processes") is None:
+        return None
+    return {"processes": env["player_processes"], "crashes": list(env.get("shutdown_crashes") or [])}
 
 
 def frame_mode(ops):
@@ -1888,7 +1991,9 @@ def main(argv=None):
     r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     r.add_argument("--variants", default="Baseline,Candidate",
                    help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
-    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'")
+    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE', or "
+                   "'xvfb-run --auto-servernum' on Linux, where a player that runs frames needs an X display (every "
+                   "player runs a few before it quits, #192)")
     r.add_argument("--frames", type=int, help="the frame-sliced mode (#202): at most this many operations per frame")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "
