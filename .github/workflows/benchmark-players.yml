@@ -190,6 +190,11 @@ jobs:
           customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
           versioning: None
           allowDirtyBuild: true
+      - name: A virtual X display for the players
+        # Every player now runs a few frames before it quits (Player/Runtime/PlayerExit.cs, #192: quitting before the
+        # first frame crashed one process in twelve at shutdown), and a Linux player that runs frames needs an X display
+        # even with -nographics (README, "Frame-sliced mode"). What is measured runs before those frames.
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
         run: |
@@ -197,7 +202,7 @@ jobs:
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
-            --passes "$REGRESSION_PASSES" "${aa[@]}"
+            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" "${aa[@]}"
       - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         env:
