@@ -630,18 +630,130 @@ class ThreadHopTests(Repo):
             "}\n"
             "private sealed class QueueContext : SynchronizationContext\n{\n"
             "  public override void Post(SendOrPostCallback d, object state) { }\n"
+            "  public override void Send(SendOrPostCallback d, object state) { d(state); }\n"
+            "  public override SynchronizationContext CreateCopy() => this;\n"
             "}\n"
         )
         self.assertEqual(self.shape(good), [])
-        # Calling Post unqualified or via base.Post inside a SynchronizationContext subclass fails.
-        for body in ("private sealed class Bad : SynchronizationContext { public void Go() => Post(_ => { }, null); }",
-                     "private sealed class Bad : SynchronizationContext { public void Go() => base.Post(_ => { }, null); }"):
+        # Calling Post unqualified, base.Post, or base.CreateCopy inside a SynchronizationContext subclass fails.
+        complete_base = ("public override void Post(SendOrPostCallback d, object state) { } "
+                         "public override void Send(SendOrPostCallback d, object state) { d(state); } ")
+        for body in (
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => base.Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => base.CreateCopy(); }",
+        ):
             with self.subTest(body=body):
                 self.tearDown()
                 self.setUp()
                 problems = self.shape(body)
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_sync_context_subclass_must_override_post_send_and_create_copy(self):
+        # #181 / PR #265 B1: an empty SynchronizationContext subclass (or one missing Post, Send, or CreateCopy)
+        # inherits the base class's thread-pool Post or CreateCopy, and grandchildren are checked transitively.
+        for body, missing in (
+            # Reviewer's exact empty subclass case:
+            ("private sealed class AnyContext : SynchronizationContext { }\n"
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new AnyContext()); }",
+             "Post, Send, CreateCopy"),
+            ("private sealed class PostOnly : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } }",
+             "Send, CreateCopy"),
+            ("private sealed class NoCopy : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } }",
+             "CreateCopy"),
+            ("private sealed class NoSend : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Send"),
+            ("private sealed class HidingNotOverride : SynchronizationContext { "
+             "public new void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Post"),
+            # Grandchild deriving through a valid intermediate subclass:
+            ("private class Mid : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }\n"
+             "private sealed class Leaf : Mid { }",
+             "Post, Send, CreateCopy"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any("without overriding " + missing in p and "(#181)" in p for p in problems), problems)
+
+        # Unqualified Post inside a grandchild subclass is also flagged.
+        self.tearDown()
+        self.setUp()
+        grandchild_post = (
+            "private class Mid : SynchronizationContext { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; }\n"
+            "private sealed class Leaf : Mid { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; "
+            "public void Go() => Post(_ => { }, null); }"
+        )
+        problems = self.shape(grandchild_post)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_configure_await_options_and_option_casts_fail(self):
+        # #181 / PR #265 B2: ConfigureAwaitOptions (ForceYielding or numeric cast) and casts to
+        # TaskCreationOptions / TaskContinuationOptions (all spellings) fail gate 7.
+        for body, needle in (
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((global::System.Threading.Tasks.ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((global::System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (global::System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+
+        # using static / alias directives for ConfigureAwaitOptions also fail.
+        for directive in ("using static System.Threading.Tasks.ConfigureAwaitOptions;",
+                          "using CAO = System.Threading.Tasks.ConfigureAwaitOptions;"):
+            with self.subTest(directive=directive):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("names ConfigureAwaitOptions" in p for p in problems), problems)
+
+        # Plain ConfigureAwait(false) and parameterless TaskCompletionSource still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(false); _ = new TaskCompletionSource<int>(); }"
+        ), [])
 
     def test_if_split_member_access_new_and_typeof_fail(self):
         # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.

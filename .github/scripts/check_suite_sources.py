@@ -152,6 +152,11 @@ REFLECTION_THREAD = ("typeof(Thread) and typeof(Timer) can construct a thread or
                      "complete a kit source on the test's thread instead")
 SYNC_POST = ("SynchronizationContext.Post on the base class queues to the thread pool (#181); complete a kit source "
              "on the test's thread instead")
+CONFIGURE_AWAIT_OPTIONS = ("ConfigureAwaitOptions (such as ForceYielding) can dispatch continuations to the thread "
+                           "pool (#181); complete a kit source inline on the test's thread instead")
+OPTION_CAST = ("casting to TaskCreationOptions or TaskContinuationOptions can pass RunContinuationsAsynchronously or "
+               "LongRunning by value (#181); complete a kit source inline on the test's thread instead")
+SYNC_CONTEXT_REQUIRED_OVERRIDES = ("Post", "Send", "CreateCopy")
 BANNED = [
     (re.compile(r"\bUniTask\s*\.\s*(Delay|DelayFrame|NextFrame|Yield|WaitForEndOfFrame|WaitForFixedUpdate|"
                 r"WaitForSeconds|WaitUntil|WaitWhile|WaitUntilValueChanged|WaitUntilCanceled|Run|RunOnThreadPool|"
@@ -174,6 +179,7 @@ BANNED = [
     (re.compile(r"\.\s*CancelAfter\b|\bnew\s+" + QUALIFIER + r"CancellationTokenSource\s*\(\s*[^)\s]"), CANCEL_AFTER),
     (re.compile(r"\.\s*WaitAsync\b"), WAIT_ASYNC),
     (re.compile(r"\btypeof\s*\(\s*" + QUALIFIER + r"(?:Thread|Timer)\s*\)"), REFLECTION_THREAD),
+    (re.compile(r"\bConfigureAwaitOptions\b"), CONFIGURE_AWAIT_OPTIONS),
 ]
 
 # The thread hops of the BCL (#179, #181), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
@@ -210,6 +216,7 @@ HOPS = [
     (re.compile(r"\bRunContinuationsAsynchronously\b"),
      "RunContinuationsAsynchronously dispatches continuations to the thread pool (#181); "
      "complete a kit source inline on the test's thread instead"),
+    (re.compile(r"\(\s*" + QUALIFIER + r"(?:TaskCreationOptions|TaskContinuationOptions)\s*\)"), OPTION_CAST),
 ]
 # The members of Task that BANNED and HOPS name, after the type arguments of Task<...> (Task<int>.Run is Task.Run).
 # (member, a rule of BANNED or a thread hop, why).
@@ -225,12 +232,12 @@ TARGET_TYPED = "a target-typed new( hides the type it creates from the text half
 DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory", "TimeProvider",
                    "ITimer", "PeriodicTimer", "YieldAwaitable", "YieldAwaiter", "CancellationTokenSource",
                    "ParallelEnumerable", "ParallelQuery", "BackgroundWorker", "SynchronizationContext",
-                   "TaskCreationOptions", "TaskContinuationOptions", "Stopwatch", "DateTime", "Random", "UniTask",
-                   "Awaitable", "Time", "Assert")
+                   "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions", "Stopwatch", "DateTime",
+                   "Random", "UniTask", "Awaitable", "Time", "Assert")
 # Declaring a type derived from one of these lets Unity-only code reach banned static/instance members through the
-# derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted because
-# QueueContext legitimately derives from it to queue callbacks synchronously on the test's thread (its Post calls
-# are still checked).
+# derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted here and
+# checked by `incomplete_sync_context_sites` instead: QueueContext legitimately derives from it to queue callbacks
+# synchronously on the test's thread, provided it overrides Post, Send and CreateCopy (and Post calls are still checked).
 BANNED_BASE_TYPES = ("Task", "TaskScheduler", "TaskFactory", "Thread", "ThreadPool", "Timer", "PeriodicTimer",
                      "ITimer", "TimeProvider", "BackgroundWorker", "CancellationTokenSource", "Parallel",
                      "ParallelEnumerable", "ParallelQuery", "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable",
@@ -486,25 +493,66 @@ def banned_base_sites(declarations, tokens):
     return sites
 
 
+def sync_context_subclasses(declarations, tokens):
+    """Type declarations deriving from SynchronizationContext directly or through another type in the file (#181)."""
+    types = [decl for decl in cs_source.walk(declarations) if decl.kind == "type"]
+    bases = {id(decl): {tok.text for tok in base_type_tokens(decl, tokens)} for decl in types}
+    derived_names = {"SynchronizationContext"}
+    derived = []
+    seen = set()
+    changed = True
+    while changed:
+        changed = False
+        for decl in types:
+            if id(decl) in seen:
+                continue
+            if bases[id(decl)] & derived_names:
+                seen.add(id(decl))
+                derived.append(decl)
+                if decl.name:
+                    derived_names.add(decl.name)
+                changed = True
+    return derived
+
+
+def incomplete_sync_context_sites(declarations, tokens):
+    """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy (#181)."""
+    sites = []
+    for decl in sync_context_subclasses(declarations, tokens):
+        overrides = {
+            member.name
+            for member in decl.children
+            if member.kind == "member" and member.is_method and "override" in member.modifiers
+        }
+        missing = [name for name in SYNC_CONTEXT_REQUIRED_OVERRIDES if name not in overrides]
+        if missing and decl.name_token is not None:
+            sites.append((decl.name_token, decl.name, missing))
+    return sites
+
+
 def sync_context_post_sites(declarations, tokens):
-    """[(offset, construct, why)] for unqualified `Post` references inside a SynchronizationContext subclass (#181)."""
+    """[(offset, construct, why)] for unqualified `Post` or `base.CreateCopy` inside a SynchronizationContext subclass (#181)."""
     decl_names = {id(d.name_token) for d in cs_source.walk(declarations) if d.name_token is not None}
     sites = []
     seen = set()
-    for decl in cs_source.walk(declarations):
-        if decl.kind != "type" or not decl.body:
-            continue
-        if not any(tok.text == "SynchronizationContext" for tok in base_type_tokens(decl, tokens)):
+    for decl in sync_context_subclasses(declarations, tokens):
+        if not decl.body:
             continue
         body_tokens = tokens[decl.body[0] + 1:decl.body[1]]
         for tl in token_lists(body_tokens):
             for k, tok in enumerate(tl):
-                if tok.kind != "ident" or tok.text != "Post" or id(tok) in decl_names or tok.start in seen:
+                if tok.kind != "ident" or id(tok) in decl_names or tok.start in seen:
                     continue
-                if k > 0 and tl[k - 1].kind == "punct" and tl[k - 1].text in (".", "?."):
-                    continue  # already caught by HOPS `\.\s*Post\b`
-                seen.add(tok.start)
-                sites.append((tok.start, "Post", SYNC_POST))
+                if tok.text == "Post":
+                    if k > 0 and tl[k - 1].kind == "punct" and tl[k - 1].text in (".", "?."):
+                        continue  # already caught by HOPS `\.\s*Post\b`
+                    seen.add(tok.start)
+                    sites.append((tok.start, "Post", SYNC_POST))
+                elif (tok.text == "CreateCopy" and k >= 2
+                      and tl[k - 1].kind == "punct" and tl[k - 1].text == "."
+                      and tl[k - 2].is_("base")):
+                    seen.add(tl[k - 2].start)
+                    sites.append((tl[k - 2].start, "base.CreateCopy", SYNC_POST))
     return sites
 
 
@@ -704,6 +752,11 @@ def check_shape(root):
             problems.append("{}:{}: `{} : {}`: deriving from a banned type hides its members under another name from the "
                             "text half of gate 7 (#181) (test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, base))
+        for tok, derived, missing in incomplete_sync_context_sites(declarations, parser.tokens):
+            problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181): an inherited "
+                            "Post, Send or CreateCopy can queue work to the thread pool or return a base "
+                            "SynchronizationContext (test-architecture.md section 3)".format(
+                                rel, line(tok.start), derived, ", ".join(missing)))
         for pos, what in split_access_sites(text, parser):
             problems.append("{}:{}: {} (#181): a preprocessor branch inside a member access, `new` or `typeof` can hide a "
                             "banned API from the text half of gate 7; put the whole call inside each branch "
