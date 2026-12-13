@@ -274,4 +274,36 @@ Notes:
 - Liveness is checked on every call without caching, so `Object.Destroy(obj)` remains alive during the current frame and becomes `None` on the next frame (while `Object.DestroyImmediate(obj)` becomes `None` immediately).
 - Works for `T : UnityEngine.Object`, interfaces, and `object` without invoking user `Equals(null)` overrides.
 - `Maybe<T>.From` and `Maybe<T>` equality (`==`, `Equals`, `GetHashCode`) remain unchanged; equality and hash follow liveness on the `Maybe<T>` returned by `FromAlive` or `WhereAlive` (`maybe.WhereAlive() == Maybe<T>.None`).
-- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive and the core stays engine-free. If you embed NOPE's runtime sources inside a custom Unity `.asmdef` with `"noEngineReferences": true`, omit `Maybe.Alive.cs` and `MaybeAliveExtensions.cs`, and also the Unity adapters `Runtime/Core/Unity/NopeJson.cs` and `NopeWebRequest*.cs` (or drop the `versionDefines` for `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`), because the adapters use `UnityEngine` whenever those modules are present.
+- Outside Unity (`!UNITY_5_3_OR_NEWER`), every non-null value is treated as alive and the core stays engine-free. If you embed NOPE's runtime sources inside a custom Unity `.asmdef` with `"noEngineReferences": true`, omit `Maybe.Alive.cs`, `MaybeAliveExtensions.cs` and `SerializableMaybe.cs`, and also the Unity adapters `Runtime/Core/Unity/NopeJson.cs` and `NopeWebRequest*.cs` (or drop the `versionDefines` for `com.unity.modules.unitywebrequest` and `com.unity.modules.jsonserialize`), because the adapters use `UnityEngine` whenever those modules are present.
+
+## 6) Inspector Fields: `SerializableMaybe<T>`
+
+Unity does not serialize `Maybe<T>`. For an optional field that is set in the Inspector, such as an override or a target, use `SerializableMaybe<T>` (in **`NOPE.Runtime.UnityKit`**) and call `ToMaybe()` where the code reads it:
+
+```csharp
+using System.Collections.Generic;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
+using UnityEngine;
+
+public sealed class Turret : MonoBehaviour
+{
+    [SerializeField] private SerializableMaybe<float> _rangeOverride; // toggle off: the default range
+    [SerializeField] private SerializableMaybe<Transform> _target;    // toggle on, nothing assigned: None
+    [SerializeField] private List<SerializableMaybe<int>> _ammoPerWave;
+
+    private float Range => _rangeOverride.ToMaybe().GetValueOrDefault(10f);
+
+    private void Update()
+    {
+        if (_target.ToMaybe().TryGetValue(out var target))
+            transform.LookAt(target);
+    }
+}
+```
+
+- The Inspector shows a toggle and the value, which is disabled while the toggle is off. The drawer is in the package's Editor assembly, for UI Toolkit and IMGUI inspectors, and never reaches a player.
+- `ToMaybe()` is `None` while the toggle is off, and otherwise `Maybe<T>.FromAlive(value)`: a `null` value and a `UnityEngine.Object` that is unassigned, missing or destroyed are `None`. It allocates nothing. For Unity objects, call it on the main thread, as `FromAlive`.
+- Unity saves it in scenes, prefabs and ScriptableObjects, alone or in a `List<T>`, for any `T` that Unity serializes: `int`, `string`, enums, `UnityEngine.Object` references, `[Serializable]` structs and classes.
+- Unity keeps the value while the toggle is off, so turning the toggle on again restores it. Even though Unity materializes `""` for `string` or a default instance for a `[Serializable]` class in the value field, the toggle (`_hasValue`) decides, so `None` round-trips as `None`; turning the toggle on in the Inspector returns that materialized value from `ToMaybe()`.
+- In code: `new SerializableMaybe<int>(5)`, `new SerializableMaybe<T>(null)` gives `None` (toggle off, matching `Maybe<T>.From(null)`), and `SerializableMaybe<int>.None` is the same as `default`. `SerializableMaybe<T>` does not override value equality; compare values via `ToMaybe()`.

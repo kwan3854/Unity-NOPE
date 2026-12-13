@@ -765,8 +765,9 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
 # cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
 # The package's assemblies, by name, and where Unity compiles each one (#104). NOPE.Runtime goes into players.
-# NOPE.Editor (the setup warning of K-1) must stay Editor only: includePlatforms exactly ["Editor"]. Unity then never
-# builds it into a player, and the code-size gate, which measures what NOPE adds to a player, does not have to see it.
+# NOPE.Editor (the setup warning of K-1, and the drawer of SerializableMaybe<T> of #85) must stay Editor only:
+# includePlatforms exactly ["Editor"]. Unity then never builds it into a player, and the code-size gate, which measures
+# what NOPE adds to a player, does not have to see it.
 # A player assembly may not reference an Editor-only one. NOPE.R3 and NOPE.MemoryPack, the optional R3 and MemoryPack
 # adapters (#88), are player assemblies too, but Unity compiles each one only in a game that has its library: R3 1.0.4
 # or later, MemoryPack 1.21.0 or later (their defineConstraints come from versionDefines). The code-size gate's

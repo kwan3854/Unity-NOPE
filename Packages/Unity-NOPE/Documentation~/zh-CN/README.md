@@ -8,7 +8,7 @@
 |---|---|
 | [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、可为 null 的引用类型、示例（Samples）、在同一文件中使用 R3 |
 | [Result\<T, E\>](result.md) | 创建和组合 Result；`Bind`、`Map`、`Ensure`、`Tap`、`Match`、`Finally` 等；输出与解构；状态传递重载 |
-| [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查 |
+| [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查、Inspector 字段（`SerializableMaybe<T>`） |
 | [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
 | [R3 适配器](r3.md) | 面向 `Observable<Result<T, E>>` 与 `Maybe<T>` 流的可选程序集 `NOPE.R3`，每元素 0 B |
@@ -65,6 +65,7 @@
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, **GetValueOrDefault** 等（以及 `NOPE.Runtime.UnityKit` 中可选的 Unity 存活检查扩展 **WhereAlive** 和 **TryGetAlive**）
 - 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](result.md#6-需要上下文的管道)）
 - 集合操作: **TryFind**, **TryFirst**, **TryLast**, **Choose**
+- **SerializableMaybe\<T\>**（`NOPE.Runtime.UnityKit`）：由开关和值组成的可选 Inspector 字段，用 **ToMaybe** 读取（[Inspector 字段](maybe.md#6-inspector-字段serializablemaybet)）。
 - LINQ操作符: **Select**, **SelectMany**, **Where**
 
 **Unity 适配器**（`NOPE.Runtime.UnityKit`）

@@ -1,7 +1,9 @@
 {
     "name": "NOPE.Editor",
     "rootNamespace": "NOPE.Editor",
-    "references": [],
+    "references": [
+        "NOPE.Runtime"
+    ],
     "includePlatforms": [
         "Editor"
     ],
