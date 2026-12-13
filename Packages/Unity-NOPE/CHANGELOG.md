@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Changed
+- Internal: the 16 places where #101's generator still wrote the UniTask and `Awaitable` overloads differently, only to keep the drift between the old hand-written copies, are written once for both backends (#203). Nothing a caller can observe changes. The `Awaitable` overloads of `GetValueOrThrow` and `GetValueOrDefault` on an async `Maybe` get the doc comments of the UniTask ones. Four UniTask state machines are 2 to 5 IL bytes smaller, 14 in all: `Match` and `OrElse` with a task receiver and a task callback now use `if` and `return`, as the `Awaitable` ones did, instead of a conditional expression (`docs/design/experiments/issue203/`).
 
 ## [1.7.0] - 2026-12-12
 ### Added
