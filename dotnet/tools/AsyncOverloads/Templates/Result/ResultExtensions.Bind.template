@@ -4,7 +4,7 @@
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
@@ -76,7 +76,7 @@
         /// as its second argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// A failure is returned as it is, and the binder does not run.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,

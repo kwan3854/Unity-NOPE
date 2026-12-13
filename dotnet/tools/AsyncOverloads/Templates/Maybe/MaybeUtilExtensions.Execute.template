@@ -8,7 +8,7 @@
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="action$Async">The action to execute if the value is present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Maybe<T>> Execute<T>(
             this Maybe<T> maybe,
@@ -35,7 +35,7 @@
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="action$Async">The action to execute if the value is not present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Maybe<T>> ExecuteNoValue<T>(
             this Maybe<T> maybe,

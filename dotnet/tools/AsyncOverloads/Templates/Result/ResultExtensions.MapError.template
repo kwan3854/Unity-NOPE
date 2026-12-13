@@ -4,7 +4,7 @@
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Result<T, E2>> MapError<T, E1, E2>(
             this Result<T, E1> result,

@@ -6,7 +6,7 @@
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,

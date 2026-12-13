@@ -5,7 +5,7 @@
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
@@ -32,7 +32,7 @@
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
@@ -59,7 +59,7 @@
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
         public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,

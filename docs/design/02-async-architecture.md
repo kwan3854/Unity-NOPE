@@ -522,7 +522,7 @@ Consequences:
 - Enabling the UniTask overloads is not free for a project that never calls them
   ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
 
-**Since #262** the fixed cost is smaller where one overload can serve another without a cost a caller can see.
+**Since #307** the fixed cost is smaller where one overload can serve another without a cost a caller can see.
 A UniTask overload with a `Result` or `Maybe` receiver and a callback that returns a task, whose overload with a
 task receiver has the same body after it awaits the receiver, is no longer `async`: it calls that overload with
 `new UniTask<Result<T, E>>(result)`, a completed task that allocates nothing and whose `await` does not suspend.
@@ -533,7 +533,7 @@ Mono and IL2CPP. The `Awaitable` overloads cannot do the same: an `Awaitable` ha
 nothing ([A-1](#a-1-a-completed-source-still-pays-for-a-state-machine)). The template keeps their text
 (`@uniTask` / `@awaitable`, `dotnet/tools/AsyncOverloads/README.md`).
 
-**Fix.** Apart from #262, there is nothing to fix in the existing overloads. The numbers set a budget for new ones: see
+**Fix.** Apart from #307, there is nothing to fix in the existing overloads. The numbers set a budget for new ones: see
 [6. Feature candidates](06-feature-candidates.md#61-the-cost-of-one-more-method). The README should mention the
 stripping level (#92), and the size gate should track both figures: the package footprint and
 the cost of a reference scenario (#83, which owns the gate; #97).
