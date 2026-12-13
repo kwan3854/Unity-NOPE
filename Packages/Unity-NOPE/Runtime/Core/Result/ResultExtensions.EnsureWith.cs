@@ -89,7 +89,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return EnsureWithCore(asyncResult, predicate, errorFactory);
+            if (!completed) return EnsureWithCore<T, E>(asyncResult, predicate, errorFactory);
             return new UniTask<Result<T, E>>(outcome);
         }
 

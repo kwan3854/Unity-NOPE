@@ -144,7 +144,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+            if (!completed) return BindSafeCore<TOriginal, TNew, E>(asyncResult, asyncBinder, errorHandler);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 

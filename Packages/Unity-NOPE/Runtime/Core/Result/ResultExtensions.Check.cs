@@ -102,7 +102,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return CheckCore(asyncResult, binder);
+            if (!completed) return CheckCore<T, K, E>(asyncResult, binder);
             return new UniTask<Result<T, E>>(outcome);
         }
 

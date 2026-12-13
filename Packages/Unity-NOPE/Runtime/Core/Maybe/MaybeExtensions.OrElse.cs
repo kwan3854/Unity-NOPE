@@ -62,7 +62,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore<T>(asyncMaybe, fallbackFunc);
             return new UniTask<Maybe<T>>(outcome);
         }
 
@@ -124,7 +124,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore<T, E>(asyncMaybe, fallbackFunc);
             return new UniTask<Result<T, E>>(outcome);
         }
 

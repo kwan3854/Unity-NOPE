@@ -96,7 +96,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -167,7 +167,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -241,7 +241,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, state, action);
+            if (!completed) return TapCore<T, E, TState>(asyncResult, state, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 

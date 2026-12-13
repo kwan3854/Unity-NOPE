@@ -109,7 +109,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapCore(asyncResult, selector);
+            if (!completed) return MapCore<TOriginal, TNew, E>(asyncResult, selector);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -184,7 +184,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapCore(asyncResult, state, selector);
+            if (!completed) return MapCore<TOriginal, TNew, E, TState>(asyncResult, state, selector);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 

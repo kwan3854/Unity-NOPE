@@ -73,7 +73,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TOut>(ex);
             }
 
-            if (!completed) return FinallyCore(asyncResult, finalFunc);
+            if (!completed) return FinallyCore<T, E, TOut>(asyncResult, finalFunc);
             return new UniTask<TOut>(outcome);
         }
 

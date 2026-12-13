@@ -90,7 +90,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E2>>(ex);
             }
 
-            if (!completed) return MapErrorCore(asyncResult, errorSelector);
+            if (!completed) return MapErrorCore<T, E1, E2>(asyncResult, errorSelector);
             return new UniTask<Result<T, E2>>(outcome);
         }
 

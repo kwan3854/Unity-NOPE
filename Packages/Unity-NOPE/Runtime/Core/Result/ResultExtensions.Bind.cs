@@ -89,7 +89,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, binder);
+            if (!completed) return BindCore<TOriginal, TNew, E>(asyncResult, binder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -145,7 +145,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, asyncBinder);
+            if (!completed) return BindCore<TOriginal, TNew, E>(asyncResult, asyncBinder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -205,7 +205,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, state, binder);
+            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, binder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -265,7 +265,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, state, asyncBinder);
+            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, asyncBinder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 

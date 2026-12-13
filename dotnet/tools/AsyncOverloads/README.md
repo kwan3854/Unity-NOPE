@@ -139,7 +139,7 @@ The 16 sections that only kept drift from the hand-written copies are gone since
                 return UniTask.FromException<T>(ex);
             }
 
-            if (!completed) return NameCore(receiver, …);
+            if (!completed) return NameCore<…>(receiver, …);   // the type arguments named (#272)
             return new UniTask<T>(outcome);             // built after the try, not inside it (#82, IL2CPP)
         }
 
@@ -164,6 +164,8 @@ The tool refuses a `@fastpath` in each of these cases:
 - a parameter has a default value.
 
 An `@entry` must compute `outcome`, or return a task for a callback that is still pending. The tool appends `completed = true;`.
+
+The entry calls the core with the type parameters of the method as its type arguments, `NameCore<T, TNew, E>(receiver, …)`, never by inference (#272). Inference fails for a type parameter that only the return type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one, which compiles and calls the wrong method. Naming them changes no IL: the compiler emits the same call either way.
 
 `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`) counts the cores in every static class of `NOPE.Runtime`. A test of this tool keeps its `FastPathOverloads` equal to the number of `@fastpath` lines in every template. Both count the same set, so a `@fastpath` in a file that declares another class (`MaybeWhereExtensions`, `MaybeUtilExtensions`) counts on both sides.
 
