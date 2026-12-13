@@ -65,3 +65,29 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
+
+## 메인 스레드 밖의 오류 핸들러 (NOPE_AWAITABLE)
+
+NOPE는 스레드를 대신 전환하지 않습니다. `NOPE_AWAITABLE`에서 콜백이 `Awaitable`을 반환하는 `*Safe` 메서드와 `Result.Of`의 오류 핸들러는 다음 위치에서 실행됩니다(#196):
+
+| 메서드 | 오류 핸들러가 실행되는 곳 |
+|---|---|
+| `MapSafe`, `BindSafe` | 호출을 시작한 스레드 종류(메인 또는 백그라운드). 대기 중인 `Awaitable<Result>` 리시버라면 리시버가 호출을 재개한 스레드 종류 |
+| `TapSafe`, `Result.Of` | 콜백의 `Awaitable`이 완료되는 곳. 워커 스레드가 `AwaitableCompletionSource`를 완료하면 그 워커 |
+
+두 경우 모두 `await` 다음 코드는 호출을 시작한 스레드 종류에서 실행됩니다. Unity API 대부분은 메인 스레드에서만 호출할 수 있고 다른 스레드에서는 `UnityException`을 던집니다. 그러니 `TapSafe`나 `Result.Of`의 핸들러에서는 Unity를 쓰지 말고 `await` 다음에 쓰세요:
+
+```csharp
+// LoadOnWorker는 워커 스레드가 완료할 수 있는 Awaitable<string>을 반환합니다.
+var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // 핸들러가 그 워커에서 실행될 수 있음
+var shown = text.TapError(error => label.text = error);        // 호출을 메인 스레드에서 시작했다면 다시 메인 스레드
+```
+
+또는 콜백을 `async` 메서드로 만드세요. 그러면 Unity가 콜백을 호출한 스레드 종류에서 핸들러를 실행합니다.
+
+```csharp
+Func<Awaitable<string>> load = async () => await LoadOnWorker();
+var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Message; });
+```
+
+`NOPE_UNITASK`에서는 모든 핸들러가 기다린 태스크가 완료되는 곳에서 실행됩니다([메인 스레드로 돌아오기](when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때)). 오버로드별 규칙: [동작 계약 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads).
