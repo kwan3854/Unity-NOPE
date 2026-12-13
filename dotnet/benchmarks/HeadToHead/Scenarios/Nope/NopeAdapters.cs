@@ -107,15 +107,22 @@ namespace NOPE.HeadToHead
         // FrameSliced.cs, GcOff): after a full collection GarbageCollector.GCMode is Manual, so every allocation stays on the
         // heap. GC.GetTotalMemory(false) grows by whole blocks, and the first allocations refill the free slots that the
         // collection left, so a drain phase runs first and only the second phase is measured. A phase ends when the heap
-        // has grown by PhaseBytes, or after MaxRequests requests (MaxReads reads, MaxFrames frames). Requests run Batch at
-        // a time, the player loop running until each has completed. The rows "hand.*" make the same request by hand: an
-        // adapter that costs what its row by hand costs allocates nothing of its own. The heap counts every thread, and
-        // nothing else runs here (file:// and a refused loopback port, no server thread); the row "frames" measures the
-        // frames alone. Each row writes "id<TAB>growth count frames collections", or "id<TAB>failed: <exception>";
-        // tools/headtohead.py ADAPTER_ALLOCATION reads them. Advisory (B-6): a row that fails does not fail the run.
+        // has grown by PhaseBytes, or after MaxRequests requests (MaxReads reads, MaxFrames frames). PhaseBytes is above
+        // what MaxRequests of the largest request allocate (about 1.9 KB each, 7.7 MB), so every request row ends at
+        // MaxRequests, where a 4 KB block is a byte per request (#281 review, B2: at 2 MB the rows ended near 1,150
+        // requests, 3.5 B a block). The heap starts small in this player, and the first row that allocates paid for
+        // growing it: the collector's own tables grow with the heap and with the objects that wait for finalization, and
+        // stay grown (#281 review, B1: hand.text read 49 to 71 B per request above the same requests run later). So the
+        // rows run after a warm-up that is not recorded: the row hand.error, the most bytes of any row, and hand.text, the
+        // most requests (finalizable objects) of any row. Requests run Batch at a time, the player loop running until each
+        // has completed. The rows "hand.*" make the same request by hand: an adapter that costs what its row by hand costs
+        // allocates nothing of its own. The heap counts every thread, and nothing else runs here (file:// and a refused
+        // loopback port, no server thread); the row "frames" measures the frames alone. Each row writes "id<TAB>growth
+        // count frames collections", or "id<TAB>failed: <exception>"; tools/headtohead.py ADAPTER_ALLOCATION reads them.
+        // Advisory (B-6): a row that fails does not fail the run.
         private const int Batch = 32;
         private const int WarmupRounds = 4;
-        private const long PhaseBytes = 2L << 20;
+        private const long PhaseBytes = 16L << 20;
         private const int MaxRequests = 4096;
         private const int ReadsPerRound = 1024;
         private const int MaxReads = 1 << 20;
@@ -178,27 +185,21 @@ namespace NOPE.HeadToHead
             {
                 var url = new Uri(path).AbsoluteUri;
                 var refused = ClosedPortUrl();
+
+                // The warm-up. A warm-up that fails leaves it to the rows to say why: they make the same requests and reads.
+                foreach (var warmup in new[] { Row.HandError, Row.HandText })
+                {
+                    var work = Run(Measure(warmup, url, refused, new long[4]), new string[1]);
+                    while (work.MoveNext()) yield return work.Current;
+                }
+
                 for (var row = Row.Frames; row <= Row.ToResultFailed; row++)
                 {
                     var result = new long[4];
-                    var work = Measure(row, url, refused, result);
-                    string failed = null;
-                    while (true)
-                    {
-                        bool more;
-                        try
-                        {
-                            more = work.MoveNext();
-                        }
-                        catch (Exception e)
-                        {
-                            failed = e.GetType().Name + ": " + e.Message;
-                            break;
-                        }
-
-                        if (!more) break;
-                        yield return work.Current;
-                    }
+                    var error = new string[1];
+                    var work = Run(Measure(row, url, refused, result), error);
+                    while (work.MoveNext()) yield return work.Current;
+                    var failed = error[0];
 
                     lines.Add(RowIds[(int)row] + "\t" + (failed != null
                         ? "failed: " + failed.Replace('\t', ' ').Replace('\n', ' ')
@@ -208,6 +209,27 @@ namespace NOPE.HeadToHead
             finally
             {
                 File.Delete(path);
+            }
+        }
+
+        /// <summary>Runs <paramref name="work"/> to its end, or until it throws: then error[0] says what it threw.</summary>
+        private static IEnumerator Run(IEnumerator work, string[] error)
+        {
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = work.MoveNext();
+                }
+                catch (Exception e)
+                {
+                    error[0] = e.GetType().Name + ": " + e.Message;
+                    yield break;
+                }
+
+                if (!more) yield break;
+                yield return work.Current;
             }
         }
 
@@ -246,6 +268,9 @@ namespace NOPE.HeadToHead
                 GarbageCollector.GCMode = GarbageCollector.Mode.Manual;
                 try
                 {
+                    // A player where the mode does not apply would measure what the collector left (FrameSliced reads it as
+                    // gc_off_mode); the collections column would show it too, but only once a collection ran.
+                    if (GarbageCollector.GCMode != GarbageCollector.Mode.Manual) throw new InvalidOperationException("GarbageCollector.GCMode stayed " + GarbageCollector.GCMode);
                     var collections = GC.CollectionCount(0);
                     var max = row == Row.Frames ? MaxFrames : row >= Row.HandError ? MaxReads : MaxRequests;
                     for (var phase = 0; phase < 2; phase++)
@@ -286,6 +311,14 @@ namespace NOPE.HeadToHead
             finally
             {
                 if (finished != null) finished.Dispose();
+
+                // A round that threw leaves its requests by hand undisposed.
+                for (var i = 0; i < Batch; i++)
+                {
+                    if (s_requests[i] != null) s_requests[i].Dispose();
+                    s_requests[i] = null;
+                    s_operations[i] = null;
+                }
             }
         }
 

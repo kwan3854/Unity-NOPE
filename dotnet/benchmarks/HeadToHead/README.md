@@ -513,9 +513,12 @@ stripping level and reads it back. The configuration's project defines come from
     the requests on .NET only. After the checks, the same run measures them over frames
     (`NopeAdapters.Allocation`): after a full collection `GarbageCollector.GCMode` is `Manual`, as the players measure
     heap B/op (`FrameSliced`, GcOff), and the growth of `GC.GetTotalMemory(false)` over a second phase is divided by its
-    requests (the first phase refills what the collection freed). A phase ends at 2 MB of growth or 4,096 requests
-    (1,048,576 reads of a finished request, 4,096 frames), 32 requests at a time, the player loop running until each
-    has completed; the heap grows in blocks, so a row reads to about a byte per request. Each adapter (`GetText`,
+    requests (the first phase refills what the collection freed). A phase ends after 4,096 requests (1,048,576 reads
+    of a finished request, 4,096 frames) or 16 MB of growth, which no request row reaches, 32 requests at a time, the
+    player loop running until each has completed. The heap grows in 4 KB blocks, a byte per request over 4,096
+    requests. The rows run after a warm-up that is not recorded (`hand.error` and `hand.text`, the most bytes and the
+    most requests): the heap starts small in the player, and the row that first grew it, and the collector's tables
+    with it, read 49 to 71 B per request too much (#281 review). Each adapter (`GetText`,
     `GetBytes`, `Send` and a refused `GetText`, on UniTask and on Awaitable; `ToResult` of a finished request) has a
     row by hand that makes the same request (`hand.*`), and the row `frames` is a frame alone. `ADAPTER_ALLOCATION`
     holds the rows; the gate's job summary (and `gate.md`) shows each player's B per request and the difference with the row by hand.

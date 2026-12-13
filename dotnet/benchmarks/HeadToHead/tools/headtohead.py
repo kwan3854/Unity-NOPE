@@ -5710,10 +5710,12 @@ def adapter_allocation_markdown(players, heading):
     lines = ["{}# What NOPE's Unity adapters allocate (advisory)".format(heading), "",
              "Measured in the players above after their checks (#164), not gated. The managed heap's growth with the "
              "collector off (GarbageCollector.GCMode Manual, as the head-to-head players measure B/op), over a second "
-             "phase of at most 4,096 requests (2 MB of growth or 1,048,576 reads; the first phase refills what the last "
-             "collection freed), 32 requests at a time, the player loop running until each has completed. A request is "
-             "file:// of 44 bytes, or a loopback port nothing listens on. The heap grows in blocks, so a row reads to "
-             "about a byte per request. Each adapter's row is compared with the same request by hand: what it allocates "
+             "phase of 4,096 requests (or 16 MB of growth, or 1,048,576 reads; the first phase refills what the last "
+             "collection freed), 32 requests at a time, the player loop running until each has completed. A warm-up "
+             "that is not recorded (hand.error, hand.text) grows the heap and the collector's tables first, so that no "
+             "row pays for it. A request is file:// of 44 bytes, or a loopback port nothing listens on. The heap grows "
+             "in 4 KB blocks, a byte per request over 4,096 requests. Each adapter's row is compared with the same "
+             "request by hand: what it allocates "
              "above that is its own. A row counts the frames its requests took; the row frames is a frame alone.", "",
              "| Row | What | " + " | ".join("{} {}".format(p["player"], p["level"].capitalize()) for p in measured) + " |",
              "|---|---|" + "---|" * len(measured)]
