@@ -633,6 +633,16 @@ namespace NOPE.Analyzers.Tests
         {
             Log(e as System.OperationCanceledException);
         }
+    }
+
+    async Task H()
+    {
+        try { await WorkTask(); }
+        catch (Exception e)
+        {
+            if (e is TimeoutException or OperationCanceledException) return;
+            Log(e);
+        }
     }");
         }
 
