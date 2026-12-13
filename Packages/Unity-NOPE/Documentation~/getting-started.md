@@ -54,6 +54,7 @@ NOPE's public API carries nullable annotations. They matter only in code that en
 | `Deconstruct` | `out T? value`, `out E? error` | the side that is absent is `default`: check `isSuccess` or `hasValue`, then use `!` or `Value` |
 | `Success(value)`, `Failure(error)`, the conversions to `Result<T, E>`, `Ensure(…, error)` and the other operators | `T` and `E` as given | null for a non-null `T` or `E` warns (CS8625, CS8604); write `Result<string?, E>` when null is a valid value |
 | `Value`, `Error` | `T`, `E` | not null for non-null type arguments, with no check needed after `IsSuccess` |
+| `TryFind(key)` on a `Dictionary<TKey, TValue>` | `where TKey : notnull`, as `Dictionary` has on .NET | calling it on a `Dictionary<string?, V>` warns (CS8714); the `IReadOnlyDictionary<TKey, TValue>` overload has no such constraint |
 
 What the compiler does not see: `default(Result<T, E>)` is a failure whose `Error` is `default(E)`, null for a reference type ([U-2](../../../docs/design/05-unity-semantics.md)); and a `Result<string?, E>` that holds a null success value returns null from `GetValueOrDefault("x")`. Where `E` is inferred from a null argument (`result.Ensure(check, null)`), Roslyn 4.3 and later report the receiver (CS8620) rather than the null (CS8625).
 

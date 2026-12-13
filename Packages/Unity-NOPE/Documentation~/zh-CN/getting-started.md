@@ -54,6 +54,7 @@ NOPE 的公共 API 带有 nullable 注解。只有启用了可为 null 引用类
 | `Deconstruct` | `out T? value`、`out E? error` | 不存在的一侧是`default`：先检查`isSuccess`或`hasValue`，再使用`!`或`Value` |
 | `Success(value)`、`Failure(error)`、到`Result<T, E>`的转换、`Ensure(…, error)`及其他运算符 | 原样的`T`和`E` | 向非 null 的`T`或`E`传入 null 会警告（CS8625、CS8604）；若 null 是有效值，请写`Result<string?, E>` |
 | `Value`、`Error` | `T`、`E` | 对非 null 的类型实参不为 null，在`IsSuccess`之后无需再检查 |
+| `Dictionary<TKey, TValue>`上的`TryFind(key)` | 与 .NET 的`Dictionary`相同的`where TKey : notnull` | 在`Dictionary<string?, V>`上调用会警告（CS8714）；`IReadOnlyDictionary<TKey, TValue>`重载没有此约束 |
 
 编译器看不到的情况：`default(Result<T, E>)`是一个失败，其`Error`为`default(E)`，对引用类型而言为 null（[U-2](../../../../docs/design/05-unity-semantics.md)）；持有 null 成功值的`Result<string?, E>`在`GetValueOrDefault("x")`中返回 null。当`E`由 null 实参推断时（`result.Ensure(check, null)`），Roslyn 4.3 及以后报告接收者（CS8620）而不是 null（CS8625）。
 

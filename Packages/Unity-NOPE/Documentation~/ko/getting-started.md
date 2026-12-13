@@ -54,6 +54,7 @@ NOPE의 공개 API에는 nullable 주석이 붙어 있습니다. 이 주석은 n
 | `Deconstruct` | `out T? value`, `out E? error` | 없는 쪽은 `default`입니다. `isSuccess`나 `hasValue`를 확인한 뒤 `!`나 `Value`를 쓰세요 |
 | `Success(value)`, `Failure(error)`, `Result<T, E>`로의 변환, `Ensure(…, error)` 등 나머지 연산자 | `T`와 `E` 그대로 | null이 아닌 `T`나 `E`에 null을 넘기면 경고합니다(CS8625, CS8604). null이 올바른 값이면 `Result<string?, E>`로 쓰세요 |
 | `Value`, `Error` | `T`, `E` | null이 아닌 형식 인수에서는 null이 아니며, `IsSuccess` 뒤에 따로 확인할 필요가 없습니다 |
+| `Dictionary<TKey, TValue>`의 `TryFind(key)` | .NET의 `Dictionary`와 같은 `where TKey : notnull` | `Dictionary<string?, V>`에서 호출하면 경고합니다(CS8714). `IReadOnlyDictionary<TKey, TValue>` 오버로드에는 이 제약이 없습니다 |
 
 컴파일러가 보지 못하는 경우: `default(Result<T, E>)`는 `Error`가 `default(E)`인 실패이고, 참조 형식이면 null입니다([U-2](../../../../docs/design/05-unity-semantics.md)). null 성공 값을 가진 `Result<string?, E>`는 `GetValueOrDefault("x")`에서 null을 돌려줍니다. `E`가 null 인수에서 추론되면(`result.Ensure(check, null)`) Roslyn 4.3 이후는 null(CS8625) 대신 수신자(CS8620)를 보고합니다.
 

@@ -51,6 +51,7 @@ namespace NOPE.Runtime.Core.Maybe
         public static Maybe<TValue> TryFind<TKey, TValue>(
             this Dictionary<TKey, TValue> dict,
             TKey key)
+            where TKey : notnull
         {
             if (dict == null) throw new ArgumentNullException(nameof(dict));
             return dict.TryGetValue(key, out var value)

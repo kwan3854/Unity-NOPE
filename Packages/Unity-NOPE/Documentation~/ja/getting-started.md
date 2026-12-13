@@ -54,6 +54,7 @@ NOPEの公開APIにはnullable注釈が付いています。注釈が意味を�
 | `Deconstruct` | `out T? value`、`out E? error` | ない側は`default`です。`isSuccess`や`hasValue`を確認してから`!`か`Value`を使ってください |
 | `Success(value)`、`Failure(error)`、`Result<T, E>`への変換、`Ensure(…, error)`などその他の演算子 | `T`と`E`のまま | nullでない`T`や`E`にnullを渡すと警告します（CS8625、CS8604）。nullが正しい値なら`Result<string?, E>`と書いてください |
 | `Value`、`Error` | `T`、`E` | nullでない型引数ではnullではなく、`IsSuccess`の後に追加の確認は要りません |
+| `Dictionary<TKey, TValue>`の`TryFind(key)` | .NETの`Dictionary`と同じ`where TKey : notnull` | `Dictionary<string?, V>`で呼ぶと警告します（CS8714）。`IReadOnlyDictionary<TKey, TValue>`のオーバーロードにはこの制約はありません |
 
 コンパイラが見ないもの：`default(Result<T, E>)`は`Error`が`default(E)`の失敗で、参照型ならnullです（[U-2](../../../../docs/design/05-unity-semantics.md)）。nullの成功値を持つ`Result<string?, E>`は`GetValueOrDefault("x")`でnullを返します。`E`がnullの引数から推論される場合（`result.Ensure(check, null)`）、Roslyn 4.3以降はnull（CS8625）ではなくレシーバー（CS8620）を報告します。
 
