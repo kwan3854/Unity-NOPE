@@ -81,6 +81,13 @@
           "System.Runtime.CompilerServices.Unsafe": "4.5.3"
         }
       },
+      "NOPE.R3": {
+        "type": "Project",
+        "dependencies": {
+          "NOPE.Runtime": "[1.0.0, )",
+          "R3": "[1.3.1, )"
+        }
+      },
       "NOPE.Runtime": {
         "type": "Project",
         "dependencies": {

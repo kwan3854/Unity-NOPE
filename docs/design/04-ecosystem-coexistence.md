@@ -108,9 +108,9 @@ are natural stream types and working with them through `Select(r => r.Map(...))`
 | Split | `WhereSuccess()`: `Observable<Result<T, E>>` → `Observable<T>` | |
 | | `WhereFailure()`: `Observable<Result<T, E>>` → `Observable<E>` | |
 | | `WhereHasValue()`: `Observable<Maybe<T>>` → `Observable<T>` | `Choose` is the NOPE name for the same operation on `IEnumerable<Maybe<T>>`; offer both names or pick one in review |
-| Lift | `Map`, `Bind`, `Tap`, `MapError`, `Ensure` on `Observable<Result<T, E>>` | Same verbs as the UniTask "async source" shape; none is an R3 name |
+| Lift | `SelectSuccess`, `SelectFailure`, `BindSuccess`, `BindAwait`, `DoSuccess`, `DoFailure`, `EnsureSuccess` on `Observable<Result<T, TError>>` | Shipped with R3-idiomatic `*Success`/`*Failure` verbs (each synchronous operator also has a `TState` overload; `BindAwait` wraps R3's `SelectAwait` with `cancelOnCompleted = false` default). Reusing `ResultExtensions`'s `Map`/`Bind`/`Tap`/`TapError`/`MapError`/`Ensure` names pulls `NOPE.Runtime`'s `UniTask` overloads into overload resolution and triggers `CS0012` in any user `.asmdef` that references `NOPE.Runtime` and `NOPE.R3` without referencing `UniTask` (#88). |
 | Consume | `SubscribeResult(onSuccess, onFailure)` on `Observable<Result<T, E>>` | Plus the `TState` form, following R3's `Subscribe<T, TState>(state, ...)` parameter order. Named `SubscribeResult` (not `Subscribe`) per [E-3](#e-3-extension-method-names): naming it `Subscribe` collides with `R3.ObservableSubscribeExtensions.Subscribe<T>(Observable<T>, Action<T>, Action<R3.Result>)` (`CS0121` on two-lambda calls like `results.Subscribe(x => ..., e => ...)`). |
-| Convert | `R3.Result` → `Result<Unit, Exception>`; `Observable<T>.ToResultObservable(Func<Exception, E>)` | Turns `OnErrorResume` into failure values |
+| Convert | `ToNopeResult`: `R3.Result` → `Result<Unit, Exception>`; `Observable<T>.ToResultObservable(Func<Exception, TError>)` (plus `TState`) | Turns `OnErrorResume` into failure values |
 
 Constraints:
 
@@ -118,7 +118,8 @@ Constraints:
   an R3 operator allocates and each item allocates nothing.
 - R3 awaits with `ValueTask` (`SelectAwait`, `SubscribeAwait`). The integration does not add UniTask-flavored
   variants of those.
-- The assembly references `R3.dll` as a precompiled reference
+- The assembly uses `overrideReferences: false` (auto-referencing `R3.dll` and its transitive DLLs) with
+  `noEngineReferences: true` and `versionDefines` floor `1.0.4`
   ([K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies)).
 
 **Issue:** #88.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of prepare_sample_project.py (#216, #108). Run: python3 .github/scripts/test_prepare_sample_project.py"""
+"""Tests of prepare_sample_project.py (#216, #108, #295). Run: python3 .github/scripts/test_prepare_sample_project.py"""
 import contextlib
 import hashlib
 import io
@@ -99,6 +99,27 @@ class Repo:
     def prepare(self, config="unitask", packages="packages"):
         return p.prepare(self.root, p.PROJECT, config, self.path(packages))
 
+    def asmdef(self, rel, *version_defines):
+        self.write_json(rel, {"name": os.path.basename(rel)[:-len(".asmdef")], "versionDefines": [
+            {"name": name, "expression": expression, "define": "D"} for name, expression in version_defines]})
+
+    def floored_samples(self, vcontainer="1.7.0", messagepipe="1.3.0"):
+        """The VContainer and MessagePipe samples, with version defines on their packages, and the project's checks."""
+        nope = ("com.kwanjoong.nope", "")
+        self.asmdef(p.PACKAGE + "/Samples~/VContainer/NOPE.Samples.VContainer.asmdef", (p.VCONTAINER, vcontainer), nope)
+        self.asmdef(p.PACKAGE + "/Samples~/MessagePipe/NOPE.Samples.MessagePipe.asmdef", (p.MESSAGEPIPE, messagepipe), nope)
+        self.asmdef(p.PROJECT + "/Assets/SampleChecks/Editor/Checks.asmdef", (p.VCONTAINER, vcontainer),
+                    (p.MESSAGEPIPE, messagepipe), (p.UNITASK, ""))
+        package = json.loads(self.read(p.PACKAGE + "/package.json"))
+        self.samples(package["samples"] + [{"displayName": "VContainer", "path": "Samples~/VContainer"},
+                                           {"displayName": "MessagePipe", "path": "Samples~/MessagePipe"}])
+
+    def lock_resolves(self, **versions):
+        self.write_json(p.PROJECT + "/Packages/packages-lock.json", {"dependencies": {
+            pkg: {"version": version, "depth": 0, "source": "registry"} for pkg, version in (
+                (p.UNITASK, versions.get("unitask")), (p.VCONTAINER, versions.get("vcontainer")),
+                (p.MESSAGEPIPE, versions.get("messagepipe")), ("com.unity.test-framework", "1.6.0")) if version}})
+
 
 class PrepareTests(unittest.TestCase):
     def setUp(self):
@@ -158,6 +179,95 @@ class PrepareTests(unittest.TestCase):
                 self.assertIn("lack NOPE_UNITASK", self.problem("unitask"))
         self.repo.write(p.PROJECT + "/ProjectSettings/ProjectSettings.asset", "PlayerSettings:\n  other: 1\n")
         self.assertIn("no scriptingDefineSymbols block", self.problem("plain"))
+
+    def test_awaitable_installs_vcontainer_at_its_floor_without_unitask(self):
+        self.repo.floored_samples()
+        notes = self.repo.prepare("awaitable")
+        manifest = json.loads(self.repo.read(p.PROJECT + "/Packages/manifest.json"))["dependencies"]
+        self.assertEqual({pkg: manifest.get(pkg) for pkg in p.OPTIONAL_PACKAGES},
+                         {p.UNITASK: None, p.VCONTAINER: "1.7.0", p.MESSAGEPIPE: None})
+        self.assertIn("com.unity.test-framework", manifest)
+        self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"),
+                         SETTINGS.replace("Standalone: NOPE_UNITASK", "Standalone: NOPE_AWAITABLE"))
+        self.assertIn("awaitable: jp.hadashikick.vcontainer 1.7.0, NOPE_AWAITABLE (Standalone)", notes)
+        self.assertTrue(os.path.exists(self.repo.path(p.PROJECT + "/Assets/Samples/Unity NOPE/1.7.0/VContainer")))
+
+    def test_floors_installs_messagepipe_at_its_floor_and_vcontainer_below_its_floor(self):
+        self.repo.floored_samples()
+        notes = self.repo.prepare("floors")
+        manifest = json.loads(self.repo.read(p.PROJECT + "/Packages/manifest.json"))["dependencies"]
+        self.assertEqual({pkg: manifest.get(pkg) for pkg in p.OPTIONAL_PACKAGES},
+                         {p.UNITASK: "2.5.11", p.VCONTAINER: "1.6.0", p.MESSAGEPIPE: "1.3.0"})
+        self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"), SETTINGS)
+        self.assertIn("floors: com.cysharp.unitask 2.5.11, jp.hadashikick.vcontainer 1.6.0, "
+                      "com.cysharp.messagepipe 1.3.0, NOPE_UNITASK (Standalone)", notes)
+
+    def test_the_configurations_swap_the_nope_defines_on_standalone_only(self):
+        text = SETTINGS.replace("    Standalone: NOPE_UNITASK\n",
+                                "    Android: NOPE_AWAITABLE;NOPE_UNITASK\n    Standalone: A;NOPE_UNITASK;B\n")
+        self.assertEqual(p.set_defines(text, "awaitable"), SETTINGS.replace(
+            "    Standalone: NOPE_UNITASK\n", "    Standalone: A;B;NOPE_AWAITABLE\n"))
+        self.assertEqual(p.set_defines(text, "floors"), SETTINGS.replace(
+            "    Standalone: NOPE_UNITASK\n", "    Standalone: A;B;NOPE_UNITASK\n"))
+        empty = SETTINGS.replace("  scriptingDefineSymbols:\n    Standalone: NOPE_UNITASK\n", "  scriptingDefineSymbols: {}\n")
+        self.assertEqual(p.set_defines(empty, "awaitable"), SETTINGS.replace("NOPE_UNITASK", "NOPE_AWAITABLE"))
+        self.assertEqual(p.set_defines(SETTINGS, "floors"), SETTINGS)
+
+    def test_a_sample_floor_must_be_a_version(self):
+        for expression in ("", "[1.7.0,2.0.0)", "1.7.0-preview"):
+            with self.subTest(expression=expression):
+                self.repo.floored_samples(vcontainer=expression)
+                message = self.problem("unitask")
+                self.assertIn("{} in {}/Samples~/VContainer/NOPE.Samples.VContainer.asmdef: a sample's version define on "
+                              "jp.hadashikick.vcontainer needs a minimum version".format(json.dumps(expression), p.PACKAGE),
+                              message)
+
+    def test_the_samples_must_agree_on_a_floor(self):
+        self.repo.floored_samples()
+        self.repo.asmdef(p.PACKAGE + "/Samples~/MessagePipe/NOPE.Samples.MessagePipe.asmdef",
+                         (p.MESSAGEPIPE, "1.3.0"), (p.VCONTAINER, "1.6.3"))
+        self.assertIn("the samples disagree on the minimum jp.hadashikick.vcontainer: 1.6.3 in", self.problem("plain"))
+
+    def test_the_checks_must_name_the_samples_floor(self):
+        self.repo.floored_samples()
+        self.repo.asmdef(p.PROJECT + "/Assets/SampleChecks/Editor/Checks.asmdef", (p.VCONTAINER, "1.7.0"), (p.MESSAGEPIPE, ""))
+        self.assertIn('{}/Assets/SampleChecks/Editor/Checks.asmdef sets its define from com.cysharp.messagepipe "", the '
+                      'samples from "1.3.0"'.format(p.PROJECT), self.problem("plain"))
+
+    def test_a_configuration_by_floor_needs_a_floor_and_below_means_below(self):
+        self.assertIn("--config awaitable sets jp.hadashikick.vcontainer by its floor, but no sample has a version define",
+                      self.problem("awaitable"))
+        self.repo.floored_samples(vcontainer="1.6.0")
+        self.assertIn("--config floors installs jp.hadashikick.vcontainer 1.6.0 to be below the samples' floor, which is 1.6.0",
+                      self.problem("floors"))
+        self.assertFalse(os.path.exists(self.repo.path(p.PROJECT + "/Assets/Samples")))
+        self.assertEqual(p.config_versions("floors", {p.UNITASK: "2.5.11"}, {p.VCONTAINER: "1.10.0", p.MESSAGEPIPE: "1.3"}),
+                         {p.UNITASK: "2.5.11", p.VCONTAINER: "1.6.0", p.MESSAGEPIPE: "1.3"})
+
+    def test_resolved_compares_the_lock_with_the_manifest(self):
+        self.repo.floored_samples()
+        committed = self.repo.read(p.PROJECT + "/Packages/manifest.json")
+        self.repo.prepare("floors")
+        self.repo.lock_resolves(unitask="2.5.11", vcontainer="1.6.0", messagepipe="1.3.0")
+        self.assertEqual(p.check_resolved(self.repo.root, p.PROJECT), [
+            "com.cysharp.unitask: 2.5.11", "jp.hadashikick.vcontainer: 1.6.0", "com.cysharp.messagepipe: 1.3.0"])
+        for lock, message in (
+                (dict(unitask="2.5.11", vcontainer="1.19.0", messagepipe="1.3.0"),
+                 "jp.hadashikick.vcontainer 1.6.0 in the manifest, 1.19.0 in packages-lock.json"),
+                (dict(unitask="2.5.11", vcontainer="1.6.0"), "com.cysharp.messagepipe 1.3.0 in the manifest, None in")):
+            with self.subTest(lock=lock):
+                self.repo.lock_resolves(**lock)
+                with self.assertRaises(p.Problem) as caught:
+                    p.check_resolved(self.repo.root, p.PROJECT)
+                self.assertIn(message, str(caught.exception))
+        self.repo.write(p.PROJECT + "/Packages/manifest.json", committed)  # a fresh checkout, as each CI job has
+        self.repo.prepare("awaitable")
+        self.repo.lock_resolves(vcontainer="1.7.0")
+        self.assertEqual(p.check_resolved(self.repo.root, p.PROJECT)[0], "com.cysharp.unitask: not installed")
+        self.repo.lock_resolves(vcontainer="1.7.0", unitask="2.5.11")
+        with self.assertRaises(p.Problem) as caught:
+            p.check_resolved(self.repo.root, p.PROJECT)
+        self.assertIn("com.cysharp.unitask None in the manifest, 2.5.11 in packages-lock.json", str(caught.exception))
 
     def test_a_second_run_replaces_the_copies(self):
         self.repo.prepare("unitask")
@@ -249,6 +359,19 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(p.main(args[:-1] + [self.repo.path("packages")]), 0, out.getvalue())
         self.assertIn("sample project (plain): ready", out.getvalue())
 
+    def test_main_checks_the_resolved_packages(self):
+        self.repo.lock_resolves(unitask="2.5.11", vcontainer="1.19.0", messagepipe="1.8.2")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(p.main(["--root", self.repo.root, "--resolved"]), 0, out.getvalue())
+        self.assertIn("packages resolved as configured", out.getvalue())
+        self.repo.lock_resolves(unitask="2.5.11", vcontainer="1.19.0")
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(p.main(["--root", self.repo.root, "--resolved"]), 1)
+        self.assertTrue(out.getvalue().startswith("::error title=Sample project::Unity did not resolve"), out.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            p.main(["--root", self.repo.root, "--config", "plain"])
+        self.assertIn("--config and --packages are required", err.getvalue())
+
 
 class RepositoryTests(unittest.TestCase):
     """The committed files: the checks that need no package download."""
@@ -274,6 +397,17 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(manifest["com.kwanjoong.nope"], "file:../../../../Packages/Unity-NOPE")
         self.assertTrue(os.path.isfile(os.path.normpath(os.path.join(
             REPO, p.PROJECT, "Packages", manifest["com.kwanjoong.nope"][len("file:"):], "package.json"))))
+
+    def test_every_configuration_resolves_from_the_committed_files(self):
+        floors = p.sample_floors(REPO, p.PROJECT)
+        self.assertEqual(sorted(floors), sorted(p.FLOORED_PACKAGES), "every floored package has a floor in the samples")
+        with open(os.path.join(REPO, p.PROJECT, "ProjectSettings", "ProjectSettings.asset"), encoding="utf-8") as f:
+            settings = f.read()
+        committed = p.read_json(REPO, p.PROJECT + "/Packages/manifest.json")["dependencies"]
+        for config, (packages, defines) in p.CONFIGS.items():
+            with self.subTest(config=config):
+                self.assertEqual(sorted(p.config_versions(config, committed, floors)), sorted(packages))
+                self.assertEqual(p.scripting_defines(p.set_defines(settings, config))[1].get("Standalone", []), list(defines))
 
     def test_every_sample_of_the_package_is_imported(self):
         project = os.path.join(REPO, p.PROJECT)

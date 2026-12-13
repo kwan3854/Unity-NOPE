@@ -48,9 +48,26 @@
   "mixed_p90_deviation": 0.0204,
   "mixed": "0.965 to 1.215 (largest S5), 90% of rows within \u00b12.0%",
   "measured": "4 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor)",
+  "gate": {
+   "statistic": "the fastest process of each role per scenario order (every pass, both variant orders), candidate over baseline; the worse order",
+   "confirmed": false,
+   "samples": 4,
+   "cpus": [
+    "AMD EPYC 7763 64-Core Processor",
+    "AMD EPYC 9V45 96-Core Processor",
+    "AMD EPYC 9V74 80-Core Processor"
+   ],
+   "range": [
+    0.9878,
+    1.0336
+   ],
+   "p90_deviation": 0.0177,
+   "marked_slower": [],
+   "text": "0.988 to 1.034 (largest S1.100), 90% of rows within \u00b11.8%; 4 single run(s)"
+  },
   "time_gate": [
    "advisory",
-   "the noise floor of il2cpp-master reaches 21.5% in runs of the same code, at or above the 10% gate"
+   "il2cpp-master has no confirmation run, so one run would decide, and single runs of the same code deviate by up to 3.4% in the gate's statistic and 21.5% in B-4's: one build can be slower than another build of the same code (#188)"
   ]
  },
  "il2cpp-release": {
@@ -127,9 +144,27 @@
   "mixed_p90_deviation": 0.0166,
   "mixed": "0.837 to 1.097 (largest S3), 90% of rows within \u00b11.7%",
   "measured": "7 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor, INTEL(R) XEON(R) PLATINUM 8573C)",
+  "gate": {
+   "statistic": "the fastest process of each role per scenario order (every pass, both variant orders), candidate over baseline; the worse order",
+   "confirmed": true,
+   "samples": 21,
+   "cpus": [
+    "AMD EPYC 7763 64-Core Processor",
+    "AMD EPYC 9V45 96-Core Processor",
+    "AMD EPYC 9V74 80-Core Processor",
+    "INTEL(R) XEON(R) PLATINUM 8573C"
+   ],
+   "range": [
+    0.9928,
+    1.025
+   ],
+   "p90_deviation": 0.0064,
+   "marked_slower": [],
+   "text": "0.993 to 1.025 (largest M1.int), 90% of rows within \u00b10.6%; 21 pair(s) of runs, what both show"
+  },
   "time_gate": [
-   "advisory",
-   "the noise floor of il2cpp-release reaches 16.3% in runs of the same code, at or above the 10% gate"
+   "blocking",
+   "the noise floor of il2cpp-release allows it: what two independent runs of the same code both show deviates by 2.5% at most (21 pairs of 7 runs on 4 CPU models), within half the gate, and 90% of rows by \u00b10.6%"
   ]
  },
  "il2cpp-smaller": {
@@ -154,6 +189,21 @@
   "mixed_p90_deviation": 0.0189,
   "mixed": "0.995 to 1.149 (largest S5), 90% of rows within \u00b11.9%",
   "measured": "1 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1 (AMD EPYC 7763 64-Core Processor)",
+  "gate": {
+   "statistic": "the fastest process of each role per scenario order (every pass, both variant orders), candidate over baseline; the worse order",
+   "confirmed": false,
+   "samples": 1,
+   "cpus": [
+    "AMD EPYC 7763 64-Core Processor"
+   ],
+   "range": [
+    0.9961,
+    1.0305
+   ],
+   "p90_deviation": 0.0236,
+   "marked_slower": [],
+   "text": "0.996 to 1.031 (largest S1.50), 90% of rows within \u00b12.4%; 1 single run(s)"
+  },
   "time_gate": [
    "informational",
    "IL2CPP Faster (smaller) builds, Release is informational (B-5)"
@@ -217,9 +267,26 @@
   "mixed_p90_deviation": 0.0305,
   "mixed": "0.974 to 1.120 (largest S1.50), 90% of rows within \u00b13.1%",
   "measured": "5 run(s) of the same code in both roles on GitHub-hosted ubuntu26 20261129.15.1, GitHub-hosted ubuntu26 20261207.23.1 (AMD EPYC 7763 64-Core Processor, AMD EPYC 9V45 96-Core Processor, AMD EPYC 9V74 80-Core Processor)",
+  "gate": {
+   "statistic": "the fastest process of each role per scenario order (every pass, both variant orders), candidate over baseline; the worse order",
+   "confirmed": false,
+   "samples": 5,
+   "cpus": [
+    "AMD EPYC 7763 64-Core Processor",
+    "AMD EPYC 9V45 96-Core Processor",
+    "AMD EPYC 9V74 80-Core Processor"
+   ],
+   "range": [
+    0.9641,
+    1.0994
+   ],
+   "p90_deviation": 0.0359,
+   "marked_slower": [],
+   "text": "0.964 to 1.099 (largest A1), 90% of rows within \u00b13.6%; 5 single run(s)"
+  },
   "time_gate": [
    "advisory",
-   "the noise floor of mono reaches 12.0% in runs of the same code, at or above the 10% gate"
+   "mono has no confirmation run, so one run would decide, and single runs of the same code deviate by up to 9.9% in the gate's statistic and 12.0% in B-4's: one build can be slower than another build of the same code (#188)"
   ]
  }
 }

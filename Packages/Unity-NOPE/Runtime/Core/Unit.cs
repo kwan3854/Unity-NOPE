@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Diagnostics;
 using NOPE.Runtime.Core.Result;
@@ -28,7 +30,7 @@ namespace NOPE.Runtime.Core
         bool IEquatable<Unit>.Equals(Unit other) => true;
 
         /// <summary><c>true</c> when <paramref name="obj"/> is a (boxed) <see cref="Unit"/>, as in 1.6.0.</summary>
-        public override bool Equals(object obj) => obj is Unit;
+        public override bool Equals(object? obj) => obj is Unit;
 
         /// <summary>Always <c>0</c>: every <see cref="Unit"/> has the same hash code.</summary>
         public override int GetHashCode() => 0;

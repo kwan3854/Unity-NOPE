@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template
 using Cysharp.Threading.Tasks;
 #endif
@@ -137,17 +139,17 @@ namespace NOPE.Runtime.UnityKit
     /// </summary>
     internal sealed class RequestBridge
     {
-        private static readonly Action<object> OnCanceledCallback = OnCanceled;
+        private static readonly Action<object?> OnCanceledCallback = OnCanceled;
         private static readonly SendOrPostCallback OnPostedAbortCallback = OnPostedAbort;
 
         [ThreadStatic]
-        private static RequestBridge s_pool;
+        private static RequestBridge? s_pool;
 
         private readonly Action<UnityEngine.AsyncOperation> _onCompleted;
-        private RequestBridge _next;
-        private Action _continuation;
-        private UnityWebRequest _request;
-        private SynchronizationContext _context;
+        private RequestBridge? _next;
+        private Action? _continuation;
+        private UnityWebRequest? _request;
+        private SynchronizationContext? _context;
         private CancellationTokenRegistration _registration;
 
         // Changes each time the bridge is returned, so that an abort posted for an earlier request does nothing.
@@ -200,18 +202,18 @@ namespace NOPE.Runtime.UnityKit
 
             _next = s_pool;
             s_pool = this;
-            continuation();
+            continuation!();
         }
 
-        private static void OnCanceled(object state)
+        private static void OnCanceled(object? state)
         {
-            var bridge = (RequestBridge)state;
+            var bridge = (RequestBridge)state!;
             var context = bridge._context;
             if (context == null || context == SynchronizationContext.Current)
             {
                 // Read before the abort: Unity may complete the operation inside Abort, which returns the bridge.
                 var request = bridge._request;
-                request.Abort();
+                request!.Abort();
             }
             else
             {
@@ -220,13 +222,13 @@ namespace NOPE.Runtime.UnityKit
             }
         }
 
-        private static void OnPostedAbort(object state)
+        private static void OnPostedAbort(object? state)
         {
-            var posted = (PostedAbort)state;
+            var posted = (PostedAbort)state!;
             var bridge = posted.Bridge;
             if (bridge._version != posted.Version) return; // that request completed before the post arrived
             var request = bridge._request;
-            request.Abort();
+            request!.Abort();
         }
 
         private sealed class PostedAbort
