@@ -12,8 +12,9 @@ because they read the same tables through headtohead.py's own functions:
 - Allocation: CoreCLR's exact B/op; a player's heap B/op with collection off only when both processes are calibrated
   (as the page's "Where CFE is as good or better" reads it); else "withheld (calibration)".
 - Code size: run 1 of the size series, which sizes-publish only commits when run 2 built the same bytes.
-- Every series the page publishes is a group of the time chart, in the page's order; no time is compared across
-  series (each group has its own scale).
+- Every desktop series the page publishes is a group of the time chart, in the page's order; no time is compared
+  across series (each group has its own scale). A WebGL series (#214) is on the page only, in its own section: the
+  charts are of the desktop runs the README's text describes.
 
 Standard library only. Run it after `headtohead.py page` whenever the page's tables change (CONTRIBUTING.md).
 """
@@ -110,13 +111,15 @@ def sentence(s):
 # ---------------------------------------------------------------------------------------------------- the data
 
 def published(data_dir=H.DATA):
-    """The page's series and size series, refused as the page refuses them (headtohead.page_files)."""
+    """The page's desktop series and size series, refused as the page refuses them (headtohead.page_files). A WebGL
+    series is checked too, and left out of the charts (#214)."""
     cfg = H.load_catalogue()
     runs = H.data_runs(data_dir)
     records = H.data_records(runs, data_dir)
     for name, (a, b) in runs.items():
         H.check_publishable(a, b, cfg)
         H.check_selection(a, b, records[name])
+    runs = {name: pair for name, pair in runs.items() if not H.web_target(pair[0])}
     sizes = H.data_sizes(data_dir)
     for s in sizes:
         H.check_sizes_publishable(s[0], s[1], cfg)
@@ -133,13 +136,12 @@ def mode_of(t):
 
 
 def series_order(runs):
-    """The page's series, the players first (IL2CPP before Mono, the desktop players before WebGL's), then CoreCLR by
-    framework: the README's order."""
+    """The page's series, the players first (IL2CPP before Mono), then CoreCLR by framework: the README's order."""
     def key(name):
         t = runs[name][0]
         if is_player(t):
-            return (0, H.web_target(t), t["config"] != "il2cpp-release", name)
-        return (1, False, False, name)
+            return (0, t["config"] != "il2cpp-release", name)
+        return (1, 0, name)
     return sorted(runs, key=key)
 
 
@@ -160,15 +162,6 @@ def series_names(t):
     version, and the platform and CPU of the runs."""
     e = t["environment"]
     cpu = H.short_cpu((e.get("machine") or {}).get("cpu"))
-    if is_player(t) and H.web_target(t):
-        # #214: a group of its own, never read as the desktop IL2CPP player's; the browser and its major version.
-        rt = e["runtime"]
-        b = e.get("browser") or {}
-        chrome = "{}Chrome {}".format("headless " if b.get("headless") else "", str(b.get("version") or "?").split(".")[0])
-        return ("{} WebGL".format(unity_short(rt["unity_version"])),
-                "{} {} player for WebGL, {}".format(H.unity_label(rt["unity_version"]), rt["scripting_backend"],
-                                                    H.browser_label(t)),
-                "{} · {} · {}".format(rt["unity_version"], chrome, cpu))
     if is_player(t):
         rt = e["runtime"]
         short = "{} {}".format(unity_short(rt["unity_version"]), rt["scripting_backend"])
@@ -256,9 +249,6 @@ def alloc_data(runs):
         groups = []
         for name in series_order(runs):
             a = runs[name][0]
-            if is_player(a) and H.gc_off_never_applied(a):
-                # #214: a player that could not turn the collector off (WebGL) measured no bytes: no group to draw.
-                continue
             f = family(a, fid)
             n, k = alloc(a, f, ids(fid, "nope"), "nope"), alloc(a, f, ids(fid, "cfe"), "cfe")
             groups.append({"series": name, "names": series_names(a), "player": is_player(a), "nope": n, "cfe": k,
