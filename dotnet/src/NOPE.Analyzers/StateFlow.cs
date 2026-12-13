@@ -243,7 +243,7 @@ namespace NOPE.Analyzers
                 case IFlowCaptureReferenceOperation capture:
                     // The compiler's own temporary is read once, where the code used the value: only a capture of a
                     // local stands for a use of that local.
-                    if (_aliases.Contains(capture.Id) && Slot(capture, out slot)) state[slot] = Looked(state[slot]);
+                    if (_aliases.Contains(capture.Id) && Slot(capture, out slot)) state[slot] = IsWritten(capture) ? Unknown : Looked(state[slot]);
                     return;
 
                 default:
@@ -316,13 +316,20 @@ namespace NOPE.Analyzers
             }
         }
 
+        /// <summary>The slot of a value checked in a branch condition, unwrapping an inline assignment such as <c>(r = Save()).IsSuccess</c>.</summary>
+        private bool CheckedSlot(IOperation operation, out int slot)
+        {
+            var assignment = operation as ISimpleAssignmentOperation;
+            return Slot(assignment != null ? assignment.Target : operation, out slot);
+        }
+
         /// <summary>What a branch on <paramref name="condition"/> says about a followed value on each side.</summary>
         private Refinement Condition(IOperation condition)
         {
             switch (condition)
             {
                 // The graph turns a ! of a condition into a branch on the other side, so no case for it here.
-                case IPropertyReferenceOperation property when Slot(property.Instance, out var slot):
+                case IPropertyReferenceOperation property when CheckedSlot(property.Instance, out var slot):
                     var told = _types.Told(property.Property);
                     return new Refinement(slot, told.WhenTrue, told.WhenFalse);
 
@@ -340,7 +347,7 @@ namespace NOPE.Analyzers
                     // argument comes first.
                     foreach (var argument in invocation.Arguments)
                     {
-                        if (argument.Parameter?.Ordinal != 0 || !Slot(argument.Value, out var receiver)) continue;
+                        if (argument.Parameter?.Ordinal != 0 || !CheckedSlot(argument.Value, out var receiver)) continue;
                         var tried = _types.Tried(invocation.TargetMethod);
                         return new Refinement(receiver, tried.WhenTrue, tried.WhenFalse);
                     }

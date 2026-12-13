@@ -26,6 +26,11 @@ namespace Coexistence.Tests
         [Test]
         public void Scenario_RunsTheFourLibrariesWithNope()
         {
+            Assert.That(
+                AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetName().Name),
+                Does.Contain("NOPE.R3"),
+                "NOPE.R3 must compile automatically when com.cysharp.r3 is installed");
+
             var (sum, errors) = Scenario.Run("1", "2", "x", "-3");
 
             Assert.That(sum, Is.EqualTo(30), "1 and 2, each times 10, through VContainer, MessagePipe, R3 and NOPE");

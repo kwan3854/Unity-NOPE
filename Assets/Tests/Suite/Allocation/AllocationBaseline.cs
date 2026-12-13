@@ -315,13 +315,17 @@ namespace NOPE.Tests.Suite.Allocation
                         + "`JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double "
                         + "directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's "
                         + "together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite "
-                        + "does not wait for, so its Unity cells are not measured (#164).";
+                        + "does not wait for, so its Unity cells are not measured here: the release players of the code-size gate measure "
+                        + "`ToResult` and the requests over frames, against the same calls by hand, in the gate's job summary on each pull "
+                        + "request (#164; dotnet/benchmarks/HeadToHead/README.md).";
                 case Allocation.Sections.AdapterUniTask:
                 case Allocation.Sections.AdapterAwaitable:
                     return count + "One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, "
                         + "and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request "
                         + "completes in a later frame, and the suite measures calls that complete within one frame, so the test is "
-                        + "skipped there with that reason (#164).";
+                        + "skipped there with that reason. The release players of the code-size gate measure the requests over frames, "
+                        + "Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; "
+                        + "dotnet/benchmarks/HeadToHead/README.md).";
                 default:
                     return count;
             }

@@ -117,6 +117,7 @@ namespace NOPE.Analyzers.Tests
         Use(Save().Map(x => Find().Map(y => y + bonus).HasValue ? x : 0)); // expect NOPE004 NOPE004
         int Inner(int penalty) => Save().Map(x => x + penalty).IsSuccess ? 1 : 0; // expect NOPE004
         Func<int, Result<int, string>> outer = penalty => Save().Map(x => x + penalty); // expect NOPE004
+        Log(System.Linq.Expressions.Expression.Constant(Save().Map(x => x + bonus))); // expect NOPE004
         return Inner(1);
     }");
         }

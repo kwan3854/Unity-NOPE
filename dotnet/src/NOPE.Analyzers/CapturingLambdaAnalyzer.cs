@@ -48,7 +48,7 @@ namespace NOPE.Analyzers
             var method = invocation.TargetMethod;
             if (!overloads.IsNope(method)) return;
             var stated = overloads.Stated(method.OriginalDefinition);
-            if (stated == null) return;
+            if (stated == null || InExpressionTree(invocation)) return;
             foreach (var argument in invocation.Arguments)
             {
                 var lambda = (argument.Value as IDelegateCreationOperation)?.Target as IAnonymousFunctionOperation;
@@ -58,6 +58,17 @@ namespace NOPE.Analyzers
                 if (captured.Count == 0) continue;
                 context.ReportDiagnostic(Diagnostic.Create(Rules.CapturingLambda, Head(lambda.Syntax), Names(captured), method.Name, State(captured)));
             }
+        }
+
+        /// <summary>True when <paramref name="operation"/> is inside a lambda that becomes an expression tree.</summary>
+        private static bool InExpressionTree(IOperation operation)
+        {
+            for (var current = operation.Parent; current != null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation && NopeRuntime.IsInNamespace(current.Parent?.Type, "System", "Linq", "Expressions")) return true;
+            }
+
+            return false;
         }
 
         /// <summary>The lambda up to its arrow (<c>x =&gt;</c>), or an anonymous method up to its parameters (<c>delegate (int x)</c>).</summary>
@@ -107,9 +118,17 @@ namespace NOPE.Analyzers
             public static IReadOnlyList<string> Of(IAnonymousFunctionOperation lambda, IOperation call)
             {
                 var captures = new Captures(lambda.Symbol);
-                foreach (var operation in lambda.Body.DescendantsAndSelf()) captures.Use(operation);
+                captures.Walk(lambda.Body);
                 if (captures._unsure || captures._names.Count == 0) return Nothing;
                 return captures.WrittenIn(Root(call)) ? Nothing : captures._names;
+            }
+
+            /// <summary>Walks the lambda body, skipping <c>nameof</c> expressions which never capture.</summary>
+            private void Walk(IOperation operation)
+            {
+                if (operation is INameOfOperation) return;
+                Use(operation);
+                foreach (var child in operation.Children) Walk(child);
             }
 
             private void Use(IOperation operation)

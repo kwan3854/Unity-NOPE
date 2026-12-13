@@ -20,11 +20,11 @@
 
 <a id="개발-동기-및-특징"></a>CI에서 CSharpFunctionalExtensions(CFE) 3.7.0과 비교해 측정했고, 모든 비율은 두 번째 실행에서 재현된 값입니다.
 
-- **더 빠른 파이프라인:** CFE보다 최대 2.9배 빠릅니다(Unity 6 IL2CPP 플레이어, 아래 차트).
-- **가비지 없음:** `static` 람다로는 측정한 모든 런타임에서 구매 한 건당 0 B입니다([할당](#할당)).
-- **UniTask 위의 비동기:** `Task` 위의 CFE보다 최대 4.7배 빠르고, `Awaitable`에서는 CFE가 더 빠릅니다([비동기 파이프라인](#비동기-파이프라인)).
-- **기본 설정에서 더 작은 IL2CPP 플레이어:** Minimal 스트리핑에서 CFE보다 4.90 MB 적게 더합니다([코드 크기](#코드-크기)).
-- **숨은 것이 없음:** 의존성도, 전역 설정도, 스레드 전환도 없습니다([기능 개요](#기능-개요)).
+- **더 빠른 파이프라인:** Unity 6 IL2CPP 플레이어에서 CFE보다 최대 2.9배 빠릅니다([차트](#동기-파이프라인)).
+- **가비지 없음:** `static` 람다를 쓰면 측정한 모든 런타임에서 구매 한 건당 0 B입니다([차트](#할당)).
+- **UniTask 비동기:** `Task` 위의 CFE보다 최대 4.7배 빠르고, `Awaitable`에서는 CFE가 빠릅니다([차트](#비동기-파이프라인)).
+- **기본 설정에서 더 작은 IL2CPP 플레이어:** Minimal 스트리핑에서 CFE보다 4.90 MB 작습니다([차트](#코드-크기)).
+- **숨은 것이 없음:** 의존성도, 전역 설정도, 스레드 전환도 없습니다([기능](#기능-개요)).
 
 <p align="center">
 <a id="동기-파이프라인" href="docs/benchmarks/head-to-head.md"><picture>
@@ -86,6 +86,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 둘 다 없으면 동기 API를 씁니다. 버전, 두 심볼을 함께 정의하기, 스트리핑된 플레이어, 샘플은 [시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md)에 있습니다.
 
+에디터가 이 설정을 확인합니다: UniTask가 설치되어 있는데 활성 빌드 타깃에 두 심볼이 모두 없거나, 심볼이 다른 빌드 타깃에만 정의되어 있으면 NOPE가 경고를 한 번 남깁니다([자세히](Packages/Unity-NOPE/Documentation~/ko/getting-started.md#심볼-정의)).
+
 ## 샘플
 
 **Window › Package Manager › Unity NOPE › Samples**에서 가져옵니다([자세히](Packages/Unity-NOPE/Documentation~/ko/getting-started.md#샘플)).
@@ -100,7 +102,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ## 성능
 
-여기의 모든 숫자는 [head-to-head 벤치마크 페이지](docs/benchmarks/head-to-head.md)에서 왔습니다. 이 페이지는 GitHub 호스팅 러너(Linux x64)의 CI 실행으로 스크립트가 만듭니다. 페이지는 같은 CPU 모델에서 두 번째 실행이 재현한 비율만 게시하고, 차트는 그 밖의 것을 그리지 않습니다. Unity 7은 보류 중이고(#221), 여기의 어떤 숫자도 Android, iOS, WebGL에 대한 주장이 아닙니다(#214). [성능 가이드](Packages/Unity-NOPE/Documentation~/ko/performance.md)에 캡처하는 람다와 IL2CPP 비동기 행을 포함한 모든 숫자가 있습니다.
+GitHub 호스팅 러너(Linux x64)의 CI에서 측정했고, 비율은 모두 두 번째 실행에서 재현된 값입니다([벤치마크 페이지](docs/benchmarks/head-to-head.md)). Unity 7은 보류 중이고(#221) Android, iOS, WebGL은 다루지 않으며(#214), 전체 표는 [성능 가이드](Packages/Unity-NOPE/Documentation~/ko/performance.md)에 있습니다.
 
 ### 할당
 
@@ -114,7 +116,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <sub>Unity 6000.0.85f2 IL2CPP와 Mono 플레이어: 컬렉터를 끈 상태의 힙 증가량. .NET 8.0.34와 9.0.23: 런타임이 센 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">표로 보는 숫자</a></sub>
 </p>
 
-CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IEquatable<E>`를 구현하지 않은 struct를 박싱합니다. 지역 변수를 캡처하는 람다는 두 라이브러리 모두에서 클로저를 할당합니다(두 플레이어에서 NOPE 325 B, CFE 360 B). NOPE의 [상태 전달 오버로드](Packages/Unity-NOPE/Documentation~/ko/result.md#6-컨텍스트가-필요한-파이프라인)는 동기 코드와 `Result` 비동기 체인에서 이 클로저를 없앱니다. 모든 공개 멤버의 할당량은 [할당 기준표](docs/testing/allocation-baseline.md)에 있습니다.
+CFE는 `IEquatable<E>`를 구현하지 않은 struct 오류를 박싱합니다. 캡처하는 람다는 두 라이브러리 모두에서 클로저를 할당하며, NOPE의 [상태 전달 오버로드](Packages/Unity-NOPE/Documentation~/ko/result.md#6-컨텍스트가-필요한-파이프라인)는 동기 코드와 `Result` 비동기 체인에서 이를 없앱니다([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#동기-파이프라인), [할당 기준표](docs/testing/allocation-baseline.md)).
 
 ### 비동기 파이프라인
 
@@ -128,7 +130,7 @@ CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IE
 <sub>Unity 6000.0.85f2 Mono 플레이어, Linux x64, AMD EPYC 7763. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#async-purchase-on-the-unity-6000085f2-mono-player">표로 보는 숫자</a></sub>
 </p>
 
-각 라이브러리는 자신이 기반으로 하는 태스크 타입 위에서, 같은 타입으로 손으로 작성한 `async` 메서드(그 타입의 바닥값) 옆에서 실행됩니다. NOPE가 앞서는 부분의 상당수는 UniTask의 더 낮은 바닥값입니다. `Awaitable` 위의 NOPE는 모든 단계가 즉시 완료될 때 `Task` 위의 CFE보다 느립니다. 속도가 중요한 곳에서는 UniTask 백엔드를 쓰세요.
+각 라이브러리를 자신에게 맞는 태스크 타입 위에서, 같은 타입으로 직접 작성한 메서드(그 타입의 바닥값)와 나란히 측정했습니다. NOPE 우위의 상당 부분은 UniTask의 낮은 바닥값 덕분입니다. 모든 단계가 즉시 완료되면 `Awaitable` 위의 NOPE가 `Task` 위의 CFE보다 느리므로, 속도가 중요하면 UniTask를 쓰세요([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#비동기-파이프라인)).
 
 ### 코드 크기
 
@@ -142,7 +144,7 @@ CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IE
 <sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64(ELF64). 라이브러리가 없는 같은 플레이어와 비교한 섹션 바이트, NOPE는 UniTask 백엔드. 1 MB = 1,000,000 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">표로 보는 숫자</a></sub>
 </p>
 
-NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 큽니다. <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다: IL2CPP 코드 생성, `IEquatable<T>`, `Awaitable`에 대한 [성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항). 비관리 타입 인수를 쓰면 `Result<T, E>`와 `Maybe<T>`는 [Burst](Packages/Unity-NOPE/Documentation~/ko/performance.md#burst)에서 데이터로 컴파일되지만, 연산자는 델리게이트를 받으므로 안 됩니다.
+NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#코드-크기)). <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다([성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항)). 비관리 타입 인수를 쓰면 `Result<T, E>`와 `Maybe<T>`는 [Burst](Packages/Unity-NOPE/Documentation~/ko/performance.md#burst)에서 데이터로 컴파일되지만, 연산자는 안 됩니다.
 
 ## 기능 개요
 
@@ -163,21 +165,31 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 <td valign="top"><b>의존성 없음</b><br>혼자 설치되고 <code>link.xml</code>이 필요 없습니다. CI가 스트리핑된 Mono와 IL2CPP 플레이어에서 실행합니다. <a href="Packages/Unity-NOPE/Documentation~/ko/getting-started.md#스트리핑된-플레이어">가이드</a></td>
 <td valign="top"><b>숨은 동작 없음</b><br>전역 설정도, 자체 스레드 전환도 없습니다. <code>default(Result&lt;T, E&gt;)</code>는 실패입니다. <a href="Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때">자세히</a></td>
 </tr>
+<tr>
+<td colspan="2" valign="top"><b>R3 어댑터</b><br><code>Observable&lt;Result&lt;T, E&gt;&gt;</code>와 <code>Maybe&lt;T&gt;</code> 스트림을 위한 선택 어셈블리 <code>NOPE.R3</code>(항목당 0 B, R3가 설치된 경우에만 컴파일). <a href="Packages/Unity-NOPE/Documentation~/ko/r3.md">가이드</a></td>
+</tr>
 </table>
 
-## CSharpFunctionalExtensions가 더 나은 경우
+## NOPE와 CFE 한눈에 비교
 
-| 경우 | 이유 |
-|---|---|
-| [결과와 선택적 값 이상이 필요할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | CFE의 API가 더 넓습니다. NOPE에는 CFE의 메서드 계열 62개 가운데 38개가 있고, `Entity`와 `ValueObject` 기반 클래스, JSON 변환기, 다른 결과 타입은 없습니다. |
-| [비동기 코드가 `Task`나 `ValueTask` 위에 있을 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#비동기-코드가-task나-valuetask-위에-있을-때) | NOPE에는 UniTask나 `Awaitable`이 필요합니다. CoreCLR에서 모든 단계가 즉시 완료되면 원시 숫자로는 `Task` 위의 CFE가 앞서고, 페이지는 비율을 게시하지 않습니다. |
-| [`Awaitable`을 쓸 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | 모든 단계가 즉시 완료되면 `Task` 위의 CFE가 NOPE의 `Awaitable` 백엔드보다 2.0배 빠릅니다(Unity 6 Mono 플레이어). |
-| [메인 스레드로 돌아오는 동작에 기대고 있을 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | CFE는 메인 스레드에서 재개할 수 있습니다(`DefaultConfigureAwait`). NOPE는 스레드를 전환하지 않으므로 직접 돌아가야 합니다. |
-| [람다가 캡처할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#람다가-캡처할-때) | 두 라이브러리가 같은 클로저를 할당하고 NOPE의 우위가 줄어듭니다: Mono 플레이어에서 0.83×, 여러 CoreCLR 행에서는 편차를 넘는 차이가 없습니다. |
-| [*High*로 스트리핑할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | IL2CPP 플레이어에 CFE는 409,496 B를, NOPE는 542,088 B를 더합니다. |
-| [`using` 하나를 원할 때](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#using-하나를-원할-때) | NOPE의 API는 세 네임스페이스에 있고, CFE의 API는 거의 전부 하나에 있습니다. |
+<a id="csharpfunctionalextensions가-더-나은-경우"></a>항목마다 어느 쪽이 앞서는지 정리했습니다. 항목을 누르면 자세한 내용으로 이동합니다.
 
-벤치마크 페이지는 [CFE가 대등하거나 더 나은](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better) 측정 사례를 모두 나열합니다. 둘 사이를 옮겨 가려면 [마이그레이션 가이드](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)(영어)를 보세요.
+| | 우위 | 요약 |
+|---|---|---|
+| [동기 파이프라인](#동기-파이프라인) | **NOPE** | 2.9배(IL2CPP), 2.5배(Mono), 1.4배(.NET 8) 빠름 |
+| [할당](#할당) | **NOPE** | `static` 람다로 0 B. CFE는 Unity 6에서 35 B(enum 오류)~445 B(`IEquatable` 없는 struct 오류) |
+| [캡처하는 람다](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#람다가-캡처할-때) | 비슷함 | 둘 다 같은 클로저를 할당. NOPE는 CFE 시간의 0.83×(Mono) |
+| [UniTask 위의 NOPE](#비동기-파이프라인) | **NOPE** | `Task` 위의 CFE보다 3.8배~4.7배 빠름(Unity 6 Mono) |
+| [`Awaitable` 위의 NOPE](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | 상황별 | 단계가 즉시 완료되면 `Task` 위의 CFE가 2.0배, 일시 중단되면 NOPE가 1.3배 빠름(Unity 6 Mono) |
+| [`Task`나 `ValueTask` 위의 비동기](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#비동기-코드가-task나-valuetask-위에-있을-때) | **CFE** | NOPE에는 UniTask나 `Awaitable`이 필요 |
+| [IL2CPP 크기, Minimal](#코드-크기) | **NOPE** | +3.27 MB 대 +8.17 MB. Minimal은 Unity 기본값 |
+| [IL2CPP 크기, High](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | **CFE** | +409 KB 대 +542 KB |
+| [분석기](#분석기) | **NOPE** | `NOPE001`과 `NOPE002`가 패키지에 포함. CFE 패키지에는 없음 |
+| [`await` 후 메인 스레드 복귀](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | **CFE** | 설정에 따라 메인 스레드에서 재개 가능. NOPE는 스레드를 전환하지 않음 |
+| [API 범위](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | **CFE** | NOPE는 CFE 메서드 계열 62개 중 38개 제공. `Entity`와 `ValueObject` 없음 |
+| [`using` 하나](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#using-하나를-원할-때) | **CFE** | NOPE의 API는 네임스페이스 세 개에 나뉘어 있음 |
+
+[CFE가 대등하거나 더 나은 측정 사례 전체](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better) · [CFE에서 옮겨 오기](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)(영어)
 
 ## 분석기
 

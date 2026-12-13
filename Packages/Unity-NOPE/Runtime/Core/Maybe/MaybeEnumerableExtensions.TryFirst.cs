@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 
@@ -16,6 +18,12 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Tries to get the first element of the sequence.
         /// </summary>
+        /// <remarks>
+        /// <para>A first element that is <c>null</c> gives <see cref="Maybe{T}.None"/>, the same as an empty sequence
+        /// (#62).</para>
+        /// <para>An <see cref="IList{T}"/> or <see cref="IReadOnlyList{T}"/>, such as an array or a
+        /// <see cref="List{T}"/>, is read by index without an enumerator, so the call allocates nothing (#103).</para>
+        /// </remarks>
         /// <typeparam name="T">The type of the elements in the sequence.</typeparam>
         /// <param name="source">The sequence to search.</param>
         /// <returns>A <see cref="Maybe{T}"/> containing the first element if found; otherwise, <see cref="Maybe{T}.None"/>.</returns>
@@ -24,6 +32,13 @@ namespace NOPE.Runtime.Core.Maybe
             this IEnumerable<T> source)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
+
+            // #103: a list is read by index, as LINQ's First() does; an enumerator of a List<T> would be boxed.
+            if (source is IList<T> list)
+                return list.Count > 0 ? Maybe<T>.From(list[0]) : default(Maybe<T>);
+            if (source is IReadOnlyList<T> readOnlyList)
+                return readOnlyList.Count > 0 ? Maybe<T>.From(readOnlyList[0]) : default(Maybe<T>);
+
             using var e = source.GetEnumerator();
             return e.MoveNext() ? Maybe<T>.From(e.Current) : default(Maybe<T>);
         }
@@ -42,9 +57,32 @@ namespace NOPE.Runtime.Core.Maybe
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (predicate == null) throw new ArgumentNullException(nameof(predicate));
-            foreach (var item in source)
-                if (predicate(item))
-                    return Maybe<T>.From(item);
+
+            // #103: an array is read by index and a List<T> through its struct enumerator, so neither allocates. The
+            // predicate still sees the elements in order, and a List<T> that it changes still throws, as before. The
+            // branches stay inline (no private generic helpers): IL2CPP keeps the shared code of every generic method
+            // at Minimal stripping, and if / else if / else leaves no empty-block mutant that falls through.
+            if (source is T[] array)
+            {
+                for (var i = 0; i < array.Length; i++)
+                {
+                    var item = array[i];
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+                }
+            }
+            else if (source is List<T> list)
+            {
+                foreach (var item in list)
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+            }
+            else
+            {
+                foreach (var item in source)
+                    if (predicate(item))
+                        return Maybe<T>.From(item);
+            }
             return default(Maybe<T>);
         }
 

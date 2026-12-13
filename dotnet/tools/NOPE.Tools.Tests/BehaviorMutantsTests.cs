@@ -580,6 +580,8 @@ namespace NOPE.Tools.Tests
             // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
             // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
             // that had no catalogued mutant).
+            // G81-G84: issue #103 (the array and List<T> paths of TryFirst(predicate) and TryLast(predicate), twins of
+            // G03 and G04).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -588,7 +590,7 @@ namespace NOPE.Tools.Tests
                     "B15", "B30", "B31", "B50", "B70", "C30", "C31", "C50", "C70", "D15", "D16", "D17", "D18", "D19",
                     "D20", "D30", "D31", "E09", "E10", "E11", "E12", "E30", "E31", "E32", "E50", "E70", "E71", "F02A",
                     "F11", "F12", "F13", "F30", "F31", "F32", "F50", "F51", "G09", "G10", "G11", "G12",
-                    "G70", "G71", "G72", "G73", "G74", "G75", "G76", "G77", "G78", "G79", "G80",
+                    "G70", "G71", "G72", "G73", "G74", "G75", "G76", "G77", "G78", "G79", "G80", "G81", "G82", "G83", "G84",
                     "CF01", "CF02", "CF03", "CF04", "CF05", "CF06", "CF07", "CF08", "CF09", "CF10",
                     "CF11", "CF12", "CF13", "CF14", "CF15", "CF16", "CF17", "CF18", "CF19", "CF20",
                     "CF21", "CF22", "CF23", "CF24", "CF25", "CF26", "CF27", "CF28", "CF90", "CF91",

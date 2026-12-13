@@ -23,12 +23,24 @@ namespace System
 {
     public delegate void Call<A, B>(A a, B b);
     public delegate void Call<A, B, C>(A a, B b, C c);
+
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class MarkAttribute : Attribute
+    {
+        public MarkAttribute(string message, bool error) { }
+    }
 }
 
 namespace Elsewhere
 {
     public delegate R Func<A, R>(A a);
     public delegate R Func<A, B, R>(A a, B b);
+
+    [System.AttributeUsage(System.AttributeTargets.Method)]
+    public sealed class ObsoleteAttribute : System.Attribute
+    {
+        public ObsoleteAttribute(string message, bool error) { }
+    }
 }
 
 namespace NOPE.Runtime.Core.Near
@@ -110,12 +122,38 @@ namespace NOPE.Runtime.Core.Near
 
         public static int Plain<T>(this T x, Func<T, int> f) => 0;
         public static int Plain<T, TState>(T x, TState state, Func<T, TState, int> f) => 0;
+
+        public static int Recv<T>(this T x, Func<T, int> f) => 0;
+        public static int Recv<T, TState>(this TState state, T x, Func<T, TState, int> f) => 0;
+
+        public static int Reserved<T>(this T x, Func<T, int> f) => 0;
+        [Obsolete(""reserved"", true)]
+        public static int Reserved<T, TState>(this T x, TState state, Func<T, TState, int> f) => 0;
+
+        public static int WarnOne<T>(this T x, Func<T, int> f) => 0;
+        [Obsolete(""soon"")]
+        public static int WarnOne<T, TState>(this T x, TState state, Func<T, TState, int> f) => 0;
+
+        public static int WarnTwo<T>(this T x, Func<T, int> f) => 0;
+        [Obsolete(""soon"", false)]
+        public static int WarnTwo<T, TState>(this T x, TState state, Func<T, TState, int> f) => 0;
+
+        public static int ForeignObsolete<T>(this T x, Func<T, int> f) => 0;
+        [Elsewhere.Obsolete(""other"", true)]
+        public static int ForeignObsolete<T, TState>(this T x, TState state, Func<T, TState, int> f) => 0;
+
+        public static int OtherSystemAttr<T>(this T x, Func<T, int> f) => 0;
+        [Mark(""other"", true)]
+        public static int OtherSystemAttr<T, TState>(this T x, TState state, Func<T, TState, int> f) => 0;
     }
 
     public sealed class Box
     {
         public int Fold(Func<int, int> f) => 0;
         public static int Fold<TState>(TState state, Func<int, TState, int> f) => 0;
+
+        public int Run(Func<int, int> f) => 0;
+        public int Run<TState>(TState state, Func<int, TState, int> f) => 0;
     }
 }
 ";
@@ -148,7 +186,12 @@ public class Game
         Log(5.Good(v => v + bonus)); // expect NOPE004
         Log(5.Act(v => Log(v + bonus))); // expect NOPE004
         Log(5.Unused(v => v + bonus)); // expect NOPE004
-        Log(5.Cells(new int[0], v => v + bonus)); // expect NOPE004");
+        Log(5.Cells(new int[0], v => v + bonus)); // expect NOPE004
+        Log(5.WarnOne(v => v + bonus)); // expect NOPE004
+        Log(5.WarnTwo(v => v + bonus)); // expect NOPE004
+        Log(5.ForeignObsolete(v => v + bonus)); // expect NOPE004
+        Log(5.OtherSystemAttr(v => v + bonus)); // expect NOPE004
+        Log(new Box().Run(v => v + bonus)); // expect NOPE004");
         }
 
         /// <summary>Two: the overload passes the state to the first callback only, so a capture in the second has no fix.</summary>
@@ -172,6 +215,8 @@ public class Game
         Log(5.Drop(v => v + bonus, 1));
         Log(5.Extra(v => v + bonus));
         Log(5.Plain(v => v + bonus));
+        Log(5.Recv(v => v + bonus));
+        Log(5.Reserved(v => v + bonus));
         Log(new Box().Fold(v => v + bonus));");
         }
 

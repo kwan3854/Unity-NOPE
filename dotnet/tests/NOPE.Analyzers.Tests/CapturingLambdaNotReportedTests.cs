@@ -183,5 +183,70 @@ namespace NOPE.Analyzers.Tests
         Use(Save().Map(x => x + bonus));
     }")).Referencing(References.All.Add(References.NUnit)).Verify();
         }
+
+        /// <summary>Reserved #105 overloads are marked [Obsolete(..., true)] (CS0619), so no usable state overload exists.</summary>
+        [Test]
+        public void CapturingLambda_ReservedObsoleteStateOverloads_AreNotReported()
+        {
+            Check.Members(@"
+    UniTask<int> AddAsync(int x, int bonus) => throw null;
+    UniTask<string> FormatAsync(string error, string prefix) => throw null;
+    UniTask TrackAsync(int x, int bonus) => throw null;
+    UniTask TrackErrorAsync(string error, string prefix) => throw null;
+    UniTask<int> FinishAsync(Result<int, string> result, int bonus) => throw null;
+
+    async UniTask M(int bonus, string prefix)
+    {
+        Log(await Find().Map(async x => await AddAsync(x, bonus)));
+        Log(await Find().Tap(async x => await TrackAsync(x, bonus)));
+        Log(await Find().Match(async x => await AddAsync(x, bonus), async () => await AddAsync(0, bonus)));
+        Use(await Save().MapError(async e => await FormatAsync(e, prefix)));
+        Use(await Save().TapError(async e => await TrackErrorAsync(e, prefix)));
+        Log(await Save().Finally(async r => await FinishAsync(r, bonus)));
+    }");
+
+            Check.MembersWithAwaitable(@"
+    Awaitable<int> AddAsync(int x, int bonus) => throw null;
+    Awaitable<string> FormatAsync(string error, string prefix) => throw null;
+
+    async Awaitable M(int bonus, string prefix)
+    {
+        Log(await Find().Map(x => AddAsync(x, bonus)));
+        Use(await Save().MapError(e => FormatAsync(e, prefix)));
+    }");
+        }
+
+        /// <summary><c>nameof</c> is a compile-time constant string and never captures a local, parameter or <c>this</c>.</summary>
+        [Test]
+        public void CapturingLambda_NameOfLocalParameterOrField_IsNotReported()
+        {
+            Check.Members(@"
+    int level;
+
+    void M(int bonus)
+    {
+        var local = Count();
+        Log(Save().Map(static x => nameof(local)));
+        Log(Save().Map(static x => nameof(bonus)));
+        Log(Save().Map(static x => nameof(level)));
+        Log(Save().Map(x => nameof(local).Length + x));
+        Log(Save().Map(x => nameof(bonus).Length + x));
+        Log(Save().Map(x => nameof(this.level).Length + x));
+    }");
+        }
+
+        /// <summary>An expression tree is not compiled into a delegate closure and cannot hold tuple literals (CS8143).</summary>
+        [Test]
+        public void CapturingLambda_InsideExpressionTree_IsNotReported()
+        {
+            Check.Members(@"
+    void M(int bonus, int penalty)
+    {
+        System.Linq.Expressions.Expression<Func<Result<int, string>>> one = () => Save().Map(x => x + bonus);
+        System.Linq.Expressions.Expression<Func<Result<int, string>>> two = () => Save().Map(x => x + bonus + penalty);
+        Log(one);
+        Log(two);
+    }");
+        }
     }
 }
