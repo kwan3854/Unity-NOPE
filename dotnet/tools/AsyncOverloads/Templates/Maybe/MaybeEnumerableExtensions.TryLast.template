@@ -25,10 +25,6 @@
             return result;
         }
 @block
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-
-@end
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>
