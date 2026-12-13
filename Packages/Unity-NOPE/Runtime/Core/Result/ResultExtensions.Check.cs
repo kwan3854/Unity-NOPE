@@ -57,7 +57,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the
         /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
@@ -145,7 +145,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the
         /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.

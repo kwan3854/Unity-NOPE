@@ -36,7 +36,7 @@ namespace NOPE.Runtime.Core.Result
             return finalFunc(result, state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template#Finally
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
@@ -119,7 +119,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template#Finally
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.

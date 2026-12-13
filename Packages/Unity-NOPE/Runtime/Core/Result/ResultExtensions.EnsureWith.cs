@@ -62,7 +62,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.EnsureWith.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.EnsureWith.template#EnsureWith
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the error that
         /// errorFactory builds from the value. Otherwise, returns the original Result, and errorFactory does not run.
@@ -113,7 +113,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.EnsureWith.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.EnsureWith.template#EnsureWith
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the error that
         /// errorFactory builds from the value. Otherwise, returns the original Result, and errorFactory does not run.

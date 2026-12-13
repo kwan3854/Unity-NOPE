@@ -65,7 +65,7 @@ namespace NOPE.Runtime.Core.Result
             return onFailure(error, state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template#Match
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
@@ -285,7 +285,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template#Match
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.

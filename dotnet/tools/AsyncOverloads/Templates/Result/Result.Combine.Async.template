@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/Result.Combine.Async.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>

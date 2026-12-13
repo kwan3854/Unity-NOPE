@@ -41,7 +41,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template#MapSafe
         /// <summary>
         /// Maps the value of a successful Result into a new form.
         /// safely handling exceptions that may occur during the mapping process.
@@ -269,7 +269,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template#MapSafe
         /// <summary>
         /// Maps the value of a successful Result into a new form.
         /// safely handling exceptions that may occur during the mapping process.

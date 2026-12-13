@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.SelectMany.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block SyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -51,7 +51,7 @@
                 ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-@block
+@block AsyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>

@@ -35,7 +35,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : fallbackFunc();
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template#OrElse
         // --- UniTask-based Async Methods (OrElse) ---
 
         /// <summary>
@@ -163,7 +163,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template#OrElse
         // --- Awaitable-based Async Methods (OrElse) ---
 
         /// <summary>

@@ -133,7 +133,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template#WhereAlive
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
@@ -155,7 +155,7 @@ namespace NOPE.Runtime.UnityKit
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeAliveExtensions.template#WhereAlive
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
