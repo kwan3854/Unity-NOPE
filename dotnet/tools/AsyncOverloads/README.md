@@ -58,9 +58,7 @@ It also holds the condition of #82's fast path. To change a condition, for examp
 
 The other places follow from `Backend.cs`, or fail until they are changed too:
 - **The symbols `check` refuses** in a hand-written `#if`, `#define` or `#undef` are every identifier of the two conditions (`Backend.AllSymbols`). A symbol that #104 adds, such as `NOPE_UNITASK_INSTALLED`, is refused with no other edit.
-- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`, `Backend.Within`). The hand-written files still open with the old condition, so `check` fails on them until they are changed:
-  - the web-request adapter, `Core/Unity/NopeWebRequest.UniTask.cs` and `.Awaitable.cs`;
-  - `Core/Result/Result.Combine.Sync.cs`.
+- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`, `Backend.Within`). The hand-written files still open with the old condition, so `check` fails on them until they are changed: the web-request adapter, `Core/Unity/NopeWebRequest.UniTask.cs` and `.Awaitable.cs`.
 - **`dotnet/tools/ApiCoverage/BuildRegions.cs`.** A test fails unless:
   - its conditions include both backend conditions and every condition of `HandWritten.cs`, each in its backend's region;
   - every key of its conditions that names a backend symbol is one of those conditions, so no stale key stays behind.
@@ -110,8 +108,9 @@ A token ends where an identifier would. Write `$Task<`, never `$TaskStatus`. An 
 Write a line in `@uniTask` / `@awaitable` only where the backends really differ, and put an `@//` line before the section that says why. The sections in the templates today, and their reasons:
 - **#99:** `MapSafe` and `BindSafe` (`FailedBeforeSuspension` against `AwaitWhereStarted`);
 - **#58:** the `OrElse` overloads that return the fallback's task without a state machine;
-- **public API:** the parameter of `Result.Of`;
-- **drift:** places where the hand-written copies had drifted apart. The first output keeps them byte for byte, and #203 unifies them.
+- **public API:** the parameter of `Result.Of`.
+
+The 16 sections that only kept drift from the hand-written copies are gone since #203 ([`docs/design/experiments/issue203`](../../../docs/design/experiments/issue203/README.md)).
 
 ## The fast path
 
