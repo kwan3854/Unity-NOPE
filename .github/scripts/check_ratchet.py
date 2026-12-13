@@ -24,10 +24,12 @@ A loosening is:
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
     deleted. An entry whose code moved to another file is not removed when the move is declared and checked (#206,
     baseline_moves): an entry that is new at the head names the old file in "movedFrom", the old file is gone at the
-    head and was a file of the base, the base has the old file's entry in the same region, the head no longer has
-    it, no other entry claims it, and every number of the new entry is at least the old one's (unreferenced at most),
-    each end of a range too, with no lower ratio. Anything else about a "movedFrom" is a loosening of its own, and the
-    old entry still counts as removed;
+    head and was a file of the base, the new entry's file is there at the head, both files are runtime files or both
+    are analyzer files (NOPE.Analyzers/), the base has the old file's entry in the same region, the head no longer
+    has it, no other entry claims it, and every number of the new entry is at least the old one's (unreferenced at
+    most), each end of a range too, with no lower ratio. Anything else about a "movedFrom" is a loosening of its own,
+    and the old entry still counts as removed. Every number of both files' entries must be a whole number of at
+    least 0 or a [lowest, highest] range of two (check_baseline.read_entries), or the check cannot read them;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
     docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
     may hop threads): a line added, or the file new with lines;
@@ -94,7 +96,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import METRICS, high, is_analyzer, low, lowest_ratio, read_entries, text  # noqa: E402
+from check_baseline import METRICS, high, is_analyzer, lowest_ratio, number_ends, read_entries, text  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
@@ -293,23 +295,13 @@ def entry_path(file):
     return (ANALYZER_ROOT if is_analyzer(file) else RUNTIME_ROOT) + file
 
 
-def number_ends(entry, field, where):
-    """(lowest, highest) of a number or a [lowest, highest] range of an entry; what is missing or not whole fails closed."""
-    if field not in entry:
-        raise CannotRead("{} has no {}".format(where, field))
-    value = entry[field]
-    ends = value if isinstance(value, list) else [value]
-    if (len(ends) not in (1, 2) or not all(isinstance(v, int) and not isinstance(v, bool) for v in ends)
-            or ends[0] > ends[-1]):
-        raise CannotRead("{}: {} is not a whole number or a [lowest, highest] range: {!r}".format(where, field, value))
-    return low(value), high(value)
-
-
 def baseline_moves(old, new, files):
     """(moved, flags): the base's entries that moved to an entry new at the head (#206), and what is wrong with the
     head's "movedFrom" claims. files(file) gives (in the base's tree, in the head's tree) for a file of baseline.json.
     Only an entry that is new at the head may claim: an entry the base has keeps its own key, and its movedFrom (left
-    over from the PR that moved it) is not read."""
+    over from the PR that moved it) is not read. A claim keeps its region (it is part of the claimed key) and its
+    side: runtime to runtime, or analyzers to analyzers, as check_baseline.BUILDS splits the entries; the region none
+    is in both."""
     moved, flags, claims = set(), [], {}
     for key in sorted(set(new) - set(old)):
         entry = new[key]
@@ -331,6 +323,13 @@ def baseline_moves(old, new, files):
                 region, file, " (it has {}; a move keeps its region)".format(", ".join(regions)) if regions else ""))
         elif claimed in new:
             problems.append("the head still has that entry")
+        for key in by:
+            if is_analyzer(key[0]) != is_analyzer(file):
+                problems.append("{} ({}) is {} and {} {}: a move stays on its side".format(
+                    key[0], key[1], "an analyzer file" if is_analyzer(key[0]) else "a runtime file", file,
+                    "is not" if is_analyzer(key[0]) else "is one of the analyzers"))
+            if not files(key[0])[1]:
+                problems.append("{}, the file of {} ({}), is not there at the head".format(entry_path(key[0]), *key))
         in_base, in_head = files(file)
         if not in_base:
             problems.append("{} is not a file of the base".format(entry_path(file)))
@@ -843,12 +842,13 @@ def loosened(root, sha):
 
         def files(file):
             path = entry_path(file)
-            return path in base_files, os.path.exists(os.path.join(root, path))
+            # lexists: a symbolic link left at the old path, even a broken one, is still there.
+            return path in base_files, os.path.lexists(os.path.join(root, path))
 
         try:
             flags += baseline_loosened(parse_json(old, "the base's " + BASELINE), parse_json(new, BASELINE),
                                        "the base's " + BASELINE, files)
-        except (ValueError, KeyError, TypeError) as e:
+        except (ValueError, KeyError, TypeError, IndexError) as e:
             raise CannotRead("{}: {!r}".format(BASELINE, e))
 
     for path in LISTS:

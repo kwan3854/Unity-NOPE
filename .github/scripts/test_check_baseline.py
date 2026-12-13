@@ -127,6 +127,27 @@ class CompareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             entries({"entries": [entry("A.cs"), entry("A.cs")]})
 
+    def test_a_number_that_is_not_a_count_or_a_range_of_two_cannot_be_read(self):
+        # Review of #269: [8] passed into high() and raised IndexError, and -1 was read as a number.
+        for field, value in (("killed", [8]), ("lines", [20, 21, 22]), ("lines", [21, 20]), ("unreferenced", -1),
+                             ("branches", [-1, 10]), ("members", True), ("mutants", 1.5), ("branchesCovered", "6")):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValueError) as caught:
+                    entries({"entries": [entry("A.cs"), dict(entry("B.cs"), **{field: value})]})
+                self.assertIn("test: B.cs (NOPE_UNITASK): {} is not a whole number of at least 0 or a [lowest, highest] "
+                              "range: {!r}".format(field, value), str(caught.exception))
+        for field in cb.NUMBERS:
+            with self.subTest(missing=field):
+                e = entry("B.cs")
+                del e[field]
+                with self.assertRaises(ValueError) as caught:
+                    entries({"entries": [e]})
+                self.assertIn("test: B.cs (NOPE_UNITASK) has no " + field, str(caught.exception))
+        with self.assertRaises(ValueError):
+            entries({"entries": [{"file": 1, "region": "none"}]})
+        self.assertEqual(cb.number_ends({"lines": [20, 21]}, "lines", "x"), (20, 21))
+        self.assertEqual(cb.number_ends({"lines": 0}, "lines", "x"), (0, 0))
+
     def test_an_analyzer_file_below_its_baseline_names_the_analyzers_target(self):
         base = copy.deepcopy(BASE)
         base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", members=0, unref=0))
@@ -287,6 +308,9 @@ class CommandLineTests(unittest.TestCase):
         code, out = self.run_main({"no": "entries"})
         self.assertEqual(code, 2)
         self.assertIn("cannot read the inputs", out)
+        code, out = self.run_main({"entries": [dict(entry("Result/Map.cs"), killed=-1)]})
+        self.assertEqual(code, 2)
+        self.assertIn("killed is not a whole number of at least 0", out)
 
     def test_the_repository_baseline_passes_against_itself(self):
         root = Path(__file__).resolve().parents[2]
