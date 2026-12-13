@@ -168,9 +168,9 @@ formatters behind a 2-method public API: `NopeMemoryPack.RegisterResult<T, TErro
   struct. Direct reference-containing `[MemoryPackable]` fields require `[MemoryPackAllowSerialize]`.
 - **StructLayout & floor.** `Result<T, E>` and `Maybe<T>` keep their existing sequential layout (no `StructLayout`
   change); `MemoryPackLayoutProbeTests` and committed .NET golden `.bytes` files verify identical sizes and
-  offsets on 64-bit .NET, Unity Mono, and Unity IL2CPP. The version floor is `1.21.0` (verified by
-  `NOPE.MemoryPack.Floor`): versions before `1.20.0` shipped a source package with asmdef `MemoryPack` rather
-  than the `MemoryPack.Core.dll` precompiled layout, and `1.21.0` introduced the Unity `2022.3.12f1+` layout.
+  offsets on 64-bit .NET, Unity Mono, and Unity IL2CPP. The version floor is `1.21.0`: `1.21.0` is the oldest
+  version NOPE tests (`NOPE.MemoryPack.Floor`); versions before `1.20.0` are the source package with asmdef
+  `MemoryPack`.
 
 ## 4.3 Summary
 

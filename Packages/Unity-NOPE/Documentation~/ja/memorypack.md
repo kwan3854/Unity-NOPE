@@ -39,7 +39,7 @@ var restored = MemoryPackSerializer.Deserialize<Result<string, string>>(bytes);
 登録はべき等で、繰り返し呼び出しても割り当ては発生しません。`NOPE.MemoryPack` は意図的に明示的な静的登録のみを提供します（リフレクションや `RegisterGenericType` / `MakeGenericType` ヘルパーなし）。これにより、エディタでは動くのに IL2CPP プレイヤーでのみ失敗する登録漏れを防ぎます。
 
 - **ネストされた NOPE 型**（`Result<Maybe<T>, TError>`、`Maybe<Result<T, TError>>`）は、内側と外側の閉じた型を両方登録する必要があります。
-- **コレクション内のアンマネージ型**（`List<Result<int, MyError>>`、`Dictionary<string, Maybe<int>>`）も、トップレベル・配列・`[MemoryPackable]` メンバーのシリアライズは登録不要で動作しますが、IL2CPP プレイヤーでは `RegisterResult`/`RegisterMaybe` が必要です。
+- **コレクション内のアンマネージ型**（`List<Result<int, MyError>>`、`Dictionary<string, Maybe<int>>`）: コレクション向けに、特に IL2CPP プレイヤーではこちらも `RegisterResult`/`RegisterMaybe` で登録してください。
 - **`[MemoryPackable]` 型の外側にある単独の辞書などのコレクション**は、MemoryPack のコレクションフォーマッターを明示的に登録してください（例: `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`）。`[MemoryPackable]` 型のメンバーにあるコレクションは `MemoryPack.Generator` が自動登録します。
 
 ## `[MemoryPackable]` メンバーと `VersionTolerant`

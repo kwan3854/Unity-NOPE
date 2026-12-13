@@ -39,7 +39,7 @@ Call `NopeMemoryPack.RegisterResult<T, TError>()` and `NopeMemoryPack.RegisterMa
 Registration is idempotent and allocates nothing on repeat calls. `NOPE.MemoryPack` intentionally exposes explicit static registration only (no reflection and no `RegisterGenericType` / `MakeGenericType` helper), so missing registrations fail consistently instead of succeeding in the Editor and failing in an IL2CPP player.
 
 - **Nested NOPE types** (`Result<Maybe<T>, TError>`, `Maybe<Result<T, TError>>`) need registration for both the inner and outer closed types.
-- **Unmanaged types in collections** (`List<Result<int, MyError>>`, `Dictionary<string, Maybe<int>>`) also need `RegisterResult`/`RegisterMaybe` in IL2CPP players, even though top-level, array, and `[MemoryPackable]`-member serialization work without registration.
+- **Unmanaged types in collections** (`List<Result<int, MyError>>`, `Dictionary<string, Maybe<int>>`): register them with `RegisterResult`/`RegisterMaybe` as well for collections, especially in IL2CPP players.
 - **Standalone dictionaries or other collections** outside a `[MemoryPackable]` type need MemoryPack's collection formatter registered directly (for example `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`). When a collection is a member of a `[MemoryPackable]` type, `MemoryPack.Generator` emits that registration automatically.
 
 ## `[MemoryPackable]` members and `VersionTolerant`

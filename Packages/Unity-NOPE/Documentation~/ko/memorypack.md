@@ -39,7 +39,7 @@ var restored = MemoryPackSerializer.Deserialize<Result<string, string>>(bytes);
 등록은 멱등이며 반복 호출 시 할당이 없습니다. `NOPE.MemoryPack`은 의도적으로 명시적 정적 등록만 제공합니다(리플렉션이나 `RegisterGenericType` / `MakeGenericType` 헬퍼 없음). 따라서 누락된 등록이 에디터에서는 통과하고 IL2CPP 플레이어에서만 실패하는 함정을 막습니다.
 
 - **중첩 NOPE 타입**(`Result<Maybe<T>, TError>`, `Maybe<Result<T, TError>>`)은 안쪽과 바깥쪽 닫힌 타입을 모두 등록해야 합니다.
-- **컬렉션 안의 비관리 타입**(`List<Result<int, MyError>>`, `Dictionary<string, Maybe<int>>`)도 최상위·배열·`[MemoryPackable]` 멤버 직렬화는 등록 없이 동작하지만 IL2CPP 플레이어에서는 `RegisterResult`/`RegisterMaybe`가 필요합니다.
+- **컬렉션 안의 비관리 타입**(`List<Result<int, MyError>>`, `Dictionary<string, Maybe<int>>`): 컬렉션에서도 동작하도록, 특히 IL2CPP 플레이어를 위해 `RegisterResult`/`RegisterMaybe`로 함께 등록하세요.
 - **`[MemoryPackable]` 타입 밖의 단독 딕셔너리 등 컬렉션**은 MemoryPack의 컬렉션 포매터를 직접 등록하세요(예: `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`). `[MemoryPackable]` 타입의 멤버로 선언된 컬렉션은 `MemoryPack.Generator`가 자동으로 등록합니다.
 
 ## `[MemoryPackable]` 멤버와 `VersionTolerant`

@@ -39,7 +39,7 @@ var restored = MemoryPackSerializer.Deserialize<Result<string, string>>(bytes);
 注册是幂等的，重复调用零分配。`NOPE.MemoryPack` 刻意只提供显式静态注册（不使用反射，不提供 `RegisterGenericType` / `MakeGenericType` 辅助方法），以避免在编辑器中通过却在 IL2CPP 播放器中失败的遗漏注册。
 
 - **嵌套 NOPE 类型**（`Result<Maybe<T>, TError>`、`Maybe<Result<T, TError>>`）需要同时注册内层与外层的封闭类型。
-- **集合中的非托管类型**（`List<Result<int, MyError>>`、`Dictionary<string, Maybe<int>>`）在 IL2CPP 播放器中同样需要调用 `RegisterResult`/`RegisterMaybe`，尽管顶层、数组和 `[MemoryPackable]` 成员序列化无需注册即可工作。
+- **集合中的非托管类型**（`List<Result<int, MyError>>`、`Dictionary<string, Maybe<int>>`）：在集合中使用时（尤其是在 IL2CPP 播放器中），也请使用 `RegisterResult`/`RegisterMaybe` 进行注册。
 - **`[MemoryPackable]` 类型之外的独立字典等集合**需要直接注册 MemoryPack 的集合格式化器（例如 `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`）。作为 `[MemoryPackable]` 成员的集合会由 `MemoryPack.Generator` 自动注册。
 
 ## `[MemoryPackable]` 成员与 `VersionTolerant`
