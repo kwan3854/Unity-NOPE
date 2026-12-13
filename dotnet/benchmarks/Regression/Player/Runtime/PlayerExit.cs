@@ -13,7 +13,8 @@
 // So every launch now ends here: the player loop runs QuitFrames more frames, in which nothing is measured, and only then
 // does the player quit with its code. The file is written before, as it was, so what is measured does not change. A
 // Linux player that runs frames needs an X display even with -nographics, so benchmark-players.yml runs the players
-// under xvfb-run (README, "How a player quits").
+// under xvfb-run (README, "How a player quits"). A WebGL player (#214) ends the same way, through the page that hosts it
+// (Now).
 using System;
 using System.Collections;
 using UnityEngine;
@@ -42,8 +43,19 @@ namespace NOPE.Regression.Player
             catch (Exception e)
             {
                 Debug.LogError("NOPE.Regression.Player: cannot quit later, quitting now: " + e);
-                Application.Quit(code);
+                Now(code);
             }
+        }
+
+        /// <summary>Ends the player with <paramref name="code"/> now: Application.Quit, or in a WebGL player the page's
+        /// exit (WebGLHost.cs, #214), as a browser has no process to quit.</summary>
+        internal static void Now(int code)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLHost.Exit(code);
+#else
+            Application.Quit(code);
+#endif
         }
 
         private sealed class Host : MonoBehaviour
@@ -51,7 +63,7 @@ namespace NOPE.Regression.Player
             internal IEnumerator Quit(int code)
             {
                 for (var i = 0; i < QuitFrames; i++) yield return null;
-                Application.Quit(code);
+                Now(code);
             }
         }
     }

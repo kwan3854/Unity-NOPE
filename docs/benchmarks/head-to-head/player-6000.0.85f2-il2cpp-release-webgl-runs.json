@@ -1,0 +1,514 @@
+{
+ "schema": 1,
+ "series": "player-6000.0.85f2-il2cpp-release-webgl",
+ "runs": [
+  {
+   "run_id": "49088182051",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "mixed|A.completed.awaitable.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.44857999793646575,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.awaitable.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.505232978638509,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.0441846409464744,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.04054622088239926,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 1.1666896336922026,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 1.15688239805017,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.5512051464659631,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.5434800246988802,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.6256297571761206,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.3913056857968886,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.46915652892611426,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.20228161673541428,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.5565755125757698,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.3657633705918519,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.572137060853497,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.41086907405672596,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.6940823677261541,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.49130709739555234,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.13017597666751787,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.06719498578402175,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.5367885092581599,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.3339298023202517,
+     "status": "marked",
+     "marked_by": null
+    }
+   }
+  },
+  {
+   "run_id": "49088184448",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "mixed|A.completed.awaitable.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.530791617457921,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.awaitable.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.5282527889192025,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.048816973819363924,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.0385130100837125,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 1.045000363715929,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 1.0290910423422663,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.4304543794970285,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.4353540565104884,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.6184224023512185,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.3995163696830929,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.4524576381100608,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.2083946467165899,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.5430230356906688,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.3599158067796038,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.604146619591884,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.41734560668408965,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.6998608683018195,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.507398935525357,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.12817773151667744,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.07531493909950841,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.5100354578036363,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.3399772639699102,
+     "status": "marked",
+     "marked_by": "twin"
+    }
+   }
+  },
+  {
+   "run_id": "49092083166",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "mixed|A.completed.awaitable.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.5145959590372609,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.awaitable.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.5046396657419627,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.0499851163625419,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.035139886125303936,
+     "status": "published",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 1.0444698183906134,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 1.0237616957139095,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.5707130072098051,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.5607309728836808,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.6558983028830603,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.40146615491644616,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.46479012512027656,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.19130819730125595,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.561152554427416,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.3456665262936854,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.6101378455646479,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.4034090403216362,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.661202714480646,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.450917711018473,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.12012835025297008,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.05846627350430348,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.5130744629282533,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.3206939116827653,
+     "status": "marked",
+     "marked_by": null
+    }
+   }
+  },
+  {
+   "run_id": "49092085607",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "run1",
+   "problems": []
+  },
+  {
+   "run_id": "49098984740",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "not used",
+   "problems": [],
+   "comparisons": {
+    "mixed|A.completed.awaitable.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.564299748464371,
+     "status": "marked",
+     "marked_by": "twin"
+    },
+    "mixed|A.completed.awaitable.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.4671899336110866,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.capturing|A.completed.task.cfe.capturing": {
+     "ratio": 0.057434851777894654,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.completed.unitask.nope.static|A.completed.task.cfe.static": {
+     "ratio": 0.03458651740227104,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.9968940294292075,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.awaitable.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.9816253105527638,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.capturing|A.suspended.task.cfe.capturing": {
+     "ratio": 0.46535031909073343,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|A.suspended.unitask.nope.static|A.suspended.task.cfe.static": {
+     "ratio": 0.44778580261306533,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.capturing|M.mixed.cfe.capturing": {
+     "ratio": 0.6140445961451261,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|M.mixed.nope.static|M.mixed.cfe.static": {
+     "ratio": 0.39386199582502296,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.capturing|P.enum.fail.cfe.capturing": {
+     "ratio": 0.4915882491292126,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.fail.nope.static|P.enum.fail.cfe.static": {
+     "ratio": 0.20012841258534492,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.capturing|P.enum.mixed.cfe.capturing": {
+     "ratio": 0.5748569263550598,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.mixed.nope.static|P.enum.mixed.cfe.static": {
+     "ratio": 0.3595785422783514,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.capturing|P.enum.ok.cfe.capturing": {
+     "ratio": 0.6405799167673074,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.enum.ok.nope.static|P.enum.ok.cfe.static": {
+     "ratio": 0.4450912821137839,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.capturing|P.string.mixed.cfe.capturing": {
+     "ratio": 0.6984608174309818,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.string.mixed.nope.static|P.string.mixed.cfe.static": {
+     "ratio": 0.47619158966346,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.capturing|P.struct.mixed.cfe.capturing": {
+     "ratio": 0.1246975532430365,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.struct.mixed.nope.static|P.struct.mixed.cfe.static": {
+     "ratio": 0.05586324462357942,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.capturing|P.structeq.mixed.cfe.capturing": {
+     "ratio": 0.5308432139068461,
+     "status": "marked",
+     "marked_by": null
+    },
+    "mixed|P.structeq.mixed.nope.static|P.structeq.mixed.cfe.static": {
+     "ratio": 0.320016265540334,
+     "status": "marked",
+     "marked_by": null
+    }
+   }
+  },
+  {
+   "run_id": "49098987124",
+   "attempt": "1",
+   "date": "2026-12-13",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "commit": "42a349a5196354ea45649e860970487cd5808a1f",
+   "event": "workflow_dispatch",
+   "role": "run2",
+   "problems": []
+  }
+ ]
+}

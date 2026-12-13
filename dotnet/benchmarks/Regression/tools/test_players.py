@@ -2563,7 +2563,11 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertGreater(int(re.search(r"QuitFrames = (\d+);", src).group(1)), 4)
         quit_ = src[src.index("internal IEnumerator Quit(int code)"):]
         self.assertLess(quit_.index("for (var i = 0; i < QuitFrames; i++) yield return null;"),
-                        quit_.index("Application.Quit(code);"))
+                        quit_.index("Now(code);"))
+        # Now quits the process, or a WebGL player's page (#214), which has none.
+        now = src[src.index("internal static void Now(int code)"):src.index("private sealed class Host")]
+        self.assertIn("Application.Quit(code);", now)
+        self.assertIn("WebGLHost.Exit(code);", now)
 
 
 class GenerateTests(unittest.TestCase):
