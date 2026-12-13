@@ -164,10 +164,13 @@ namespace NOPE.Tools.AsyncOverloads
 
         /// <summary>
         /// The file as the template generates it, with LF line ends. Throws <see cref="TemplateException"/> when the
-        /// template cannot be expanded; problems of the file itself are in <paramref name="layout"/>.
+        /// template cannot be expanded; problems of the file itself are in <paramref name="layout"/>. Each block opens
+        /// with <see cref="Template.ConditionOf"/> its backend. <paramref name="backends"/> replaces
+        /// <see cref="Backend.All"/> (tests).
         /// </summary>
-        public static string Generate(Layout layout, Template template, string templatePath, string name, List<string> problems)
+        public static string Generate(Layout layout, Template template, string templatePath, string name, List<string> problems, IReadOnlyList<Backend> backends = null)
         {
+            backends ??= Backend.All;
             if (layout.Pairs.Count != template.BlockCount + 1)
             {
                 problems.Add(name + ": " + layout.Pairs.Count + " pair(s) of generated blocks, but " + template.Name + " has " + template.BlockCount
@@ -182,15 +185,15 @@ namespace NOPE.Tools.AsyncOverloads
             {
                 var pair = layout.Pairs[p];
                 for (var i = next; i < pair.Start; i++) output.Append(layout.Lines[i]).Append('\n');
-                for (var b = 0; b < Backend.All.Count; b++)
+                for (var b = 0; b < backends.Count; b++)
                 {
-                    var backend = Backend.All[b];
+                    var backend = backends[b];
                     if (b > 0) output.Append('\n');
-                    output.Append("#if ").Append(backend.Condition).Append(' ').Append(marker).Append('\n');
+                    output.Append("#if ").Append(template.ConditionOf(backend)).Append(' ').Append(marker).Append('\n');
                     var body = p == 0 ? new List<string> { "using " + backend.UsingNamespace + ";" } : template.Expand(p - 1, backend);
                     foreach (var line in body) output.Append(line).Append('\n');
                     output.Append("#endif");
-                    if (b < Backend.All.Count - 1) output.Append('\n');
+                    if (b < backends.Count - 1) output.Append('\n');
                 }
 
                 next = pair.End;

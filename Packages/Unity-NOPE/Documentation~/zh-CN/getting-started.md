@@ -41,18 +41,19 @@
 
 NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7已移除Mono。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
-## 示例项目
+## 示例（Samples）
 
-本仓库包含一个演示NOPE库实际应用的Unity示例项目。使用示例项目的步骤:
+<a id="示例项目"></a>本包附带三个示例。导入方法：打开 **Window › Package Manager › Unity NOPE › Samples**，然后点击 **Import**。Unity 会把示例复制到 `Assets/Samples/Unity NOPE/<版本>/<示例>`，此后它就是你自己的代码。
 
-1. 克隆整个仓库:
-   ```bash
-   git clone https://github.com/kwan3854/Unity-NOPE.git
-   ```
-2. 在Unity中打开克隆的仓库（仓库本身就是一个Unity项目）。
-3. 在Unity编辑器中，导航并打开位于`Assets/NOPE_Examples/Scene/`的示例场景。
-4. 运行示例场景，体验NOPE库的各种功能。
-5. 学习`Assets/NOPE_Examples/Scripts/`中的示例代码。
+| 示例 | 展示内容 | 何时编译 |
+|---|---|---|
+| **Basics** | `Result` 管道、`Maybe`、解构，以及使用 `static` lambda 和仅在失败时运行的错误工厂的状态传递重载 | 安装了 NOPE 1.7.0 或更高版本时 |
+| **Async with UniTask** | 任务已完成时走快速路径的异步管道、作为状态传递的 `CancellationToken`、不会变成失败的取消 | 安装了 UniTask 并定义了 `NOPE_UNITASK` 时 |
+| **CSharpFunctionalExtensions interop** | 用于分步迁移的 `ToNope()` 和 `ToCfe()`（[见下文](#从-csharpfunctionalextensions-迁移)） | 始终编译：只能导入到已有 CSharpFunctionalExtensions 的项目中，否则项目会因 CS0246 无法编译 |
+
+Basics 和 Async with UniTask 带有 define constraint：在缺少所需内容时导入，它们什么也不编译，而不会破坏项目。每个示例都有 README。Basics 和 Async with UniTask 还有一个可以添加到 GameObject 上的组件，在 Play Mode 中会把它做的事输出到日志。
+
+如果你自己的代码位于程序集定义（asmdef）中并且定义了 `NOPE_UNITASK`，请像示例一样，在 `NOPE.Runtime` 之外再引用 `UniTask`。此时 NOPE 的部分重载会用到 UniTask 的类型，缺少该引用时，编译器会在 `Map`、`TryFind` 等调用上报告 CS0012。
 
 ## 从 CSharpFunctionalExtensions 迁移
 
