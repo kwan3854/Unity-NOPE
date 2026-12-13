@@ -1483,10 +1483,11 @@ def require(item, fields, what):
 
 # ---------------------------------------------------------------------------------------------------- the nightly's issue
 
-def tracking_issues(repo):
+def tracking_issues(repo, title=TRACKING_TITLE, mark=TRACKING_MARK):
     """The open tracking issues: the bot's open issues with TRACKING_TITLE, or with TRACKING_MARK in their body (renamed).
     An issue anybody else opens with that title is not one (it neither holds a release nor gets the nightly's comments).
-    Returns ([numbers], [numbers of look-alikes by others])."""
+    Returns ([numbers], [numbers of look-alikes by others]). title and mark: another workflow's issue (the code-size
+    gate's on develop, headtohead.py gate-tracking-issue, #224)."""
     pages = gh_json("the open issues of " + repo, "api", "--paginate", "repos/{}/issues?state=open&per_page=100".format(repo))
     mine, others = [], []
     for page in pages:
@@ -1496,7 +1497,7 @@ def tracking_issues(repo):
             require(item, {"number": int, "title": str, "user": dict}, "an open issue of " + repo)
             if "pull_request" in item:
                 continue
-            ours = item["title"] == TRACKING_TITLE or TRACKING_MARK in (item.get("body") or "")
+            ours = item["title"] == title or mark in (item.get("body") or "")
             if not ours:
                 continue
             login = require(item["user"], {"login": str}, "the author of issue #{}".format(item["number"]))["login"]
@@ -1504,9 +1505,33 @@ def tracking_issues(repo):
     return sorted(mine), sorted(others)
 
 
-def open_tracking_issue(repo):
-    mine, _ = tracking_issues(repo)
+def open_tracking_issue(repo, title=TRACKING_TITLE, mark=TRACKING_MARK):
+    mine, _ = tracking_issues(repo, title, mark)
     return mine[0] if mine else None
+
+
+def post_tracking_issue(repo, status, body, dry_run, title=TRACKING_TITLE, mark=TRACKING_MARK, who="the nightly"):
+    """One issue per failing streak: a failure opens it (labels performance and area:ci, the mark first in its body)
+    or comments on the open one; a pass comments on the open one and leaves it to a person to close. dry_run: says what
+    `who` would do, and writes nothing."""
+    number = open_tracking_issue(repo, title, mark)
+    if status == "failed":
+        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(title)
+    else:
+        action = "comment on #{} (passed again)".format(number) if number else None
+    if action is None:
+        print("{} passed; no tracking issue is open".format(who))
+        return 0
+    if dry_run:
+        print("dry run: {} would {}, with this text:\n\n{}".format(who, action, body))
+        return 0
+    if number:
+        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
+    else:
+        print(gh("issue", "create", "--repo", repo, "--title", title, "--label", "performance",
+                 "--label", "area:ci", "--body-file", "-", stdin=mark + "\n" + body).strip())
+    print("did: " + action)
+    return 0
 
 
 def tracking_body(status, tables_dir, run_url, sha):
@@ -1541,25 +1566,8 @@ def tracking_issue(args):
     if not repo:
         raise GateError("--repo is required outside GitHub Actions")
     sha = args.sha or rg.git("rev-parse", "HEAD")
-    number = open_tracking_issue(repo)
     body = tracking_body(args.status, args.tables, args.run_url, sha)
-    if args.status == "failed":
-        action = "comment on #{}".format(number) if number else "open the issue '{}'".format(TRACKING_TITLE)
-    else:
-        action = "comment on #{} (passed again)".format(number) if number else None
-    if action is None:
-        print("the nightly passed; no tracking issue is open")
-        return 0
-    if args.dry_run:
-        print("dry run (not the nightly): the nightly would {}, with this text:\n\n{}".format(action, body))
-        return 0
-    if number:
-        gh("issue", "comment", str(number), "--repo", repo, "--body-file", "-", stdin=body)
-    else:
-        print(gh("issue", "create", "--repo", repo, "--title", TRACKING_TITLE, "--label", "performance",
-                 "--label", "area:ci", "--body-file", "-", stdin=TRACKING_MARK + "\n" + body).strip())
-    print("did: " + action)
-    return 0
+    return post_tracking_issue(repo, args.status, body, args.dry_run)
 
 
 # ---------------------------------------------------------------------------------------------------- release check
@@ -1592,8 +1600,11 @@ CORECLR_JOB = re.compile(r"^CoreCLR checksums \(net9\.0\), (?P<mode>full|A/A|\d+
                          r"(?P<configs>[a-z0-9-]+(?:,[a-z0-9-]+)*) at (?P<sha>[0-9a-f]{40})$")
 PLAYER_JOB = re.compile(r"^Player \((?P<config>[a-z0-9-]+)\), (?P<mode>full|A/A|\d+ passes) run at "
                         r"(?P<sha>[0-9a-f]{40})$")
+# attempt: the run's final attempt, whose conclusion `conclusion` is and whose jobs list_jobs reads (#193): a re-run of
+# the failed jobs makes a new attempt that holds the jobs it did not run as they ended, so the final attempt is the
+# whole run as it stands, and an earlier attempt that passed never decides.
 RUN_FIELDS = {"databaseId": int, "url": str, "event": str, "status": str, "conclusion": str, "createdAt": str,
-              "headSha": str, "headBranch": str}
+              "headSha": str, "headBranch": str, "attempt": int}
 # Schedules run only on the default branch, with its workflow file; a scheduled run elsewhere is not one GitHub made.
 DEFAULT_BRANCH = "main"
 REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -1681,7 +1692,8 @@ def release_problems(runs, jobs_of, against, differs, now, max_age_hours):
     Per suite, the newest full run (no A/A, every configuration of the suite, the default passes) started by schedule or
     workflow_dispatch whose measured commit has the release's files (MEASURED_PATHS; its workflow file at the commit
     the run took it from) decides: it must have passed. No such run holds the release; so does a failed one, even when
-    an older run of the same files passed. A run on another branch or another commit counts when its files match, and
+    an older run of the same files passed. A run is its final attempt (list_jobs, #193): its conclusion and its jobs,
+    those a re-run of the failed jobs ran and those it kept; an earlier attempt neither passes nor fails it. A run on another branch or another commit counts when its files match, and
     only then (a scheduled run only on the default branch); how old it is only warns."""
     problems, warnings, notes, used = [], [], [], {}
     for suite, configs in SUITES.items():
@@ -1755,19 +1767,27 @@ def list_runs(repo, limit):
         if not re.fullmatch(r"[0-9a-f]{40}", r["headSha"]) or not r["headBranch"]:
             raise GateError("{}: the head commit {!r} or the branch {!r} is not one".format(
                 r["url"], r["headSha"], r["headBranch"]))
+        if r["attempt"] < 1:
+            raise GateError("{}: the attempt {!r} is not one".format(r["url"], r["attempt"]))
     return sorted(runs, key=lambda r: (r["createdAt"], r["databaseId"]), reverse=True)
 
 
 def list_jobs(repo, run):
-    pages = gh_json("the jobs of " + run["url"], "api", "repos/{}/actions/runs/{}/jobs?per_page=100".format(
-        repo, run["databaseId"]))
-    data = require(pages[0], {"total_count": int, "jobs": list}, "the jobs of " + run["url"])
+    """The jobs of the run's final attempt (list_runs' `attempt`), the one its conclusion is of (#193). Asked by attempt,
+    not as the newest: an attempt started after list_runs read the run would otherwise lend its jobs to the conclusion
+    of the one before. A job of another attempt in the answer fails closed."""
+    what = "the jobs of {} (attempt {})".format(run["url"], run["attempt"])
+    pages = gh_json(what, "api", "repos/{}/actions/runs/{}/attempts/{}/jobs?per_page=100".format(
+        repo, run["databaseId"], run["attempt"]))
+    data = require(pages[0], {"total_count": int, "jobs": list}, what)
     if data["total_count"] > len(data["jobs"]):
-        raise GateError("the jobs of {}: {} of {} listed".format(run["url"], len(data["jobs"]), data["total_count"]))
+        raise GateError("{}: {} of {} listed".format(what, len(data["jobs"]), data["total_count"]))
     for j in data["jobs"]:
-        require(j, {"name": str}, "a job of " + run["url"])
+        require(j, {"name": str, "run_attempt": int}, "a job of " + run["url"])
         if not isinstance(j.get("conclusion"), (str, type(None))):
             raise GateError("a job of {}: the conclusion is {!r}".format(run["url"], j.get("conclusion")))
+        if j["run_attempt"] != run["attempt"]:
+            raise GateError("{}: the job {!r} is of attempt {}".format(what, j["name"], j["run_attempt"]))
     return data["jobs"]
 
 
@@ -1804,7 +1824,8 @@ def release_check(args):
     print("player benchmarks for a release at {} (the files of {} and {}):".format(
         against[:12], ", ".join(MEASURED_PATHS), ", ".join(WORKFLOW_PATHS)))
     for suite, r in sorted(used.items()):
-        print("  {}: {} ({}, {}, on {})".format(suite, r["url"], r["conclusion"], r["createdAt"], r["headBranch"]))
+        print("  {}: {} ({}, attempt {}, {}, on {})".format(suite, r["url"], r["conclusion"], r.get("attempt"),
+                                                            r["createdAt"], r["headBranch"]))
     for n in notes[:20]:
         print("  note: " + n)
     for w in warnings:
