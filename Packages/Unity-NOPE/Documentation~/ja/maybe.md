@@ -274,4 +274,36 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 - 生存はキャッシュせずに呼び出しのたびに確認するので、`Object.Destroy(obj)`したオブジェクトは現在のフレームの間は生きており、次のフレームで`None`になります（`Object.DestroyImmediate(obj)`はすぐに`None`になります）。
 - ユーザーの`Equals(null)`のオーバーライドを呼び出さずに、`T : UnityEngine.Object`、インターフェース、`object`で動作します。
 - `Maybe<T>.From`と`Maybe<T>`の等価性（`==`、`Equals`、`GetHashCode`）は変わりません。`FromAlive`か`WhereAlive`が返した`Maybe<T>`では、等価性とハッシュが生存に従います（`maybe.WhereAlive() == Maybe<T>.None`）。
-- Unityの外（`!UNITY_5_3_OR_NEWER`）では、nullでない値はすべて生きているものとして扱われ、コアはエンジンに依存しません。NOPEのランタイムソースを`"noEngineReferences": true`の独自のUnity `.asmdef`に組み込む場合は、`Maybe.Alive.cs`と`MaybeAliveExtensions.cs`、さらにUnityアダプターの`Runtime/Core/Unity/NopeJson.cs`と`NopeWebRequest*.cs`も除外してください（または`com.unity.modules.unitywebrequest`と`com.unity.modules.jsonserialize`の`versionDefines`を削除してください）。これらのモジュールがあると、アダプターは常に`UnityEngine`を使うためです。
+- Unityの外（`!UNITY_5_3_OR_NEWER`）では、nullでない値はすべて生きているものとして扱われ、コアはエンジンに依存しません。NOPEのランタイムソースを`"noEngineReferences": true`の独自のUnity `.asmdef`に組み込む場合は、`Maybe.Alive.cs`、`MaybeAliveExtensions.cs`、`SerializableMaybe.cs`、さらにUnityアダプターの`Runtime/Core/Unity/NopeJson.cs`と`NopeWebRequest*.cs`も除外してください（または`com.unity.modules.unitywebrequest`と`com.unity.modules.jsonserialize`の`versionDefines`を削除してください）。これらのモジュールがあると、アダプターは常に`UnityEngine`を使うためです。
+
+## 6) Inspectorのフィールド：`SerializableMaybe<T>`
+
+Unityは`Maybe<T>`をシリアライズしません。オーバーライドやターゲットのようにInspectorで設定する省略可能なフィールドには`SerializableMaybe<T>`（**`NOPE.Runtime.UnityKit`**）を使い、コードで読むところで`ToMaybe()`を呼んでください：
+
+```csharp
+using System.Collections.Generic;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
+using UnityEngine;
+
+public sealed class Turret : MonoBehaviour
+{
+    [SerializeField] private SerializableMaybe<float> _rangeOverride; // トグルがオフ: 既定の射程
+    [SerializeField] private SerializableMaybe<Transform> _target;    // トグルがオン、未割り当て: None
+    [SerializeField] private List<SerializableMaybe<int>> _ammoPerWave;
+
+    private float Range => _rangeOverride.ToMaybe().GetValueOrDefault(10f);
+
+    private void Update()
+    {
+        if (_target.ToMaybe().TryGetValue(out var target))
+            transform.LookAt(target);
+    }
+}
+```
+
+- Inspectorにはトグルと値が表示され、トグルがオフの間は値が無効になります。ドロワーはパッケージのEditorアセンブリにあり（UI ToolkitとIMGUIのInspector）、プレイヤーには含まれません。
+- `ToMaybe()`はトグルがオフなら`None`、オンなら`Maybe<T>.FromAlive(value)`です。つまり`null`の値と、未割り当て・ミッシング・破棄済みの`UnityEngine.Object`は`None`になります。アロケーションはありません。Unityオブジェクトの場合は`FromAlive`と同じくメインスレッドで呼んでください。
+- Unityはシーン、プレハブ、ScriptableObjectに、単独でも`List<T>`の中でも保存します。`T`はUnityがシリアライズする型なら何でもかまいません：`int`、`string`、列挙型、`UnityEngine.Object`の参照、`[Serializable]`な構造体とクラス。
+- トグルがオフでもUnityは値を保持するので、トグルをオンに戻すと値も戻ります。Unityが値フィールドに`string`では`""`、`[Serializable]`クラスでは既定インスタンスを生成しても、トグル（`_hasValue`）が有無を決めるため`None`はシリアライズ往復後も`None`のままです。Inspectorでトグルをオンにすると`ToMaybe()`はその値を返します。
+- コードでは`new SerializableMaybe<int>(5)`を使い、`new SerializableMaybe<T>(null)`は`Maybe<T>.From(null)`と同じく`None`（トグルがオフ）になります。`SerializableMaybe<int>.None`は`default`と同じです。`SerializableMaybe<T>`は値の等価性をオーバーライドしないため、比較には`ToMaybe()`を使ってください。

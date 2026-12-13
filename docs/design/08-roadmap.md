@@ -219,7 +219,7 @@ of the Antigravity review of this audit.
 | `Result.Of(Action)` and other parity features ([F-13](06-feature-candidates.md#62-ranking)) | The parity list is #91. `Result.Of(Action)` is not on it; add on request. |
 | `ValueTask`/`Task` backend ([F-18](06-feature-candidates.md#62-ranking)) | Skipped by the parity policy. |
 | Struct-functor API, Burst-compatible operators ([F-19, F-21](06-feature-candidates.md#62-ranking)) | The positioning document reports them no faster than a cached delegate on Mono and IL2CPP; this audit did not measure them and does not propose them. Type-level Burst compatibility is documented and tested (#93). |
-| Serializable optional for the Inspector ([F-21](06-feature-candidates.md#62-ranking)) | Part of #85. |
+| Serializable optional for the Inspector ([F-21](06-feature-candidates.md#62-ranking)) | Part of #85: `SerializableMaybe<T>` in `NOPE.Runtime.UnityKit`, its drawer in `NOPE.Editor`. |
 | NuGet distribution (#113) | Stays after the 2.0 layout. The positioning document's reading of the Unity 7 NuGet policy (a UPM package may not import a NuGet package) did not hold in the review of #94, so the shape of a NuGet build is open ([K-5](03-packaging-and-assemblies.md#k-5-nuget--plain-net-distribution)). |
 | Head-to-head benchmarks against other libraries | #86, under the rules of [7. Benchmark methodology](07-benchmark-methodology.md). |
 

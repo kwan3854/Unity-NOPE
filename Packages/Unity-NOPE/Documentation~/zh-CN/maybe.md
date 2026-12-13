@@ -272,4 +272,36 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 - 存活状态在每次调用时检查，不做缓存，所以 `Object.Destroy(obj)` 之后的对象在当前帧内仍然存活，到下一帧才变为 `None`（而 `Object.DestroyImmediate(obj)` 会立即变为 `None`）。
 - 适用于 `T : UnityEngine.Object`、接口和 `object`，且不会调用用户对 `Equals(null)` 的重写。
 - `Maybe<T>.From` 和 `Maybe<T>` 的相等性（`==`、`Equals`、`GetHashCode`）保持不变；对 `FromAlive` 或 `WhereAlive` 返回的 `Maybe<T>`，相等性和哈希遵循存活状态（`maybe.WhereAlive() == Maybe<T>.None`）。
-- 在 Unity 之外（`!UNITY_5_3_OR_NEWER`），所有非 null 的值都视为存活，核心保持不依赖引擎。如果你把 NOPE 的运行时源码放进 `"noEngineReferences": true` 的自定义 Unity `.asmdef` 中，请排除 `Maybe.Alive.cs` 和 `MaybeAliveExtensions.cs`，以及 Unity 适配器 `Runtime/Core/Unity/NopeJson.cs` 和 `NopeWebRequest*.cs`（或删除 `com.unity.modules.unitywebrequest` 和 `com.unity.modules.jsonserialize` 的 `versionDefines`），因为只要这些模块存在，适配器就会使用 `UnityEngine`。
+- 在 Unity 之外（`!UNITY_5_3_OR_NEWER`），所有非 null 的值都视为存活，核心保持不依赖引擎。如果你把 NOPE 的运行时源码放进 `"noEngineReferences": true` 的自定义 Unity `.asmdef` 中，请排除 `Maybe.Alive.cs`、`MaybeAliveExtensions.cs` 和 `SerializableMaybe.cs`，以及 Unity 适配器 `Runtime/Core/Unity/NopeJson.cs` 和 `NopeWebRequest*.cs`（或删除 `com.unity.modules.unitywebrequest` 和 `com.unity.modules.jsonserialize` 的 `versionDefines`），因为只要这些模块存在，适配器就会使用 `UnityEngine`。
+
+## 6) Inspector 字段：`SerializableMaybe<T>`
+
+Unity 不会序列化 `Maybe<T>`。对于在 Inspector 中设置的可选字段（例如覆盖值或目标），请使用 `SerializableMaybe<T>`（位于 **`NOPE.Runtime.UnityKit`**），并在代码读取它的地方调用 `ToMaybe()`：
+
+```csharp
+using System.Collections.Generic;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
+using UnityEngine;
+
+public sealed class Turret : MonoBehaviour
+{
+    [SerializeField] private SerializableMaybe<float> _rangeOverride; // 开关关闭：默认射程
+    [SerializeField] private SerializableMaybe<Transform> _target;    // 开关打开但未赋值：None
+    [SerializeField] private List<SerializableMaybe<int>> _ammoPerWave;
+
+    private float Range => _rangeOverride.ToMaybe().GetValueOrDefault(10f);
+
+    private void Update()
+    {
+        if (_target.ToMaybe().TryGetValue(out var target))
+            transform.LookAt(target);
+    }
+}
+```
+
+- Inspector 显示一个开关和值；开关关闭时，值处于禁用状态。绘制器位于包的 Editor 程序集中（支持 UI Toolkit 和 IMGUI Inspector），不会进入播放器。
+- 开关关闭时 `ToMaybe()` 为 `None`，否则为 `Maybe<T>.FromAlive(value)`：`null` 值，以及未赋值、丢失（missing）或已销毁的 `UnityEngine.Object` 都是 `None`。它不分配内存。对于 Unity 对象，请像 `FromAlive` 一样在主线程调用。
+- Unity 会把它保存在场景、预制体和 ScriptableObject 中，可以单独使用，也可以放在 `List<T>` 里；`T` 可以是 Unity 能序列化的任何类型：`int`、`string`、枚举、`UnityEngine.Object` 引用、`[Serializable]` 结构体和类。
+- 开关关闭时 Unity 仍保留值，所以重新打开开关会恢复它。即使 Unity 会在值字段中为 `string` 填入 `""` 或为 `[Serializable]` 类创建默认实例，决定有无值的是开关（`_hasValue`），因此 `None` 经过序列化往返后仍是 `None`；在 Inspector 中打开开关后，`ToMaybe()` 会返回该值。
+- 在代码中：使用 `new SerializableMaybe<int>(5)`，`new SerializableMaybe<T>(null)` 会得到 `None`（开关关闭，与 `Maybe<T>.From(null)` 一致），`SerializableMaybe<int>.None` 与 `default` 相同。`SerializableMaybe<T>` 不重写值相等性，请通过 `ToMaybe()` 进行比较。
