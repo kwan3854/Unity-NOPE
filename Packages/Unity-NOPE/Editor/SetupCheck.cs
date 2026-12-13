@@ -67,10 +67,46 @@ namespace NOPE.Editor
             return null;
         }
 
-        /// <summary>The symbols of a semicolon-separated list, as Player Settings stores them.</summary>
+        /// <summary>
+        /// The symbols of a list as Player Settings stores it: separated by semicolons, and also by commas or spaces,
+        /// which Unity accepts too (its ScriptingDefinesHelper.DefineSeparators).
+        /// </summary>
         internal static IReadOnlyCollection<string> Symbols(string defines)
         {
-            return (defines ?? string.Empty).Split(';').Select(symbol => symbol.Trim()).Where(symbol => symbol.Length > 0).ToList();
+            return (defines ?? string.Empty).Split(Separators).Select(symbol => symbol.Trim()).Where(symbol => symbol.Length > 0).ToList();
+        }
+
+        private static readonly char[] Separators = { ';', ',', ' ' };
+
+        /// <summary>What the editor session remembers of the warning: the text last logged, or null.</summary>
+        internal interface ILogState
+        {
+            string Logged { get; set; }
+        }
+
+        /// <summary>
+        /// Logs a warning once per editor session and text: the same warning after a reload is not logged again, a
+        /// changed one is, and a project with nothing to say forgets the last one, so that it is logged again if it
+        /// comes back. A change of the active build target re-arms it (the state forgets, SetupWarning).
+        /// </summary>
+        internal static void Report(string warning, ILogState state, System.Action<string> log)
+        {
+            if (warning == null)
+            {
+                state.Logged = null;
+                return;
+            }
+
+            if (state.Logged == warning) return;
+            state.Logged = warning;
+            log(warning);
+        }
+
+        /// <summary>The one warning of a check that failed: it names NOPE and the failure, and how to turn it off.</summary>
+        internal static string Failure(System.Exception e)
+        {
+            return "NOPE: the setup check of NOPE.Editor could not read the project's build settings and is skipped ("
+                   + e.GetType().Name + ": " + e.Message + "). Define " + OptOut + " to turn the check off.";
         }
 
         private static List<string> TargetsWith(IReadOnlyDictionary<string, IReadOnlyCollection<string>> definesPerTarget, string activeTarget, string symbol)

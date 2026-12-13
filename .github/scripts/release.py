@@ -795,10 +795,10 @@ def check_dependencies(data):
 def check_assembly_definitions(files, linked=()):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
-    sources to one of the package's own assemblies (#83). Each assembly is one of PACKAGE_ASSEMBLIES, and an
-    Editor-only one compiles for the Editor alone, with no player assembly referencing it (#104). A .meta in `linked`
-    (symbolic_links), or one that is a link or not a file where it is checked out, is not read, as in check_meta_files:
-    its GUID is not the package's (#249)."""
+    sources to one of the package's own assemblies (#83). A .meta in `linked` (symbolic_links), or one that is a link
+    or not a file where it is checked out, is not read, as in check_meta_files: its GUID is not the package's (#249).
+    Each assembly is one of PACKAGE_ASSEMBLIES, and an Editor-only one compiles for the Editor alone, with no player
+    assembly referencing it (#104)."""
     errors = []
     linked = set(linked)
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]

@@ -639,7 +639,11 @@ class ZeroDependencyTests(unittest.TestCase):
                 self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
             # The GUID behind the link is not the package's: a reference to it is a foreign one.
             self.assertIn('Editor/NOPE.Editor.asmdef\' references ["GUID:{}"]'.format("7" * 32), out)
-            self.assertEqual(out.count("::error"), 3, out)
+            # NOPE.Extra is no assembly of PACKAGE_ASSEMBLIES (#104): reported as such, its link read no more than
+            # NOPE.Runtime's.
+            self.assertIn("'Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef' defines the assembly \"NOPE.Extra\", which "
+                          "is not one of the package's assemblies", out)
+            self.assertEqual(out.count("::error"), 4, out)
 
     def test_an_uncommitted_link_in_place_of_a_tracked_file_is_reported(self):
         # The os.path.islink fallback of symbolic_links (#224, mutant N31 of the review of #222): git's index still

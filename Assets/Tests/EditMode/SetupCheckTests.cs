@@ -1,7 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NOPE.Editor;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.Build;
 
 namespace NOPE.Tests.EditMode
 {
@@ -121,8 +125,139 @@ namespace NOPE.Tests.EditMode
         public void Symbols_SplitsPlayerSettingsText()
         {
             Assert.That(SetupCheck.Symbols(" NOPE_UNITASK ; ;A;"), Is.EqualTo(new[] { "NOPE_UNITASK", "A" }));
+            Assert.That(SetupCheck.Symbols("A,NOPE_UNITASK B;C"), Is.EqualTo(new[] { "A", "NOPE_UNITASK", "B", "C" }), "Unity also separates by , and space");
             Assert.That(SetupCheck.Symbols(""), Is.Empty);
             Assert.That(SetupCheck.Symbols(null), Is.Empty);
+        }
+
+        // The editor session's memory of the warning, as SetupWarning keeps it in SessionState.
+        private sealed class Remembered : SetupCheck.ILogState
+        {
+            public string Logged { get; set; }
+        }
+
+        [Test]
+        public void Report_TheSameWarningAgain_IsNotLoggedAgain()
+        {
+            var state = new Remembered();
+            var log = new List<string>();
+
+            SetupCheck.Report("a", state, log.Add);
+            SetupCheck.Report("a", state, log.Add);
+
+            Assert.That(log, Is.EqualTo(new[] { "a" }));
+            Assert.That(state.Logged, Is.EqualTo("a"));
+        }
+
+        [Test]
+        public void Report_AChangedWarning_IsLoggedAgain()
+        {
+            var state = new Remembered();
+            var log = new List<string>();
+
+            SetupCheck.Report("a", state, log.Add);
+            SetupCheck.Report("b", state, log.Add);
+            SetupCheck.Report("a", state, log.Add);
+
+            Assert.That(log, Is.EqualTo(new[] { "a", "b", "a" }));
+        }
+
+        [Test]
+        public void Report_NothingToSay_ForgetsTheLastWarning_SoThatItIsLoggedWhenItComesBack()
+        {
+            var state = new Remembered();
+            var log = new List<string>();
+
+            SetupCheck.Report("a", state, log.Add);
+            SetupCheck.Report(null, state, log.Add);
+            Assert.That(state.Logged, Is.Null);
+            SetupCheck.Report("a", state, log.Add);
+
+            Assert.That(log, Is.EqualTo(new[] { "a", "a" }));
+        }
+
+        [Test]
+        public void ChangingTheActiveBuildTarget_RearmsTheWarning()
+        {
+            var saved = SetupWarning.State;
+            var state = new Remembered();
+            var log = new List<string>();
+            try
+            {
+                SetupWarning.State = state;
+                SetupCheck.Report("a", state, log.Add);
+
+                ((IActiveBuildTargetChanged)new SetupWarning()).OnActiveBuildTargetChanged(BuildTarget.StandaloneWindows64, BuildTarget.Android);
+                Assert.That(state.Logged, Is.Null);
+                SetupCheck.Report("a", state, log.Add);
+
+                Assert.That(log, Is.EqualTo(new[] { "a", "a" }));
+            }
+            finally
+            {
+                SetupWarning.State = saved;
+            }
+        }
+
+        [Test]
+        public void ACheckThatThrows_NeverThrowsIntoTheReload_AndWarnsOnceNamingNOPE()
+        {
+            var (state, log, check) = (SetupWarning.State, SetupWarning.Log, SetupWarning.Check);
+            var logged = new List<string>();
+            try
+            {
+                SetupWarning.State = new Remembered();
+                SetupWarning.Log = logged.Add;
+                SetupWarning.Check = () => throw new ArgumentException("no such build target");
+
+                Assert.DoesNotThrow(SetupWarning.Run);
+                Assert.DoesNotThrow(SetupWarning.Run);
+                // Forgotten, so that the report calls the log again, and the log itself throws.
+                SetupWarning.State.Logged = null;
+                SetupWarning.Log = _ => throw new InvalidOperationException("the console is gone");
+                Assert.DoesNotThrow(SetupWarning.Run);
+
+                Assert.That(logged, Is.EqualTo(new[]
+                {
+                    "NOPE: the setup check of NOPE.Editor could not read the project's build settings and is skipped "
+                    + "(ArgumentException: no such build target). Define NOPE_NO_SETUP_WARNING to turn the check off.",
+                }));
+            }
+            finally
+            {
+                (SetupWarning.State, SetupWarning.Log, SetupWarning.Check) = (state, log, check);
+            }
+        }
+
+        [Test]
+        public void TheBuildTargets_AreTheEditorsNamedTargets_WithoutObsoleteOrUnknown()
+        {
+            var names = SetupWarning.Targets().Select(target => target.TargetName).ToList();
+            // What is obsolete depends on the Editor (Stadia is from 2023.1, not on 2022.3): read this one's fields.
+            var fields = typeof(NamedBuildTarget).GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(field => field.FieldType == typeof(NamedBuildTarget))
+                .Select(field => (Obsolete: field.IsDefined(typeof(ObsoleteAttribute), false), Name: ((NamedBuildTarget)field.GetValue(null)).TargetName))
+                .ToList();
+            var current = fields.Where(field => !field.Obsolete && !string.IsNullOrEmpty(field.Name)).Select(field => field.Name).Distinct().ToList();
+
+            Assert.That(names, Is.EquivalentTo(current));
+            Assert.That(names, Is.Unique);
+            Assert.That(names, Does.Contain(NamedBuildTarget.Standalone.TargetName));
+            Assert.That(names, Does.Contain(NamedBuildTarget.Server.TargetName));
+            Assert.That(names, Does.Contain(NamedBuildTarget.Android.TargetName));
+            Assert.That(names, Does.Not.Contain(string.Empty));
+            foreach (var obsolete in fields.Where(field => field.Obsolete).Select(field => field.Name).Except(current))
+            {
+                Assert.That(names, Does.Not.Contain(obsolete));
+            }
+        }
+
+        [Test]
+        public void TheCheckReadsEveryTargetOfThisEditor_WithoutAnException()
+        {
+            // The check itself, on this Editor's targets and this project's settings: an exception would leave it (Run
+            // catches it, the check does not), so each Unity version of the CI runs it on its own targets.
+            Assert.DoesNotThrow(() => SetupWarning.Check());
         }
     }
 }
