@@ -70,6 +70,15 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
     Assert.AreEqual("Fail", combinedArray.Error)
    ```
 
+3. **결과 리스트**
+    - `Result.Combine(list)`와 `Result.CombineValues(list)`는 `List<Result<T, E>>`나 다른 `IReadOnlyList<Result<T, E>>`를 `ToArray()` 없이 받습니다. `CombineValues`는 값을 배열로 돌려줍니다. 배열을 넘기면 이전처럼 `params` 오버로드가 호출됩니다.
+
+   ```csharp
+    var results = new List<Result<int, string>> { r1, r2 };
+    var values = Result.CombineValues(results); // Success(new[] { 2, 3 })
+    var combined = Result.Combine(results);     // Success(Unit.Value)
+   ```
+
 ## 3) SuccessIf, FailureIf, Of
 
 - **`SuccessIf(condition, successValue, error)`**  
