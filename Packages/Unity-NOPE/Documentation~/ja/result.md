@@ -366,10 +366,32 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 | 型 | stateを受け取るメソッド |
 |---|---|
-| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
 | `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
 
+¹ 1.8.0から非同期パイプラインでも使えます: タスクを返すコールバックと一緒に、また`UniTask<Result<…>>`や`Awaitable<Result<…>>`の上で（下記）。
+
 どのメソッドも、stateをキャプチャしたstateなしのメソッドと同じように動作します。コールバックは同じ経路で同じ回数だけ実行され、例外はそのまま伝わります。`ToResultWith`がファクトリを実行するのは`None`のときだけです。
+
+**クロージャなしの`CancellationToken`（1.8.0）。** トークンを受け取る非同期ステップは、ほかのコンテキストと同じようにトークンをキャプチャします。代わりにトークンをstateとして渡してください:
+
+```csharp
+// ctとshopをキャプチャ: 呼び出しごとにクロージャオブジェクトとデリゲート。
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(item => item.Price <= shop.Budget, GameError.InsufficientGold)
+        .Bind(item => shop.ReserveAsync(item, ct))
+        .Map(receipt => receipt.Paid);
+
+// stateで同じことを: 何もキャプチャしません。
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(shop, static (item, s) => item.Price <= s.Budget, GameError.InsufficientGold)
+        .Bind((shop, ct), static (item, s) => s.shop.ReserveAsync(item, s.ct))
+        .Map(static receipt => receipt.Paid);
+```
+
+普通の`Result`では、同じオーバーロードがタスクを返すコールバックを受け取ります: `result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`。UniTaskと`Awaitable`の両方にあり、それぞれstateなしの同じ形の非同期オーバーロードと同じように動作します。完了済みのタスクなら、パイプラインは何も割り当てません（[割り当てベースライン](../../../../docs/testing/allocation-baseline.md)、回帰スイートのシナリオA5）。
 
 ステート渡しオーバーロードが何も割り当てないことは、[割り当てスイート](../../../../docs/testing/allocation-baseline.md#synchronous-api)が参照型のstateと`ValueTuple`のstateの両方で確認しています: .NET 8と.NET 9で0 Bであり、#211のマージコミットでの[CI実行48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491)のUnityテストジョブ（Unity 2022.3.62f2、6000.0.85f2、6000.6.12f1のMono。6000.0.85f2のIL2CPP Linuxプレイヤー）で割り当てはありませんでした。
 
@@ -386,6 +408,7 @@ IL2CPPでのクロージャのコストは、プレイヤーがほかに何を�
 
 注意:
 
-- **今は同期のみです。** これらのオーバーロードは`Result<T, E>`と`Maybe<T>`にあり、`UniTask<…>`や`Awaitable<…>`のレシーバーにはなく、同期コールバックを受け取ります。タスクを返すコールバックは、`async`の有無にかかわらず、ステートと一緒にはコンパイルできません: `Map(state, static (x, s) => LoadAsync(x, s))`や`Tap(state, async (x, s) => await SaveAsync(x, s))`はエラーCS0619「Reserved for #105」になります（両方のバックエンドを定義すると、`async`ラムダはCS0121）。これらの形は#105の非同期ステート渡しオーバーロードのために予約されており、後から追加されても、今コンパイルできる呼び出しが黙って別のメソッドに結び付くことはありません。ただしその時、今コンパイルできるいくつかの呼び出しは、ステートなしの形がすでにそうであるようにCS0121になります: `Ensure`、`OrElse`、`Where`にステートと一緒に渡す型のない`null`、`default`、例外を投げるだけのラムダです（`Bind`と`Check`は型引数を明示した場合のみ）。型付きのデリゲートを渡してください。`Tap`や`TapError`に渡す、例外を投げるだけのラムダもCS0619です: アクションを型付きで宣言してください（`Action<T, TState>`）。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、ステートなしの`Finally`と同じく、そのタスクを返します。非同期コードでは、キャプチャするラムダで非同期オーバーロードを使い続けるか、先に`await`してから同期で続けてください。タスクのレシーバーのステート渡しオーバーロードは#212で、非同期コールバックを受け取るステート渡しオーバーロードは#105で計画されています。
+- **非同期の形: 今は5つのメソッド。** 1.8.0から、`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`は非同期の形でもstateを受け取ります: タスクを返すコールバックを受け取る`Result`と、同期コールバックかタスクを返すコールバックを受け取るタスクレシーバーです（#105、#212）。`Match`には、同期と非同期のコールバックを混ぜるstateオーバーロードはありません。ほかのメソッドは普通のレシーバーで同期コールバックだけを受け取り、非同期の形は#238で計画されています。そのうち7つでは、タスクを返すコールバックは`async`の有無にかかわらずstateと一緒にはコンパイルできません: `Result`の`MapError`、`Finally`、`TapError`と、`Maybe`の`Map`、`Tap`、`Match`、`ToResultWith`はエラーCS0619「Reserved for #105」です。こうしておけば、後から非同期オーバーロードが加わっても、今コンパイルできる呼び出しの動作が黙って変わることはありません。これらでは、キャプチャするラムダと非同期オーバーロードをそのまま使うか、先に`await`してから同期で続けてください。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、stateなしの`Finally`と同じようにそのタスクを返します。
+- **1.8.0でCS0121になった呼び出し。** `Ensure`に（`Bind`は型引数を明示した場合のみ）stateと一緒に渡す型のない`null`、`default`、例外を投げるだけのラムダは、同期と非同期のオーバーロードのどちらにも同じように当てはまるようになりました。stateなしの形はすでにそうです。型付きのデリゲートを渡してください。同期と非同期のオーバーロードを持つメソッドグループ（`Ensure(context, Check, error)`）も同じです: キャストで使う方を指定してください。両方のバックエンドを定義すると、普通の`Result`にstateと一緒に渡す`async`ラムダはUniTaskと`Awaitable`のどちらにも当てはまります（CS0121）。タスクレシーバーでは、レシーバーがバックエンドを決めます。
 - **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持つことがあります。上の購入パイプラインでは、クラス版のあるビルドにタプル版を加えても、増えたセクションは312 Bでした（Unity 6000.0.85f2 IL2CPP、Managed Stripping Level Minimal、macOS arm64。[ポジショニング、4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 - stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。

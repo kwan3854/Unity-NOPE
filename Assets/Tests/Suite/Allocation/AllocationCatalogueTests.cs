@@ -383,9 +383,9 @@ namespace NOPE.Tests.Suite.Allocation
                 StringAssert.StartsWith("Reserved for #105: ", message, member.DeclaringType + "." + member.Name);
             }
 #if NOPE_UNITASK && NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(20));
+            Assert.That(left, Has.Count.EqualTo(14));
 #elif NOPE_UNITASK || NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(10));
+            Assert.That(left, Has.Count.EqualTo(7));
 #else
             Assert.That(left, Is.Empty);
 #endif

@@ -1218,13 +1218,36 @@ class ListPrsTests(unittest.TestCase):
             self.assertIn("::error title=Ratchet::cannot list the open pull requests: the pull request list has an "
                           "entry without a number", out.getvalue())
             self.assertFalse(output.exists())
-        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA), [{"number": 42, "labels": []}])
+        no_labels = {k: v for k, v in good.items() if k != "labels"}  # no key at all: no labels (the review of #240)
+        self.assertNotIn("labels", no_labels)
+        self.assertEqual(cr.open_prs(json.dumps([no_labels]), HEAD_SHA), [{"number": 42, "labels": []}])
         for prs in ('[{"number": true, "labels": []}]', '[{"number": 42, "labels": [1]}]',
                     '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]'):
             with self.subTest(prs=prs), self.assertRaises(cr.CannotRead):
                 cr.read_prs(prs)
         self.assertEqual(cr.read_prs('[{"number": 42, "labels": ["ratchet-loosening"]}]'),
                          [{"number": 42, "labels": ["ratchet-loosening"]}])
+
+    def test_the_event_pr_alone_is_not_the_list(self):
+        # The review of #240 (non-blocking 2): a listing that printed nothing with exit 0, then the PR the workflow
+        # appends, is not empty, but it is not the list of open PRs: the other PRs on the commit would not be judged.
+        for text, count in ((json.dumps(pull(42)), 1), (json.dumps(pull(42)) + "\n" + json.dumps(pull(43)), 2)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(cr.CannotRead):
+                    cr.open_prs(text, HEAD_SHA)
+                pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
+                pulls.write_text(text, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    code = cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 2, out.getvalue())
+                self.assertIn("::error title=Ratchet::cannot list the open pull requests: the pull request list has no "
+                              "list of the open pull requests, only {} pull request(s) fetched on their own".format(count),
+                              out.getvalue())
+                self.assertFalse(output.exists())
+        self.assertEqual(cr.open_prs("[]\n" + json.dumps(pull(42)), HEAD_SHA), [{"number": 42, "labels": []}])
+        with self.assertRaises(cr.CannotRead) as caught:  # an entry that is no PR keeps its own message
+            cr.open_prs("null", HEAD_SHA)
+        self.assertIn("an entry without a number", str(caught.exception))
 
     def test_a_closed_pr_that_the_list_still_shows_open_is_left_out(self):
         # #237: the run of a `closed` event also fetches the closed PR on its own, after the list. If the list lags and
@@ -1313,7 +1336,8 @@ class JudgeHeadTests(Repo):
         def listed(*pulls):
             with tempfile.TemporaryDirectory() as tmp:
                 path, output = Path(tmp, "pulls.json"), Path(tmp, "out")
-                path.write_text("\n".join(json.dumps(p) for p in pulls), encoding="utf-8")
+                # As the workflow writes it: the listing's array, then the event's PR fetched on its own.
+                path.write_text(json.dumps(list(pulls[:-1])) + "\n" + json.dumps(pulls[-1]), encoding="utf-8")
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(cr.main(["--list-prs", head, "--pulls", str(path), "--github-output", str(output)]), 0)
                 return output.read_text(encoding="utf-8").splitlines()[0][len("prs="):]
