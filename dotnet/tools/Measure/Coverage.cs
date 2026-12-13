@@ -158,19 +158,49 @@ namespace NOPE.Tools.Measure
             var bases = report.Descendants("sources").Elements("source").Select(source => source.Value).ToList();
             foreach (var type in report.Descendants("class"))
             {
-                var file = sources.RelativeFile(Rooted(type.Attribute("filename").Value, bases));
+                var filename = type.Attribute("filename")?.Value;
+                if (string.IsNullOrEmpty(filename))
+                {
+                    throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <class> element has no 'filename' attribute");
+                }
+
+                var file = sources.RelativeFile(Rooted(filename, bases));
                 foreach (var line in type.Elements("lines").Elements("line"))
                 {
-                    var number = int.Parse(line.Attribute("number").Value, CultureInfo.InvariantCulture);
-                    var hits = int.Parse(line.Attribute("hits").Value, CultureInfo.InvariantCulture);
+                    var numberValue = line.Attribute("number")?.Value;
+                    if (string.IsNullOrEmpty(numberValue))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " has no 'number' attribute");
+                    }
+
+                    if (!int.TryParse(numberValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " has a non-integer 'number' attribute '" + numberValue + "'");
+                    }
+
+                    var hitsValue = line.Attribute("hits")?.Value;
+                    if (string.IsNullOrEmpty(hitsValue))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " (line " + numberValue + ") has no 'hits' attribute");
+                    }
+
+                    if (!int.TryParse(hitsValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hits))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " (line " + numberValue + ") has a non-integer 'hits' attribute '" + hitsValue + "'");
+                    }
+
                     var covered = 0;
                     var valid = 0;
                     if (string.Equals(line.Attribute("branch")?.Value, "true", StringComparison.OrdinalIgnoreCase))
                     {
-                        var condition = Regex.Match(line.Attribute("condition-coverage")?.Value ?? string.Empty, @"\((\d+)/(\d+)\)");
+                        var conditionValue = line.Attribute("condition-coverage")?.Value ?? string.Empty;
+                        var condition = Regex.Match(conditionValue, @"\((\d+)/(\d+)\)");
                         if (!condition.Success) throw new InvalidDataException(reportPath + ": a branch line without condition-coverage in " + file);
-                        covered = int.Parse(condition.Groups[1].Value, CultureInfo.InvariantCulture);
-                        valid = int.Parse(condition.Groups[2].Value, CultureInfo.InvariantCulture);
+                        if (!int.TryParse(condition.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out covered)
+                            || !int.TryParse(condition.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out valid))
+                        {
+                            throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a branch line in " + file + " (line " + numberValue + ") has an out-of-range 'condition-coverage' attribute '" + conditionValue + "'");
+                        }
                     }
 
                     lines.TryGetValue((file, number), out var previous);

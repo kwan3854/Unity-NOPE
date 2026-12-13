@@ -1,10 +1,11 @@
-#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE
-using System;
-using System.Threading;
-using NOPE.Runtime.Core.Result;
-using UnityEngine;
-using UnityEngine.Networking;
-
+@// The async methods of Packages/Unity-NOPE/Runtime/Core/Unity/NopeWebRequest.cs, the UnityWebRequest adapter of #147, for
+@// both backends (#206). Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/:
+@// dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// The adapter needs Unity's UnityWebRequest module, so each generated #if needs its define as well as the backend's.
+@// Each block holds its own namespace and class: the file's hand-written code, and the usings it shares with the
+@// blocks, sit in an #if of the module alone, which a generated block may not be nested in.
+@condition NOPE_WEBREQUEST_SUPPORT
+@block
 namespace NOPE.Runtime.UnityKit
 {
     public static partial class NopeWebRequest
@@ -16,7 +17,7 @@ namespace NOPE.Runtime.UnityKit
         /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
         /// allow HTTP.
         /// </summary>
-        public static async Awaitable<Result<string, NopeError>> GetTextAwaitable(string url, CancellationToken cancellationToken = default)
+        public static async $Task<Result<string, NopeError>> GetText$Task(string url, CancellationToken cancellationToken = default)
         {
             if (url == null) throw new ArgumentNullException(nameof(url));
             cancellationToken.ThrowIfCancellationRequested();
@@ -35,7 +36,7 @@ namespace NOPE.Runtime.UnityKit
         /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
         /// allow HTTP.
         /// </summary>
-        public static async Awaitable<Result<byte[], NopeError>> GetBytesAwaitable(string url, CancellationToken cancellationToken = default)
+        public static async $Task<Result<byte[], NopeError>> GetBytes$Task(string url, CancellationToken cancellationToken = default)
         {
             if (url == null) throw new ArgumentNullException(nameof(url));
             cancellationToken.ThrowIfCancellationRequested();
@@ -53,7 +54,7 @@ namespace NOPE.Runtime.UnityKit
         /// <see cref="InvalidOperationException"/> passes through, for example for plain <c>http://</c> to another host when
         /// the player settings do not allow HTTP.
         /// </summary>
-        public static async Awaitable<Result<UnityWebRequest, NopeError>> SendAwaitable(UnityWebRequest request, CancellationToken cancellationToken = default)
+        public static async $Task<Result<UnityWebRequest, NopeError>> Send$Task(UnityWebRequest request, CancellationToken cancellationToken = default)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             cancellationToken.ThrowIfCancellationRequested();
@@ -62,4 +63,3 @@ namespace NOPE.Runtime.UnityKit
         }
     }
 }
-#endif

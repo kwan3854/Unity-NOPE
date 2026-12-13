@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate
-fails, unless a maintainer allowed it with the label ratchet-loosening on the pull request.
+fails, unless a maintainer approves it for the current head commit with both the label ratchet-loosening and a
+non-dismissed pull request review whose commit_id equals that head commit and whose first line is
+`Approve ratchet-loosening for <40-hex head sha>` (#161).
 
   check_ratchet.py --base-ref REF [--root DIR] [--allow-loosening WHY]
                    [--allow-if-merged-pr-labelled SHA --repo OWNER/REPO] [--summary FILE]
@@ -10,19 +12,33 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
       The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
       pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
       read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
-      An empty FILE, text that is not JSON, or an entry that is not a pull request fails closed (exit 2, #237).
+      An empty FILE, text that is not JSON, or an entry that is not a pull request (missing number, state, labels,
+      head.sha or base.ref) fails closed (exit 2, #237, #161).
 
-  check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--summary FILE]
-      A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
-      working tree of --root is changed) and compares the merge with that tip. A loosening is allowed when every PR
-      of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now. So the event, its PR, its
-      labels and its merge commit do not matter: a re-run judges with today's labels and today's develop, and an
-      event on a closed PR judges the open ones that share its head (.github/workflows/ratchet.yml).
+  check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--repo OWNER/REPO] [--summary FILE]
+      A pull_request or pull_request_review run. Merges HEAD_SHA afresh into the current tip of develop (git fetch
+      origin develop; the working tree of --root is changed) and compares the merge with that tip. A loosening is
+      allowed only when every PR of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now AND
+      has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain, or admin permission on the
+      repository whose `commit_id` equals HEAD_SHA and whose first line (split on LF only, stripping one trailing CR
+      and spaces, not indented 4+ spaces) is `Approve ratchet-loosening for <40-hex HEAD_SHA>` (#161). So any push
+      changes HEAD_SHA and fails again while the merge still loosens a gate, until a
+      maintainer reviews the new head and submits a review with that first line for the new head. No extra API
+      calls are made when nothing is loosened or when the label is absent. The event, its PR, its labels and its merge
+      commit do not matter: a re-run judges with today's labels, reviews and develop, and an event on a closed PR
+      judges the open ones that share its head (.github/workflows/ratchet.yml).
 
 A loosening is:
   - docs/testing/baseline.json (gates 2 to 4): an entry removed, a metric whose lowest allowed ratio is lower
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
-    deleted;
+    deleted. An entry whose code moved to another file is not removed when the move is declared and checked (#206,
+    baseline_moves): an entry that is new at the head names the old file in "movedFrom", the old file is gone at the
+    head and was a file of the base, the new entry's file is there at the head, both files are runtime files or both
+    are analyzer files (NOPE.Analyzers/), the base has the old file's entry in the same region, the head no longer
+    has it, no other entry claims it, and every number of the new entry is at least the old one's (unreferenced at
+    most), each end of a range too, with no lower ratio. Anything else about a "movedFrom" is a loosening of its own,
+    and the old entry still counts as removed. Every number of both files' entries must be a whole number of at
+    least 0 or a [lowest, highest] range of two (check_baseline.read_entries), or the check cannot read them;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
     docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
     may hop threads): a line added, or the file new with lines;
@@ -71,11 +87,15 @@ error, a head that does not merge cleanly into develop, a --prs that is not the 
 that is empty or is not a list of pull requests.
 
 Each loosening is an error (exit 1), unless:
-  --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts).
+  --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts)
+      AND has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain or admin permission on the
+      repository with commit_id == HEAD_SHA and an approval line naming ratchet-loosening (GitHub REST API through
+      `gh api`, GH_TOKEN in CI; #161). Any API error or unreadable response fails closed (exit 2).
   --allow-loosening WHY: by hand; the loosenings are listed as warnings and in the job summary, for the review.
   --allow-if-merged-pr-labelled SHA: a push. The pushed commit must be the merge (or squash) commit of a merged
-      pull request that carries the label (GitHub REST API through `gh api`, GH_TOKEN in CI). A push that no such
-      pull request explains fails, and so does an API error.
+      pull request that carries the label AND has a commit-bound approval review for that merged PR's head commit
+      (GitHub REST API through `gh api`, GH_TOKEN in CI; #161). A push that no such pull request explains fails, and
+      an API error fails closed (exit 2).
 
 Exit code 0 when nothing is loosened or the loosening is allowed, 1 when a loosening is not allowed, 2 when an
 input cannot be read. Standard library only.
@@ -87,9 +107,10 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
+from check_baseline import METRICS, high, is_analyzer, lowest_ratio, number_ends, read_entries, text  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
@@ -275,11 +296,89 @@ def floors_of(spec):
     return [(f, value) for f in (spec.get("frameworks") or [])]
 
 
-def baseline_loosened(before, after, where):
+# The roots of baseline.json's files (its "root", and check_baseline.ANALYZER_PREFIX's files under dotnet/src/).
+RUNTIME_ROOT = "Packages/Unity-NOPE/Runtime/Core/"
+ANALYZER_ROOT = "dotnet/src/"
+# The numbers of an entry that a move must keep or raise, and the one it must keep or lower.
+MOVE_AT_LEAST = ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered", "members")
+MOVE_AT_MOST = ("unreferenced",)
+
+
+def entry_path(file):
+    """The repository path of a file of baseline.json."""
+    return (ANALYZER_ROOT if is_analyzer(file) else RUNTIME_ROOT) + file
+
+
+def baseline_moves(old, new, files):
+    """(moved, flags): the base's entries that moved to an entry new at the head (#206), and what is wrong with the
+    head's "movedFrom" claims. files(file) gives (in the base's tree, in the head's tree) for a file of baseline.json.
+    Only an entry that is new at the head may claim: an entry the base has keeps its own key, and its movedFrom (left
+    over from the PR that moved it) is not read. A claim keeps its region (it is part of the claimed key) and its
+    side: runtime to runtime, or analyzers to analyzers, as check_baseline.BUILDS splits the entries; the region none
+    is in both."""
+    moved, flags, claims = set(), [], {}
+    for key in sorted(set(new) - set(old)):
+        entry = new[key]
+        if "movedFrom" not in entry:
+            continue
+        source = entry["movedFrom"]
+        if not isinstance(source, str) or not source:
+            raise CannotRead("baseline.json: the movedFrom of {} ({}) is not a file name: {!r}".format(key[0], key[1], source))
+        claims.setdefault((source, key[1]), []).append(key)
+    for claimed, by in sorted(claims.items()):
+        file, region = claimed
+        who = ", ".join("{} ({})".format(*k) for k in by)
+        problems = []
+        if len(by) > 1:
+            problems.append("{} entries claim it ({}); one old entry moves to one new entry".format(len(by), who))
+        if claimed not in old:
+            regions = sorted(r for f, r in old if f == file)
+            problems.append("the base has no {} entry of {}{}".format(
+                region, file, " (it has {}; a move keeps its region)".format(", ".join(regions)) if regions else ""))
+        elif claimed in new:
+            problems.append("the head still has that entry")
+        for key in by:
+            if is_analyzer(key[0]) != is_analyzer(file):
+                problems.append("{} ({}) is {} and {} {}: a move stays on its side".format(
+                    key[0], key[1], "an analyzer file" if is_analyzer(key[0]) else "a runtime file", file,
+                    "is not" if is_analyzer(key[0]) else "is one of the analyzers"))
+            if not files(key[0])[1]:
+                problems.append("{}, the file of {} ({}), is not there at the head".format(entry_path(key[0]), *key))
+        in_base, in_head = files(file)
+        if not in_base:
+            problems.append("{} is not a file of the base".format(entry_path(file)))
+        if in_head:
+            problems.append("{} is still there at the head".format(entry_path(file)))
+        if not problems:
+            before, after = old[claimed], new[by[0]]
+            where = "baseline.json: {} ({})".format(*by[0])
+            for field in MOVE_AT_LEAST + MOVE_AT_MOST:
+                then = number_ends(before, field, "the base's baseline.json: {} ({})".format(*claimed))
+                now = number_ends(after, field, where)
+                lower = now[0] < then[0] or now[1] < then[1]
+                if lower if field in MOVE_AT_LEAST else (now[0] > then[0] or now[1] > then[1]):
+                    problems.append("its {} is {} {} the old entry's {}".format(
+                        field, list(now) if now[0] != now[1] else now[0], "below" if field in MOVE_AT_LEAST else "above",
+                        list(then) if then[0] != then[1] else then[0]))
+            for label, num, den in METRICS:
+                if lowest_ratio(after, num, den) < lowest_ratio(before, num, den):
+                    problems.append("its {} is lower: {} against {}".format(label, text(after, num, den), text(before, num, den)))
+        if problems:
+            flags.append("baseline.json: {} claims to be the moved entry {} ({}), but {}".format(
+                who, file, region, "; ".join(problems)))
+        else:
+            moved.add(claimed)
+    return moved, flags
+
+
+def baseline_loosened(before, after, where, files=None):
+    """files: as baseline_moves; without it, no move is accepted (every removed entry is a loosening)."""
     flags = []
     old = read_entries(before, where)
     new = read_entries(after, BASELINE)
-    for key in sorted(set(old) - set(new)):
+    moved, move_flags = baseline_moves(old, new, files) if files else (set(), [])
+    flags += move_flags
+    for key in sorted(set(old) - set(new) - moved):
         flags.append("baseline.json: the entry {} ({}) was removed".format(*key))
     for key in sorted(set(old) & set(new)):
         for label, num, den in METRICS:
@@ -753,10 +852,17 @@ def loosened(root, sha):
     if old is not None and new is None:
         flags.append("{} was deleted".format(BASELINE))
     elif old is not None:
+        base_files = tracked(root, sha)
+
+        def files(file):
+            path = entry_path(file)
+            # lexists: a symbolic link left at the old path, even a broken one, is still there.
+            return path in base_files, os.path.lexists(os.path.join(root, path))
+
         try:
             flags += baseline_loosened(parse_json(old, "the base's " + BASELINE), parse_json(new, BASELINE),
-                                       "the base's " + BASELINE)
-        except (ValueError, KeyError, TypeError) as e:
+                                       "the base's " + BASELINE, files)
+        except (ValueError, KeyError, TypeError, IndexError) as e:
             raise CannotRead("{}: {!r}".format(BASELINE, e))
 
     for path in LISTS:
@@ -830,13 +936,15 @@ def loosened(root, sha):
 
 # --- The open PRs on a commit, and a fresh merge -----------------------------------------------------------------
 
-def json_values(text_):
+def json_values(text_, what="the pull request list"):
     """Every JSON value of text_, one after the other (gh api --paginate writes one array per page).
 
     Fails closed on a text with no value at all (#237): the API prints [] when no PR is open, so an empty file means
     the listing printed nothing, and reading it as "no open PR" would skip the required check."""
     if not text_.strip():
-        raise CannotRead("the pull request list is empty: the API printed nothing, not even [] (no open PR)")
+        if what == "the pull request list":
+            raise CannotRead("the pull request list is empty: the API printed nothing, not even [] (no open PR)")
+        raise CannotRead("{} is empty".format(what))
     decoder, k, values = json.JSONDecoder(), 0, []
     while True:
         while k < len(text_) and text_[k].isspace():
@@ -846,7 +954,7 @@ def json_values(text_):
         try:
             value, k = decoder.raw_decode(text_, k)
         except ValueError as e:
-            raise CannotRead("the pull request list is not JSON: {}".format(e))
+            raise CannotRead("{} is not JSON: {}".format(what, e))
         values.append(value)
 
 
@@ -858,31 +966,39 @@ def is_pr_number(value):
 def open_prs(pulls_text, head_sha):
     """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
 
-    Fails closed on an entry that is not a pull request as the API lists it (#237): no whole number, or labels that are
-    not a list of label objects with a name. And on a text without a list (the review of #240): the listing prints a
+    Fails closed on an entry that is not a pull request as the API lists it (#237, #161): missing or invalid number,
+    state, labels, head.sha, or base.ref. And on a text without a list (the review of #240): the listing prints a
     list, [] when no PR is open, so a listing that printed nothing plus the event's PR, which the workflow appends,
     is not the list of open PRs."""
+    if not isinstance(head_sha, str) or not head_sha:
+        raise CannotRead("head_sha is empty")
     latest = {}
     values = json_values(pulls_text)
     for value in values:
         for pr in value if isinstance(value, list) else [value]:
             if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
+            number = pr["number"]
+            if not isinstance(pr.get("state"), str) or not pr["state"]:
+                raise CannotRead("PR #{} has no valid state: {!r}".format(number, pr.get("state"))[:300])
+            head = pr.get("head")
+            if not isinstance(head, dict) or not isinstance(head.get("sha"), str) or not head["sha"]:
+                raise CannotRead("PR #{} has no valid head.sha: {!r}".format(number, head)[:300])
+            base = pr.get("base")
+            if not isinstance(base, dict) or not isinstance(base.get("ref"), str) or not base["ref"]:
+                raise CannotRead("PR #{} has no valid base.ref: {!r}".format(number, base)[:300])
             labels = pr.get("labels", [])
             if not isinstance(labels, list) or not all(
                     isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
-                raise CannotRead("the labels of #{} cannot be read: {!r}".format(pr["number"], labels)[:300])
-            latest[pr["number"]] = pr
+                raise CannotRead("the labels of #{} cannot be read: {!r}".format(number, labels)[:300])
+            latest[number] = pr
     if not any(isinstance(value, list) for value in values):
         raise CannotRead("the pull request list has no list of the open pull requests, only {} pull request(s) "
                          "fetched on their own: the listing prints a list ([] when none is open), so its answer is "
                          "missing".format(len(values)))
-    out = []
-    for number, pr in sorted(latest.items()):
-        if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
-                and (pr.get("base") or {}).get("ref") == BASE_BRANCH):
-            out.append({"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))})
-    return out
+    return [{"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))}
+            for number, pr in sorted(latest.items())
+            if pr["state"] == "open" and pr["head"]["sha"] == head_sha and pr["base"]["ref"] == BASE_BRANCH]
 
 
 def read_prs(text_):
@@ -916,14 +1032,167 @@ def merge_into_base(root, head_sha):
 
 # --- Who allowed it ----------------------------------------------------------------------------------------------
 
-def labelled_pr(repo, sha, label=LABEL):
-    """(number, labelled) of the merged pull request whose merge commit is sha, or None. Raises RuntimeError."""
-    r = subprocess.run(["gh", "api", "repos/{}/commits/{}/pulls".format(repo, sha)], capture_output=True, text=True)
+REVIEW_APPROVAL_STATES = ("APPROVED", "COMMENTED")
+WRITER_PERMISSIONS = ("write", "maintain", "admin")
+
+
+def gh_api(endpoint, paginate=False):
+    """Calls `gh api [--paginate] <endpoint>` and returns stdout; raises CannotRead on failure."""
+    cmd = ["gh", "api"] + (["--paginate"] if paginate else []) + [endpoint]
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError("gh api repos/{}/commits/{}/pulls failed: {}".format(repo, sha, (r.stderr or r.stdout).strip()))
-    for pr in json.loads(r.stdout):
-        if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
-            return pr["number"], label in [lab.get("name") for lab in pr.get("labels") or []]
+        raise CannotRead("gh api{} {} failed: {}".format(" --paginate" if paginate else "", endpoint,
+                                                         (r.stderr or r.stdout).strip()))
+    return r.stdout
+
+
+def approval_line_for(head_sha, label=LABEL):
+    return "Approve {} for {}".format(label, head_sha)
+
+
+def review_body_approves(body, head_sha, label=LABEL):
+    """Whether the first line of a review body is the exact case-sensitive approval line
+    `Approve <label> for <40-hex head_sha>` after splitting on LF only, stripping one trailing CR,
+    rejecting 4+ leading spaces (Markdown indented code block), and trimming spaces (#161)."""
+    if not isinstance(body, str) or not body:
+        return False
+    if not isinstance(head_sha, str) or not COMMIT.fullmatch(head_sha):
+        return False
+    first = body.split("\n", 1)[0]
+    if first.endswith("\r"):
+        first = first[:-1]
+    if first.startswith("    "):
+        return False
+    return first.strip(" ") == approval_line_for(head_sha, label)
+
+
+def user_permission(repo, login):
+    """Repository permission string ('admin', 'maintain', 'write', 'read', 'none') for `login`.
+
+    An unknown login (HTTP 404) counts as 'none' (unauthorized); any other API error fails closed (CannotRead)."""
+    quoted = urllib.parse.quote(login, safe="")
+    endpoint = "repos/{}/collaborators/{}/permission".format(repo, quoted)
+    try:
+        raw = gh_api(endpoint)
+    except CannotRead as e:
+        msg = str(e)
+        if "HTTP 404" in msg or ("404" in msg and "Not Found" in msg):
+            return "none"
+        raise
+    data = parse_json(raw, "collaborator permission for {}".format(login))
+    if not isinstance(data, dict) or not isinstance(data.get("permission"), str):
+        raise CannotRead("collaborator permission response for {} has no 'permission' string: {!r}".format(
+            login, data)[:300])
+    return data["permission"]
+
+
+def check_review_approval(reviews_text, pr_number, head_sha, permission_of, label=LABEL):
+    """Decides whether PR #pr_number has a commit-bound approval review for `head_sha` (#161).
+
+    Approval holds only when a non-dismissed review (state APPROVED or COMMENTED) has `commit_id == head_sha`,
+    its first line is `Approve <label> for <40-hex head_sha>`,
+    and its author has write, maintain, or admin permission on the repository.
+
+    Returns (approved: bool, detail: str). Raises CannotRead on unreadable JSON or permission lookup errors.
+    """
+    if not isinstance(head_sha, str) or not COMMIT.fullmatch(head_sha):
+        raise CannotRead("PR #{} head_sha is not a 40-hex commit SHA: {!r}".format(pr_number, head_sha))
+    pages = json_values(reviews_text, what="PR #{} reviews response".format(pr_number))
+    reviews = []
+    for page in pages:
+        if not isinstance(page, list):
+            raise CannotRead("PR #{} reviews page is not a JSON list".format(pr_number))
+        for review in page:
+            if not isinstance(review, dict) or not isinstance(review.get("state"), str):
+                raise CannotRead("PR #{} reviews response contains an invalid entry: {!r}".format(pr_number, review)[:300])
+            reviews.append(review)
+
+    permissions = {}
+    stale_commits = []
+    dismissed_on_head = 0
+    changes_requested_on_head = 0
+    unauthorized = []
+
+    for review in reviews:
+        state = review["state"]
+        commit_id = review.get("commit_id")
+        body = review.get("body")
+        body_ok = review_body_approves(body, head_sha, label)
+        if state == "DISMISSED":
+            if commit_id == head_sha and body_ok:
+                dismissed_on_head += 1
+            continue
+        if state == "CHANGES_REQUESTED":
+            if commit_id == head_sha and body_ok:
+                changes_requested_on_head += 1
+            continue
+        if state not in REVIEW_APPROVAL_STATES:
+            continue
+        if commit_id != head_sha:
+            if isinstance(commit_id, str) and COMMIT.fullmatch(commit_id) and (
+                    body_ok or review_body_approves(body, commit_id, label)):
+                stale_commits.append(commit_id[:12])
+            continue
+        if not body_ok:
+            continue
+        user = review.get("user")
+        login = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(login, str) or not login:
+            unauthorized.append(("ghost", "none"))
+            continue
+        if login not in permissions:
+            permissions[login] = permission_of(login)
+        perm = permissions[login]
+        if perm in WRITER_PERMISSIONS:
+            return True, "review {} by @{} ({}) on commit {}".format(review.get("id", "?"), login, perm, head_sha[:12])
+        unauthorized.append((login, perm))
+
+    reasons = []
+    if unauthorized:
+        who = ", ".join("@{} ({})".format(u, p) for u, p in unauthorized)
+        reasons.append("review(s) on head {} by user(s) without write/maintain/admin access: {}".format(head_sha[:12], who))
+    if dismissed_on_head:
+        reasons.append("{} matching review(s) on head {} were dismissed".format(dismissed_on_head, head_sha[:12]))
+    if changes_requested_on_head:
+        reasons.append("{} review(s) on head {} requested changes".format(changes_requested_on_head, head_sha[:12]))
+    if stale_commits:
+        reasons.append("only earlier commit(s) {} had an approval review (head is now {})".format(
+            ", ".join(sorted(set(stale_commits))), head_sha[:12]))
+    suffix = " ({})".format("; ".join(reasons)) if reasons else ""
+    line_to_paste = approval_line_for(head_sha, label)
+    return False, (
+        "PR #{} has no non-dismissed review by a maintainer (write/maintain/admin) on head {} whose first line is "
+        "`{}`{}; review Ratchet's summary for head {} and submit a COMMENT or APPROVE review with `{}` as its "
+        "first line"
+    ).format(pr_number, head_sha[:12], line_to_paste, suffix, head_sha[:12], line_to_paste)
+
+
+def review_approval(repo, pr_number, head_sha, label=LABEL):
+    """Fetches PR #pr_number's paginated reviews and checks commit-bound approval for `head_sha` (#161)."""
+    reviews_text = gh_api("repos/{}/pulls/{}/reviews?per_page=100".format(repo, pr_number), paginate=True)
+    return check_review_approval(reviews_text, pr_number, head_sha,
+                                 lambda login: user_permission(repo, login), label=label)
+
+
+def labelled_pr(repo, sha, label=LABEL):
+    """(number, labelled, head_sha) of the merged PR whose merge commit is sha, or None. Raises CannotRead."""
+    raw = gh_api("repos/{}/commits/{}/pulls?per_page=100".format(repo, sha), paginate=True)
+    for page in json_values(raw, what="merged pull requests for {}".format(sha[:12])):
+        if not isinstance(page, list):
+            raise CannotRead("commits/{}/pulls response is not a JSON list".format(sha[:12]))
+        for pr in page:
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
+                raise CannotRead("commits/{}/pulls contains an invalid entry: {!r}".format(sha[:12], pr)[:300])
+            if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
+                labels = pr.get("labels")
+                if not isinstance(labels, list) or not all(
+                        isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                    raise CannotRead("PR #{} labels cannot be read".format(pr["number"]))
+                head = pr.get("head")
+                head_sha = head.get("sha") if isinstance(head, dict) else None
+                if not isinstance(head_sha, str) or not head_sha:
+                    raise CannotRead("merged PR #{} has no valid head.sha".format(pr["number"]))
+                return pr["number"], label in [lab["name"] for lab in labels], head_sha
     return None
 
 
@@ -943,7 +1212,7 @@ def list_prs(args):
     return 0
 
 
-def main(argv=None, lookup=labelled_pr):
+def main(argv=None, lookup=labelled_pr, approval=review_approval):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base-ref")
@@ -964,6 +1233,7 @@ def main(argv=None, lookup=labelled_pr):
         return list_prs(args)
     root = os.path.abspath(args.root)
     out = ["## Ratchet", ""]
+    prs = []
     unlabelled = []
     try:
         if args.judge_head is not None:
@@ -990,20 +1260,55 @@ def main(argv=None, lookup=labelled_pr):
         write(args.summary, out + ["", "No gate is loosened."])
         return 0
     allowed = args.allow_loosening
+    unapproved_reasons = []
     if args.judge_head is not None:
-        if unlabelled:
-            for number in unlabelled:
-                print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
-        else:
-            allowed = "{} carr{} the label {}".format(names, "ies" if len(prs) == 1 else "y", LABEL)
+        for number in unlabelled:
+            print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
+        if not unlabelled:
+            details = []
+            try:
+                for pr in prs:
+                    ok, detail = approval(args.repo, pr["number"], args.judge_head, LABEL)
+                    if ok:
+                        details.append("#{} ({})".format(pr["number"], detail))
+                    else:
+                        unapproved_reasons.append(detail)
+                        print("::error title=Ratchet::{}".format(detail))
+            except CannotRead as e:
+                print("::error title=Ratchet::cannot verify {} approval for head {}: {}".format(
+                    LABEL, args.judge_head[:12], e))
+                write(args.summary, out + ["", "The ratchet failed closed while checking {} approval: {}".format(LABEL, e)])
+                return 2
+            if not unapproved_reasons:
+                allowed = "{} carr{} the label {} and commit-bound review for head {} ({})".format(
+                    names, "ies" if len(prs) == 1 else "y", LABEL, args.judge_head[:12], "; ".join(details))
     elif not allowed and args.allow_if_merged_pr_labelled:
         try:
             found = lookup(args.repo, args.allow_if_merged_pr_labelled)
-        except (RuntimeError, ValueError) as e:
+        except (CannotRead, RuntimeError, ValueError) as e:
             print("::error title=Ratchet::cannot find the pull request of {}: {}".format(args.allow_if_merged_pr_labelled, e))
-            found = None
+            write(args.summary, out + ["", "The ratchet failed closed while looking up {}: {}".format(
+                args.allow_if_merged_pr_labelled[:12], e)])
+            return 2
         if found and found[1]:
-            allowed = "the merged pull request #{} carries the label {}".format(found[0], LABEL)
+            if len(found) < 3 or not isinstance(found[2], str) or not found[2]:
+                msg = "merged pull request #{} has no head SHA to verify commit-bound review".format(found[0])
+                print("::error title=Ratchet::{}".format(msg))
+                write(args.summary, out + ["", "The ratchet failed closed: {}".format(msg)])
+                return 2
+            pr_number, _, pr_head = found[0], found[1], found[2]
+            try:
+                ok, detail = approval(args.repo, pr_number, pr_head, LABEL)
+            except CannotRead as e:
+                print("::error title=Ratchet::cannot verify {} review on merged PR #{}: {}".format(LABEL, pr_number, e))
+                write(args.summary, out + ["", "The ratchet failed closed while checking {} review on #{}: {}".format(
+                    LABEL, pr_number, e)])
+                return 2
+            if ok:
+                allowed = "the merged pull request #{} carries the label {} and {}".format(pr_number, LABEL, detail)
+            else:
+                unapproved_reasons.append(detail)
+                print("::error title=Ratchet::{}".format(detail))
         elif found:
             print("::error title=Ratchet::the merged pull request #{} does not carry the label {}".format(found[0], LABEL))
         else:
@@ -1014,13 +1319,28 @@ def main(argv=None, lookup=labelled_pr):
         print("::{} title=Ratchet ({})::{}".format(kind, "allowed" if allowed else "loosened", line))
     if allowed:
         verdict = "{} change(s) loosen a gate, allowed: {}.".format(len(flags), allowed)
+    elif unapproved_reasons and args.judge_head is not None:
+        line_to_paste = approval_line_for(args.judge_head, LABEL)
+        verdict = ("{} change(s) loosen a gate, and head {} has no commit-bound approval review ({}). "
+                   "Read the list below, submit a COMMENT or APPROVE review with `{}` as its first line on head {}, "
+                   "and keep {} on the PR (CONTRIBUTING.md).".format(
+                       len(flags), args.judge_head[:12], "; ".join(unapproved_reasons), line_to_paste,
+                       args.judge_head[:12], LABEL))
+    elif unapproved_reasons and args.allow_if_merged_pr_labelled:
+        verdict = ("{} change(s) loosen a gate, and the merged pull request has no commit-bound approval review ({}). "
+                   "Submit a review with the exact approval line as its first line on the merged PR and re-run this "
+                   "job, or revert the change (CONTRIBUTING.md).".format(len(flags), "; ".join(unapproved_reasons)))
     elif args.allow_if_merged_pr_labelled:
-        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} brought them (CONTRIBUTING.md). "
-                   "A label added to a merged pull request does not run this check again: add it, then re-run this "
-                   "job, or revert the change.".format(len(flags), LABEL))
+        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} and a commit-bound review "
+                   "brought them (CONTRIBUTING.md). Approval added to a merged pull request does not run this check "
+                   "again: add it, then re-run this job, or revert the change.".format(len(flags), LABEL))
     else:
-        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: the label {} on the pull request "
-                   "(CONTRIBUTING.md); adding it runs this check again.".format(len(flags), LABEL))
+        exact_hint = ("`{}`".format(approval_line_for(args.judge_head, LABEL))
+                      if args.judge_head is not None else "`Approve {} for <40-hex head sha>`".format(LABEL))
+        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: read Ratchet's summary on the head "
+                   "commit, submit a COMMENT or APPROVE review with {} as its first line, and add the label {} on the "
+                   "pull request (CONTRIBUTING.md); either event runs this check again.".format(
+                       len(flags), exact_hint, LABEL))
     print("ratchet: " + verdict)
     write(args.summary, out + ["", verdict, ""] + ["- " + line for line in flags])
     return 0 if allowed else 1

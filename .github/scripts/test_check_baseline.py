@@ -127,6 +127,27 @@ class CompareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             entries({"entries": [entry("A.cs"), entry("A.cs")]})
 
+    def test_a_number_that_is_not_a_count_or_a_range_of_two_cannot_be_read(self):
+        # Review of #269: [8] passed into high() and raised IndexError, and -1 was read as a number.
+        for field, value in (("killed", [8]), ("lines", [20, 21, 22]), ("lines", [21, 20]), ("unreferenced", -1),
+                             ("branches", [-1, 10]), ("members", True), ("mutants", 1.5), ("branchesCovered", "6")):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValueError) as caught:
+                    entries({"entries": [entry("A.cs"), dict(entry("B.cs"), **{field: value})]})
+                self.assertIn("test: B.cs (NOPE_UNITASK): {} is not a whole number of at least 0 or a [lowest, highest] "
+                              "range: {!r}".format(field, value), str(caught.exception))
+        for field in cb.NUMBERS:
+            with self.subTest(missing=field):
+                e = entry("B.cs")
+                del e[field]
+                with self.assertRaises(ValueError) as caught:
+                    entries({"entries": [e]})
+                self.assertIn("test: B.cs (NOPE_UNITASK) has no " + field, str(caught.exception))
+        with self.assertRaises(ValueError):
+            entries({"entries": [{"file": 1, "region": "none"}]})
+        self.assertEqual(cb.number_ends({"lines": [20, 21]}, "lines", "x"), (20, 21))
+        self.assertEqual(cb.number_ends({"lines": 0}, "lines", "x"), (0, 0))
+
     def test_an_analyzer_file_below_its_baseline_names_the_analyzers_target(self):
         base = copy.deepcopy(BASE)
         base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", members=0, unref=0))
@@ -287,6 +308,9 @@ class CommandLineTests(unittest.TestCase):
         code, out = self.run_main({"no": "entries"})
         self.assertEqual(code, 2)
         self.assertIn("cannot read the inputs", out)
+        code, out = self.run_main({"entries": [dict(entry("Result/Map.cs"), killed=-1)]})
+        self.assertEqual(code, 2)
+        self.assertIn("killed is not a whole number of at least 0", out)
 
     def test_the_repository_baseline_passes_against_itself(self):
         root = Path(__file__).resolve().parents[2]
@@ -384,21 +408,35 @@ class CoverageDifferencesTests(unittest.TestCase):
 
     def test_a_malformed_file_cannot_be_read(self):
         cases = {
-            "not JSON": "{",
-            "no runs": json.dumps({"entries": []}),
-            "a count missing for a run": [difference(self.SELECT_MANY, bcovered=(51,) * 4)],
-            "a union below the best run": [difference(self.SELECT_MANY, branches_united=50)],
-            "another total": [difference(self.SELECT_MANY, branches=53)],
-            "an entry the measurement lacks": [difference("Other.cs", bcovered=(52,) * 5)],
-            "nothing that only some runs reached": [difference(self.SELECT_MANY, partial=())],
-            "an entry twice": [difference(self.SELECT_MANY), difference(self.SELECT_MANY)],
-            "a field missing": [{"file": self.SELECT_MANY, "region": "NOPE_UNITASK"}],
-            "an entry that is not an object": ["Maybe.cs"],
+            "not JSON": ("{", "cannot read the inputs"),
+            "no runs": (json.dumps({"entries": []}), "expected an object with 'runs'"),
+            "a count missing for a run": ([difference(self.SELECT_MANY, bcovered=(51,) * 4)], "is not one count for each of the 5 runs"),
+            "a union below the best run": ([difference(self.SELECT_MANY, branches_united=50)], "is below the best run or above the total"),
+            "another total": ([difference(self.SELECT_MANY, branches=53)], "do not match the measurement"),
+            "an entry the measurement lacks": ([difference("Other.cs", bcovered=(52,) * 5)], "is not in the measurement"),
+            "nothing that only some runs reached": ([difference(self.SELECT_MANY, partial=())], "names nothing that only some runs reached"),
+            "an entry twice": ([difference(self.SELECT_MANY), difference(self.SELECT_MANY)], "appears twice"),
+            "a field missing": ([{"file": self.SELECT_MANY, "region": "NOPE_UNITASK"}], "names nothing that only some runs reached"),
+            "missing linesCovered": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "linesCovered"}], "missing 'linesCovered'"),
+            "missing branches total": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "branches"}], "branches is not an integer count"),
+            "missing branchesUnited": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "branchesUnited"}], "branchesUnited is not an integer count"),
+            "string branchesUnited": ([dict(difference(self.SELECT_MANY), branchesUnited="52")], "branchesUnited is not an integer count"),
+            "null lines total": ([dict(difference(self.SELECT_MANY), lines=None)], "lines is not an integer count"),
+            "bool lines total": ([dict(difference(self.SELECT_MANY), lines=True)], "lines is not an integer count"),
+            "bool branchesUnited": ([dict(difference(self.SELECT_MANY), branchesUnited=True)], "branchesUnited is not an integer count"),
+            "float branches total": ([dict(difference(self.SELECT_MANY), branches=52.0)], "branches is not an integer count"),
+            "an entry that is not an object": (["Maybe.cs"], "entry 0 is not an object with string 'file' and 'region'"),
+            "missing file key": ([{"region": "NOPE_UNITASK"}], "entry 0 is not an object with string 'file' and 'region'"),
+            "non-string region": ([{"file": self.SELECT_MANY, "region": 1}], "entry 0 is not an object with string 'file' and 'region'"),
         }
-        for name, differences in cases.items():
-            code, out = self.run_main(51, differences)
-            self.assertEqual(code, 2, (name, out))
-            self.assertIn("cannot read the inputs", out, name)
+        for name, (differences, expected) in cases.items():
+            with self.subTest(case=name):
+                code, out = self.run_main(51, differences)
+                self.assertEqual(code, 2, (name, out))
+                self.assertIn("cannot read the inputs", out, name)
+                self.assertIn(expected, out, name)
+                if name != "not JSON":
+                    self.assertIn("differences.json", out, name)
 
     def test_differences_belong_to_a_measurement(self):
         (self.dir / "base.json").write_text(json.dumps(self.base), encoding="utf-8")
