@@ -305,7 +305,9 @@ namespace NOPE.Tests.Suite.UnitySmoke
 
                 Assert.That(bgThread, Is.Not.EqualTo(main), "sync probe must run off the main thread");
 
-                // Async WhereAlive does not switch threads (A6): it checks liveness on the completing thread.
+                // Async WhereAlive does not switch threads (A6): an AwaitableCompletionSource resumes the code after
+                // its await inline on the thread that completes it, so the check runs on the worker. The main thread
+                // blocks instead of yielding (#160): no continuation posted to it can run before IsCompleted is read.
                 var source = new AwaitableCompletionSource<Maybe<GameObject>>();
                 var chain = source.Awaitable.WhereAlive();
                 var completingThread = 0;
@@ -314,8 +316,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
                     completingThread = Thread.CurrentThread.ManagedThreadId;
                     source.SetResult(maybe);
                 });
-                while (!asyncWorker.IsCompleted) yield return null;
-                asyncWorker.Wait();
+                Assert.That(asyncWorker.Wait(10000), Is.True, "worker finished while the main thread was blocked");
 
                 Assert.That(completingThread, Is.Not.EqualTo(main), "async source must complete off the main thread");
                 var awaiter = chain.GetAwaiter();
@@ -353,7 +354,8 @@ namespace NOPE.Tests.Suite.UnitySmoke
                 }
 
                 // Prove async WhereAlive runs its own check inline on the completing background thread
-                // without waiting for the main thread (AwaitableCompletionSource has no thread affinity).
+                // without waiting for the main thread (AwaitableCompletionSource has no thread affinity): the main
+                // thread is blocked until the worker has finished, so a check moved to the main thread cannot complete.
                 var liveGo = new GameObject("nope-smoke-off-main-thread-live-awaitable");
                 try
                 {
@@ -365,8 +367,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
                         liveCompleterThread = Thread.CurrentThread.ManagedThreadId;
                         liveSource.SetResult(Maybe<GameObject>.From(liveGo));
                     });
-                    while (!liveWorker.IsCompleted) yield return null;
-                    liveWorker.Wait();
+                    Assert.That(liveWorker.Wait(10000), Is.True, "worker finished while the main thread was blocked");
 
                     var liveAwaiter = liveChain.GetAwaiter();
                     Assert.That(liveAwaiter.IsCompleted, Is.True,

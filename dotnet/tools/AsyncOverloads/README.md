@@ -111,6 +111,7 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
 - **#99:** `MapSafe` and `BindSafe` (`FailedBeforeSuspension` against `AwaitWhereStarted`);
 - **#58:** the `OrElse` overloads that return the fallback's task without a state machine;
 - **public API:** the parameter of `Result.Of`;
+- **#160:** the thread remark of the async `WhereAlive` (UniTask resumes where the task completes; `Awaitable` resumes by Unity's rule for the receiver);
 - **drift:** places where the hand-written copies had drifted apart. The first output keeps them byte for byte, and #203 unifies them.
 
 ## The fast path
