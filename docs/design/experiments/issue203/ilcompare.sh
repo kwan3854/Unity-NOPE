@@ -17,8 +17,19 @@ KEEP="${3:-}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nope-issue203.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 if [ -n "$KEEP" ]; then mkdir -p "$KEEP"; fi
-cp -R "$HERE/ildump" "$WORK/ildump-src"
-rm -rf "$WORK/ildump-src/bin" "$WORK/ildump-src/obj"
+# ildump's project file is written here: .gitignore keeps every *.csproj outside dotnet/ out of the repository.
+mkdir -p "$WORK/ildump-src"
+cp "$HERE/ildump/Program.cs" "$WORK/ildump-src/"
+cat > "$WORK/ildump-src/ildump.csproj" <<'CSPROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
+CSPROJ
 dotnet build "$WORK/ildump-src" -c Release -tl:off -v:q -nologo -o "$WORK/ildump" > "$WORK/ildump.log" 2>&1 || { cat "$WORK/ildump.log"; exit 1; }
 ILDUMP="$WORK/ildump/ildump.dll"
 echo "base $BASE_SHA"; echo "head $HEAD_SHA"
