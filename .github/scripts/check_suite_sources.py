@@ -45,17 +45,19 @@
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
-      Gate 8: every [Ignore], [Explicit], [Platform], [UnityPlatform], Ignore = / IgnoreReason = / Explicit = of a
-      test attribute, .Ignore( / .Explicit( of a TestCaseData, Assert.Ignore, Assert.Inconclusive and Assume.That
-      names an issue as #<number> in its reason/message, and that issue is open (GitHub REST API through `gh api`;
-      GH_TOKEN in CI; #161). A kit helper that skips with the issue of its caller (SKIP_HELPERS) is checked at its
-      call sites, which must pass the issue as a number. Scope: every *.cs under Assets/Tests, dotnet/tests and
-      dotnet/tools. --offline checks the reasons but not the issue states.
-      The reason is the text of the string literals of the skip's own argument: of Ignore = or IgnoreReason =, of
-      Reason = for Explicit =, [Platform] and [UnityPlatform] (Explicit = false is no skip), and of the message
-      argument for Assume.That; never a comment or another argument. The gate cannot see types, so it reads every
-      .Ignore( and .Explicit( call as a TestCaseData one; a method of another type with that name needs an issue in
-      its argument as well (none exists today).
+      Gate 8: every [Ignore], [Explicit], [Platform], [UnityPlatform], Ignore = / IgnoreReason = / Explicit = /
+      ExcludePlatform = / IncludePlatform = of a test attribute, .Ignore( / .Explicit( of a TestCaseData,
+      Assert.Ignore, Assert.Inconclusive and Assume.That names an issue as #<number>, and that issue is open
+      (GitHub REST API through `gh api`; GH_TOKEN in CI; #161). A kit helper that skips with the issue of its
+      caller (SKIP_HELPERS) is checked at its call sites, which must pass the issue as a number. Scope: every *.cs
+      under Assets/Tests, dotnet/tests and dotnet/tools. --offline checks the reasons but not the issue states.
+      For every construct except [UnityPlatform], the reason is the text of the string literals of the skip's own
+      argument: of Ignore = or IgnoreReason =, of Reason = for Explicit =, [Platform], ExcludePlatform = and
+      IncludePlatform = (Explicit = false is no skip), and of the message argument for Assume.That; never a comment
+      or another argument. UnityPlatformAttribute has no Reason property, so [UnityPlatform] must carry #<number> in
+      a comment on the attribute's line or the line directly above it (for example `// #73`). The gate cannot see
+      types, so it reads every .Ignore( and .Explicit( call as a TestCaseData one; a method of another type with
+      that name needs an issue in its argument as well (none exists today).
 
   Gates 7 and 8 read the sources with cs_source.py, a C# lexer and declaration parser (interpolated, verbatim
   and raw strings, directives, attribute targets and arguments). A source it cannot read fails the gate:
@@ -747,10 +749,24 @@ def assume_that_reason(arguments):
     return []
 
 
+def unity_platform_comment_issues(text, lexer, attr_line):
+    """Issue numbers cited in a comment on attr_line or the line directly above it (#161/#256)."""
+    issues = []
+    for start, end in lexer.trivia:
+        span = text[start:end]
+        if not (span.startswith("//") or span.startswith("/*")):
+            continue
+        start_line = lexer.line(start)
+        end_line = lexer.line(end - 1)
+        if start_line <= attr_line <= end_line or start_line <= attr_line - 1 <= end_line:
+            issues.extend(int(n) for n in ISSUE.findall(span))
+    return issues
+
+
 def skip_sites(rel, text):
-    """[(line, construct, issues, problem)] for one file: issues found in the reason, or a problem. The reason
-    is the text of the string literals of the skip's own argument (comments are not arguments). Raises
-    cs_source.CsSyntaxError for a source the gate cannot read."""
+    """[(line, construct, issues, problem)] for one file: issues found in the reason (or, for [UnityPlatform], in a
+    comment on the attribute's line or the line directly above it), or a problem. Raises cs_source.CsSyntaxError
+    for a source the gate cannot read."""
     declarations, parser = cs_source.parse(text)
     line = parser.lexer.line
     sites = []
@@ -778,8 +794,17 @@ def skip_sites(rel, text):
                 positional = [value for name, value in attribute.args if name is None]
                 add(attribute.token, "[{}]".format(attribute.name),
                     positional[0] if positional else named.get("reason", []))
-            elif attribute.name in ("Platform", "UnityPlatform"):
-                add(attribute.token, "[{}]".format(attribute.name), named.get("Reason", []))
+            elif attribute.name == "Platform":
+                add(attribute.token, "[Platform]", named.get("Reason", []))
+            elif attribute.name == "UnityPlatform":
+                attr_line = line(attribute.token.start)
+                issues = unity_platform_comment_issues(text, parser.lexer, attr_line)
+                problem = None
+                if not issues:
+                    problem = ("[UnityPlatform] without an issue: UnityPlatformAttribute has no Reason property; "
+                               "cite an open issue as #<number> in a comment on the attribute's line or the line "
+                               "directly above it")
+                sites.append((attr_line, "[UnityPlatform]", issues, problem))
             for key in ("Ignore", "IgnoreReason"):
                 if key in named:
                     add(attribute.token, "{} = in an attribute".format(key), named[key])
@@ -787,6 +812,9 @@ def skip_sites(rel, text):
                 value = named["Explicit"]
                 if not (len(value) == 1 and value[0].is_("false")):
                     add(attribute.token, "Explicit = in an attribute", named.get("Reason", []))
+            for key in ("ExcludePlatform", "IncludePlatform"):
+                if key in named:
+                    add(attribute.token, "{} = in an attribute".format(key), named.get("Reason", []))
 
     def enclosing(index):
         inside = [m for m in members if m[0] <= index <= m[1]]

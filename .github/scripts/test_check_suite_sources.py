@@ -1021,12 +1021,16 @@ class SkipTests(Repo):
         problems = c.check_skips(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
 
-    # #161: Gate 8 recognises Assume.That, [Platform] and [UnityPlatform].
+    # #161 / #256: Gate 8 recognises Assume.That, [Platform], [UnityPlatform] (comment citation) and TestCase platform filters.
     def test_assume_that_platform_and_unity_platform_require_an_open_issue(self):
         passing = (
             '[Test, Platform("Win", Reason = "Windows only (#73)")]\npublic void A() { }\n'
             '[Test, Platform(Exclude = "Linux", Reason = "#74")]\npublic void B() { }\n'
-            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer, Reason = "#75")]\npublic void C() { }\n'
+            '// #75\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void C1() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] // #75\npublic void C2() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] /* #75 */\npublic void C3() { }\n'
+            '[TestCase(1, ExcludePlatform = "Linux", Reason = "#81")]\npublic void C4(int x) { }\n'
+            '[TestCase(1, IncludePlatform = "Win", Reason = "#82")]\npublic void C5(int x) { }\n'
             '[Test]\npublic void D() { Assume.That(ok, "only on Mono (#76)"); }\n'
             '[Test]\npublic void E() { Assume.That(ok, "only on {0} (#77)", plat); }\n'
             '[Test]\npublic void F() { Assume.That(x, Is.Not.Null, "needs x (#78)"); }\n'
@@ -1040,7 +1044,14 @@ class SkipTests(Repo):
             ('[Test, Platform("Win #73")]\npublic void A() { }', "[Platform]"),
             ('[Test, Platform("Win", Reason = "Windows only")]\npublic void A() { }', "[Platform]"),
             ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
-            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer, Reason = "no issue")]\npublic void A() { }', "[UnityPlatform]"),
+            ('// no issue\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n[Test]\n[UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\n// #75\npublic void A() { }', "[UnityPlatform]"),
+            ('[TestCase(1, ExcludePlatform = "Linux")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, ExcludePlatform = "Linux #73")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win", Reason = "no issue")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
             ('[Test]\npublic void A() { Assume.That(ok); }', "Assume.That"),
             ('[Test]\npublic void A() { Assume.That(s == "#73"); }', "Assume.That"),
             ('[Test]\npublic void A() { Assume.That(ok, "flaky"); }', "Assume.That"),
@@ -1057,15 +1068,19 @@ class SkipTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(construct + " without an issue", problems[0])
 
-        # Closed issue in Platform / Assume.That fails.
+        # Closed issue in Platform, UnityPlatform comment, TestCase ExcludePlatform, and Assume.That fails.
         self.tearDown()
         self.setUp()
         problems = self.skips('[Test, Platform("Win", Reason = "#10")]\npublic void A() { }\n'
-                              '[Test]\npublic void B() { Assume.That(ok, "see #11"); }',
-                              states={10: "closed", 11: "closed"})
-        self.assertEqual(len(problems), 2, problems)
+                              '// #12\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void B() { }\n'
+                              '[TestCase(1, ExcludePlatform = "Linux", Reason = "#13")]\npublic void C(int x) { }\n'
+                              '[Test]\npublic void D() { Assume.That(ok, "see #11"); }',
+                              states={10: "closed", 11: "closed", 12: "closed", 13: "closed"})
+        self.assertEqual(len(problems), 4, problems)
         self.assertIn("[Platform] names #10, which is closed", problems[0])
-        self.assertIn("Assume.That names #11, which is closed", problems[1])
+        self.assertIn("[UnityPlatform] names #12, which is closed", problems[1])
+        self.assertIn("ExcludePlatform = in an attribute names #13, which is closed", problems[2])
+        self.assertIn("Assume.That names #11, which is closed", problems[3])
 
 
 class ExclusionTests(Repo):
