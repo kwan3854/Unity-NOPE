@@ -330,6 +330,69 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Coverage_ReadRun_FailsWithInvalidDataExceptionWhenCoberturaAttributesAreMissing()
+        {
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            var cobertura = Coverage.CoberturaOf(json);
+            var source = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var malformed = new Dictionary<string, (string Xml, string Expected)>
+            {
+                ["class without filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["class with empty filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["line without number"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'number' attribute"),
+                ["line without hits"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'hits' attribute"),
+            };
+            foreach (var entry in malformed)
+            {
+                File.WriteAllText(cobertura, entry.Value.Xml);
+                Assert.That(
+                    () => Coverage.ReadRun(json, _sources, 5),
+                    Throws.InstanceOf<InvalidDataException>()
+                        .With.Message.StartsWith("Coverage run 5: the Cobertura report " + cobertura + " cannot be read: ")
+                        .And.Message.Contains(entry.Value.Expected),
+                    entry.Key);
+            }
+        }
+
+        [Test]
+        public void Coverage_ReadRun_FailsWithInvalidDataExceptionWhenCoberturaNumbersAreMalformed()
+        {
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            var cobertura = Coverage.CoberturaOf(json);
+            var source = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var malformed = new Dictionary<string, (string Xml, string Expected)>
+            {
+                ["non-integer number"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"five\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "non-integer 'number' attribute 'five'"),
+                ["non-integer hits"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" hits=\"many\" /></lines></class></classes></package></packages></coverage>",
+                    "non-integer 'hits' attribute 'many'"),
+                ["overflow condition-coverage"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/9999999999999)\" /></lines></class></classes></package></packages></coverage>",
+                    "out-of-range 'condition-coverage' attribute"),
+            };
+            foreach (var entry in malformed)
+            {
+                File.WriteAllText(cobertura, entry.Value.Xml);
+                Assert.That(
+                    () => Coverage.ReadRun(json, _sources, 5),
+                    Throws.InstanceOf<InvalidDataException>()
+                        .With.Message.StartsWith("Coverage run 5: the Cobertura report " + cobertura + " cannot be read: ")
+                        .And.Message.Contains(entry.Value.Expected),
+                    entry.Key);
+            }
+        }
+
+        [Test]
         public void Main_ExitsWith2AndNamesTheFile_WhenAReportIsMissingOrMalformed()
         {
             var reports = new Dictionary<string, string>

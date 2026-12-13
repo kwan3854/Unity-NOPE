@@ -138,13 +138,19 @@ def read_json(path):
 DIFFERENCE_COUNTS = (("linesCovered", "linesUnited", "lines"), ("branchesCovered", "branchesUnited", "branches"))
 
 
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def read_differences(data, measured, source):
-    """(runs, entries) of a --coverage-differences file, checked against the measurement it belongs to (#139)."""
-    if (not isinstance(data, dict) or not isinstance(data.get("entries"), list) or not isinstance(data.get("runs"), int)
-            or isinstance(data.get("runs"), bool) or data["runs"] < 2):
+    """(runs, entries) of a --coverage-differences file, checked against the measurement it belongs to (#139, #161)."""
+    if (not isinstance(data, dict) or not isinstance(data.get("entries"), list) or not _is_int(data.get("runs"))
+            or data["runs"] < 2):
         raise ValueError("{}: expected an object with 'runs' (2 or more) and 'entries'".format(source))
     runs, differences = data["runs"], {}
-    for e in data["entries"]:
+    for index, e in enumerate(data["entries"]):
+        if not isinstance(e, dict) or not isinstance(e.get("file"), str) or not isinstance(e.get("region"), str):
+            raise ValueError("{}: entry {} is not an object with string 'file' and 'region'".format(source, index))
         key = (e["file"], e["region"])
         where = "{}: {} ({})".format(source, *key)
         if key in differences:
@@ -152,13 +158,19 @@ def read_differences(data, measured, source):
         if key not in measured:
             raise ValueError("{} is not in the measurement".format(where))
         m = measured[key]
-        if not isinstance(e["partial"], list) or not e["partial"] or not all(isinstance(line, str) for line in e["partial"]):
+        partial = e.get("partial")
+        if not isinstance(partial, list) or not partial or not all(isinstance(line, str) for line in partial):
             raise ValueError("{} names nothing that only some runs reached".format(where))
         for counts, united, total in DIFFERENCE_COUNTS:
+            if counts not in e:
+                raise ValueError("{}: missing '{}'".format(where, counts))
             values = e[counts]
-            if (not isinstance(values, list) or len(values) != runs
-                    or not all(isinstance(v, int) and not isinstance(v, bool) for v in values)):
+            if not isinstance(values, list) or len(values) != runs or not all(_is_int(v) for v in values):
                 raise ValueError("{}: {} is not one count for each of the {} runs".format(where, counts, runs))
+            if total not in e or not _is_int(e[total]):
+                raise ValueError("{}: {} is not an integer count".format(where, total))
+            if united not in e or not _is_int(e[united]):
+                raise ValueError("{}: {} is not an integer count".format(where, united))
             if (min(values), max(values)) != (low(m[counts]), high(m[counts])) or (e[total], e[total]) != (low(m[total]), high(m[total])):
                 raise ValueError("{}: the runs ({} {} of {}) do not match the measurement ({} {} of {})".format(
                     where, counts, ", ".join(map(str, values)), e[total], counts, m[counts], m[total]))
