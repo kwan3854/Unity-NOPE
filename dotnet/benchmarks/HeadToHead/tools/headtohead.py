@@ -28,6 +28,12 @@ of each flow as the floor, measured by the regression suite's harness and host (
       Puts the code sizes of two size runs (sizes-report --tables) on the page (#86 phase 3): run 1 and run 2 are the
       first two size runs without problems dispatched on the commit, and every size run without problems must have
       built the same bytes. The players' and the sizes' other commands are in the README ("Players", "Code size").
+  headtohead.py reproduce [--frameworks [FW ...]] [--unity EDITOR [--unity-version V]] [--passes 3] [--out DIR]
+                          [--quick]
+      The whole table on this machine in one command: run and report for each CoreCLR framework, and with --unity,
+      local for each player configuration that Editor builds and sizes-local, into DIR/reproduce/<UTC start>/, with
+      reproduce.md naming each series' tables and how its ratios compare with the page's run 1 (compare's test: the
+      same commit, runtime and settings; else it says why they are not compared). Exit 1 when a report finds problems.
   headtohead.py page [--check]
       Regenerates docs/benchmarks/head-to-head.md and head-to-head/samples.csv from the committed tables; --check
       fails when the committed files differ from what the tables give.
@@ -3660,6 +3666,20 @@ def tree_changes():
                                                    for p in PLAYER_INPUTS)) != ""
 
 
+def local_unity_version(unity, unity_version):
+    """The Unity version of the Editor local, sizes-local and reproduce build with: its Unity.app bundle's, which
+    --unity-version must then agree with (#218 review, Neon B2; #220 review, N4), else --unity-version."""
+    editor = editor_version(unity)
+    if editor and unity_version and editor != unity_version:
+        raise GateError("{} is Unity {}, not --unity-version {}".format(unity, editor, unity_version))
+    version = editor or unity_version
+    if not version:
+        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
+            unity))
+    unity_major(version)
+    return version
+
+
 def local(args):
     """One configuration's players on this machine (#86 phase 3b): players-setup and players-build when the
     configuration has no build of this commit yet, then players-run and players-report, into
@@ -3670,15 +3690,7 @@ def local(args):
         return 0
     if not args.unity or not args.config:
         raise GateError("local takes --unity and --config (or --clean)")
-    editor = editor_version(args.unity)
-    if editor and args.unity_version and editor != args.unity_version:
-        # #218 review (Neon B2).
-        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
-    version = editor or args.unity_version
-    if not version:
-        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
-            args.unity))
-    unity_major(version)
+    version = local_unity_version(args.unity, args.unity_version)
     if args.config not in PLAYER_CONFIGS:
         raise GateError("--config is one of {}".format(", ".join(PLAYER_CONFIGS)))
     check_build_config(args.config, version)  # before players-setup writes anything (#218 review, Neon N3)
@@ -5280,15 +5292,7 @@ def sizes_local(args):
     then the project and its builds removed (clean_size_project); then sizes-report, into
     <out>/sizes-<version>/<UTC start>/. Each run starts from a project sizes-setup has just written, with an empty
     Library, so a second run reproduces the first from scratch."""
-    editor = editor_version(args.unity)
-    if editor and args.unity_version and editor != args.unity_version:
-        # As local (#218 review, B2); #220 review, N4.
-        raise GateError("{} is Unity {}, not --unity-version {}".format(args.unity, editor, args.unity_version))
-    version = editor or args.unity_version
-    if not version:
-        raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
-            args.unity))
-    unity_major(version)
+    version = local_unity_version(args.unity, args.unity_version)
     started = utc_now()
     out = os.path.join(os.path.abspath(args.out), "sizes-{}".format(version), re.sub(r"[-:]", "", started))
     os.makedirs(out, exist_ok=True)
@@ -5317,6 +5321,101 @@ def sizes_local(args):
     code = sizes_report(argparse.Namespace(files=files, tables=os.path.join(out, "tables-sizes.json"),
                                            markdown=os.path.join(out, "tables-sizes.md"), summary=None))
     print("the size run and its tables: {}".format(out))
+    return code
+
+
+# ---------------------------------------------------------------------------------------------------- reproduce
+
+REPRODUCE_INDEX = "reproduce.md"
+
+
+def local_player_configs(version):
+    """The player configurations a Unity version builds (check_build_config), in PLAYER_CONFIGS's order."""
+    out = []
+    for config in PLAYER_CONFIGS:
+        try:
+            check_build_config(config, version)
+        except GateError:
+            continue
+        out.append(config)
+    return out
+
+
+def against_page(mine, data_dir=DATA):
+    """How a timed run's ratios compare with the page's run 1 of its series, by compare's test (the same experiment;
+    published again, on the same side of 1, within 10%), or why they are not compared: the page measured another
+    commit, .NET patch or settings, or has no run of the series (a workstation's players are a series of their own)."""
+    name = series(mine)
+    runs = data_runs(data_dir)
+    if name not in runs:
+        return "not compared: the page has no run of {}".format(name)
+    page_run = runs[name][0]
+    try:
+        rep = reproduction(page_run, mine)
+    except GateError as e:
+        return "not compared: {}".format(e)
+    text = ("{} of the page's {} published ratios reproduce (published again, on the same side of 1, within {:.0%})"
+            .format(sum(1 for v in rep.values() if v["status"] == REPRODUCED), len(rep), REPRODUCE))
+    cpus = [t["environment"]["machine"]["cpu"] for t in (page_run, mine)]
+    if cpus[0] != cpus[1]:
+        text += "; the page's run ran on {}, this one on {}".format(*cpus)
+    return text
+
+
+def reproduce(args):
+    """The whole table on this machine in one command (#86): run and report for each CoreCLR framework, and with
+    --unity, a locked restore of the CFE variant, local for each player configuration that Editor builds and
+    sizes-local, into <out>/reproduce/<UTC start>/; then REPRODUCE_INDEX there, which names each series' tables and
+    says how its ratios compare with the page's run 1 (against_page). The Editor is checked before anything runs. A step that raises stops the command, and the steps
+    before it keep their files; a report that finds problems does not stop it, but the exit code is then 1."""
+    if not args.frameworks and not args.unity:
+        raise GateError("reproduce has nothing to run: give --unity, or leave out --frameworks (every framework)")
+    if args.unity_version and not args.unity:
+        raise GateError("--unity-version names the version of --unity's Editor: give --unity too")
+    version = local_unity_version(args.unity, args.unity_version) if args.unity else None
+    root = os.path.join(os.path.abspath(args.out), "reproduce", time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    os.makedirs(root, exist_ok=True)
+    code, timed, sizes = 0, [], []
+    for framework in args.frameworks:
+        d = os.path.join(root, "coreclr-" + framework)
+        run(argparse.Namespace(framework=framework, out=os.path.join(d, "run"), passes=args.passes, quick=args.quick,
+                               no_build=False, skip_isolated=False))
+        tables = os.path.join(d, "tables-{}.json".format(framework))
+        code = max(code, report(argparse.Namespace(run=os.path.join(d, "run"), tables=tables,
+                                                   markdown=tables[:-len(".json")] + ".md", summary=None)))
+        timed.append(tables)
+    if version:
+        # players-setup copies CFE's DLL from the NuGet cache, which a locked restore of the CFE variant fills (README,
+        # "Players"): run's build does it too, but not with --frameworks alone.
+        R.run_process(["dotnet", "restore", variant_project("H2HCfe"), "--locked-mode", "--nologo", "-v", "q"],
+                      os.path.join(root, "restore.log"))
+        for config in local_player_configs(version):
+            code = max(code, local(argparse.Namespace(unity=args.unity, unity_version=args.unity_version, config=config,
+                                                      passes=args.passes, out=root, rebuild=False, quick=args.quick,
+                                                      clean=False)))
+            timed += sorted(glob.glob(os.path.join(glob.escape(os.path.join(root, "{}-{}".format(version, config))),
+                                                   "*", "tables-player-{}.json".format(config))))[-1:]
+        code = max(code, sizes_local(argparse.Namespace(unity=args.unity, unity_version=args.unity_version, out=root)))
+        sizes = sorted(glob.glob(os.path.join(glob.escape(os.path.join(root, "sizes-" + version)), "*",
+                                              "tables-sizes.json")))[-1:]
+    commit = R.git("rev-parse", "HEAD")
+    lines = ["# Head-to-head on this machine", "",
+             "Commit {}{}{}. Each series' tables, and its ratios against the page's run 1 "
+             "(docs/benchmarks/head-to-head.md):".format(
+                 commit[:12], ", with uncommitted changes" if R.git("status", "--porcelain") else "",
+                 "; --quick, for trying the pipeline, not for numbers" if args.quick else ""), ""]
+    for path in timed:
+        mine = load(path)
+        lines.append("- {}: {}; {}".format(series(mine), os.path.relpath(path[:-len(".json")] + ".md", root),
+                                           against_page(mine)))
+    for path in sizes:
+        lines.append("- code size: {}; not compared: the page publishes two size runs that built the same bytes "
+                     "(sizes-publish)".format(os.path.relpath(path[:-len(".json")] + ".md", root)))
+    text = "\n".join(lines)
+    with open(os.path.join(root, REPRODUCE_INDEX), "w", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+    print(text)
+    print("the runs, their tables and {}: {}".format(REPRODUCE_INDEX, root))
     return code
 
 
@@ -5996,6 +6095,16 @@ def main(argv=None):
     sl.add_argument("--unity", required=True, help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity)")
     sl.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
     sl.add_argument("--out", default=LOCAL_OUT)
+    rp = sub.add_parser("reproduce", help="the whole table on this machine in one command: every CoreCLR framework, "
+                                          "and with --unity every player configuration of that Editor and its sizes")
+    rp.add_argument("--frameworks", nargs="*", choices=FRAMEWORKS, default=list(FRAMEWORKS),
+                    help="the CoreCLR frameworks (default: all; none: no CoreCLR run)")
+    rp.add_argument("--unity", help="the Unity Editor executable (Unity.app/Contents/MacOS/Unity): its players and "
+                                    "sizes")
+    rp.add_argument("--unity-version", help="the Editor's version, when it is not in a Unity.app bundle")
+    rp.add_argument("--passes", type=int, default=3)
+    rp.add_argument("--out", default=LOCAL_OUT)
+    rp.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     sr = sub.add_parser("sizes-report", help="what each library adds, from the size files of the four configurations")
     sr.add_argument("files", nargs="+", metavar="SIZES_JSON")
     sr.add_argument("--tables")
@@ -6036,6 +6145,7 @@ def main(argv=None):
                 "players-frames": players_frames, "sizes-setup": sizes_setup, "sizes-measure": sizes_measure,
                 "stripped-measure": stripped_measure, "sizes-report": sizes_report,
                 "sizes-publish": sizes_publish, "sizes-local": sizes_local, "sizes-gate": sizes_gate,
+                "reproduce": reproduce,
                 "gate-changes": gate_changes, "gate-tracking-issue": gate_tracking_issue,
                 "gate-develop": gate_develop}[args.command](args)
     except GateError as e:

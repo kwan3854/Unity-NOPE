@@ -6228,6 +6228,160 @@ class WorkstationPublishTests(unittest.TestCase):
                          ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
 
 
+class ReproduceTests(unittest.TestCase):
+    """#86: the whole table on a developer machine in one command, each series compared with the page's run 1."""
+
+    PLAYER_SERIES = {"mono": "player-6000.0.85f2-mono-standalonelinux64",
+                     "il2cpp-release": "player-6000.0.85f2-il2cpp-release-standalonelinux64"}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-reproduce-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    @staticmethod
+    def page_run(name):
+        return read(os.path.join(H.DATA, "{}-run1.json".format(name)))
+
+    @staticmethod
+    def write(path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def reproduce(self, frameworks=tuple(H.FRAMEWORKS), unity="/U/6000.0.85f2/Unity.app/Contents/MacOS/Unity",
+                  unity_version=None, editor="6000.0.85f2", report_code=None, argv=None):
+        self.steps, report_code = [], report_code or {}
+
+        def run(a):
+            self.steps.append(("run", a.framework, a.out, a.passes, a.quick))
+            os.makedirs(a.out)
+            return 0
+
+        def report(a):
+            framework = os.path.basename(os.path.dirname(a.run))[len("coreclr-"):]
+            self.steps.append(("report", framework, a.tables))
+            self.write(a.tables, self.page_run("coreclr-" + framework))
+            with open(a.markdown, "w", encoding="utf-8") as fh:
+                fh.write("tables\n")
+            return report_code.get(framework, 0)
+
+        def local(a):
+            self.steps.append(("local", a.config, a.out, a.unity, a.passes))
+            self.write(os.path.join(a.out, "6000.0.85f2-" + a.config, "20261213T000000Z",
+                                    "tables-player-{}.json".format(a.config)),
+                       self.page_run(self.PLAYER_SERIES[a.config]))
+            return report_code.get(a.config, 0)
+
+        def sizes_local(a):
+            self.steps.append(("sizes", a.out, a.unity))
+            self.write(os.path.join(a.out, "sizes-6000.0.85f2", "20261213T000000Z", "tables-sizes.json"), {})
+            return 0
+
+        with mock.patch.object(H, "editor_version", return_value=editor), \
+                mock.patch.object(H.R, "git", side_effect=lambda *a: "c" * 40 if a[0] == "rev-parse" else ""), \
+                mock.patch.object(H, "run", side_effect=run), mock.patch.object(H, "report", side_effect=report), \
+                mock.patch.object(H, "local", side_effect=local), \
+                mock.patch.object(H, "sizes_local", side_effect=sizes_local), \
+                mock.patch.object(H.R, "run_process", side_effect=lambda cmd, log: self.steps.append(
+                    ("restore", cmd[1:], log)) or 1.0), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
+            if argv is not None:
+                return H.main(argv)
+            return H.reproduce(argparse.Namespace(frameworks=list(frameworks), unity=unity, unity_version=unity_version,
+                                                  passes=3, out=self.tmp, quick=False))
+
+    def index(self):
+        [path] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*", H.REPRODUCE_INDEX))
+        return read(path, as_json=False)
+
+    def test_reproduce_runs_every_framework_then_each_player_of_the_editor_and_its_sizes(self):
+        self.assertEqual(self.reproduce(), 0)
+        self.assertEqual([s[:2] for s in self.steps],
+                         [("run", "net8.0"), ("report", "net8.0"), ("run", "net9.0"), ("report", "net9.0"),
+                          ("restore", self.steps[4][1]), ("local", "mono"), ("local", "il2cpp-release"),
+                          ("sizes", self.steps[-1][1])])
+        [root] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*"))
+        self.assertRegex(os.path.basename(root), r"^\d{8}T\d{6}Z$")
+        self.assertEqual(self.steps[0][2:], (os.path.join(root, "coreclr-net8.0", "run"), 3, False))
+        self.assertEqual(self.steps[1][2], os.path.join(root, "coreclr-net8.0", "tables-net8.0.json"))
+        self.assertEqual(self.steps[4][1:], (["restore", H.variant_project("H2HCfe"), "--locked-mode", "--nologo", "-v",
+                                              "q"], os.path.join(root, "restore.log")))
+        self.assertEqual([s[2] for s in self.steps[5:7]] + [self.steps[7][1]], [root] * 3)
+        self.assertEqual({s[3] for s in self.steps[5:7]} | {self.steps[7][2]},
+                         {"/U/6000.0.85f2/Unity.app/Contents/MacOS/Unity"})
+        text = self.index()
+        self.assertIn("Commit cccccccccccc. Each series' tables, and its ratios against the page's run 1", text)
+        for name, path in (("net8.0", "coreclr-net8.0/tables-net8.0.md"), ("net9.0", "coreclr-net9.0/tables-net9.0.md"),
+                           (self.PLAYER_SERIES["mono"], "6000.0.85f2-mono/20261213T000000Z/tables-player-mono.md"),
+                           (self.PLAYER_SERIES["il2cpp-release"],
+                            "6000.0.85f2-il2cpp-release/20261213T000000Z/tables-player-il2cpp-release.md")):
+            # The page's own run 1 as this machine's: every ratio it publishes reproduces.
+            self.assertRegex(text, r"\n- {}: {}; ([1-9]\d*) of the page's \1 published ratios reproduce \(published "
+                                   r"again, on the same side of 1, within 10%\)\n".format(re.escape(name),
+                                                                                          re.escape(path)))
+        self.assertIn("\n- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; not compared: the page "
+                      "publishes two size runs that built the same bytes (sizes-publish)\n", text)
+
+    def test_a_report_with_problems_does_not_stop_the_rest_but_fails_the_command(self):
+        self.assertEqual(self.reproduce(report_code={"net8.0": 1}), 1)
+        self.assertEqual([s[0] for s in self.steps],
+                         ["run", "report", "run", "report", "restore", "local", "local", "sizes"])
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(report_code={"il2cpp-release": 1}), 1)
+
+    def test_reproduce_runs_what_it_is_given_and_checks_the_editor_before_anything(self):
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net9.0"), ("report", "net9.0")])
+        self.assertNotIn("code size", self.index())
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(frameworks=[]), 0)
+        self.assertEqual([s[0] for s in self.steps], ["restore", "local", "local", "sizes"])
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        for kwargs, error in (({"frameworks": [], "unity": None}, "reproduce has nothing to run"),
+                              ({"unity": None, "unity_version": "6000.0.85f2"}, "give --unity too"),
+                              ({"editor": "7000.0.0a23", "unity_version": "6000.0.85f2"},
+                               "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"),
+                              ({"editor": None}, "is not inside a Unity.app bundle")):
+            with self.assertRaisesRegex(H.GateError, error):
+                self.reproduce(**kwargs)
+            self.assertEqual(self.steps, [])
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+        self.assertEqual(H.local_player_configs("6000.0.85f2"), ["mono", "il2cpp-release"])
+        self.assertEqual(H.local_player_configs("7000.0.0a23"), ["il2cpp-release", "unity7-coreclr"])
+
+    def test_the_command_line(self):
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "--out", self.tmp]), 1)
+        self.assertEqual(self.steps, [])
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "net8.0", "--out", self.tmp]), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net8.0"), ("report", "net8.0")])
+        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            H.main(["reproduce", "--frameworks", "net7.0"])
+
+    def test_a_run_is_compared_with_the_page_only_when_it_repeats_the_pages_experiment(self):
+        page = self.page_run("coreclr-net9.0")
+        n = len([v for v in H.reproduction(page, page).values() if v["status"] == H.REPRODUCED])
+        self.assertGreater(n, 0)
+        self.assertEqual(H.against_page(copy.deepcopy(page)),
+                         "{0} of the page's {0} published ratios reproduce (published again, on the same side of 1, "
+                         "within 10%)".format(n))
+        other_cpu = copy.deepcopy(page)
+        other_cpu["environment"]["machine"]["cpu"] = "Apple M4"
+        self.assertTrue(H.against_page(other_cpu).endswith(
+            "; the page's run ran on {}, this one on Apple M4".format(page["environment"]["machine"]["cpu"])))
+        other_commit = copy.deepcopy(page)
+        other_commit["environment"]["head"] = "d" * 40
+        self.assertRegex(H.against_page(other_commit), r"^not compared: the two runs measured different commits "
+                                                       r"\([0-9a-f]{12} and dddddddddddd\)")
+        other_patch = copy.deepcopy(page)
+        other_patch["environment"]["runtime"]["description"] = ".NET 9.0.99"
+        self.assertRegex(H.against_page(other_patch), r"^not compared: the two runs differ in their runtime \(\.NET "
+                                                      r"9\.0\.\d+ and \.NET 9\.0\.99\)")
+        problems = copy.deepcopy(page)
+        problems["problems"] = ["x"]
+        self.assertEqual(H.against_page(problems), "not compared: a run with problems cannot be compared")
+        self.assertEqual(H.against_page(page, data_dir=self.tmp), "not compared: the page has no run of net9.0")
+
+
 class SourceTests(unittest.TestCase):
     def test_no_name_of_the_tool_is_defined_twice(self):
         # #218 delta review (Neon B1): a second def load_average() replaced CoreCLR's, which records three averages.

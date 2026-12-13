@@ -16,6 +16,46 @@ until then, the page says they are pending.
 
 ## Running it
 
+### The whole table in one command
+
+From `dotnet/`, on a quiet machine:
+
+```sh
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py reproduce --unity "$U6"
+```
+
+- **Requirements.**
+  - The .NET 8 and .NET 9 SDKs (one per framework measured) and Python 3 (standard library only).
+  - With `--unity`, a Unity Editor with IL2CPP build support for the machine's own platform. Use the page's Unity 6
+    version, or Unity 7 for its players (`il2cpp-release`, `unity7-coreclr`).
+  - With `--unity`, 25 GB free on the disk.
+  - No other Unity instance, build or benchmark on the machine.
+- **What it runs.**
+  - `run` and `report` for each CoreCLR framework. `--frameworks net9.0` names some of them; `--frameworks` alone
+    names none.
+  - With `--unity`:
+    - a locked restore of the CFE variant;
+    - `local` for each player configuration that Editor builds ("Players on a workstation");
+    - `sizes-local` ("Code size on a workstation").
+- **Where the output goes.** Everything is written into `artifacts/head-to-head/local/reproduce/<UTC start>/`.
+- **`reproduce.md`.** It names each series' tables. It also says how that series' ratios compare with the page's run
+  1, by `compare`'s test:
+  - the same commit, .NET patch, passes and settings are required;
+  - a ratio reproduces when it is published again, on the same side of 1 and within 10%.
+
+  A run of another commit or .NET patch says why it is not compared. A workstation's players are a series of their
+  own, so the page has no run of theirs to compare with. To compare a CoreCLR series, run on the commit the page
+  names in its header. For a commit older than `reproduce`, use the steps one at a time, below, and `compare`.
+- **When a step fails or is refused.**
+  - A step that fails stops the command. The steps before it keep their files.
+  - A report that refuses its run (exit 1, below) does not stop the command, but `reproduce` then exits 1.
+  - `local` does not start a timed run while the load average is above 4.0. A Unity build right before it can push
+    the load that high. Run `reproduce --frameworks --unity "$U6"` again once the machine is quiet: it reuses the
+    players built for the commit.
+
+The steps one at a time:
+
 Requirements: the .NET SDK of the framework you measure (CI installs 8.0 and 9.0) and Python 3 (standard library only).
 From the repository root:
 
