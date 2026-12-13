@@ -299,5 +299,5 @@ public sealed class Turret : MonoBehaviour
 - Inspector 显示一个开关和值；开关关闭时，值处于禁用状态。绘制器位于包的 Editor 程序集中（支持 UI Toolkit 和 IMGUI Inspector），不会进入播放器。
 - 开关关闭时 `ToMaybe()` 为 `None`，否则为 `Maybe<T>.FromAlive(value)`：`null` 值，以及未赋值、丢失（missing）或已销毁的 `UnityEngine.Object` 都是 `None`。它不分配内存。对于 Unity 对象，请像 `FromAlive` 一样在主线程调用。
 - Unity 会把它保存在场景、预制体和 ScriptableObject 中，可以单独使用，也可以放在 `List<T>` 里；`T` 可以是 Unity 能序列化的任何类型：`int`、`string`、枚举、`UnityEngine.Object` 引用、`[Serializable]` 结构体和类。
-- 开关关闭时 Unity 仍保留值，所以重新打开开关会恢复它。Unity 把 `null` 字符串存为 `""`，`ToMaybe()` 会把它作为值返回。
-- 在代码中：`new SerializableMaybe<int>(5)`，以及 `SerializableMaybe<int>.None`（与 `default` 相同）。
+- 开关关闭时 Unity 仍保留值，所以重新打开开关会恢复它。即使 Unity 会在值字段中为 `string` 填入 `""` 或为 `[Serializable]` 类创建默认实例，决定有无值的是开关（`_hasValue`），因此 `None` 经过序列化往返后仍是 `None`；在 Inspector 中打开开关后，`ToMaybe()` 会返回该值。
+- 在代码中：使用 `new SerializableMaybe<int>(5)`，`new SerializableMaybe<T>(null)` 会得到 `None`（开关关闭，与 `Maybe<T>.From(null)` 一致），`SerializableMaybe<int>.None` 与 `default` 相同。`SerializableMaybe<T>` 不重写值相等性，请通过 `ToMaybe()` 进行比较。

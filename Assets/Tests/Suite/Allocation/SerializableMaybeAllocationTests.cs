@@ -17,7 +17,7 @@ namespace NOPE.Tests.Suite.Allocation
 #if UNITY_5_3_OR_NEWER
         private SerializableMaybe<UnityEngine.Object> _liveTarget;
         private SerializableMaybe<UnityEngine.Object> _deadTarget;
-        private SerializableMaybe<UnityEngine.Object> _unassignedTarget = new SerializableMaybe<UnityEngine.Object>(null);
+        private SerializableMaybe<UnityEngine.Object> _unassignedTarget;
         private SerializableMaybe<UnityEngine.GameObject> _liveGameObject;
         private Maybe<UnityEngine.Object> _targetSink;
         private Maybe<UnityEngine.GameObject> _gameObjectSink;
@@ -32,6 +32,9 @@ namespace NOPE.Tests.Suite.Allocation
             {
                 _liveTarget = new SerializableMaybe<UnityEngine.Object>(live);
                 _deadTarget = new SerializableMaybe<UnityEngine.Object>(dead);
+                // Toggle on (_hasValue = true) with no object assigned so ToMaybe() exercises FromAlive.
+                _unassignedTarget = UnityEngine.JsonUtility.FromJson<SerializableMaybe<UnityEngine.Object>>("{\"_hasValue\":true}");
+                Assert.That(_unassignedTarget.ToMaybe().HasNoValue, Is.True, "precondition: unassigned target is None");
                 _liveGameObject = new SerializableMaybe<UnityEngine.GameObject>(live);
                 UnityEngine.Object.DestroyImmediate(dead);
 

@@ -15,11 +15,13 @@ namespace NOPE.Tests.Suite.Maybes
         public SerializableMaybe<SerializableMaybeKind> Kind;
         public SerializableMaybe<UnityEngine.Object> Target;
         public SerializableMaybe<SerializableMaybePoint> Point;
+        public SerializableMaybe<SerializableMaybePayload> Payload;
         public List<SerializableMaybe<int>> Numbers = new List<SerializableMaybe<int>>();
         public List<SerializableMaybe<string>> Texts = new List<SerializableMaybe<string>>();
         public List<SerializableMaybe<SerializableMaybeKind>> Kinds = new List<SerializableMaybe<SerializableMaybeKind>>();
         public List<SerializableMaybe<UnityEngine.Object>> Targets = new List<SerializableMaybe<UnityEngine.Object>>();
         public List<SerializableMaybe<SerializableMaybePoint>> Points = new List<SerializableMaybe<SerializableMaybePoint>>();
+        public List<SerializableMaybe<SerializableMaybePayload>> Payloads = new List<SerializableMaybe<SerializableMaybePayload>>();
 
         public void Fill(UnityEngine.Object target, UnityEngine.Object other)
         {
@@ -29,17 +31,19 @@ namespace NOPE.Tests.Suite.Maybes
             Kind = s.Kind;
             Target = s.Target;
             Point = s.Point;
+            Payload = s.Payload;
             Numbers = s.Numbers;
             Texts = s.Texts;
             Kinds = s.Kinds;
             Targets = s.Targets;
             Points = s.Points;
+            Payloads = s.Payloads;
         }
 
         public SerializableMaybeSnapshot Snapshot() => new SerializableMaybeSnapshot
         {
-            Number = Number, Text = Text, Kind = Kind, Target = Target, Point = Point,
-            Numbers = Numbers, Texts = Texts, Kinds = Kinds, Targets = Targets, Points = Points,
+            Number = Number, Text = Text, Kind = Kind, Target = Target, Point = Point, Payload = Payload,
+            Numbers = Numbers, Texts = Texts, Kinds = Kinds, Targets = Targets, Points = Points, Payloads = Payloads,
         };
     }
 }

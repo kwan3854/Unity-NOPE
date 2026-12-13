@@ -301,5 +301,5 @@ public sealed class Turret : MonoBehaviour
 - Inspectorにはトグルと値が表示され、トグルがオフの間は値が無効になります。ドロワーはパッケージのEditorアセンブリにあり（UI ToolkitとIMGUIのInspector）、プレイヤーには含まれません。
 - `ToMaybe()`はトグルがオフなら`None`、オンなら`Maybe<T>.FromAlive(value)`です。つまり`null`の値と、未割り当て・ミッシング・破棄済みの`UnityEngine.Object`は`None`になります。アロケーションはありません。Unityオブジェクトの場合は`FromAlive`と同じくメインスレッドで呼んでください。
 - Unityはシーン、プレハブ、ScriptableObjectに、単独でも`List<T>`の中でも保存します。`T`はUnityがシリアライズする型なら何でもかまいません：`int`、`string`、列挙型、`UnityEngine.Object`の参照、`[Serializable]`な構造体とクラス。
-- トグルがオフでもUnityは値を保持するので、トグルをオンに戻すと値も戻ります。Unityは`null`の文字列を`""`として保存し、`ToMaybe()`はそれを値として返します。
-- コードでは`new SerializableMaybe<int>(5)`と`SerializableMaybe<int>.None`（`default`と同じ）を使います。
+- トグルがオフでもUnityは値を保持するので、トグルをオンに戻すと値も戻ります。Unityが値フィールドに`string`では`""`、`[Serializable]`クラスでは既定インスタンスを生成しても、トグル（`_hasValue`）が有無を決めるため`None`はシリアライズ往復後も`None`のままです。Inspectorでトグルをオンにすると`ToMaybe()`はその値を返します。
+- コードでは`new SerializableMaybe<int>(5)`を使い、`new SerializableMaybe<T>(null)`は`Maybe<T>.From(null)`と同じく`None`（トグルがオフ）になります。`SerializableMaybe<int>.None`は`default`と同じです。`SerializableMaybe<T>`は値の等価性をオーバーライドしないため、比較には`ToMaybe()`を使ってください。

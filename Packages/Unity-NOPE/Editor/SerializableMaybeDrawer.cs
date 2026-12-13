@@ -29,6 +29,9 @@ namespace NOPE.Editor
         private const string ToggleTooltip = "Has a value. When off, the value is kept but ToMaybe() returns None.";
         private const string NotSerialized = "(Unity does not serialize this type)";
 
+        private static readonly GUIContent ToggleLabel = new GUIContent(string.Empty, ToggleTooltip);
+        private static readonly GUIContent NotSerializedLabel = new GUIContent(NotSerialized);
+
         // The width of the toggle and the space after it.
         internal const float ToggleWidth = 18f;
 
@@ -49,6 +52,7 @@ namespace NOPE.Editor
 
             if (value == null)
             {
+                toggle.SetEnabled(false);
                 row.Add(new Label(property.displayName + " " + NotSerialized));
                 return row;
             }
@@ -59,7 +63,25 @@ namespace NOPE.Editor
             field.style.flexShrink = 1;
             field.style.minWidth = 0;
             field.SetEnabled(Enabled(hasValue));
-            toggle.RegisterValueChangedCallback(change => field.SetEnabled(change.newValue));
+            // Follow _hasValue directly instead of ChangeEvent<bool>: Unity suppresses ChangeEvent on mixed
+            // multi-object syncs (AssignValueToFieldWithoutNotify) and skips it when target[0] is unchanged.
+            // TrackSerializedObjectValue catches mixed-state flips even when target[0] stays false (Unity 2022.3 + 6).
+            if (hasValue.serializedObject.isEditingMultipleObjects)
+            {
+                var hasValuePath = hasValue.propertyPath;
+                row.TrackSerializedObjectValue(hasValue.serializedObject, so =>
+                {
+                    var prop = so.FindProperty(hasValuePath);
+                    if (prop != null)
+                    {
+                        field.SetEnabled(Enabled(prop));
+                    }
+                });
+            }
+            else
+            {
+                row.TrackPropertyValue(hasValue, prop => field.SetEnabled(Enabled(prop)));
+            }
             row.Add(field);
             return row;
         }
@@ -83,13 +105,16 @@ namespace NOPE.Editor
                 var line = EditorGUI.IndentedRect(position);
                 EditorGUI.indentLevel = 0;
                 var toggleRect = new Rect(line.x, position.y, ToggleWidth, EditorGUIUtility.singleLineHeight);
-                EditorGUI.PropertyField(toggleRect, hasValue, new GUIContent(string.Empty, ToggleTooltip));
+                using (new EditorGUI.DisabledScope(value == null))
+                {
+                    EditorGUI.PropertyField(toggleRect, hasValue, ToggleLabel);
+                }
 
                 var valueRect = new Rect(line.x + ToggleWidth, position.y, Mathf.Max(0f, line.width - ToggleWidth), position.height);
                 EditorGUIUtility.labelWidth = Mathf.Max(0f, labelWidth - (valueRect.x - position.x));
                 if (value == null)
                 {
-                    EditorGUI.LabelField(valueRect, label, new GUIContent(NotSerialized));
+                    EditorGUI.LabelField(valueRect, label, NotSerializedLabel);
                     return;
                 }
 

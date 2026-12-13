@@ -77,30 +77,30 @@
   },
   "unity": {
     "ci-mono-2022.3.62f2": {
-      "editmode": 52,
-      "playmode": 1137
+      "editmode": 54,
+      "playmode": 1138
     },
     "ci-mono-6000.0.85f2": {
-      "editmode": 52,
-      "playmode": 1137
+      "editmode": 54,
+      "playmode": 1138
     },
     "ci-mono-6000.6.12f1": {
-      "editmode": 52,
-      "playmode": 1137
+      "editmode": 54,
+      "playmode": 1138
     },
     "ci-mono-debug-6000.0.85f2": {
-      "editmode": 52,
-      "playmode": 1137
+      "editmode": 54,
+      "playmode": 1138
     },
     "ci-mono-awaitable-6000.0.85f2": {
-      "editmode": 52,
-      "playmode": 1115
+      "editmode": 54,
+      "playmode": 1116
     },
     "ci-il2cpp-6000.0.85f2": {
-      "standalone": 1137
+      "standalone": 1138
     },
     "ci-il2cpp-awaitable-6000.0.85f2": {
-      "standalone": 1115
+      "standalone": 1116
     },
     "ci-coexistence-unitask-6000.0.85f2": {
       "editmode": 2

@@ -301,5 +301,5 @@ public sealed class Turret : MonoBehaviour
 - 인스펙터에는 토글과 값이 보이고, 토글이 꺼져 있는 동안 값은 비활성화됩니다. 드로어는 패키지의 Editor 어셈블리에 있으며(UI Toolkit과 IMGUI 인스펙터), 플레이어에는 들어가지 않습니다.
 - `ToMaybe()`는 토글이 꺼져 있으면 `None`이고, 켜져 있으면 `Maybe<T>.FromAlive(value)`입니다. 따라서 `null` 값과, 할당되지 않았거나 없어졌거나(missing) 파괴된 `UnityEngine.Object`는 `None`입니다. 할당은 없습니다. Unity 오브젝트라면 `FromAlive`처럼 메인 스레드에서 호출하세요.
 - Unity는 이 필드를 씬, 프리팹, ScriptableObject에 단독으로 또는 `List<T>` 안에 저장합니다. `T`는 Unity가 직렬화하는 타입이면 됩니다: `int`, `string`, 열거형, `UnityEngine.Object` 참조, `[Serializable]` 구조체와 클래스.
-- 토글이 꺼져 있어도 Unity는 값을 보관하므로, 토글을 다시 켜면 값이 돌아옵니다. Unity는 `null` 문자열을 `""`로 저장하며, `ToMaybe()`는 이를 값으로 돌려줍니다.
-- 코드에서는 `new SerializableMaybe<int>(5)`와 `SerializableMaybe<int>.None`(`default`와 같음)을 씁니다.
+- 토글이 꺼져 있어도 Unity는 값을 보관하므로, 토글을 다시 켜면 값이 돌아옵니다. Unity가 값 필드에 `string`은 `""`로, `[Serializable]` 클래스는 기본 인스턴스로 채우더라도 토글(`_hasValue`)이 유무를 결정하므로 `None`은 직렬화 왕복 후에도 `None`으로 유지됩니다. 인스펙터에서 토글을 켜면 `ToMaybe()`가 그 값을 돌려줍니다.
+- 코드에서는 `new SerializableMaybe<int>(5)`를 쓰고, `new SerializableMaybe<T>(null)`은 `Maybe<T>.From(null)`처럼 `None`(토글 꺼짐)을 만듭니다. `SerializableMaybe<int>.None`은 `default`와 같습니다. `SerializableMaybe<T>`는 값 동등성을 재정의하지 않으므로 `ToMaybe()`로 비교하세요.
