@@ -1,0 +1,11 @@
+NOPE.MemoryPack.MaybeFormatter<T>
+NOPE.MemoryPack.MaybeFormatter<T>.MaybeFormatter() -> void
+override NOPE.MemoryPack.MaybeFormatter<T>.Deserialize(ref MemoryPack.MemoryPackReader reader, scoped ref NOPE.Runtime.Core.Maybe.Maybe<T> value) -> void
+override NOPE.MemoryPack.MaybeFormatter<T>.Serialize<TBufferWriter>(ref MemoryPack.MemoryPackWriter<TBufferWriter> writer, scoped ref NOPE.Runtime.Core.Maybe.Maybe<T> value) -> void
+NOPE.MemoryPack.NopeMemoryPack
+static NOPE.MemoryPack.NopeMemoryPack.RegisterMaybe<T>() -> void
+static NOPE.MemoryPack.NopeMemoryPack.RegisterResult<T, TError>() -> void
+NOPE.MemoryPack.ResultFormatter<T, TError>
+NOPE.MemoryPack.ResultFormatter<T, TError>.ResultFormatter() -> void
+override NOPE.MemoryPack.ResultFormatter<T, TError>.Deserialize(ref MemoryPack.MemoryPackReader reader, scoped ref NOPE.Runtime.Core.Result.Result<T, TError> value) -> void
+override NOPE.MemoryPack.ResultFormatter<T, TError>.Serialize<TBufferWriter>(ref MemoryPack.MemoryPackWriter<TBufferWriter> writer, scoped ref NOPE.Runtime.Core.Result.Result<T, TError> value) -> void

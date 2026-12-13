@@ -3,12 +3,14 @@
     "rootNamespace": "Coexistence",
     "references": [
         "NOPE.Runtime",
+        "NOPE.MemoryPack",
         "UniTask",
         "UniTask.Linq",
         "R3.Unity",
         "MessagePipe",
         "MessagePipe.VContainer",
-        "VContainer"
+        "VContainer",
+        "MemoryPack.Unity"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

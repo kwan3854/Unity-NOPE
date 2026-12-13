@@ -151,6 +151,9 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 <td valign="top"><b>依存なし</b><br>単体でインストールでき、<code>link.xml</code> も不要です。CI はストリッピングされた Mono と IL2CPP のプレイヤーで実行しています。<a href="Packages/Unity-NOPE/Documentation~/ja/getting-started.md#ストリッピングされたプレイヤー">ガイド</a></td>
 <td valign="top"><b>隠れた動作なし</b><br>グローバル設定も、独自のスレッド切り替えもありません。<code>default(Result&lt;T, E&gt;)</code> は失敗です。<a href="Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき">詳しく</a></td>
 </tr>
+<tr>
+<td colspan="2" valign="top"><b>MemoryPack アダプター</b> — <code>Result&lt;T, E&gt;</code> と <code>Maybe&lt;T&gt;</code> 向けの IL2CPP 安全なフォーマッターを提供するオプションの <code>NOPE.MemoryPack</code> アセンブリ（MemoryPack 導入時のみコンパイル、未導入時は 0 B）。<a href="Packages/Unity-NOPE/Documentation~/ja/memorypack.md">ガイド</a></td>
+</tr>
 </table>
 
 ## CSharpFunctionalExtensionsのほうが適している場合

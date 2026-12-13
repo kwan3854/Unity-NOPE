@@ -65,3 +65,7 @@ R3 also declares `Unit` and `Result`, so a file that imports `R3` and NOPE's nam
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+## Using NOPE with MemoryPack
+
+When `com.cysharp.memorypack` (1.21.0+) is installed alongside MemoryPack's NuGet assemblies, the optional `NOPE.MemoryPack` assembly compiles automatically with IL2CPP-safe formatters for `Result<T, E>` and `Maybe<T>`. Call `NopeMemoryPack.RegisterResult<T, TError>()` and `NopeMemoryPack.RegisterMaybe<T>()` once at startup for each closed type you serialize, and add `[MemoryPackAllowSerialize]` on direct reference-containing `Result`/`Maybe` fields in `[MemoryPackable]` types ([MemoryPack adapter guide](memorypack.md)).

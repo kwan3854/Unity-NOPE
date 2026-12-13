@@ -39,11 +39,13 @@ API_GLOB = "dotnet/api/*/PublicAPI.*.txt"
 SAME_VERSION = {
     "R3": ("org.nuget.r3", "com.cysharp.r3"),
     "MessagePipe": ("com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer"),
+    "MemoryPack": ("com.cysharp.memorypack",),
 }
 UNITASK = "com.cysharp.unitask"
 # The libraries of the smoke test in the coexistence manifest: each must be an exact version.
 LIBRARIES = (UNITASK, "org.nuget.r3", "com.cysharp.r3", "jp.hadashikick.vcontainer",
-             "com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer")
+             "com.cysharp.messagepipe", "com.cysharp.messagepipe.vcontainer",
+             "com.cysharp.memorypack")
 EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 ALIAS = re.compile(r"^\s*(?:>\s*)*using\s+(?!static\b)(\w+)\s*=\s*([\w.]+(?:<[^;]*>)?)\s*;")

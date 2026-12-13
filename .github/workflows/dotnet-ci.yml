@@ -224,7 +224,8 @@ jobs:
           cache-dependency-path: dotnet/**/packages.lock.json
       - name: Only the documented aliases, every NOPE namespace, pinned library versions
         run: |
-          python3 -B ../.github/scripts/test_check_coexistence.py
+          python3 -B -W error::ResourceWarning ../.github/scripts/test_check_coexistence.py
+          python3 -B -W error::ResourceWarning ../.github/scripts/test_prepare_memorypack_unity.py
           python3 -B ../.github/scripts/check_coexistence.py
       - name: Build the checker and restore
         id: checker
@@ -242,19 +243,26 @@ jobs:
         run: dotnet build tests/NOPE.Coexistence.Awaitable/NOPE.Coexistence.Awaitable.csproj -c Release --no-restore
       - name: UniTask flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
         # tools/ApiCoverage --coexistence (Coexistence.cs): NopeSurface must use every public type, extension family and
-        # static method name of the runtime it compiled against (so new API fails here until AllNamespaces.cs calls it),
-        # and each method of ForeignCalls must call the same methods as its twin in ForeignCallsWithoutNope.
+        # static method name of the runtime and of the optional MemoryPack adapter it compiled against (so new API fails
+        # here until AllNamespaces.cs calls it), and each method of ForeignCalls must call the same methods as its twin
+        # in ForeignCallsWithoutNope.
         if: ${{ !cancelled() && steps.unitask.outcome == 'success' }}
-        run: >-
-          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
-          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Runtime.dll
-          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+        run: |
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Runtime.dll \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.MemoryPack.dll \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
       - name: Awaitable flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
         if: ${{ !cancelled() && steps.awaitable.outcome == 'success' }}
-        run: >-
-          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
-          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Runtime.dll
-          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+        run: |
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Runtime.dll \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.MemoryPack.dll \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
       - name: The known collisions fail as pinned (CS0104 without the aliases, CS0234 in a namespace named Result)
         # NOPE_COEXISTENCE_PROBE compiles KnownCollisions*.cs, whose lines marked "// expect CSxxxx" must fail with exactly
         # those errors and no other line may fail: R3's Unit and Result against NOPE's (docs/design/04-ecosystem-coexistence.md,

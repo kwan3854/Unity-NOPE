@@ -11,6 +11,7 @@
 | [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查 |
 | [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
+| [MemoryPack 适配器](memorypack.md) | 适用于 `Result<T, E>` 和 `Maybe<T>` 的可选 `NOPE.MemoryPack` 格式化器与 IL2CPP 安全注册 |
 | [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）和 `NOPE002`（吞掉取消的 catch）：报告什么、严重级别、抑制 |
 | [示例](examples.md) | 前后对比和简短的用法 |
 | [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
@@ -68,5 +69,9 @@
 **Unity 适配器**（`NOPE.Runtime.UnityKit`）
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable** 版本、**ToResult**
 - **NopeJson**: **FromJson**、**FromJsonOverwrite**。错误类型 **NopeError** / **NopeErrorKind**
+
+**MemoryPack 适配器**（`NOPE.MemoryPack`，安装 `com.cysharp.memorypack` 时自动编译）
+- **NopeMemoryPack**：**RegisterResult\<T, TError\>**、**RegisterMaybe\<T\>**（显式 IL2CPP 安全注册）
+- **ResultFormatter\<T, TError\>**、**MaybeFormatter\<T\>**
 
 > 完整API列表请查看`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`中的源代码文件

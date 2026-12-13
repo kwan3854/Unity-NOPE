@@ -65,3 +65,7 @@ R3도 `Unit`과 `Result`를 선언하므로, `R3`와 NOPE의 네임스페이스�
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+## MemoryPack과 함께 쓰기
+
+MemoryPack의 NuGet 어셈블리와 함께 `com.cysharp.memorypack`(1.21.0 이상)을 설치하면, 선택 어셈블리 `NOPE.MemoryPack`이 자동으로 컴파일되어 `Result<T, E>`와 `Maybe<T>`용 IL2CPP 안전 포매터를 제공합니다. 직렬화할 각 닫힌 타입에 대해 시작 시 `NopeMemoryPack.RegisterResult<T, TError>()`와 `NopeMemoryPack.RegisterMaybe<T>()`를 한 번씩 호출하고, `[MemoryPackable]` 타입의 참조 포함 직접 `Result`/`Maybe` 필드에는 `[MemoryPackAllowSerialize]`를 붙이세요([MemoryPack 어댑터 가이드](memorypack.md)).

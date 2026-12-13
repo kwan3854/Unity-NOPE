@@ -57,6 +57,7 @@ PROPS = """<Project>
     <PackageVersion Include="UniTask" Version="2.5.10" />
     <PackageVersion Include="R3" Version="1.3.1" />
     <PackageVersion Include="MessagePipe" Version="1.8.2" />
+    <PackageVersion Include="MemoryPack" Version="1.22.0" />
   </ItemGroup>
 </Project>
 """
@@ -70,6 +71,7 @@ MANIFEST = {
         "jp.hadashikick.vcontainer": "1.19.0",
         "com.cysharp.messagepipe": "1.8.2",
         "com.cysharp.messagepipe.vcontainer": "1.8.2",
+        "com.cysharp.memorypack": "1.22.0",
     }
 }
 

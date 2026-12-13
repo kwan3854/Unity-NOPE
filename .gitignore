@@ -89,3 +89,7 @@ crashlytics-build.properties
 # Python bytecode (release tooling)
 __pycache__/
 *.py[cod]
+
+# Staged MemoryPack NuGet binaries for the Unity coexistence project (.github/scripts/prepare_memorypack_unity.py)
+/dotnet/tests/NOPE.Coexistence/Unity/Assets/Plugins/
+/dotnet/tests/NOPE.Coexistence/Unity/Assets/Plugins.meta

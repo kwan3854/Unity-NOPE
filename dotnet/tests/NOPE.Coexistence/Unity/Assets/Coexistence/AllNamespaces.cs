@@ -26,7 +26,12 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Cysharp.Threading.Tasks.CompilerServices;
 using Cysharp.Threading.Tasks.Linq;
+using MemoryPack;
+using MemoryPack.Compression;
+using MemoryPack.Formatters;
+using MemoryPack.Internal;
 using MessagePipe;
+using NOPE.MemoryPack;
 using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
@@ -131,6 +136,12 @@ namespace Coexistence
             _ = maybes.Choose();
             _ = dictionary.TryFind("one");
             _ = request.ToResult();
+
+            // MemoryPack adapter (NOPE.MemoryPack)
+            NopeMemoryPack.RegisterResult<int, string>();
+            NopeMemoryPack.RegisterMaybe<int>();
+            _ = new ResultFormatter<int, string>();
+            _ = new MaybeFormatter<int>();
         }
 
 #if NOPE_UNITASK
@@ -342,6 +353,11 @@ namespace Coexistence
 
         public static UniTask<Result<int, string>> UniTaskAsyncEnumerable(IEnumerable<Result<int, string>> results) =>
             results.ToUniTaskAsyncEnumerable().Select(r => Sink.Same(r)).Where(r => Sink.Keep(r)).FirstAsync();
+
+        // MemoryPack: serializing NOPE's types.
+        public static byte[] MemoryPackSerializeResult(Result<int, string> result) => MemoryPackSerializer.Serialize(result);
+
+        public static byte[] MemoryPackSerializeMaybe(Maybe<int> maybe) => MemoryPackSerializer.Serialize(maybe);
 
 #if UNITY_5_3_OR_NEWER
         // UniTask's Timeout needs the player loop: the NuGet package has none.

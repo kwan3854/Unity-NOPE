@@ -149,6 +149,9 @@ NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a i
 <td valign="top"><b>No dependencies</b><br>Installs alone and needs no <code>link.xml</code>; CI runs it in stripped Mono and IL2CPP players. <a href="Packages/Unity-NOPE/Documentation~/getting-started.md#stripped-players">Guide</a></td>
 <td valign="top"><b>No hidden behaviour</b><br>No global settings and no thread hops of its own; <code>default(Result&lt;T, E&gt;)</code> is a failure. <a href="Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread">Details</a></td>
 </tr>
+<tr>
+<td colspan="2" valign="top"><b>MemoryPack adapter</b> — optional <code>NOPE.MemoryPack</code> assembly with IL2CPP-safe formatters for <code>Result&lt;T, E&gt;</code> and <code>Maybe&lt;T&gt;</code> (compiles only when MemoryPack is installed; 0 B cost otherwise). <a href="Packages/Unity-NOPE/Documentation~/memorypack.md">Guide</a></td>
+</tr>
 </table>
 
 ## When CSharpFunctionalExtensions is the better choice

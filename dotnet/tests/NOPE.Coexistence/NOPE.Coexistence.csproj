@@ -27,8 +27,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <ProjectReference Include="../../src/NOPE.MemoryPack/NOPE.MemoryPack.csproj" />
     <PackageReference Include="UniTask" />
     <PackageReference Include="R3" />
     <PackageReference Include="MessagePipe" />
+    <PackageReference Include="MemoryPack" />
   </ItemGroup>
 </Project>

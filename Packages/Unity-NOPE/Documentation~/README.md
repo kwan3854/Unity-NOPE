@@ -11,6 +11,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness |
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
+| [MemoryPack adapter](memorypack.md) | Optional `NOPE.MemoryPack` formatters and IL2CPP-safe registration for `Result<T, E>` and `Maybe<T>` |
 | [Analyzers](analyzers.md) | `NOPE001` (a dropped result) and `NOPE002` (a catch that swallows cancellation): what they report, severity, suppression |
 | [Examples](examples.md) | Before and after, and short recipes |
 | [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
@@ -68,5 +69,9 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 **Unity adapters** (`NOPE.Runtime.UnityKit`)
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
+
+**MemoryPack adapter** (`NOPE.MemoryPack`, optional when `com.cysharp.memorypack` is installed)
+- **NopeMemoryPack**: **RegisterResult\<T, TError\>**, **RegisterMaybe\<T\>** (explicit IL2CPP-safe registration).
+- **ResultFormatter\<T, TError\>**, **MaybeFormatter\<T\>**.
 
 > For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.

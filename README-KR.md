@@ -151,6 +151,9 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 <td valign="top"><b>의존성 없음</b><br>혼자 설치되고 <code>link.xml</code>이 필요 없습니다. CI가 스트리핑된 Mono와 IL2CPP 플레이어에서 실행합니다. <a href="Packages/Unity-NOPE/Documentation~/ko/getting-started.md#스트리핑된-플레이어">가이드</a></td>
 <td valign="top"><b>숨은 동작 없음</b><br>전역 설정도, 자체 스레드 전환도 없습니다. <code>default(Result&lt;T, E&gt;)</code>는 실패입니다. <a href="Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때">자세히</a></td>
 </tr>
+<tr>
+<td colspan="2" valign="top"><b>MemoryPack 어댑터</b> — <code>Result&lt;T, E&gt;</code>와 <code>Maybe&lt;T&gt;</code>용 IL2CPP 안전 포매터를 제공하는 선택 <code>NOPE.MemoryPack</code> 어셈블리(MemoryPack이 설치된 경우에만 컴파일, 미설치 시 0 B). <a href="Packages/Unity-NOPE/Documentation~/ko/memorypack.md">가이드</a></td>
+</tr>
 </table>
 
 ## CSharpFunctionalExtensions가 더 나은 경우

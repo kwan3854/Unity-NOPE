@@ -65,3 +65,7 @@ R3 也声明了 `Unit` 和 `Result`，所以同时导入 `R3` 和 NOPE 命名空
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+## 与 MemoryPack 一起使用
+
+同时安装 MemoryPack 的 NuGet 程序集与 `com.cysharp.memorypack`（1.21.0+）时，可选程序集 `NOPE.MemoryPack` 会自动编译，为 `Result<T, E>` 和 `Maybe<T>` 提供 IL2CPP 安全的格式化器。在启动时为每个需要序列化的封闭类型调用一次 `NopeMemoryPack.RegisterResult<T, TError>()` 和 `NopeMemoryPack.RegisterMaybe<T>()`，并在 `[MemoryPackable]` 类型中含引用的直接 `Result`/`Maybe` 字段上添加 `[MemoryPackAllowSerialize]`（[MemoryPack 适配器指南](memorypack.md)）。

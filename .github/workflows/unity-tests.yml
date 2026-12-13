@@ -623,6 +623,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Stage MemoryPack NuGet binaries (locked restore)
+        # MemoryPack's UPM package (com.cysharp.memorypack) ships the Unity layer; MemoryPack.Core.dll,
+        # MemoryPack.Generator.dll and System.Collections.Immutable.dll come from NuGet as dotnet pins them (#88).
+        run: |
+          python3 -B -W error::ResourceWarning .github/scripts/test_prepare_memorypack_unity.py
+          NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/src/NOPE.MemoryPack.Plain/NOPE.MemoryPack.Plain.csproj --locked-mode
+          python3 -B .github/scripts/prepare_memorypack_unity.py --packages "$RUNNER_TEMP/nuget"
+
       - name: Compile with NOPE_AWAITABLE instead of NOPE_UNITASK
         # As in mono-awaitable-tests, on the coexistence project's settings. UniTask stays installed: MessagePipe needs it.
         if: matrix.flavor == 'awaitable'
@@ -634,7 +646,7 @@ jobs:
       - name: Clean per-run coexistence result directory
         run: rm -rf TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
 
-      - name: Compile the coexistence project and run its EditMode tests
+      - name: Compile the coexistence project and run its EditMode and PlayMode tests
         id: tests
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
@@ -646,7 +658,7 @@ jobs:
           unityVersion: 6000.0.85f2
           containerRegistryImageVersion: '4'
           projectPath: dotnet/tests/NOPE.Coexistence/Unity
-          testMode: editmode
+          testMode: all
           artifactsPath: TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
 
       - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
@@ -656,15 +668,10 @@ jobs:
           --unity-job ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
           --results-dir TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
 
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
-        with:
-          dotnet-version: 9.0.x
-
       - name: Every public type, extension family and static method used; foreign calls bound alike with and without NOPE
         # tools/ApiCoverage --coexistence on Library/ScriptAssemblies, which the test step leaves in the checkout: the
-        # runtime and the smoke assembly as Unity compiled them, with this flavor's define. Skipped when Unity did not
-        # compile the smoke assembly: the test step's log names the compiler errors.
+        # runtime, the optional MemoryPack adapter, and the smoke assembly as Unity compiled them, with this flavor's
+        # define. Skipped when Unity did not compile the smoke assembly: the test step's log names the compiler errors.
         if: >-
           ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
           && hashFiles('dotnet/tests/NOPE.Coexistence/Unity/Library/ScriptAssemblies/NOPE.Coexistence.dll') != '' }}
@@ -673,6 +680,8 @@ jobs:
           assemblies="$PROJECT/Library/ScriptAssemblies"
           dotnet dotnet/tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
             "$assemblies/NOPE.Runtime.dll" "$assemblies/NOPE.Coexistence.dll"
+          dotnet dotnet/tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            "$assemblies/NOPE.MemoryPack.dll" "$assemblies/NOPE.Coexistence.dll"
 
       - name: Upload coexistence test results
         if: always()
@@ -680,5 +689,78 @@ jobs:
         with:
           name: unity-coexistence-results-${{ matrix.flavor }}-6000.0.85f2
           path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  memorypack-il2cpp:
+    # NOPE.MemoryPack round-trip, collection, [MemoryPackable], layout-probe and .NET golden-byte tests in a real
+    # Linux IL2CPP standalone player with High managed stripping (#88). Proves IL2CPP-safe explicit registration
+    # without MakeGenericType, [Preserve], or [RuntimeInitializeOnLoadMethod].
+    name: MemoryPack IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
+    needs: [unity-credentials]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PROJECT: dotnet/tests/NOPE.Coexistence/Unity
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Stage MemoryPack NuGet binaries (locked restore)
+        run: |
+          NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/src/NOPE.MemoryPack.Plain/NOPE.MemoryPack.Plain.csproj --locked-mode
+          python3 -B .github/scripts/prepare_memorypack_unity.py --packages "$RUNNER_TEMP/nuget"
+
+      - name: Configure Standalone IL2CPP with High managed stripping (checkout only, nothing committed)
+        run: |
+          python3 - "$PROJECT/ProjectSettings/ProjectSettings.asset" <<'PY'
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              text = f.read()
+          assert "  scriptingBackend: {}" in text, "unexpected scriptingBackend line"
+          assert "  managedStrippingLevel: {}" in text, "unexpected managedStrippingLevel line"
+          text = text.replace("  scriptingBackend: {}", "  scriptingBackend:\n    Standalone: 1", 1)
+          text = text.replace("  managedStrippingLevel: {}", "  managedStrippingLevel:\n    Standalone: 3", 1)
+          with open(path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(text)
+          PY
+
+      - name: Clean per-run MemoryPack IL2CPP result directory
+        run: rm -rf TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Build and run MemoryPack IL2CPP standalone player tests
+        id: il2cpp
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          customImage: unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4
+          projectPath: dotnet/tests/NOPE.Coexistence/Unity
+          testMode: standalone
+          artifactsPath: TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-memorypack-il2cpp-6000.0.85f2
+          --results-dir TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Upload MemoryPack IL2CPP test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-memorypack-il2cpp-results-6000.0.85f2
+          path: ${{ steps.il2cpp.outputs.artifactsPath }}
           if-no-files-found: warn
           retention-days: 14

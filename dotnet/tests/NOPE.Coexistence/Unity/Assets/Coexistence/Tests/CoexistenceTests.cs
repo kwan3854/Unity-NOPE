@@ -18,7 +18,7 @@ namespace Coexistence.Tests
         /// <summary>The runtime assemblies of UniTask, R3, MessagePipe and VContainer that must be loaded: a check of nothing fails.</summary>
         private static readonly string[] Expected =
         {
-            "MessagePipe", "MessagePipe.VContainer", "R3", "R3.Unity", "UniTask", "UniTask.Linq", "VContainer",
+            "MemoryPack.Core", "MemoryPack.Unity", "MessagePipe", "MessagePipe.VContainer", "R3", "R3.Unity", "UniTask", "UniTask.Linq", "VContainer",
         };
 
         private static readonly Regex Using = new Regex(@"^\s*using\s+(?!static\b)([\w.]+)\s*;", RegexOptions.CultureInvariant);
@@ -26,6 +26,11 @@ namespace Coexistence.Tests
         [Test]
         public void Scenario_RunsTheFourLibrariesWithNope()
         {
+            Assert.That(
+                AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetName().Name),
+                Does.Contain("NOPE.MemoryPack"),
+                "NOPE.MemoryPack must compile automatically when com.cysharp.memorypack is installed");
+
             var (sum, errors) = Scenario.Run("1", "2", "x", "-3");
 
             Assert.That(sum, Is.EqualTo(30), "1 and 2, each times 10, through VContainer, MessagePipe, R3 and NOPE");
@@ -58,7 +63,7 @@ namespace Coexistence.Tests
         /// <summary>A runtime assembly of one of the four libraries: not an Editor or a code-generation assembly.</summary>
         private static bool IsLibrary(string name)
         {
-            return new[] { "MessagePipe", "R3", "UniTask", "VContainer" }.Any(prefix => IsUnder(name, prefix))
+            return new[] { "MemoryPack", "MessagePipe", "R3", "UniTask", "VContainer" }.Any(prefix => IsUnder(name, prefix))
                 && !name.Contains(".Editor") && !name.Contains("CodeGen") && !name.Contains("Tests");
         }
 

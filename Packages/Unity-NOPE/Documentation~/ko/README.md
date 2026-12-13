@@ -11,6 +11,7 @@
 | [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
+| [MemoryPack 어댑터](memorypack.md) | `Result<T, E>`와 `Maybe<T>`용 선택 `NOPE.MemoryPack` 포매터와 IL2CPP 안전 등록 |
 | [분석기](analyzers.md) | `NOPE001`(버려진 Result)과 `NOPE002`(취소를 삼키는 catch): 보고하는 것, 심각도, 억제 |
 | [예제](examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](performance.md) | head-to-head 숫자 전체, 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정, 그리고 Burst(타입만) |
@@ -68,5 +69,9 @@
 **Unity 어댑터** (`NOPE.Runtime.UnityKit`)
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, **Awaitable** 버전, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. 에러 타입 **NopeError** / **NopeErrorKind**.
+
+**MemoryPack 어댑터** (`NOPE.MemoryPack`, `com.cysharp.memorypack` 설치 시 자동 활성화)
+- **NopeMemoryPack**: **RegisterResult\<T, TError\>**, **RegisterMaybe\<T\>** (명시적 IL2CPP 안전 등록).
+- **ResultFormatter\<T, TError\>**, **MaybeFormatter\<T\>**.
 
 > 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`의 `.cs` 파일을 참조하세요.

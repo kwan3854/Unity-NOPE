@@ -19,8 +19,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj" />
+    <ProjectReference Include="../../src/NOPE.MemoryPack.Awaitable/NOPE.MemoryPack.Awaitable.csproj" />
     <PackageReference Include="UniTask" />
     <PackageReference Include="R3" />
     <PackageReference Include="MessagePipe" />
+    <PackageReference Include="MemoryPack" />
   </ItemGroup>
 </Project>
