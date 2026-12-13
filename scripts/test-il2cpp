@@ -31,7 +31,9 @@ Options:
   --target <BuildTarget>  StandaloneOSX | StandaloneLinux64 | StandaloneWindows64 (default: host OS)
   --backend <backend>     Scripting backend: IL2CPP | Mono2x | CoreCLR (CoreCLR requires a Unity 7 editor; default: IL2CPP)
   --debug-code            Pass -debugCodeOptimization and omit -optimize+ (use Debug C# compilation), and
-                          define NOPE_DEBUG_CODE for the run: the allocation cases report themselves as skipped
+                          define NOPE_DEBUG_CODE for the run. Allocation cases fail on IL2CPP under
+                          --debug-code (debug allocation expectations exist only for Mono); pass
+                          --filter '^(?!NOPE\.Tests\.Suite\.Allocation\.)' to exclude them.
   --non-development       Build a non-development player. Not a test configuration: Mono and IL2CPP
                           record no allocations there, so the allocation tests fail (their canary).
                           Takes com.unity.inputsystem out of the manifest for the run: its test hooks

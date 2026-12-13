@@ -26,10 +26,10 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         /// <summary>
-        /// The numbers of the suite describe optimized code, so the code must be optimized: see
-        /// <see cref="AllocationRun.UnoptimizedCode"/>. The one exception is a run that says it is not
-        /// (<see cref="AllocationRun.DebugCodeDefine"/>), where the cases are skipped; there the code must be
-        /// unoptimized, so that the define can never skip the cases of an optimized run.
+        /// The numbers of the suite describe optimized code unless the run declares debug C#
+        /// (<see cref="AllocationRun.DebugCodeDefine"/>), where Unity Mono checks the debug C# expectations
+        /// (<see cref="On.MonoDebug"/>). In both modes the compiled code must match what the run declares, so that
+        /// the define can never hide missing optimizations in an optimized run.
         /// <see cref="AllocAssert.OptimizedCode"/> runs the canary first and throws when its two probes disagree.
         /// </summary>
         [Test]
