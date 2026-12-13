@@ -98,7 +98,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ## パフォーマンス
 
-数値はすべて、GitHub ホストランナー（Linux x64）の CI 実行から生成した[ベンチマークページ](docs/benchmarks/head-to-head.md)のもので、チャートには 2 回目の実行で再現された比率だけを載せています。Unity 7 は保留中（#221）、Android・iOS・WebGL は対象外（#214）で、すべての数値は[パフォーマンスガイド](Packages/Unity-NOPE/Documentation~/ja/performance.md)にあります。
+GitHub ホストランナー（Linux x64）の CI で測定し、比率はすべて 2 回目の実行で再現されたものです（[ベンチマークページ](docs/benchmarks/head-to-head.md)）。Unity 7 は保留中（#221）、Android・iOS・WebGL は対象外（#214）で、表の全体は[パフォーマンスガイド](Packages/Unity-NOPE/Documentation~/ja/performance.md)にあります。
 
 ### 割り当て
 
@@ -112,7 +112,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <sub>Unity 6000.0.85f2 IL2CPP と Mono のプレイヤー: コレクターを止めた状態でのヒープの増加量。.NET 8.0.34 と 9.0.23: ランタイムが数えたバイト。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>。<a href="docs/benchmarks/head-to-head.md">ベンチマークページ</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">表で見る数値</a></sub>
 </p>
 
-CFE は、`IEquatable<E>` を実装していない struct のエラーをボックス化します。キャプチャするラムダはどちらのライブラリでもクロージャを割り当てますが、NOPE の[状態渡しのオーバーロード](Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン)なら、同期コードと `Result` の非同期チェーンではこれをなくせます（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#同期パイプライン)、[割り当てベースライン](docs/testing/allocation-baseline.md)）。
+CFE は、`IEquatable<E>` を実装していない struct のエラーをボックス化します。キャプチャするラムダはどちらのライブラリでもクロージャを割り当てますが、NOPE の[ステート渡しオーバーロード](Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン)なら、同期コードと `Result` の非同期チェーンではこれをなくせます（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#同期パイプライン)、[割り当てベースライン](docs/testing/allocation-baseline.md)）。
 
 ### 非同期パイプライン
 
@@ -126,7 +126,7 @@ CFE は、`IEquatable<E>` を実装していない struct のエラーをボッ�
 <sub>Unity 6000.0.85f2 Mono プレイヤー、Linux x64、AMD EPYC 7763。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> と <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>。<a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2">ベンチマークページ</a> · <a href="docs/benchmarks/charts/README.md#async-purchase-on-the-unity-6000085f2-mono-player">表で見る数値</a></sub>
 </p>
 
-各ライブラリは自分のタスク型の上で、同じ型の手書きメソッド（その型の下限）と並べて実行しており、NOPE の差の多くは UniTask の低い下限によるものです。すべてのステップが即座に完了するとき、`Awaitable` 上の NOPE は `Task` 上の CFE より遅いため、速度が重要な場所では UniTask を使ってください（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#非同期パイプライン)）。
+各ライブラリはそれぞれのタスク型の上で、同じ型の手書きメソッド（その型の下限）と並べて測定しており、NOPE の優位の多くは UniTask の低い下限によるものです。すべてのステップが即座に完了するとき、`Awaitable` 上の NOPE は `Task` 上の CFE より遅いため、速度が重要な場所では UniTask を使ってください（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#非同期パイプライン)）。
 
 ### コードサイズ
 
@@ -140,7 +140,7 @@ CFE は、`IEquatable<E>` を実装していない struct のエラーをボッ�
 <sub>Unity 6000.0.85f2、IL2CPP、Release、Faster runtime、Linux x64（ELF64）。ライブラリのない同じプレイヤーと比べたセクションのバイト数（NOPE は UniTask バックエンド）。1 MB = 1,000,000 バイト。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> と <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>。<a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">ベンチマークページ</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">表で見る数値</a></sub>
 </p>
 
-NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さく、High では大きくなります（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#コードサイズ)）。<a id="パフォーマンスに関する注意"></a>ライブラリよりも設定のほうが効きます（[パフォーマンスに関する注意](Packages/Unity-NOPE/Documentation~/ja/performance.md#パフォーマンスに関する注意)）。アンマネージ型の型引数であれば、`Result<T, E>` と `Maybe<T>` はデータとして [Burst](Packages/Unity-NOPE/Documentation~/ja/performance.md#burst) でコンパイルできますが、演算子は使えません。
+NOPE は Minimal（Unity のデフォルト）では小さく、High では大きくなります（[詳しく](Packages/Unity-NOPE/Documentation~/ja/performance.md#コードサイズ)）。<a id="パフォーマンスに関する注意"></a>ライブラリよりも設定のほうが効きます（[パフォーマンスに関する注意](Packages/Unity-NOPE/Documentation~/ja/performance.md#パフォーマンスに関する注意)）。アンマネージ型の型引数であれば、`Result<T, E>` と `Maybe<T>` はデータとして [Burst](Packages/Unity-NOPE/Documentation~/ja/performance.md#burst) でコンパイルできますが、演算子は使えません。
 
 ## 機能概要
 
@@ -151,7 +151,7 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 </tr>
 <tr>
 <td valign="top"><b>同期と非同期</b><br>UniTask や Unity 6 の <code>Awaitable</code> の上で同じ演算子。同期と非同期のステップをどう組み合わせてもかまいません。<a href="Packages/Unity-NOPE/Documentation~/ja/async.md">ガイド</a></td>
-<td valign="top"><b>設計からガベージなし</b><br>readonly struct と静的な演算子。状態渡しのオーバーロードは、クロージャなしでコンテキストを渡します。<a href="Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン">ガイド</a></td>
+<td valign="top"><b>設計からガベージなし</b><br>readonly struct と静的な演算子。ステート渡しオーバーロードは、クロージャなしでコンテキストを渡します。<a href="Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン">ガイド</a></td>
 </tr>
 <tr>
 <td valign="top"><b>Unity アダプター</b><br><code>UnityWebRequest</code> と <code>JsonUtility</code> の失敗を、1 つのエラー型を持つ Result として。<a href="Packages/Unity-NOPE/Documentation~/ja/unity-adapters.md">ガイド</a></td>
@@ -165,22 +165,22 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 
 ## NOPE と CFE をひと目で比較
 
-<a id="csharpfunctionalextensionsのほうが適している場合"></a>項目ごとに、どちらが優位かをまとめました。各項目のリンク先に根拠の数値があります。
+<a id="csharpfunctionalextensionsのほうが適している場合"></a>項目ごとに、どちらが優位かをまとめました。詳しくは各項目のリンク先にあります。
 
 | | 優位 | 概要 |
 |---|---|---|
 | [同期パイプライン](#同期パイプライン) | **NOPE** | 2.9 倍（IL2CPP）、2.5 倍（Mono）、1.4 倍（.NET 8）速い |
-| [割り当て](#割り当て) | **NOPE** | `static` ラムダで 0 B。CFE は Unity 6 で 35 B〜445 B |
-| [キャプチャするラムダ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#ラムダがキャプチャするとき) | ほぼ互角 | どちらも同じクロージャを割り当てる。NOPE の時間は CFE の 0.83×（Mono） |
-| [UniTask 上の非同期](#非同期パイプライン) | **NOPE** | `Task` 上の CFE より 3.8 倍〜4.7 倍速い（Unity 6 Mono） |
-| [`Awaitable` 上の非同期](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#awaitableを使うとき) | **CFE** | すべてのステップが即座に完了するとき 2.0 倍速い。中断するときは NOPE が 1.3 倍速い |
+| [割り当て](#割り当て) | **NOPE** | `static` ラムダで 0 B。CFE は Unity 6 で 35 B（enum エラー）〜445 B（`IEquatable` なしの struct エラー） |
+| [キャプチャするラムダ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#ラムダがキャプチャするとき) | 互角 | どちらも同じクロージャを割り当てる。NOPE の時間は CFE の 0.83×（Mono） |
+| [UniTask 上の NOPE](#非同期パイプライン) | **NOPE** | `Task` 上の CFE より 3.8 倍〜4.7 倍速い（Unity 6 Mono） |
+| [`Awaitable` 上の NOPE](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#awaitableを使うとき) | 条件次第 | 即座に完了するときは `Task` 上の CFE が 2.0 倍、中断するときは NOPE が 1.3 倍速い（Unity 6 Mono） |
 | [`Task`・`ValueTask` 上の非同期](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#非同期コードがtaskやvaluetaskの上にあるとき) | **CFE** | NOPE には UniTask か `Awaitable` が必要 |
-| [IL2CPP のサイズ（Minimal）](#コードサイズ) | **NOPE** | 3.27 MB 対 8.17 MB。Minimal は Unity のデフォルト |
-| [IL2CPP のサイズ（High）](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#highでストリッピングするとき) | **CFE** | 409 KB 対 542 KB |
-| [アナライザー](#アナライザー) | **NOPE** | `NOPE001` と `NOPE002` がパッケージに入っている。CFE のパッケージにはない |
-| [`await` 後のメインスレッド](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき) | **CFE** | メインスレッドで再開できる（`DefaultConfigureAwait`）。NOPE はスレッドを切り替えない |
-| [API の広さ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#結果とオプショナル値以上のものが必要なとき) | **CFE** | NOPE は CFE の 62 のメソッドファミリーのうち 38 を持ち、`Entity` や `ValueObject` はない |
-| [`using` 1 つ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#usingを1つで済ませたいとき) | **CFE** | NOPE の API は 3 つの名前空間に分かれている |
+| [IL2CPP のサイズ（Minimal）](#コードサイズ) | **NOPE** | +3.27 MB 対 +8.17 MB。Minimal は Unity のデフォルト |
+| [IL2CPP のサイズ（High）](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#highでストリッピングするとき) | **CFE** | +409 KB 対 +542 KB |
+| [アナライザー](#アナライザー) | **NOPE** | `NOPE001` と `NOPE002` をパッケージに同梱。CFE のパッケージにはなし |
+| [`await` 後のメインスレッド復帰](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき) | **CFE** | 設定すればメインスレッドで再開できる。NOPE はスレッドを切り替えない |
+| [API の広さ](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#結果とオプショナル値以上のものが必要なとき) | **CFE** | NOPE は CFE の 62 のメソッドファミリーのうち 38 を提供。`Entity`・`ValueObject` はなし |
+| [単一の `using`](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#usingを1つで済ませたいとき) | **CFE** | NOPE の API は 3 つの名前空間に分かれている |
 
 [CFE が同等以上だった測定ケースの一覧](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better) · [CFE からの移行](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)（英語）
 
@@ -206,7 +206,7 @@ _ = Save(data);   // OK: 明示的に捨てている
 | ガイド | 内容 |
 |---|---|
 | <a id="サンプルプロジェクト"></a><a id="csharpfunctionalextensions-からの移行"></a>[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md) | 詳しいインストール、シンボル、ストリッピングされたプレイヤー、サンプル、同じファイルでの R3 |
-| <a id="resultteの使い方"></a><a id="1-resultの作成"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-表示と分解"></a><a id="6-コンテキストが必要なパイプライン"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ja/result.md) | Result の作成、結合、連結、表示と分解、状態渡しのオーバーロード |
+| <a id="resultteの使い方"></a><a id="1-resultの作成"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-表示と分解"></a><a id="6-コンテキストが必要なパイプライン"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ja/result.md) | Result の作成、結合、連結、表示と分解、ステート渡しオーバーロード |
 | <a id="maybetの使い方"></a><a id="1-maybeの作成"></a><a id="2-主要なmaybeメソッド"></a><a id="3-コレクションヘルパー"></a><a id="4-linq連携"></a><a id="5-unityオブジェクトの生存確認破棄されたオブジェクト"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ja/maybe.md) | Maybe の作成、メソッド、コレクションヘルパー、LINQ、Unity オブジェクトの生存確認 |
 | <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | <a id="unityアダプター-unitywebrequestとjsonutility"></a>[Unity アダプター](Packages/Unity-NOPE/Documentation~/ja/unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を Result として |

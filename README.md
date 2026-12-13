@@ -96,7 +96,7 @@ Import them from **Window › Package Manager › Unity NOPE › Samples** ([det
 
 ## Performance
 
-Every number is from the [benchmark page](docs/benchmarks/head-to-head.md), built from CI runs on GitHub-hosted Linux x64 runners; a chart shows a ratio only when a second run reproduced it. Unity 7 is pending (#221), nothing here is about Android, iOS or WebGL (#214), and the [performance guide](Packages/Unity-NOPE/Documentation~/performance.md) has every number.
+Measured in CI on GitHub-hosted Linux x64 runners, with every ratio reproduced by a second run ([benchmark page](docs/benchmarks/head-to-head.md)). Unity 7 is pending (#221), Android, iOS and WebGL are not covered (#214), and the [performance guide](Packages/Unity-NOPE/Documentation~/performance.md) has the full tables.
 
 ### Allocation
 
@@ -124,7 +124,7 @@ CFE boxes a struct error that lacks `IEquatable<E>`. A capturing lambda allocate
 <sub>Unity 6000.0.85f2 Mono player, Linux x64, AMD EPYC 7763. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#async-purchase-on-the-unity-6000085f2-mono-player">numbers as a table</a></sub>
 </p>
 
-Each library runs on its own task type, next to a hand-written method of that type (the type's floor); much of NOPE's lead is UniTask's lower floor. When every step completes at once, NOPE on `Awaitable` is slower than CFE on `Task`, so use UniTask where speed matters ([details](Packages/Unity-NOPE/Documentation~/performance.md#async-pipelines)).
+Each library runs on its own task type next to a hand-written baseline, the type's floor; much of NOPE's lead is UniTask's lower floor. On `Awaitable`, NOPE is slower than CFE on `Task` when steps complete at once, so use UniTask where speed matters ([details](Packages/Unity-NOPE/Documentation~/performance.md#async-pipelines)).
 
 ### Code size
 
@@ -138,7 +138,7 @@ Each library runs on its own task type, next to a hand-written method of that ty
 <sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64 (ELF64); bytes of sections over the same player without a library, NOPE with its UniTask backend; 1 MB = 1,000,000 bytes. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">numbers as a table</a></sub>
 </p>
 
-NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High ([details](Packages/Unity-NOPE/Documentation~/performance.md#code-size)). <a id="performance-notes"></a>Settings matter more than the library ([performance notes](Packages/Unity-NOPE/Documentation~/performance.md#performance-notes)). With unmanaged type arguments, `Result<T, E>` and `Maybe<T>` compile under [Burst](Packages/Unity-NOPE/Documentation~/performance.md#burst) as data; their operators do not.
+NOPE is smaller at Minimal (Unity's default) and larger at High ([details](Packages/Unity-NOPE/Documentation~/performance.md#code-size)). <a id="performance-notes"></a>Settings matter more than the library ([performance notes](Packages/Unity-NOPE/Documentation~/performance.md#performance-notes)). With unmanaged type arguments, `Result<T, E>` and `Maybe<T>` compile under [Burst](Packages/Unity-NOPE/Documentation~/performance.md#burst) as data; their operators do not.
 
 ## Features overview
 
@@ -163,21 +163,21 @@ NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High ([det
 
 ## NOPE vs CFE at a glance
 
-<a id="when-csharpfunctionalextensions-is-the-better-choice"></a>Where each library is ahead. Each topic links to its numbers.
+<a id="when-csharpfunctionalextensions-is-the-better-choice"></a>Where each library is ahead; each topic links to the details.
 
 | | Ahead | In short |
 |---|---|---|
 | [Sync pipelines](#synchronous-pipelines) | **NOPE** | 2.9× (IL2CPP), 2.5× (Mono), 1.4× (.NET 8) faster |
-| [Allocation](#allocation) | **NOPE** | 0 B with `static` lambdas; CFE 35 B to 445 B on Unity 6 |
+| [Allocation](#allocation) | **NOPE** | 0 B with `static` lambdas; CFE on Unity 6: 35 B (enum error) to 445 B (struct error without `IEquatable`) |
 | [Capturing lambdas](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#your-lambdas-capture) | Close | the same closure in both; NOPE 0.83× CFE's time (Mono) |
-| [Async on UniTask](#async-pipelines) | **NOPE** | 3.8× to 4.7× faster than CFE on `Task` (Unity 6 Mono) |
-| [Async on `Awaitable`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-use-awaitable) | **CFE** | 2.0× faster when steps complete at once; NOPE 1.3× faster when they suspend |
+| [NOPE on UniTask](#async-pipelines) | **NOPE** | 3.8× to 4.7× faster than CFE on `Task` (Unity 6 Mono) |
+| [NOPE on `Awaitable`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-use-awaitable) | Split | CFE on `Task` 2.0× faster when steps complete at once; NOPE 1.3× faster when they suspend (Unity 6 Mono) |
 | [Async on `Task` or `ValueTask`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#your-async-code-is-on-task-or-valuetask) | **CFE** | NOPE needs UniTask or `Awaitable` |
-| [IL2CPP size, Minimal](#code-size) | **NOPE** | 3.27 MB against 8.17 MB; Minimal is Unity's default |
-| [IL2CPP size, High](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-strip-with-high) | **CFE** | 409 KB against 542 KB |
+| [IL2CPP size, Minimal](#code-size) | **NOPE** | +3.27 MB against +8.17 MB; Minimal is Unity's default |
+| [IL2CPP size, High](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-strip-with-high) | **CFE** | +409 KB against +542 KB |
 | [Analyzers](#analyzers) | **NOPE** | `NOPE001` and `NOPE002` ship in the package; CFE's package has none |
-| [Main thread after `await`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread) | **CFE** | can resume on it (`DefaultConfigureAwait`); NOPE adds no hop |
-| [API breadth](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-need-more-than-results-and-optional-values) | **CFE** | NOPE has 38 of its 62 method families, and no `Entity` or `ValueObject` |
+| [Main thread after `await`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread) | **CFE** | can opt in to resume on it; NOPE adds no hop |
+| [API breadth](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-need-more-than-results-and-optional-values) | **CFE** | NOPE has 38 of CFE's 62 method families, no `Entity` or `ValueObject` |
 | [One `using`](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-want-one-using) | **CFE** | NOPE's API is in three namespaces |
 
 [Every measured case where CFE is as good or better](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better) · [Migrating from CFE](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)

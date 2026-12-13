@@ -22,7 +22,7 @@
 
 - **더 빠른 파이프라인:** Unity 6 IL2CPP 플레이어에서 CFE보다 최대 2.9배 빠릅니다([차트](#동기-파이프라인)).
 - **가비지 없음:** `static` 람다를 쓰면 측정한 모든 런타임에서 구매 한 건당 0 B입니다([차트](#할당)).
-- **UniTask 위의 비동기:** `Task` 위의 CFE보다 최대 4.7배 빠르고, `Awaitable`에서는 CFE가 더 빠릅니다([차트](#비동기-파이프라인)).
+- **UniTask 비동기:** `Task` 위의 CFE보다 최대 4.7배 빠르고, `Awaitable`에서는 CFE가 빠릅니다([차트](#비동기-파이프라인)).
 - **기본 설정에서 더 작은 IL2CPP 플레이어:** Minimal 스트리핑에서 CFE보다 4.90 MB 작습니다([차트](#코드-크기)).
 - **숨은 것이 없음:** 의존성도, 전역 설정도, 스레드 전환도 없습니다([기능](#기능-개요)).
 
@@ -98,7 +98,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 ## 성능
 
-모든 숫자는 GitHub 호스팅 러너(Linux x64)의 CI 실행으로 만든 [벤치마크 페이지](docs/benchmarks/head-to-head.md)에서 가져왔고, 차트에는 두 번째 실행에서 재현된 비율만 나옵니다. Unity 7은 보류 중이고(#221) Android, iOS, WebGL은 여기서 다루지 않으며(#214), 모든 숫자는 [성능 가이드](Packages/Unity-NOPE/Documentation~/ko/performance.md)에 있습니다.
+GitHub 호스팅 러너(Linux x64)의 CI에서 측정했고, 비율은 모두 두 번째 실행에서 재현된 값입니다([벤치마크 페이지](docs/benchmarks/head-to-head.md)). Unity 7은 보류 중이고(#221) Android, iOS, WebGL은 다루지 않으며(#214), 전체 표는 [성능 가이드](Packages/Unity-NOPE/Documentation~/ko/performance.md)에 있습니다.
 
 ### 할당
 
@@ -126,7 +126,7 @@ CFE는 `IEquatable<E>`를 구현하지 않은 struct 오류를 박싱합니다. 
 <sub>Unity 6000.0.85f2 Mono 플레이어, Linux x64, AMD EPYC 7763. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890433493">48890433493</a>. <a href="docs/benchmarks/head-to-head.md#async-the-task-types-floors-2">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#async-purchase-on-the-unity-6000085f2-mono-player">표로 보는 숫자</a></sub>
 </p>
 
-각 라이브러리는 자기 태스크 타입 위에서, 같은 타입으로 손으로 작성한 메서드(그 타입의 바닥값)와 나란히 측정했고, NOPE가 앞서는 부분의 상당수는 UniTask의 낮은 바닥값에서 옵니다. 모든 단계가 즉시 완료되면 `Awaitable` 위의 NOPE는 `Task` 위의 CFE보다 느리므로, 속도가 중요한 곳에서는 UniTask를 쓰세요([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#비동기-파이프라인)).
+각 라이브러리를 자신에게 맞는 태스크 타입 위에서, 같은 타입으로 직접 작성한 메서드(그 타입의 바닥값)와 나란히 측정했습니다. NOPE 우위의 상당 부분은 UniTask의 낮은 바닥값 덕분입니다. 모든 단계가 즉시 완료되면 `Awaitable` 위의 NOPE가 `Task` 위의 CFE보다 느리므로, 속도가 중요하면 UniTask를 쓰세요([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#비동기-파이프라인)).
 
 ### 코드 크기
 
@@ -140,7 +140,7 @@ CFE는 `IEquatable<E>`를 구현하지 않은 struct 오류를 박싱합니다. 
 <sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64(ELF64). 라이브러리가 없는 같은 플레이어와 비교한 섹션 바이트, NOPE는 UniTask 백엔드. 1 MB = 1,000,000 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">표로 보는 숫자</a></sub>
 </p>
 
-NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 큽니다([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#코드-크기)). <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다([성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항)). 비관리 타입 인수를 쓰면 `Result<T, E>`와 `Maybe<T>`는 [Burst](Packages/Unity-NOPE/Documentation~/ko/performance.md#burst)에서 데이터로 컴파일되지만, 연산자는 그렇지 않습니다.
+NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자세히](Packages/Unity-NOPE/Documentation~/ko/performance.md#코드-크기)). <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다([성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항)). 비관리 타입 인수를 쓰면 `Result<T, E>`와 `Maybe<T>`는 [Burst](Packages/Unity-NOPE/Documentation~/ko/performance.md#burst)에서 데이터로 컴파일되지만, 연산자는 안 됩니다.
 
 ## 기능 개요
 
@@ -165,21 +165,21 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 
 ## NOPE와 CFE 한눈에 비교
 
-<a id="csharpfunctionalextensions가-더-나은-경우"></a>항목마다 어느 쪽이 앞서는지 정리했습니다. 항목을 누르면 근거가 되는 숫자로 이동합니다.
+<a id="csharpfunctionalextensions가-더-나은-경우"></a>항목마다 어느 쪽이 앞서는지 정리했습니다. 항목을 누르면 자세한 내용으로 이동합니다.
 
-| | 앞서는 쪽 | 요약 |
+| | 우위 | 요약 |
 |---|---|---|
 | [동기 파이프라인](#동기-파이프라인) | **NOPE** | 2.9배(IL2CPP), 2.5배(Mono), 1.4배(.NET 8) 빠름 |
-| [할당](#할당) | **NOPE** | `static` 람다로 0 B. CFE는 Unity 6에서 35 B~445 B |
+| [할당](#할당) | **NOPE** | `static` 람다로 0 B. CFE는 Unity 6에서 35 B(enum 오류)~445 B(`IEquatable` 없는 struct 오류) |
 | [캡처하는 람다](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#람다가-캡처할-때) | 비슷함 | 둘 다 같은 클로저를 할당. NOPE는 CFE 시간의 0.83×(Mono) |
-| [UniTask 위의 비동기](#비동기-파이프라인) | **NOPE** | `Task` 위의 CFE보다 3.8배~4.7배 빠름(Unity 6 Mono) |
-| [`Awaitable` 위의 비동기](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | **CFE** | 모든 단계가 즉시 완료되면 2.0배 빠름. 단계가 일시 중단되면 NOPE가 1.3배 빠름 |
+| [UniTask 위의 NOPE](#비동기-파이프라인) | **NOPE** | `Task` 위의 CFE보다 3.8배~4.7배 빠름(Unity 6 Mono) |
+| [`Awaitable` 위의 NOPE](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#awaitable을-쓸-때) | 상황별 | 단계가 즉시 완료되면 `Task` 위의 CFE가 2.0배, 일시 중단되면 NOPE가 1.3배 빠름(Unity 6 Mono) |
 | [`Task`나 `ValueTask` 위의 비동기](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#비동기-코드가-task나-valuetask-위에-있을-때) | **CFE** | NOPE에는 UniTask나 `Awaitable`이 필요 |
-| [IL2CPP 크기, Minimal](#코드-크기) | **NOPE** | 3.27 MB 대 8.17 MB. Minimal은 Unity 기본값 |
-| [IL2CPP 크기, High](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | **CFE** | 409 KB 대 542 KB |
+| [IL2CPP 크기, Minimal](#코드-크기) | **NOPE** | +3.27 MB 대 +8.17 MB. Minimal은 Unity 기본값 |
+| [IL2CPP 크기, High](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#high로-스트리핑할-때) | **CFE** | +409 KB 대 +542 KB |
 | [분석기](#분석기) | **NOPE** | `NOPE001`과 `NOPE002`가 패키지에 포함. CFE 패키지에는 없음 |
-| [`await` 후 메인 스레드 복귀](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | **CFE** | 메인 스레드에서 재개할 수 있음(`DefaultConfigureAwait`). NOPE는 스레드를 전환하지 않음 |
-| [API 범위](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | **CFE** | NOPE에는 CFE 메서드 계열 62개 중 38개가 있고, `Entity`와 `ValueObject`는 없음 |
+| [`await` 후 메인 스레드 복귀](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때) | **CFE** | 설정에 따라 메인 스레드에서 재개 가능. NOPE는 스레드를 전환하지 않음 |
+| [API 범위](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#결과와-선택적-값-이상이-필요할-때) | **CFE** | NOPE는 CFE 메서드 계열 62개 중 38개 제공. `Entity`와 `ValueObject` 없음 |
 | [`using` 하나](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#using-하나를-원할-때) | **CFE** | NOPE의 API는 네임스페이스 세 개에 나뉘어 있음 |
 
 [CFE가 대등하거나 더 나은 측정 사례 전체](docs/benchmarks/head-to-head.md#where-cfe-is-as-good-or-better) · [CFE에서 옮겨 오기](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md)(영어)
