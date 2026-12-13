@@ -558,12 +558,13 @@ class ZeroDependencyTests(unittest.TestCase):
             self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
 
             repo.write("Packages/Unity-NOPE/Integrations.meta", META.format("4" * 32))
-            self.asmdef(repo, "Integrations/NOPE.R3.asmdef", {"name": "NOPE.R3", "references": ["NOPE.Runtime"]}, "5" * 32)
+            self.asmdef(repo, "Integrations/NOPE.Extra.asmdef", {"name": "NOPE.Extra", "references": ["NOPE.Runtime"]},
+                        "5" * 32)
             repo.commit("an assembly the gate does not know")
             code, out = self.check()
             self.assertEqual(code, 1, out)
-            self.assertIn("Integrations/NOPE.R3.asmdef' defines the assembly \"NOPE.R3\", which is not one of the "
-                          "package's assemblies (NOPE.Editor, NOPE.Runtime): add it to PACKAGE_ASSEMBLIES", out)
+            self.assertIn("Integrations/NOPE.Extra.asmdef' defines the assembly \"NOPE.Extra\", which is not one of the "
+                          "package's assemblies (NOPE.Editor, NOPE.R3, NOPE.Runtime): add it to PACKAGE_ASSEMBLIES", out)
 
     def test_references_and_precompiled_references_that_are_not_lists(self):
         with TempRepo() as repo:
