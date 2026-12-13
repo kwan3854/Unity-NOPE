@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
 using NOPE.TestKit;
 using NUnit.Framework;
@@ -224,6 +228,59 @@ namespace NOPE.Tests.Suite.Kit
             Assert.IsFalse(Same.Values<object>(new[] { 'a', 'b' }, "ab"));
             Assert.IsFalse(Same.Values<object>(5, new[] { 5 }));
             Assert.IsFalse(Same.Values<object>(new[] { 5 }, 5));
+        }
+
+        private static void Seed181_RemovedInNextCommit()
+        {
+#if NET8_0_OR_GREATER
+            using (var timer = TimeProvider.System.CreateTimer(_ => { }, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan))
+            {
+                ITimer iface = timer;
+                _ = iface.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            }
+
+            using (var periodic = new PeriodicTimer(TimeSpan.FromMilliseconds(1)))
+            {
+                _ = periodic;
+            }
+
+            _ = Task.CompletedTask.WaitAsync(TimeSpan.FromMilliseconds(1));
+#endif
+            _ = Task.Yield();
+            _ = default(YieldAwaitable).GetAwaiter();
+            _ = Task.CompletedTask.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);
+            using (var cts = new CancellationTokenSource(10))
+            {
+                cts.CancelAfter(10);
+            }
+
+            new[] { 1 }.AsParallel().ForAll(_ => { });
+            using (var worker = new BackgroundWorker())
+            {
+                _ = worker;
+            }
+
+            new SynchronizationContext().Post(_ => { }, null);
+            _ = TaskCreationOptions.RunContinuationsAsynchronously;
+            _ = TaskContinuationOptions.RunContinuationsAsynchronously;
+            _ = typeof(Thread);
+            _ = typeof(Timer);
+#if UNITY_5_3_OR_NEWER
+            _ = Task
+#if !UNITY_5_3_OR_NEWER
+                .FromResult(1)
+#else
+                .Run(() => 1)
+#endif
+                ;
+#endif
+        }
+
+        private sealed class Seed181Derived : TaskScheduler
+        {
+            protected override IEnumerable<Task> GetScheduledTasks() => Array.Empty<Task>();
+            protected override void QueueTask(Task task) { }
+            protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
         }
     }
 }

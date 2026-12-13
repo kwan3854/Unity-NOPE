@@ -110,5 +110,11 @@ namespace NOPE.Tests.Suite.Kit
             Assert.AreEqual("... and 2 more", cutLines[26]);
             Assert.AreEqual(27, ((string[])cut.Data[Failures.DataKey]).Length);
         }
+
+        private static int Seed181_FormatCharacter()
+        {
+            var seed‌id = 1;
+            return seedid;
+        }
     }
 }
