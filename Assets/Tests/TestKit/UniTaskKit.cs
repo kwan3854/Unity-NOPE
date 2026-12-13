@@ -133,7 +133,7 @@ namespace NOPE.TestKit
         private const string AwaitedTwice =
             "ManualUniTask: awaited more than once. The task of an async UniTask method can be awaited only once.";
 
-        private Exception _exception;
+        private ExceptionDispatchInfo _exception;
         private CancellationToken _token;
         private Action<object> _continuation;
         private object _state;
@@ -166,7 +166,7 @@ namespace NOPE.TestKit
         {
             RequirePending();
             Status = status;
-            _exception = exception;
+            _exception = exception != null ? ExceptionDispatchInfo.Capture(exception) : null;
             _token = token;
 
             var continuation = _continuation;
@@ -195,7 +195,7 @@ namespace NOPE.TestKit
 
             _results++;
             if (_results > 1) throw new InvalidOperationException(AwaitedTwice);
-            if (_exception != null) ExceptionDispatchInfo.Capture(_exception).Throw();
+            if (_exception != null) _exception.Throw();
             if (Status == UniTaskStatus.Canceled) throw new OperationCanceledException(_token);
         }
     }

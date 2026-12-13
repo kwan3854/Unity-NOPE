@@ -129,7 +129,52 @@ the maintainer:
 | **B. Stay opt-in in 1.x** (recommended) | The README says that scripting defines are per build target and names the symptom (#92). Nothing else changes. | The define pitfall stays until 2.0. |
 | **A. Detect in 1.5.0, with the condition above** | New projects need no define; a lost or per-target define no longer removes the async API. | The four changes above for the fifth row, two of them silent. Needs the maintainer's approval as a breaking change, a release note that names all four, and the opt-out symbol. |
 
-For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
+**Decision (#104): B, final for 1.x.** Detection stays off. Turning the UniTask overloads on because UniTask is
+installed changes what compiles in projects that chose nothing (the fifth row: rows 1 and 2, CS0029 and CS0121 on
+`async` and throw-only lambdas) and what runs (row 3). That is a behaviour change, and 1.x does not make one. 2.0 is
+not pursued, so "until 2.0" in the table above means for as long as 1.x lasts, and nothing of `NOPE_UNITASK_INSTALLED`
+or `NOPE_DISABLE_UNITASK` above goes into `NOPE.Runtime`.
+
+What 1.x does instead is make the real problem visible when it happens, not at the next build: a define is stored
+per build target and gets lost. The package has a second assembly for this, `NOPE.Editor`
+(`Packages/Unity-NOPE/Editor/`):
+
+- `includePlatforms: ["Editor"]`, `autoReferenced: false`, no references. It never reaches a player, so code size
+  is unchanged. `release.py package-check` holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does
+  not know fails, and so does `NOPE.Editor` with any other platform or a player assembly that references it).
+- Its own `versionDefines` entry defines `NOPE_UNITASK_INSTALLED` (`com.cysharp.unitask` 2.0.0 or later) for
+  `NOPE.Editor` alone. It decides a warning, never what NOPE compiles.
+- After a domain reload it logs **one** warning when either holds for the active build target:
+  - UniTask is installed and the target defines neither `NOPE_UNITASK` nor `NOPE_AWAITABLE`;
+  - `NOPE_UNITASK` or `NOPE_AWAITABLE` is defined for another build target (Player Settings, read per
+    `NamedBuildTarget`) and not for this one, whether UniTask is installed or not. This is the lost define, and it
+    is checked first.
+
+  The text names the active target and the targets that have the symbol, says where to add it, and says that
+  scripting define symbols are stored per build target.
+- A build-target switch recompiles the scripts, so the check runs again after it. The `IActiveBuildTargetChanged`
+  callback only re-arms the warning: during the callback the compiled symbols still belong to the previous target.
+- The active target's symbols are the ones `NOPE.Editor` was compiled with (Player Settings, `csc.rsp`, a build
+  profile's defines) plus that target's Player Settings.
+- `NOPE_NO_SETUP_WARNING`, defined for the active build target, turns the check off. A define is the simplest
+  opt-out: it is shared with the project like the symbols it is about, where an EditorPrefs key is per machine and a
+  ProjectSettings key needs a file of its own. When `NOPE.Editor` is compiled with it, the check returns before it
+  reads any build target.
+- One warning per Editor session and text: `SessionState` keeps the last one logged, and a reload logs again only
+  when the text changed; a reload with nothing to say forgets it.
+- The build targets are `NamedBuildTarget`'s public static fields, without the obsolete ones and `Unknown`: no
+  `NamedBuildTarget.FromBuildTargetGroup`, which throws for every retired `BuildTargetGroup` (14 of them in
+  6000.0.85f2; Stadia only from 2023.1). An active target without a group (`BuildTarget.NoTarget`) is not checked;
+  an active platform without a field of its own (GameCoreXboxSeries, GameCoreXboxOne; PS5 on 2022.3) is named by
+  `FromBuildTargetGroup`, which has a name for every platform the Editor builds for. Symbols are split on `;`, `,`
+  and spaces, as Unity splits them.
+- The check never throws into a domain reload: an unexpected exception becomes at most one warning per session that
+  names NOPE and says how to turn the check off.
+- The decisions are pure functions, `SetupCheck.Warning(installed, defines per target, active target)` and
+  `SetupCheck.Report(warning, session state, log)`, which `Assets/Tests/EditMode/SetupCheckTests.cs` tests in the
+  Unity CI's Mono jobs, with the re-arming on a build-target switch and a check that throws.
+
+*Kept as it was written; 2.0 is not pursued.* For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
 `2.0-design`), not a compatibility question: there is no existing project to surprise. Under #112's Option 1
 layout — UniTask extension methods in namespace `NOPE.UniTasks` (inside `NOPE.Runtime`) and `Awaitable`
 overloads in assembly `NOPE.Awaitable` / namespace `NOPE.Awaitables` — auto-detecting UniTask no longer collides
@@ -141,7 +186,7 @@ same `NOPE.UniTasks` namespace eliminates that ~575 KB cost when unreferenced (m
 [K-3](#k-3-integration-assemblies)), at the cost of moving UniTask static factories off `Result` (to a
 `UniTaskResult`) — a 2.0 design trade weighed in #112.
 
-**Issue:** #104 (holds the decision between A and B).
+**Issue:** #104 (decided: B, with the setup warning of `NOPE.Editor`).
 
 ### K-2. `Awaitable` stays opt-in in 1.x
 
@@ -302,7 +347,8 @@ folders. `Assets/NOPE_Examples` is gone. `changelogUrl` and `licensesUrl` are st
 
 ```
 Packages/Unity-NOPE/
-  Runtime/                        NOPE.Runtime      UniTask detection only if #104 chooses option A (K-1)
+  Runtime/                        NOPE.Runtime      no UniTask detection (K-1: #104 chose option B)
+  Editor/                         NOPE.Editor       Editor only: the setup warning of K-1 (#104)
   Integrations/R3/                NOPE.R3           1.6
   Analyzers/                      NOPE.Analyzers.dll (RoslynAnalyzer label)  1.6
   Samples~/                       importable samples  1.6

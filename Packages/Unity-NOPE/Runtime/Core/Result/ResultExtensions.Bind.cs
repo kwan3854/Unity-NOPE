@@ -22,7 +22,12 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, Result<TNew, E>> binder)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through an accessor that takes the result by value (#197, see Result.IsSuccessOf).
+            if (Result<TOriginal, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 TOriginal value = result._value;
@@ -42,7 +47,12 @@ namespace NOPE.Runtime.Core.Result
             TState state,
             Func<TOriginal, TState, Result<TNew, E>> binder)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through IsSuccessOf, as in the overload above (#197).
+            if (Result<TOriginal, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
                 TOriginal value = result._value;
@@ -52,7 +62,7 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template#Bind
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>
@@ -89,7 +99,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, binder);
+            if (!completed) return BindCore<TOriginal, TNew, E>(asyncResult, binder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -145,7 +155,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, asyncBinder);
+            if (!completed) return BindCore<TOriginal, TNew, E>(asyncResult, asyncBinder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -205,7 +215,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, state, binder);
+            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, binder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -265,7 +275,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore(asyncResult, state, asyncBinder);
+            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, asyncBinder);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -287,7 +297,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Bind.template#Bind
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result.
         /// </summary>

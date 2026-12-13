@@ -64,7 +64,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template#General
 
         /// <summary>
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.
@@ -116,7 +116,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template#General
 
         /// <summary>
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.

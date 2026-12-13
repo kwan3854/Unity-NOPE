@@ -35,21 +35,25 @@
 
 在 **Player Settings › Other Settings › Scripting Define Symbols** 中设置，并为你发布的每个构建目标都设置（[原因](async.md#nope_unitask-与-nope_awaitable)）。也支持同时定义两者，但此时 `async` lambda 可能需要显式的返回类型（[同时定义两个符号](async.md#同时定义两个符号)）。
 
+编辑器会替你检查这项设置。在加载脚本时以及切换构建目标之后，如果已安装 UniTask，但当前构建目标两个符号都没有定义，或者 `NOPE_UNITASK` 或 `NOPE_AWAITABLE` 只为其他构建目标定义、没有为当前构建目标定义，NOPE 会输出一次警告。该检查位于仅限编辑器的程序集 `NOPE.Editor` 中，不会给播放器增加任何内容。要为某个构建目标关闭它，请为该目标定义 `NOPE_NO_SETUP_WARNING`。
+
 ### 经过裁剪的播放器
 
 NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7已移除Mono。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
 ## 示例（Samples）
 
-<a id="示例项目"></a>本包附带三个示例。导入方法：打开 **Window › Package Manager › Unity NOPE › Samples**，然后点击 **Import**。Unity 会把示例复制到 `Assets/Samples/Unity NOPE/<版本>/<示例>`，此后它就是你自己的代码。
+<a id="示例项目"></a>本包附带五个示例。导入方法：打开 **Window › Package Manager › Unity NOPE › Samples**，然后点击 **Import**。Unity 会把示例复制到 `Assets/Samples/Unity NOPE/<版本>/<示例>`，此后它就是你自己的代码。
 
 | 示例 | 展示内容 | 何时编译 |
 |---|---|---|
 | **Basics** | `Result` 管道、`Maybe`、解构，以及使用 `static` lambda 和仅在失败时运行的错误工厂的状态传递重载 | 安装了 NOPE 1.7.0 或更高版本时 |
 | **Async with UniTask** | 任务已完成时走快速路径的异步管道、作为状态传递的 `CancellationToken`、不会变成失败的取消 | 安装了 UniTask 并定义了 `NOPE_UNITASK` 时 |
+| **NOPE with VContainer** | 返回 `Result<T, E>` 的服务与通过 `LifetimeScope` 注入的 `IStartable` 展示器，让错误作为值跨越 DI 边界 | 安装了 NOPE 1.7.0 或更高版本以及 VContainer 1.7.0 或更高版本（`jp.hadashikick.vcontainer`）时 |
+| **NOPE with MessagePipe** | 返回 `UniTask<Result<T, E>>` 的异步请求处理器、用 `Match` 处理发布结果的订阅者，以及与失败区分开的取消 | 具备 UniTask、`NOPE_UNITASK` 和 MessagePipe 1.3.0 或更高版本（`com.cysharp.messagepipe`）时 |
 | **CSharpFunctionalExtensions interop** | 用于分步迁移的 `ToNope()` 和 `ToCfe()`（[见下文](#从-csharpfunctionalextensions-迁移)） | 始终编译：只能导入到已有 CSharpFunctionalExtensions 的项目中，否则项目会因 CS0246 无法编译 |
 
-Basics 和 Async with UniTask 带有 define constraint：在缺少所需内容时导入，它们什么也不编译，而不会破坏项目。每个示例都有 README。Basics 和 Async with UniTask 还有一个可以添加到 GameObject 上的组件，在 Play Mode 中会把它做的事输出到日志。
+除 CSharpFunctionalExtensions interop 外，所有示例都带有 define constraint：在缺少所需依赖时导入，它们什么也不编译，而不会破坏项目。每个示例都有 README，可运行的示例还包含一个可添加到 GameObject 上、在 Play Mode 中输出日志的组件。
 
 如果你自己的代码位于程序集定义（asmdef）中并且定义了 `NOPE_UNITASK`，请像示例一样，在 `NOPE.Runtime` 之外再引用 `UniTask`。此时 NOPE 的部分重载会用到 UniTask 的类型，缺少该引用时，编译器会在 `Map`、`TryFind` 等调用上报告 CS0012。
 

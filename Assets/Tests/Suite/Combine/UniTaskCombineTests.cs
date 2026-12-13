@@ -549,12 +549,11 @@ namespace NOPE.Tests.Suite.Combine
 
         // ---- Exhaustive matrix helpers -------------------------------------------------------------
 
-        private static readonly Exception Fault1 = new InvalidOperationException("input 1 fault");
-        private static readonly Exception Fault2 = new InvalidOperationException("input 2 fault");
-        private static readonly Exception Fault3 = new InvalidOperationException("input 3 fault");
         private static readonly CancellationToken Token1 = CancelTokens.Create("combine input 1 token");
         private static readonly CancellationToken Token2 = CancelTokens.Create("combine input 2 token");
         private static readonly CancellationToken Token3 = CancelTokens.Create("combine input 3 token");
+
+        private static Exception NewFault(int input) => new InvalidOperationException("input " + input + " fault");
 
         private static void ApplyMode<T>(ManualUniTask<T> source, AsyncMode mode, T value, Exception fault, CancellationToken token)
         {
@@ -585,12 +584,18 @@ namespace NOPE.Tests.Suite.Combine
                     foreach (var m2 in AsyncModes.ForTasks)
                     {
                         var modes = new[] { m1, m2 };
-                        var expected = ExpectedArity2(v, modes, needed, sync, out var awaited);
+                        var faults = new[] { NewFault(1), NewFault(2) };
+                        var expected = ExpectedArity2(v, modes, faults, needed, sync, out var awaited);
                         var pendingNeeded = (awaited >= 1 && AsyncModes.IsPending(m1) ? 1 : 0)
                             + (awaited >= 2 && AsyncModes.IsPending(m2) ? 1 : 0);
 
-                        RunExhaustiveCase2(failures, v, modes, awaited, expected, false, asyncOp);
-                        if (pendingNeeded > 1) RunExhaustiveCase2(failures, v, modes, awaited, expected, true, asyncOp);
+                        RunExhaustiveCase2(failures, v, modes, faults, awaited, expected, false, asyncOp);
+                        if (pendingNeeded > 1)
+                        {
+                            var reverseFaults = new[] { NewFault(1), NewFault(2) };
+                            var reverseExpected = ExpectedArity2(v, modes, reverseFaults, needed, sync, out _);
+                            RunExhaustiveCase2(failures, v, modes, reverseFaults, awaited, reverseExpected, true, asyncOp);
+                        }
                     }
                 }
             }
@@ -601,11 +606,11 @@ namespace NOPE.Tests.Suite.Combine
         private static Outcome<TOut> ExpectedArity2<T1, T2, TOut>(
             (Result<T1, string>, Result<T2, string>) v,
             AsyncMode[] modes,
+            Exception[] faults,
             int needed,
             Func<Result<T1, string>, Result<T2, string>, TOut> sync,
             out int awaited)
         {
-            var faults = new[] { Fault1, Fault2 };
             var tokens = new[] { Token1, Token2 };
             for (var i = 0; i < needed; i++)
             {
@@ -622,6 +627,7 @@ namespace NOPE.Tests.Suite.Combine
             Failures failures,
             (Result<T1, string>, Result<T2, string>) v,
             AsyncMode[] modes,
+            Exception[] faults,
             int awaited,
             Outcome<TOut> expected,
             bool reverse,
@@ -630,14 +636,14 @@ namespace NOPE.Tests.Suite.Combine
             failures.Case();
             var caseName = "values=" + Describe.Value(v) + " modes=" + Describe.Value(modes) + (reverse ? " reverse" : "");
 
-            var s1 = CreateSource(modes[0], v.Item1, Fault1, Token1);
-            var s2 = CreateSource(modes[1], v.Item2, Fault2, Token2);
+            var s1 = CreateSource(modes[0], v.Item1, faults[0], Token1);
+            var s2 = CreateSource(modes[1], v.Item2, faults[1], Token2);
             var probe = UniTaskProbe.Observe(() => asyncOp(s1.Task, s2.Task));
 
             Action<int> release = index =>
             {
-                if (index == 0) ApplyMode(s1, modes[0], v.Item1, Fault1, Token1);
-                else ApplyMode(s2, modes[1], v.Item2, Fault2, Token2);
+                if (index == 0) ApplyMode(s1, modes[0], v.Item1, faults[0], Token1);
+                else ApplyMode(s2, modes[1], v.Item2, faults[1], Token2);
             };
             Func<int, bool> isPending = index => index == 0 ? !s1.IsCompleted : !s2.IsCompleted;
 
@@ -687,13 +693,19 @@ namespace NOPE.Tests.Suite.Combine
                         foreach (var m3 in AsyncModes.ForTasks)
                         {
                             var modes = new[] { m1, m2, m3 };
-                            var expected = ExpectedArity3(v, modes, needed, sync, out var awaited);
+                            var faults = new[] { NewFault(1), NewFault(2), NewFault(3) };
+                            var expected = ExpectedArity3(v, modes, faults, needed, sync, out var awaited);
                             var pendingNeeded = (awaited >= 1 && AsyncModes.IsPending(m1) ? 1 : 0)
                                 + (awaited >= 2 && AsyncModes.IsPending(m2) ? 1 : 0)
                                 + (awaited >= 3 && AsyncModes.IsPending(m3) ? 1 : 0);
 
-                            RunExhaustiveCase3(failures, v, modes, awaited, expected, false, asyncOp);
-                            if (pendingNeeded > 1) RunExhaustiveCase3(failures, v, modes, awaited, expected, true, asyncOp);
+                            RunExhaustiveCase3(failures, v, modes, faults, awaited, expected, false, asyncOp);
+                            if (pendingNeeded > 1)
+                            {
+                                var reverseFaults = new[] { NewFault(1), NewFault(2), NewFault(3) };
+                                var reverseExpected = ExpectedArity3(v, modes, reverseFaults, needed, sync, out _);
+                                RunExhaustiveCase3(failures, v, modes, reverseFaults, awaited, reverseExpected, true, asyncOp);
+                            }
                         }
                     }
                 }
@@ -705,11 +717,11 @@ namespace NOPE.Tests.Suite.Combine
         private static Outcome<TOut> ExpectedArity3<T1, T2, T3, TOut>(
             (Result<T1, string>, Result<T2, string>, Result<T3, string>) v,
             AsyncMode[] modes,
+            Exception[] faults,
             int needed,
             Func<Result<T1, string>, Result<T2, string>, Result<T3, string>, TOut> sync,
             out int awaited)
         {
-            var faults = new[] { Fault1, Fault2, Fault3 };
             var tokens = new[] { Token1, Token2, Token3 };
             for (var i = 0; i < needed; i++)
             {
@@ -726,6 +738,7 @@ namespace NOPE.Tests.Suite.Combine
             Failures failures,
             (Result<T1, string>, Result<T2, string>, Result<T3, string>) v,
             AsyncMode[] modes,
+            Exception[] faults,
             int awaited,
             Outcome<TOut> expected,
             bool reverse,
@@ -734,16 +747,16 @@ namespace NOPE.Tests.Suite.Combine
             failures.Case();
             var caseName = "values=" + Describe.Value(v) + " modes=" + Describe.Value(modes) + (reverse ? " reverse" : "");
 
-            var s1 = CreateSource(modes[0], v.Item1, Fault1, Token1);
-            var s2 = CreateSource(modes[1], v.Item2, Fault2, Token2);
-            var s3 = CreateSource(modes[2], v.Item3, Fault3, Token3);
+            var s1 = CreateSource(modes[0], v.Item1, faults[0], Token1);
+            var s2 = CreateSource(modes[1], v.Item2, faults[1], Token2);
+            var s3 = CreateSource(modes[2], v.Item3, faults[2], Token3);
             var probe = UniTaskProbe.Observe(() => asyncOp(s1.Task, s2.Task, s3.Task));
 
             Action<int> release = index =>
             {
-                if (index == 0) ApplyMode(s1, modes[0], v.Item1, Fault1, Token1);
-                else if (index == 1) ApplyMode(s2, modes[1], v.Item2, Fault2, Token2);
-                else ApplyMode(s3, modes[2], v.Item3, Fault3, Token3);
+                if (index == 0) ApplyMode(s1, modes[0], v.Item1, faults[0], Token1);
+                else if (index == 1) ApplyMode(s2, modes[1], v.Item2, faults[1], Token2);
+                else ApplyMode(s3, modes[2], v.Item3, faults[2], Token3);
             };
             Func<int, bool> isPending = index => index == 0 ? !s1.IsCompleted : index == 1 ? !s2.IsCompleted : !s3.IsCompleted;
 

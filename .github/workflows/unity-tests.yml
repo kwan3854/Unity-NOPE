@@ -240,13 +240,13 @@ jobs:
           retention-days: 14
 
   mono-debug-tests:
-    # The same tests on C# without optimizations (#72). The Mono jobs above and below compile with -optimize+ for
-    # the allocation suite; this one compiles what game-ci/unity-test-runner compiles by default, which is what
-    # an editor in Debug mode and a default development build run: async state machines are classes and every
-    # local is kept. Every test except the allocation cases must pass there. Those report themselves as
-    # skipped, because the run says that it is not optimized. A job of its own, so the three jobs above (one
-    # of them a required check) keep their definitions and names. Named like mono-awaitable-tests (the name
-    # carries the condition of `if:`), so that it can become required later.
+    # The same tests on C# without optimizations (#72, #162). The Mono jobs above and below compile with -optimize+
+    # for the optimized allocation suite; this one compiles what game-ci/unity-test-runner compiles by default,
+    # which is what an editor in Debug mode and a default development build run: async state machines are classes
+    # and every local is kept. Every test passes here, including the allocation cases against their debug C#
+    # expectations (On.MonoDebug). A job of its own, so the three jobs above (one of them a required check) keep
+    # their definitions and names. Named like mono-awaitable-tests (the name carries the condition of `if:`), so
+    # that it can become required later.
     name: >-
       ${{ needs.unity-credentials.outputs.available == 'true'
       && 'Mono, debug C# (EditMode + PlayMode) — Unity 6000.0.85f2' || 'Mono (debug C#): not run, no Unity license' }}
@@ -259,9 +259,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Say that this run compiles debug C# (-define:NOPE_DEBUG_CODE in the checkout, nothing is committed)
-        # The define is how a run says that its C# is unoptimized on purpose: with it the allocation cases skip
-        # themselves through AllocAssert.OptimizedCode (and count as skipped in the gate below), and
-        # Measurement_RunsOnTheCodeTheRunDeclares fails if the code is optimized after all. Without the define,
+        # The define is how a run says that its C# is unoptimized on purpose: on Unity Mono the allocation cases
+        # assert their debug C# expectations (On.MonoDebug, #162), and both AllocationRun.Check and
+        # Measurement_RunsOnTheCodeTheRunDeclares fail if the code is optimized after all. Without the define,
         # unoptimized code fails the allocation suite. docs/testing/README.md, "The allocation suite".
         run: >-
           python3 -B .github/scripts/unity_compiler_arguments.py
@@ -297,8 +297,8 @@ jobs:
           customParameters: '-testCategory !Performance'
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
-        # Same gate as the Mono jobs (#122). The floor of this job is lower by the allocation cases: a skipped
-        # test does not count as executed, so cases that stop skipping, or more tests that start to, fail here.
+        # Same gate as the Mono jobs (#122). Now that #162 runs the allocation cases on debug C#, the PlayMode floor
+        # matches ci-mono-6000.0.85f2, and unitySkipped pins only the two #164 Unity request tests.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
@@ -312,8 +312,7 @@ jobs:
           path: dotnet-test-lists
 
       - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
-        # As in mono-tests. Gate 10 counts a skipped test like any other, so the allocation cases that skip
-        # themselves here are still the tests of the .NET UniTask build.
+        # As in mono-tests.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_unity_test_set.py run --flavor unitask
