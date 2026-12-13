@@ -133,12 +133,13 @@ def mode_of(t):
 
 
 def series_order(runs):
-    """The page's series, the players first (IL2CPP before Mono), then CoreCLR by framework: the README's order."""
+    """The page's series, the players first (IL2CPP before Mono, the desktop players before WebGL's), then CoreCLR by
+    framework: the README's order."""
     def key(name):
         t = runs[name][0]
         if is_player(t):
-            return (0, t["config"] != "il2cpp-release", name)
-        return (1, 0, name)
+            return (0, H.web_target(t), t["config"] != "il2cpp-release", name)
+        return (1, False, False, name)
     return sorted(runs, key=key)
 
 
@@ -159,6 +160,15 @@ def series_names(t):
     version, and the platform and CPU of the runs."""
     e = t["environment"]
     cpu = H.short_cpu((e.get("machine") or {}).get("cpu"))
+    if is_player(t) and H.web_target(t):
+        # #214: a group of its own, never read as the desktop IL2CPP player's; the browser and its major version.
+        rt = e["runtime"]
+        b = e.get("browser") or {}
+        chrome = "{}Chrome {}".format("headless " if b.get("headless") else "", str(b.get("version") or "?").split(".")[0])
+        return ("{} WebGL".format(unity_short(rt["unity_version"])),
+                "{} {} player for WebGL, {}".format(H.unity_label(rt["unity_version"]), rt["scripting_backend"],
+                                                    H.browser_label(t)),
+                "{} · {} · {}".format(rt["unity_version"], chrome, cpu))
     if is_player(t):
         rt = e["runtime"]
         short = "{} {}".format(unity_short(rt["unity_version"]), rt["scripting_backend"])

@@ -157,6 +157,28 @@ class CommittedChartsTests(unittest.TestCase):
 
 
 class PublicationRuleTests(unittest.TestCase):
+    def test_a_webgl_series_is_a_group_of_its_own_after_the_desktop_players(self):
+        """#214: a WebGL series is never read as the desktop IL2CPP player's: its own label, the browser in its detail,
+        after every desktop player."""
+        runs = runs_copy()
+        desktop = next(n for n in C.series_order(runs) if C.is_player(runs[n][0])
+                       and runs[n][0]["config"] == "il2cpp-release")
+        web = [copy.deepcopy(t) for t in runs[desktop]]
+        for t in web:
+            t["environment"]["target"] = H.WEB_TARGET
+            t["environment"]["browser"] = {"name": "Chrome for Testing", "version": "159.0.8154.59", "headless": True}
+        runs["player-6000.0.85f2-il2cpp-release-webgl"] = tuple(web)
+        order = C.series_order(runs)
+        players = [n for n in order if C.is_player(runs[n][0])]
+        self.assertEqual(players[-1], "player-6000.0.85f2-il2cpp-release-webgl")
+        short, full, detail = C.series_names(web[0])
+        self.assertEqual(short, "Unity 6 WebGL")
+        self.assertNotEqual(short, C.series_names(runs[desktop][0])[0])
+        self.assertIn("for WebGL, headless Chrome for Testing 159.0.8154.59", full)
+        self.assertIn("· headless Chrome 159 ·", detail)
+        svg = C.chart_time(C.time_data(runs), "light")
+        self.assertIn(">Unity 6 WebGL<", svg)
+
     def test_a_ratio_the_second_run_did_not_reproduce_draws_no_bars(self):
         with mock.patch.object(H, "reproduction", return_value={}):
             data = C.time_data(RUNS)
