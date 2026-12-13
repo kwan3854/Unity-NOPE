@@ -29,12 +29,6 @@ namespace NOPE.Tools.AsyncOverloads
                 1,
                 "The Awaitable half of the adapter above. check compares it with the UniTask file, backend names swapped, until #206 generates both.",
                 twinOf: WebRequestUniTask),
-            Entry.For(
-                "Core/Result/Result.Combine.Sync.cs",
-                Backend.Awaitable,
-                null,
-                1,
-                "Holds only a commented-out using directive; nothing in it compiles. Kept so the first output of #101 equals the hand-written text; #203 removes it."),
         };
 
         internal sealed class Entry

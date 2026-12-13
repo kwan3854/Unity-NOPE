@@ -10,16 +10,9 @@
             Func<T, TResult> onSuccess,
             Func<E, $Task<TResult>> onFailure$Async)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return onSuccess(result._value);
-            return await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
                 return onSuccess(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>
@@ -31,14 +24,8 @@
             Func<T, $Task<TResult>> onSuccess$Async,
             Func<E, TResult> onFailure)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
-@end
+                return await onSuccess$Async(result._value);
             return onFailure(result._error);
         }
 
@@ -51,16 +38,9 @@
             Func<T, $Task<TResult>> onSuccess$Async,
             Func<E, $Task<TResult>> onFailure$Async)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
-            return await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+                return await onSuccess$Async(result._value);
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>
