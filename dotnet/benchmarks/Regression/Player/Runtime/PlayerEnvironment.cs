@@ -25,13 +25,26 @@ namespace NOPE.Regression.Player
         {
             var facts = new BuildFacts();
             var path = Path.Combine(Application.streamingAssetsPath, FileName);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // A WebGL player's StreamingAssets is a URL: the page fetched the file before it started the player.
+            var text = WebGLHost.BuildFacts();
+            if (text == null)
+            {
+                facts._problems.Add(path + " is missing: this player was not built by RegressionPlayerBuild");
+                return facts;
+            }
+
+            var lines = text.Replace("\r\n", "\n").Split('\n');
+#else
             if (!File.Exists(path))
             {
                 facts._problems.Add(path + " is missing: this player was not built by RegressionPlayerBuild");
                 return facts;
             }
 
-            foreach (var line in File.ReadAllLines(path))
+            var lines = File.ReadAllLines(path);
+#endif
+            foreach (var line in lines)
             {
                 var eq = line.IndexOf('=');
                 if (eq > 0) facts._values[line.Substring(0, eq)] = line.Substring(eq + 1);
@@ -87,6 +100,17 @@ namespace NOPE.Regression.Player
 #endif
         }
 
+        /// <summary>What the player was told about the machine. A browser may tell a WebGL player neither the processor
+        /// nor the system (#214); the runner records the machine's own (players-run's environment.json, machine).</summary>
+        private static string Given(string value)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return string.IsNullOrEmpty(value) ? "not given by the browser" : value;
+#else
+            return value;
+#endif
+        }
+
         public static void Write(JsonWriter w, BuildFacts build, IEnumerable<Assembly> measured)
         {
             var backend = Backend();
@@ -94,10 +118,10 @@ namespace NOPE.Regression.Player
                 .Value("name", backend)
                 .Value("description", RuntimeInformation.FrameworkDescription)
                 .Value("framework", "Unity " + Application.unityVersion + " " + backend + " player")
-                .Value("os", SystemInfo.operatingSystem)
+                .Value("os", Given(SystemInfo.operatingSystem))
                 .Value("arch", RuntimeInformation.ProcessArchitecture.ToString())
                 .Value("processors", SystemInfo.processorCount)
-                .Value("cpu", SystemInfo.processorType)
+                .Value("cpu", Given(SystemInfo.processorType))
                 .Value("gc", GarbageCollector.isIncremental ? "incremental" : "stop-the-world")
                 // Release or Master: the IL2CPP compiler configuration (B-8), Release for Mono and CoreCLR players.
                 .Value("configuration", build.Get("configuration"))

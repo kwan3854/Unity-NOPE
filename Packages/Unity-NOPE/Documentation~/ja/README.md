@@ -12,6 +12,7 @@
 | [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
 | [R3アダプター](r3.md) | `Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3`、要素あたり 0 B |
+| [MemoryPackアダプター](memorypack.md) | `Result<T, E>` と `Maybe<T>` 向けのオプション `NOPE.MemoryPack` フォーマッターと IL2CPP 安全な登録 |
 | [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）と `NOPE002`（キャンセルを飲み込むcatch）: 報告する内容、重大度、抑制 |
 | [使用例](examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](performance.md) | head-to-headの数値の全体、ライブラリの選択以上に数値を変える設定、そしてBurst（型のみ） |
@@ -74,5 +75,8 @@
 - **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**SelectSuccess**、**SelectFailure**、**BindSuccess**、**BindAwait**、**DoSuccess**、**DoFailure**、**EnsureSuccess**、**SubscribeResult**、**ToResultObservable**（同期変換・副作用・購読・変換演算子には `TState` 状態渡しオーバーロードあり）。
 - **MaybeObservableExtensions**: **WhereHasValue**。
 - **R3ResultExtensions**: **ToNopeResult**。
+
+**MemoryPackアダプター**（`NOPE.MemoryPack`、`com.cysharp.memorypack` 導入時に自動有効化）
+- **NopeMemoryPack**: **RegisterResult\<T, TError\>**、**RegisterMaybe\<T\>**（明示的な IL2CPP 安全登録）。
 
 > 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`の`.cs`ファイルを参照してください。

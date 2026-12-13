@@ -921,9 +921,12 @@ class PlayerRun:
         # mode)} overrides of the default 0 B for twins and 48 B/op for library rows), and the probes (None: before them;
         # else the state players-run recorded).
         self.gc_off = None
+        # False: setting GarbageCollector.GCMode threw in every GC-off measurement, as in a WebGL player (#214).
+        self.gc_mode = True
         self.calibration = {role: {"gc_off.none": 0, "gc_off.longs3": 48, "gc_off.refs3": 48, "gc_off.longs7x2": 160}
                             for role in H.ROLES}
         self.probe = None
+        self.probe_error = None  # players-run's reason, when the probes did not run
 
     def runtime(self, role):
         return dict(PLAYER_RUNTIME, assemblies=self.assemblies[role])
@@ -951,6 +954,8 @@ class PlayerRun:
                       "frame_slice_ops": self.frames.get((role, "verify"), self.frame_ops)}
             if self.gc_off is not None:
                 def gc(bpo, ops=65536, collections=0, mode=True):
+                    if not self.gc_mode:
+                        bpo, ops, mode = 0, 0, False
                     return {"gc_off_drain_ops": 65536, "gc_off_drain_heap_growth_bytes": 4096, "gc_off_ops": ops,
                             "gc_off_heap_growth_bytes": int(bpo * ops), "gc_off_collections": collections,
                             "gc_off_mode": mode}
@@ -964,7 +969,8 @@ class PlayerRun:
         if self.probe is not None:
             self.env["probe"] = self.probe
             if self.probe != "done":
-                self.env["probe_error"] = "the player exited with 1 writing probe-nope.json:\nTimeoutException"
+                self.env["probe_error"] = self.probe_error or (
+                    "the player exited with 1 writing probe-nope.json:\nTimeoutException")
             save("environment.json", self.env)
         if self.probe == "done":
             for role in H.ROLES:
@@ -1305,7 +1311,7 @@ class PlayerBuildTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1, frames=1024,
-                                  quick=False, launcher=None)
+                                  quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -1381,7 +1387,7 @@ class PlayerBuildTests(unittest.TestCase):
 
         def run(builds):
             args = argparse.Namespace(config="unity7-coreclr", project=project, builds=builds, out=out, passes=1,
-                                      frames=4096, quick=False, launcher=None)
+                                      frames=4096, quick=False, launcher=None, chrome=None)
             with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
                     mock.patch.object(H, "load_catalogue", return_value=self.cfg):
                 return quiet(H.players_run, args)
@@ -1434,7 +1440,7 @@ class PlayerReviewTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.build.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -2233,7 +2239,7 @@ class PlayerPhase2bTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "out")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=build.cfg):
             with self.assertRaisesRegex(H.GateError, "the probe of the mono players failed: the player exited with 1"):
@@ -5959,6 +5965,7 @@ class WorkstationPublishTests(unittest.TestCase):
             # (#219 review, N2).
             for role, gc in t["gc_off"].items():
                 gc["calibrated"] = False
+                gc["mode_applied"] = False
                 for c in gc["calibration"]:
                     c["b_op"] = None
             for f in t["families"]:
@@ -5981,8 +5988,8 @@ class WorkstationPublishTests(unittest.TestCase):
                      "Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
                      "throws), so its \"Heap B/op, GC off\" column is withheld.",
                      "in the Unity players its net8.0 asset",
-                     "- nope: gc_off.none not valid B/op (known: 0)", "**not calibrated: withheld**",
-                     "| withheld (calibration) |"):
+                     "- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).",
+                     "| not measured (the GC mode did not apply) |"):
             self.assertIn(want, text)
         # The job summary names the alpha as the page does (N4).
         self.assertTrue(H.player_markdown(read(first)).startswith(
@@ -6678,6 +6685,446 @@ class ReproduceTests(unittest.TestCase):
         self.assertEqual(H.skipped_rows_note(tables), "not in the players: A.valuetask")
         tables["environment"] = {"not_built": ["B.awaitable"]}
         self.assertEqual(H.skipped_rows_note(tables), "not built by these players: B.awaitable")
+
+
+def leb(n):
+    """n as unsigned LEB128."""
+    out = bytearray()
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        out.append(byte | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def wasm_module(code=300, data=40, custom="name"):
+    """A WebAssembly module of a type, a code, a data and a custom section, whose payloads hold code, data bytes."""
+    name = leb(len(custom)) + custom.encode()
+    sections = [(1, b"\x60" * 5), (10, b"\x0b" * code), (11, b"\x00" * data), (0, name + b"x" * 7)]
+    return b"\0asm\x01\0\0\0" + b"".join(bytes([i]) + leb(len(p)) + p for i, p in sections)
+
+
+def web_sizes(code=300):
+    """players-run's web_sizes of two builds whose modules are wasm_module(code)'s."""
+    sections = [["type", 5, 2], ["code", code, 1 + len(leb(code))], ["data", 40, 2], ["custom: name", 12, 2]]
+    return {role: {"files": {"web.wasm": 8 + sum(a + b for _, a, b in sections), "web.framework.js": 1000,
+                             "web.loader.js": 100, "web.data": 5000},
+                   "sections": [list(x) for x in sections], "code": code, "data": 40} for role in H.ROLES}
+
+
+def web_run(run, chrome="pinned", isolated=True, loop=2, launches=None, version="159.0.8154.59"):
+    """Makes a PlayerRun the run of WebGL players (#214): its build target, the browser players-run records, and the
+    probes it skips."""
+    for role in H.ROLES:
+        run.env["builds"][role]["target"] = H.WEB_TARGET
+    run.probe, run.probe_error = "skipped", H.WEB_NO_PROBES
+    run.env["web_sizes"] = web_sizes()
+    n = len(H.ROLES) + len(list(H.mixed_plan(run.passes))) if launches is None else launches
+    run.env["browser"] = {
+        "browser": "Chrome/" + version, "puppeteer": "26.1.0", "chrome": chrome, "flags": ["--no-sandbox"],
+        "headless": True, "cross_origin_isolated": isolated, "hardware_concurrency": 4,
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/" + version,
+        "webgl_renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
+        "launches": [{"name": "l{}".format(k), "main_loop": H.WEB_TIMINGS[loop], "main_loop_value": 1,
+                      "timer_resolution_us": 5, "seconds": 3.0} for k in range(n)]}
+    return run
+
+
+class WebPlayerTests(unittest.TestCase):
+    """#214: the WebGL players' run, its tables and its series on the page."""
+
+    def test_the_player_uncaps_the_browser_loop_from_its_first_frame(self):
+        """Unity starts the page's main loop at the display's rate after OnLoad, which starts the frame-sliced work: a
+        call made there is undone, as on the first CI run (49074070974: requestAnimationFrame, 7 minutes a launch)."""
+        runtime = os.path.join(P.PLAYER_SRC, "Runtime")
+        with open(os.path.join(runtime, "FrameSliced.cs"), encoding="utf-8") as fh:
+            src = fh.read()
+        start = src[src.index("internal static void Start("):src.index("private sealed class Host")]
+        self.assertNotIn("UncappedFrames", start)
+        drive = src[src.index("internal IEnumerator Drive("):]
+        self.assertLess(drive.index("yield return null;"), drive.index("WebGLHost.UncappedFrames();"))
+        self.assertLess(drive.index("WebGLHost.UncappedFrames();"), drive.index("work.MoveNext()"))
+        # The page keeps the timing of the save, the end of the measured work, not the one at the exit.
+        with open(os.path.join(runtime, "WebGLHost.jslib"), encoding="utf-8") as fh:
+            jslib = fh.read()
+        save = jslib[jslib.index("NopeWebSave: function"):jslib.index("NopeWebUncappedFrames__deps")]
+        self.assertIn("timingMode: loop.timingMode", save)
+        with open(H.WEB_PAGE_FILE, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertIn("save(path, text, mainLoop) {", page)
+        self.assertIn("if (host.mainLoop === null) host.mainLoop = mainLoop || null;", page)
+
+    SERIES = "player-6000.0.85f2-il2cpp-release-webgl"
+    HEADING = ("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release), WebGL "
+               "in headless Chrome for Testing 159.0.8154.59\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-web-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.made = 0
+
+    def analyse(self, **web):
+        self.made += 1
+        run = PlayerRun(os.path.join(self.tmp, "run{}".format(self.made)))
+        run.gc_off = {}
+        return H.analyse_player(web_run(run, **web).write(), run.cfg)
+
+    def test_a_webgl_run_keeps_its_browser_and_skips_the_probes_only_there(self):
+        t = self.analyse()
+        self.assertEqual(t["problems"], [])
+        self.assertEqual(H.series(t), self.SERIES)
+        b = t["environment"]["browser"]
+        self.assertEqual((b["name"], b["version"], b["headless"], b["main_loop"], b["timer_resolution_us"]),
+                         ("Chrome for Testing", "159.0.8154.59", True, "setImmediate", 5))
+        self.assertEqual(t["probes"]["state"], "skipped")
+        self.assertEqual(H.player_unpublishable(t), [])
+        self.assertIsNone(H.probe_unfinished(t))
+        text = H.player_markdown(t)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", text)
+        self.assertIn("AMD EPYC 7763, 4 cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and "
+                      "software (SwiftShader) WebGL, clock resolution 5 µs; one headless Chrome for Testing "
+                      "159.0.8154.59 per launch, the frames uncapped (setImmediate)", text)
+        self.assertIn("These WebGL players do not probe: " + H.WEB_NO_PROBES, text)
+        # A desktop run that skipped its probes is not published, and its report says why.
+        run = PlayerRun(os.path.join(self.tmp, "desktop"))
+        run.gc_off, run.probe, run.probe_error = {}, "skipped", H.WEB_NO_PROBES
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertIn("the probes were skipped, but only a WebGL player, which has no threads, skips them (#214)",
+                      t["problems"])
+
+    def test_a_webgl_run_in_another_browser_or_with_capped_frames_is_not_judged(self):
+        for web, want in (({"chrome": "given"}, "not the Chrome for Testing that tools/web pins"),
+                          ({"isolated": False}, "was not cross-origin isolated"),
+                          ({"loop": 1}, "launches ran their frames by requestAnimationFrame, not uncapped"),
+                          ({"launches": 3}, "the browser record lists 3 launches, but verify and 1 pass(es) of mixed "
+                                            "mode are 10")):
+            with self.subTest(web=web):
+                self.assertTrue(any(want in p for p in self.analyse(**web)["problems"]), want)
+        run = web_run(PlayerRun(os.path.join(self.tmp, "none")))
+        run.gc_off = {}
+        run.env["browser"] = None
+        self.assertIn("a WebGL run without the record of the browser that ran it (players-run writes it, #214)",
+                      H.analyse_player(run.write(), run.cfg)["problems"])
+
+    def test_the_server_isolates_the_page_and_serves_the_launch_page(self):
+        import urllib.request
+        root = os.path.join(self.tmp, "builds")
+        os.makedirs(os.path.join(root, "H2HNope", "web", "Build"))
+        with open(os.path.join(root, "H2HNope", "web", "Build", "web.wasm"), "wb") as fh:
+            fh.write(b"\0asm")
+        with H.WebServer(root) as server:
+            url = server.url("H2HNope/web", ["-regressionRole", "nope"])
+            self.assertIn("player=H2HNope%2Fweb", url)
+            self.assertIn("args=%5B%22-regressionRole%22%2C+%22nope%22%5D", url)
+            with urllib.request.urlopen(url) as r:
+                self.assertEqual(r.headers["Cross-Origin-Opener-Policy"], "same-origin")
+                self.assertEqual(r.headers["Cross-Origin-Embedder-Policy"], "require-corp")
+                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                with open(H.WEB_PAGE_FILE, "rb") as fh:
+                    self.assertEqual(r.read(), fh.read())
+            with urllib.request.urlopen(url.split(H.WEB_PAGE)[0] + "H2HNope/web/Build/web.wasm") as r:
+                self.assertEqual((r.headers["Content-Type"], r.read()), ("application/wasm", b"\0asm"))
+
+    def test_a_launch_keeps_the_players_file_and_refuses_what_a_desktop_launch_refuses(self):
+        logs = os.path.join(self.tmp, "logs")
+        os.makedirs(logs)
+        server = mock.Mock()
+        server.url.return_value = "http://127.0.0.1:1/nope-run.html"
+        options = ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"]
+
+        def page(**got):
+            def run(cmd, **kwargs):
+                result = dict({"browser": "Chrome/159.0.8154.59", "chrome": "pinned", "crossOriginIsolated": True,
+                               "mainLoop": {"timingMode": 2, "timingValue": 1}, "timerResolutionUs": 5, "code": 0,
+                               "files": {"verify-nope.json": '{"reasons": ["P-13: not optimized"]}'},
+                               "console": ["[log] hi"], "timedOut": False}, **got)
+                with open(cmd[cmd.index("--out") + 1], "w") as fh:
+                    json.dump(result, fh)
+                return subprocess.CompletedProcess(cmd, 0)
+            return run
+
+        def launch(players=None, **got):
+            players = players or H.WebPlayers(server, logs)
+            out_file = os.path.join(self.tmp, "verify-nope.json")
+            if os.path.exists(out_file):
+                os.remove(out_file)
+            with mock.patch.object(subprocess, "run", page(**got)):
+                quiet(players.launch, "H2HNope/web", "verify-nope.json", options, os.path.join(self.tmp, "run.log"),
+                      out_file)
+            return players, out_file
+
+        players, out_file = launch()
+        self.assertTrue(os.path.exists(out_file))
+        self.assertEqual(players.browser()["launches"][0]["main_loop"], "setImmediate")
+        self.assertEqual(read(os.path.join(logs, "verify-nope.log"), False), "[log] hi\n")
+        with self.assertRaisesRegex(P.Refused, "P-13: not optimized"):
+            launch(code=P.EXIT_REFUSED)
+        with self.assertRaisesRegex(H.GateError, "the player exited with 1 writing verify-nope.json: boom"):
+            launch(code=1, errors=["boom"])
+        with self.assertRaisesRegex(H.GateError, "did not finish within"):
+            launch(timedOut=True, code=None)
+        with self.assertRaisesRegex(H.GateError, r"saved \['other.json'\], not only verify-nope.json"):
+            launch(files={"other.json": "{}"})
+        with self.assertRaisesRegex(H.GateError, "the browser differs from the run's first launch"):
+            launch(players, browser="Chrome/160.0.0.0")
+
+    def test_players_run_runs_a_webgl_build_in_the_browser_without_probes(self):
+        builds = os.path.join(self.tmp, "builds")
+        for role in H.ROLES:
+            d = os.path.join(builds, CFG["variants"][role])
+            os.makedirs(os.path.join(d, "web", "Build"))
+            for name in H.WEB_FILES:
+                with open(os.path.join(d, "web", "Build", name), "wb") as fh:
+                    fh.write(wasm_module() if name == "web.wasm" else b"x" * 10)
+            with open(os.path.join(d, "build.txt"), "w") as fh:
+                fh.write("result=Succeeded\nconfig=il2cpp-release\nvariant={}\ntarget=WebGL\nunity_version=6000.0.85f2\n"
+                         "executable=web\n".format(CFG["variants"][role]))
+        launched = []
+
+        class Players:
+            def __init__(self, server, logs, chrome=None):
+                self.chrome = chrome
+
+            def launch(self, player, name, options, log, out_file):
+                launched.append((player, name, options))
+                return 1.0
+
+            def browser(self):
+                return {"browser": "Chrome/159.0.8154.59", "launches": []}
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="il2cpp-release", project=os.path.join(self.tmp, "Unity"), builds=builds,
+                                  out=out, passes=1, frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
+        manifest = {"cfe": {}, "unity_packages": {}, "build_toolchain": [], "managed": {}}
+        with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]), \
+                mock.patch.object(H, "player_manifest", return_value=manifest), \
+                mock.patch.object(H, "WebPlayers", Players), \
+                mock.patch.object(P, "player_process", side_effect=AssertionError("no desktop process")):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        self.assertEqual([n for _, n, _ in launched][:2], ["verify-nope.json", "verify-cfe.json"])
+        self.assertEqual(len(launched), 2 + len(list(H.mixed_plan(1))))
+        self.assertEqual(launched[0][0], CFG["variants"]["nope"] + "/web")
+        self.assertEqual(launched[0][2][:4], ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"])
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual((env["probe"], env["probe_error"]), ("skipped", H.WEB_NO_PROBES))
+        self.assertEqual(env["browser"]["browser"], "Chrome/159.0.8154.59")
+        self.assertEqual(env["web_sizes"]["nope"], web_sizes()["nope"] | {"files": dict(
+            {n: 10 for n in H.WEB_FILES}, **{"web.wasm": len(wasm_module())})})
+        for bad, want in (({"launcher": "xvfb-run"}, "--launcher prefixes a desktop player's command"),):
+            with self.subTest(bad=bad):
+                with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                        mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]):
+                    with self.assertRaisesRegex(H.GateError, want):
+                        quiet(H.players_run, argparse.Namespace(**dict(vars(args), **bad)))
+
+    def publish_web(self, extra_edit=None):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        web = lambda run: web_run(run)
+        return pub, pub.player("11", tweak=web), pub.player("13", tweak=web, edit=extra_edit)
+
+    def test_a_webgl_series_follows_every_desktop_series_on_the_page(self):
+        """The READMEs link the desktop sections' anchors (#async-the-task-types-floors-2 is the Mono player's): a WebGL
+        section after them leaves them where they were."""
+        names = ["player-6000.0.85f2-mono-standalonelinux64", self.SERIES,
+                 "player-6000.0.85f2-il2cpp-release-standalonelinux64",
+                 "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation"]
+        self.assertEqual(H.player_order(names), [
+            "player-6000.0.85f2-il2cpp-release-standalonelinux64", "player-6000.0.85f2-mono-standalonelinux64",
+            "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation", self.SERIES])
+
+    def test_a_webgl_player_that_cannot_turn_the_collector_off_says_so(self):
+        """As the first CI run's players (49074070974): setting GarbageCollector.GCMode threw in every measurement. The
+        column is withheld, as Unity 7's CoreCLR player's, the summary and the page say why, and the README's
+        allocation chart draws no group for the series."""
+        def no_gc(run):
+            web_run(run)
+            run.gc_mode = False
+        t = self.analyse()
+        self.assertFalse(H.gc_off_never_applied(t))
+        run = PlayerRun(os.path.join(self.tmp, "no-gc"))
+        run.gc_off = {}
+        no_gc(run)
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        self.assertTrue(H.gc_off_never_applied(t))
+        self.assertEqual(t["warnings"], [
+            "the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed in every "
+            "measurement): its Heap B/op column is not measured".format(role) for role in H.ROLES])
+        md = H.player_markdown(t)
+        self.assertIn("| not measured (the GC mode did not apply) |", md)
+        self.assertIn("- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).", md)
+        self.assertNotIn("withheld (calibration)", md)
+        self.assertNotIn("not calibrated: withheld", md)
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        pub.publish(pub.player("11", tweak=no_gc), pub.player("13", tweak=no_gc))
+        self.assertIn(H.WEB_GC_RULE.strip(), read(pub.page, False))
+
+    def test_a_webgl_series_has_its_own_section_and_says_what_it_measured(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        self.assertTrue(os.path.exists(os.path.join(pub.data, self.SERIES + "-run1.json")))
+        text = read(pub.page, False)
+        section = text.split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn(H.PLAYER_TWO_RUNS, section)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", section)
+        for want in ("Unity players: Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, WebGL "
+                     "in headless Chrome for Testing 159.0.8154.59",
+                     "Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59: AMD EPYC 7763, 4 "
+                     "cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and software "
+                     "(SwiftShader) WebGL, clock resolution 5 µs",
+                     "- Desktop (CoreCLR) and WebGL: the Unity 6000.0.85f2 IL2CPP player's WebAssembly in headless "
+                     "Chrome for Testing 159.0.8154.59 on a CI runner's AMD EPYC 7763 (Linux x64), software WebGL, one "
+                     "thread. Nothing here is a claim about Android, iOS, another browser or a browser on another "
+                     "machine (#214).",
+                     H.WEB_RULE.strip()):
+            self.assertIn(want, text)
+        self.assertNotIn("nothing here is a claim about Android, iOS or WebGL", text)
+        # Its players turned the collector off: no word of a WebGL player that cannot.
+        self.assertNotIn(H.WEB_GC_RULE.strip(), text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+
+    def test_a_modules_sections_are_read_exact_to_the_byte(self):
+        path = os.path.join(self.tmp, "web.wasm")
+        for code in (5, 300, 70000):
+            with open(path, "wb") as fh:
+                fh.write(wasm_module(code))
+            self.assertEqual(H.wasm_sections(path), web_sizes(code)["nope"]["sections"])
+        good = wasm_module()
+        for bad, want in ((b"\0asx" + good[4:], "not a WebAssembly module"),
+                          (good[:4] + b"\x02\0\0\0" + good[8:], "binary version 2, not 1"),
+                          (good[:-1], "runs past the end of the file"),
+                          (good + b"\x0a", "runs past the end of the module"),
+                          (good + b"\x0e\x00", "unknown section id 14")):
+            with self.subTest(want=want):
+                with open(path, "wb") as fh:
+                    fh.write(bad)
+                with self.assertRaisesRegex(H.GateError, want):
+                    H.wasm_sections(path)
+
+    def test_the_page_shows_the_players_sections_and_whether_run_2_built_the_same_bytes(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        section = read(pub.page, False).split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn("### WebAssembly sections of the two players", section)
+        self.assertIn("| code | 300 B | 300 B | +0 B |", section)
+        self.assertIn("| `web.wasm` (file) | 374 B | 374 B | +0 B |", section)
+        self.assertIn("Run 2's builds hold the same bytes in every section and file.", section)
+
+        # Each run builds its own players: sizes that differ are shown, not refused (the timings are each run's).
+        def other(t):
+            t["environment"]["web_sizes"]["cfe"]["sections"][1][1] = 301
+            t["environment"]["web_sizes"]["cfe"]["files"]["web.wasm"] = 375
+        shutil.rmtree(pub.data)
+        os.remove(pub.page)
+        pub, run1, run2 = self.publish_web(other)
+        pub.publish(run1, run2)
+        self.assertIn("Run 2's builds differ from these: cfe player's code: 301 B in run 2; cfe player's `web.wasm`: "
+                      "375 B in run 2.", read(pub.page, False))
+
+    def test_two_webgl_runs_in_two_chrome_versions_are_not_a_reproduction(self):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        run1 = pub.player("11", tweak=lambda run: web_run(run))
+        run2 = pub.player("13", tweak=lambda run: web_run(run, version="160.0.8200.1"))
+        with self.assertRaisesRegex(H.GateError, "the two runs differ in their browser"):
+            pub.publish(run1, run2)
+
+    def test_the_header_names_each_measured_commits_package_version_from_its_package_json(self):
+        """#316 review: when two series measure different commits, the header names each commit's package version from
+        that commit's Packages/Unity-NOPE/package.json (falling back to the run's nope_version when git lacks it),
+        never attributing a 1.7.0 commit to CoreCLR's 1.6.0."""
+        repo = os.path.join(self.tmp, "repo")
+        pkg = os.path.join(repo, "Packages", "Unity-NOPE", "package.json")
+        os.makedirs(os.path.dirname(pkg))
+
+        def git(*args):
+            r = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, check=True)
+            return r.stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.6.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.6.0")
+        c1 = git("rev-parse", "HEAD")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.7.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.7.0")
+        c2 = git("rev-parse", "HEAD")
+
+        self.assertEqual(H.commit_package_version(c1, repo=repo), "1.6.0")
+        self.assertEqual(H.commit_package_version(c2, repo=repo), "1.7.0")
+        self.assertIsNone(H.commit_package_version("0" * 40, repo=repo))
+
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        # Rewrite CoreCLR committed tables to c1 (1.6.0) and publish WebGL at c2 (1.7.0, with a stale recorded
+        # nope_version to verify header() reads package.json at c2 rather than trusting CoreCLR's version or a stale field).
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, "coreclr-net9.0-{}.json".format(part))
+            d = read(p)
+            d["environment"]["commit"] = c1
+            d["environment"]["nope_version"] = "1.6.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        rp = os.path.join(pub.data, "coreclr-net9.0-runs.json")
+        rec = read(rp)
+        for entry in rec["runs"]:
+            entry["commit"] = c1
+        with open(rp, "w", encoding="utf-8") as fh:
+            H.dump(rec, fh)
+
+        def web_c2(run):
+            web_run(run)
+            run.env["commit"] = c2
+            run.env["nope_version"] = "0.0.0"
+
+        orig = H.commit_package_version
+        with mock.patch.object(H, "commit_package_version", side_effect=lambda c: orig(c, repo=repo)):
+            pub.publish(pub.player("11", tweak=web_c2), pub.player("13", tweak=web_c2))
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        text = read(pub.page, False)
+        want = ("- NOPE: the sources (working tree) of commit {} (package version 1.6.0: net9.0) and commit {} "
+                "(package version 1.7.0: Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59), "
+                "which also holds the suite.".format(c1[:12], c2[:12]))
+        self.assertIn(want, text)
+
+        # Shallow clone fallback (git lacks the commits): each commit still carries its own recorded nope_version.
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, self.SERIES + "-{}.json".format(part))
+            d = read(p)
+            d["environment"]["nope_version"] = "1.7.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        with mock.patch.object(H, "commit_package_version", return_value=None):
+            quiet(H.page, argparse.Namespace(check=False), pub.data, pub.page)
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        self.assertIn(want, read(pub.page, False))
+
+    def test_chrome_download_is_pinned_and_sha256_verified(self):
+        """#316 review: benchmark-web.yml runs with Unity secrets, so Chrome for Testing must not be downloaded
+        unverified by npm postinstall; npm ci runs with --ignore-scripts and install-chrome.mjs verifies the archive
+        against tools/web/chrome.json before unpacking."""
+        wf = read(os.path.join(H.REPO, ".github", "workflows", "benchmark-web.yml"), False)
+        self.assertIn("PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts --no-audit --no-fund", wf)
+        self.assertIn("node install-chrome.mjs --fresh", wf)
+        pin = read(os.path.join(H.WEB_DIR, "chrome.json"))
+        self.assertEqual(pin["version"], "159.0.8154.59")
+        self.assertRegex(pin["sha256"]["linux"], r"^[0-9a-f]{64}$")
+        installer = read(os.path.join(H.WEB_DIR, "install-chrome.mjs"), False)
+        self.assertIn("PUPPETEER_REVISIONS.chrome", installer)
+        self.assertIn("expectedHash:", installer)
+        self.assertIn("process.exit(1)", installer)
 
 
 class SourceTests(unittest.TestCase):

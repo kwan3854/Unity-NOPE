@@ -10,6 +10,10 @@ using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Cysharp.Threading.Tasks.CompilerServices;
 using Cysharp.Threading.Tasks.Linq;
+using MemoryPack;
+using MemoryPack.Compression;
+using MemoryPack.Formatters;
+using MemoryPack.Internal;
 using MessagePipe;
 using R3;
 using R3.Collections;
@@ -113,6 +117,12 @@ namespace Coexistence
 
         public static UniTask<NOPE.Runtime.Core.Result.Result<int, string>> UniTaskAsyncEnumerable(IEnumerable<NOPE.Runtime.Core.Result.Result<int, string>> results) =>
             results.ToUniTaskAsyncEnumerable().Select(r => Sink.Same(r)).Where(r => Sink.Keep(r)).FirstAsync();
+
+        public static byte[] MemoryPackSerializeResult(NOPE.Runtime.Core.Result.Result<int, string> result) =>
+            MemoryPackSerializer.Serialize(result);
+
+        public static byte[] MemoryPackSerializeMaybe(NOPE.Runtime.Core.Maybe.Maybe<int> maybe) =>
+            MemoryPackSerializer.Serialize(maybe);
 
 #if UNITY_5_3_OR_NEWER
         public static UniTask<(bool IsTimeout, NOPE.Runtime.Core.Result.Result<int, string> Result)> UniTaskTimeout(UniTask<NOPE.Runtime.Core.Result.Result<int, string>> result, UniTask<NOPE.Runtime.Core.Maybe.Maybe<int>> maybe)

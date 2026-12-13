@@ -194,7 +194,7 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
   the difference between what each library adds over its own floor) and by ratio (the floors' ratio × the ratio of
   each library's multiple of its own floor). It says from which the published, reproduced leads mostly come in each
   view, and in how many rows each library adds less in ns and takes the smaller multiple of its floor.
-- B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL (#214).
+- B/op is exact (verify mode, counted twice). No claim is made about Android or iOS, nor about WebGL beyond its own series ("WebGL players", #214).
 - A Unity player series (#86 phase 3; "Players") follows the same rules in mixed mode, its only mode: two runs
   dispatched on one commit, on one CPU model, picked by the same tie-breaker, and a ratio published only when run 2
   reproduces it. Its section on the page is run 1's player tables with each published ratio marked "(reproduced)"
@@ -367,7 +367,8 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   - IL2CPP's Master configuration, or code generation for size;
   - CFE's ValueTask rows (Unity 7's players build them: "Players on a workstation").
 
-  The page and the players' tables say so. Code size has its own builds ("Code size").
+  The page and the players' tables say so. Code size has its own builds ("Code size"). WebGL has its own players
+  and workflow ("WebGL players").
 
 ## Players on a workstation
 
@@ -453,6 +454,62 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every loc
     only when run 2 reproduces it.
   - **On the page**, the series is marked "workstation". Each run is named by the UTC time it started, with its end
     and its highest load average. An alpha or beta Unity version says so: "Unity 7000.0.0a23 (alpha)".
+
+## WebGL players
+
+The il2cpp-release players built for WebGL and run in headless Chrome (#214), on CI only:
+`.github/workflows/benchmark-web.yml`, by dispatch and weekly, never on pull requests. They are the desktop players'
+suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest), with these differences:
+
+- **The build.** `RegressionPlayerBuild.cs` with `-regressionTarget webgl`, in game-ci's WebGL image of the same
+  Editor (`unityci/editor:ubuntu-6000.0.85f2-webgl-4`), with the same four Unity secrets as the desktop players.
+  - The settings: uncompressed (the server needs no encoding headers, and the sizes are the files'), no data caching,
+    no decompression fallback, code optimized for runtime speed. `build.txt` records them (`webgl_*`).
+  - The linker's assemblies are copied next to the build (`<variant>/Managed`) from the build's `ManagedStripped`
+    folder. The post-build check reads the DLLs a WebGL player holds there, as it reads a desktop IL2CPP player's.
+- **The run.** `players-run` reads the WebGL target from the build facts and serves the builds on 127.0.0.1.
+  - Every answer is cross-origin isolated (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`), so
+    `performance.now()`, which the player's `Stopwatch` reads, keeps its fine resolution. Nothing is cached.
+  - Each launch is a fresh headless Chrome (`tools/web/run-page.mjs`: Puppeteer from `tools/web/package-lock.json`,
+    installed with `--ignore-scripts`, and the Chrome for Testing `tools/web/install-chrome.mjs` verifies against its
+    pinned SHA-256 in `tools/web/chrome.json`) on `tools/web/run.html` with the launch's options. No launch inherits another's
+    compiled code, heap or caches, as no desktop process does.
+  - The player reads its options from the page and saves its file there (`Regression/Player/Runtime/WebGLHost.cs` and
+    `.jslib`). `players-run` writes the file where a desktop player writes it, and each launch's console to
+    `logs/<launch>.log`.
+  - The frames run through `setImmediate`, not the screen's 60 Hz `requestAnimationFrame`: uncapped, as the desktop
+    players' frames are. The player asks for it on its first frame: Unity starts the page's loop at the screen's rate
+    after the player's start-up code, which would undo an earlier call (the first CI run, 49074070974, ran at 60 Hz
+    and took 7 minutes a launch).
+- **No threads, no probes.** A browser gives a player no threads, so the thread-affinity probes are skipped
+  (`probe: skipped`), and the tables say why. A desktop run that skipped them is refused.
+- **No collector off.** Setting `GarbageCollector.GCMode` throws in a WebGL player, so "Heap B/op, GC off" is withheld,
+  as for Unity 7's CoreCLR player, and the report says why. "Heap growth", with the collector running, is measured.
+- **What the run records.**
+  - The browser: version, headless, Puppeteer's version, the flags, and what the page saw (user agent, logical
+    processors, WebGL renderer, cross-origin isolation).
+  - Per launch: the main loop's timing when the player saved its file (the end of the measured work) and the clock's
+    resolution.
+  - The report refuses a run in another Chrome (`--chrome`, for trying the pipeline), a page that was not
+    cross-origin isolated, a launch whose frames waited for the screen, and a record without the browser or the sizes.
+- **Sizes, exact to the byte.** Each player's `Build/web.wasm` is read section by section: its preamble and every
+  section's header and payload must add up to the file. Every file of the build is recorded too. The page shows both
+  players and run 2's agreement. Their difference is the two libraries with their rows, not what a library adds to a
+  game: that needs WebGL builds without a library, as "Code size" builds on desktop, which are not made.
+- **On the page.** A WebGL series (`player-6000.0.85f2-il2cpp-release-webgl`) is a series of its own, published by the
+  same rules from two dispatched runs on one CPU model, which must also share the browser (version, headless,
+  Puppeteer, flags). Its heading and the header name the browser, the runner's CPU and what the page saw. Its ratios
+  are never set against a desktop series', and the README's charts leave it out.
+
+A build from CI can be run again on any machine with Node, for trying the pipeline (another Chrome: not for numbers):
+
+```sh
+gh run download <run id> -n head-to-head-webgl-builds-attempt1 -D benchmarks/HeadToHead/obj/Builds/WebGL
+(cd benchmarks/HeadToHead/tools/web && PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts && node install-chrome.mjs)
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-setup
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release \
+  --builds benchmarks/HeadToHead/obj/Builds/WebGL --out artifacts/head-to-head/players-webgl --passes 1
+```
 
 ## Code size
 
@@ -824,8 +881,9 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    a dispatch without `players` for a player series and without `sizes` for the sizes.
 7. Regenerate the README's charts (#232) in the same commit: `python3 dotnet/benchmarks/HeadToHead/tools/charts.py`
    writes `docs/benchmarks/charts/` from the committed tables, by the page's rules (a ratio only when it is
-   reproduced). The *Docs* workflow runs `charts.py --check` on every PR and fails while a chart differs from the
-   tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
+   reproduced). A WebGL series is left out: the charts are of the desktop runs the READMEs describe, and the WebGL
+   series has its own section on the page. The *Docs* workflow runs `charts.py --check` on every PR and fails while a
+   chart differs from the tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
    against the new page (CONTRIBUTING.md, *The README's charts and numbers*).
 
 ### A new CFE version
@@ -844,6 +902,13 @@ self-tests; publish new runs. The page always names the version it measured. The
 (`dotnet/migration/Directory.Packages.props`, #87): move it in the same release, and its tests list the families that
 came or went.
 
+`.github/workflows/benchmark-web.yml` runs the WebGL players ("WebGL players") by dispatch
+(`gh workflow run benchmark-web.yml --ref <branch>`, `-f passes=<n>`) and on Sundays at 04:17 UTC, which checks that
+the pipeline still works (a scheduled run measures the default branch and is not published). It never runs on pull
+requests and is not a required check. One job builds both players, runs them and reports them. The artifact
+`head-to-head-player-webgl-attempt<N>` holds the raw files, `tables-player-webgl.json` and `.md` and the build facts;
+`head-to-head-webgl-builds-attempt<N>` holds the two players, for 14 days.
+
 ## Files
 
 | Path | What |
@@ -859,6 +924,7 @@ came or went.
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
+| `tools/web/` | the WebGL players' launcher (`run-page.mjs`, `run.html`), verified Chrome installer (`install-chrome.mjs`, `chrome.json`), and pinned Puppeteer (`package.json`, `package-lock.json`) |
 | `tools/charts.py`, `tools/test_charts.py` | the README's charts (`docs/benchmarks/charts/`, #232), generated from the page's tables; their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |

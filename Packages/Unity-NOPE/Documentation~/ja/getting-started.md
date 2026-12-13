@@ -89,3 +89,7 @@ using Unit = NOPE.Runtime.Core.Unit;
 ```
 
 `com.cysharp.r3`（1.0.4 以降）が導入されていると、`Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3` が自動でコンパイルされます（[R3 アダプターガイド](r3.md)）。
+
+## MemoryPackと一緒に使う
+
+MemoryPack の NuGet アセンブリとともに `com.cysharp.memorypack`（1.21.0 以降）をインストールすると、オプションの `NOPE.MemoryPack` アセンブリが自動コンパイルされ、`Result<T, E>` と `Maybe<T>` 向けの IL2CPP 安全なフォーマッターが利用できます。シリアライズする閉じた型ごとに起動時に `NopeMemoryPack.RegisterResult<T, TError>()` と `NopeMemoryPack.RegisterMaybe<T>()` を呼び出し、`[MemoryPackable]` 型の参照を含む直接の `Result`/`Maybe` フィールドには `[MemoryPackAllowSerialize]` を付けてください（[MemoryPack アダプターガイド](memorypack.md)）。

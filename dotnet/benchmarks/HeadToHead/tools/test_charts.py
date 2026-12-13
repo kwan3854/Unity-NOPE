@@ -157,6 +157,22 @@ class CommittedChartsTests(unittest.TestCase):
 
 
 class PublicationRuleTests(unittest.TestCase):
+    def test_a_webgl_series_is_on_the_page_only(self):
+        """#214: the charts are of the desktop runs the README's text describes; a WebGL series is checked as the page
+        checks it, and has its own section on the page."""
+        runs = {n: tuple(copy.deepcopy(t) for t in pair) for n, pair in H.data_runs(H.DATA).items()}
+        desktop = next(n for n in runs if C.is_player(runs[n][0]) and runs[n][0]["config"] == "il2cpp-release")
+        web = tuple(copy.deepcopy(t) for t in runs[desktop])
+        for t in web:
+            t["environment"]["target"] = H.WEB_TARGET
+        runs["player-6000.0.85f2-il2cpp-release-webgl"] = web
+        with mock.patch.object(H, "data_runs", return_value=runs), \
+                mock.patch.object(H, "data_records", return_value={n: None for n in runs}), \
+                mock.patch.object(H, "check_publishable") as checked, mock.patch.object(H, "check_selection"):
+            got, _ = C.published()
+        self.assertEqual(checked.call_count, len(runs))
+        self.assertEqual(set(got), set(RUNS))
+
     def test_a_ratio_the_second_run_did_not_reproduce_draws_no_bars(self):
         with mock.patch.object(H, "reproduction", return_value={}):
             data = C.time_data(RUNS)
