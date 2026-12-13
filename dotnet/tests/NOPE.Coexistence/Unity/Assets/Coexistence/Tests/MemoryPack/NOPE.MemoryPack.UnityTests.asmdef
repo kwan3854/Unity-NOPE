@@ -1,0 +1,24 @@
+{
+  "name": "NOPE.MemoryPack.UnityTests",
+  "rootNamespace": "Coexistence.Tests.MemoryPack",
+  "references": [
+    "NOPE.Runtime",
+    "NOPE.MemoryPack",
+    "UnityEngine.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "MemoryPack.Core.dll",
+    "System.Runtime.CompilerServices.Unsafe.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

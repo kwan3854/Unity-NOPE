@@ -166,7 +166,8 @@ NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자�
 <td valign="top"><b>숨은 동작 없음</b><br>전역 설정도, 자체 스레드 전환도 없습니다. <code>default(Result&lt;T, E&gt;)</code>는 실패입니다. <a href="Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때">자세히</a></td>
 </tr>
 <tr>
-<td colspan="2" valign="top"><b>R3 어댑터</b><br><code>Observable&lt;Result&lt;T, E&gt;&gt;</code>와 <code>Maybe&lt;T&gt;</code> 스트림을 위한 선택 어셈블리 <code>NOPE.R3</code>(항목당 0 B, R3가 설치된 경우에만 컴파일). <a href="Packages/Unity-NOPE/Documentation~/ko/r3.md">가이드</a></td>
+<td valign="top"><b>R3 어댑터</b><br><code>Observable&lt;Result&lt;T, E&gt;&gt;</code>와 <code>Maybe&lt;T&gt;</code> 스트림을 위한 선택 어셈블리 <code>NOPE.R3</code>(항목당 0 B, R3가 설치된 경우에만 컴파일). <a href="Packages/Unity-NOPE/Documentation~/ko/r3.md">가이드</a></td>
+<td valign="top"><b>MemoryPack 어댑터</b><br><code>Result&lt;T, E&gt;</code>와 <code>Maybe&lt;T&gt;</code>용 IL2CPP 안전 포매터를 제공하는 선택 <code>NOPE.MemoryPack</code> 어셈블리(MemoryPack이 설치된 경우에만 컴파일, 미설치 시 0 B). <a href="Packages/Unity-NOPE/Documentation~/ko/memorypack.md">가이드</a></td>
 </tr>
 </table>
 

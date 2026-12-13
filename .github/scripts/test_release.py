@@ -564,7 +564,8 @@ class ZeroDependencyTests(unittest.TestCase):
             code, out = self.check()
             self.assertEqual(code, 1, out)
             self.assertIn("Integrations/NOPE.Extra.asmdef' defines the assembly \"NOPE.Extra\", which is not one of the "
-                          "package's assemblies (NOPE.Editor, NOPE.R3, NOPE.Runtime): add it to PACKAGE_ASSEMBLIES", out)
+                          "package's assemblies (NOPE.Editor, NOPE.MemoryPack, NOPE.R3, NOPE.Runtime): add it to "
+                          "PACKAGE_ASSEMBLIES", out)
 
     def test_references_and_precompiled_references_that_are_not_lists(self):
         with TempRepo() as repo:
