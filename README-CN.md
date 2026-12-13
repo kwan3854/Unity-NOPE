@@ -179,12 +179,15 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 
 ## 分析器
 
-包中带有两个 Roslyn 分析器，在 Unity 2022.3 及更高版本中，它们会在每个引用 `NOPE.Runtime` 的程序集中运行。无需安装，也不会进入播放器构建。
+包中带有五个 Roslyn 分析器，在 Unity 2022.3 及更高版本中，它们会在每个引用 `NOPE.Runtime` 的程序集中运行。无需安装，也不会进入播放器构建。
 
 | 规则 | 默认 | 报告的内容 |
 |---|---|---|
 | `NOPE001` | Warning | 语句丢弃了 `Result<T, E>`（无论是否 await），失败就此消失。 |
 | `NOPE002` | Off | `await` 之后的 `catch (Exception)`，它也会捕获取消。 |
+| `NOPE006` | Off | 被 NOPE 方法当作同步回调接收的 `async` lambda（`async void`，或返回的 `Result` 中的任务）。 |
+| `NOPE007` | Off | `default(Result<T, E>)` 或 `new Result<T, E>()`：没有任何代码选择的失败。 |
+| `NOPE008` | Off | `Success(null)`、`Failure(null)`，或被转换为 `Result` 的常量 `null`。 |
 
 ```csharp
 Save(data);       // NOPE001：失败丢失了
@@ -203,7 +206,7 @@ _ = Save(data);   // 没问题：明确地丢弃
 | <a id="maybet使用指南"></a><a id="1-创建maybe"></a><a id="2-核心maybe方法"></a><a id="3-集合辅助方法"></a><a id="4-linq集成"></a><a id="5-unity-对象存活检查已销毁的对象"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md) | 创建 Maybe、方法、集合辅助方法、LINQ、Unity 对象存活检查 |
 | <a id="异步支持"></a><a id="nope_unitask-与-nope_awaitable"></a><a id="同时定义两个符号"></a><a id="同步--异步桥接"></a>[异步](Packages/Unity-NOPE/Documentation~/zh-CN/async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
 | <a id="unity-适配器-unitywebrequest-与-jsonutility"></a>[Unity 适配器](Packages/Unity-NOPE/Documentation~/zh-CN/unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成 Result |
-| [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001` 和 `NOPE002` 报告与跳过的内容、严重级别、抑制 |
+| [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001`、`NOPE002` 和 `NOPE006` 至 `NOPE008` 报告与跳过的内容、严重级别、抑制 |
 | <a id="快速对比"></a><a id="不使用nope"></a><a id="使用nope"></a><a id="使用示例"></a>[示例](Packages/Unity-NOPE/Documentation~/zh-CN/examples.md) | 前后对比和简短的用法 |
 | [性能](Packages/Unity-NOPE/Documentation~/zh-CN/performance.md) | 完整的 head-to-head 数字、比库更重要的设置，以及 Burst（仅限类型） |
 | [CFE 更合适的情况](Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md) | 上面的每种情况及其数字 |

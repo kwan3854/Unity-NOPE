@@ -11,7 +11,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness |
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
-| [Analyzers](analyzers.md) | `NOPE001` (a dropped result) and `NOPE002` (a catch that swallows cancellation): what they report, severity, suppression |
+| [Analyzers](analyzers.md) | `NOPE001` (a dropped result), `NOPE002` (a catch that swallows cancellation), `NOPE006` (an async lambda as a synchronous callback), `NOPE007` (a default `Result`) and `NOPE008` (a constant `null` in a `Result`): what they report, severity, suppression |
 | [Examples](examples.md) | Before and after, and short recipes |
 | [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
 | [When CSharpFunctionalExtensions is the better choice](when-cfe-is-better.md) | Every case where CFE is as good or better, with its numbers |

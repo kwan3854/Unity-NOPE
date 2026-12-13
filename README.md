@@ -177,12 +177,15 @@ The benchmark page lists every measured case [where CFE is as good or better](do
 
 ## Analyzers
 
-Two Roslyn analyzers ship in the package and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and later. There is nothing to install, and nothing reaches a player build.
+Five Roslyn analyzers ship in the package and run in every assembly that references `NOPE.Runtime`, on Unity 2022.3 and later. There is nothing to install, and nothing reaches a player build.
 
 | Rule | Default | Reports |
 |---|---|---|
 | `NOPE001` | Warning | A statement drops a `Result<T, E>`, awaited or not, so a failure would vanish. |
 | `NOPE002` | Off | A `catch (Exception)` after an `await`, which also catches cancellation. |
+| `NOPE006` | Off | An `async` lambda that a NOPE method takes as a synchronous callback (`async void`, or a task inside the returned `Result`). |
+| `NOPE007` | Off | `default(Result<T, E>)` or `new Result<T, E>()`: a failure that no code chose. |
+| `NOPE008` | Off | `Success(null)`, `Failure(null)` or a constant `null` converted to a `Result`. |
 
 ```csharp
 Save(data);       // NOPE001: the failure is lost
@@ -201,7 +204,7 @@ _ = Save(data);   // fine: the discard is explicit
 | <a id="maybet-usage"></a><a id="1-creating-a-maybe"></a><a id="2-key-maybe-methods"></a><a id="3-collection-helpers"></a><a id="4-linq-integration"></a><a id="5-unity-object-liveness-destroyed-objects"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/maybe.md) | Creating a maybe, its methods, collection helpers, LINQ, Unity object liveness |
 | <a id="async-support"></a><a id="nope_unitask-or-nope_awaitable"></a><a id="using-both-defines"></a><a id="sync--async-bridging"></a>[Async](Packages/Unity-NOPE/Documentation~/async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | <a id="unity-adapters-unitywebrequest-and-jsonutility"></a>[Unity adapters](Packages/Unity-NOPE/Documentation~/unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results |
-| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001` and `NOPE002` report and skip, severity, suppression |
+| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001`, `NOPE002` and `NOPE006` to `NOPE008` report and skip, severity, suppression |
 | <a id="quick-before--after"></a><a id="without-nope"></a><a id="with-nope"></a><a id="usage-examples"></a>[Examples](Packages/Unity-NOPE/Documentation~/examples.md) | Before and after, and short recipes |
 | [Performance](Packages/Unity-NOPE/Documentation~/performance.md) | Every head-to-head number, the settings that matter more than the library, and Burst (types only) |
 | [When CFE is the better choice](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md) | Each case above, with its numbers |

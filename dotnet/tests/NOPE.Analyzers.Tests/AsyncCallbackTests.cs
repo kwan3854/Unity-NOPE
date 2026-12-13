@@ -38,8 +38,8 @@ namespace NOPE.Analyzers.Tests
                 ("_ = Save().Tap(async x => await WorkAwaitable());", "P", "PUA"),
                 ("_ = Save().Tap(async x => await WorkValueTask());", "P", "PUA"),
                 ("_ = Save().Tap(async x => { await WorkTask(); throw new Exception(); });", "P", "PUA"),
-                // The state overloads have no async form: with a define, NOPE reserves it (#105, CS0619).
-                ("_ = Save().Tap(1, async (x, s) => await WorkTask());", "P", "P"),
+                // Most state overloads have no async form yet: with a define, NOPE reserves it (#105, CS0619).
+                ("_ = Save().Tap(1, async (x, s) => await WorkTask());", "P", "PUA"),
                 ("_ = Find().Tap(1, async (x, s) => await WorkTask());", "P", "P"),
                 ("_ = Save().TapError(1, async (e, s) => await WorkTask());", "P", "P"));
         }
@@ -61,7 +61,7 @@ namespace NOPE.Analyzers.Tests
                 ("_ = Find().Select(async x => await CountTask());", "P", "PUA"),
                 ("_ = Find().SelectMany(x => Find(), async (x, y) => await CountTask());", "P", "PUA"),
                 ("_ = Result.Of(async () => await CountTask(), ex => ex.Message);", "P", "PUA"),
-                ("_ = Save().Map(1, async (x, s) => await CountTask());", "P", "P"),
+                ("_ = Save().Map(1, async (x, s) => await CountTask());", "P", "PUA"),
                 ("_ = Find().Map(1, async (x, s) => await CountTask());", "P", "P"),
                 ("_ = Save().MapError(1, async (e, s) => await CountTask());", "P", "P"));
         }
@@ -89,7 +89,7 @@ namespace NOPE.Analyzers.Tests
             PerBuild.Verify(
                 flavor,
                 Rule,
-                ("_ = Save().Map(x => Find().Tap(async y => await WorkTask()));", "P", "P"),
+                ("_ = Save().Map(x => Find().Tap(async y => await WorkTask()));", "P", "PUA"),
                 ("_ = Save().Map(x => { Find().Execute(async y => await WorkTask()); return x; });", "P", "PUA"));
         }
 
@@ -122,7 +122,7 @@ namespace NOPE.Analyzers.Tests
                 ("await Save().Match(async x => { await WorkTask(); return 1; }, async e => { await WorkTask(); return 0; });", "", "PUA"),
                 ("await Find().Match(async x => await WorkTask(), async () => await WorkTask());", "", PerBuild.Everywhere),
                 ("await Save().Finally(async r => await WorkTask());", "", PerBuild.Everywhere),
-                ("await Save().Match(1, async (x, s) => await WorkTask(), async (e, s) => await WorkTask());", "", "P"));
+                ("await Save().Match(1, async (x, s) => await WorkTask(), async (e, s) => await WorkTask());", "", "PUA"));
         }
 
         [TestCaseSource(nameof(Builds))]
