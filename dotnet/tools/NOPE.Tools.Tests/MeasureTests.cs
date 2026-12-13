@@ -574,6 +574,62 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Baseline_Load_KeepsADeclaredMove_AndAnEntryMeasuredAgainStartsWithoutIt()
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var moved = new SourceKey("Unity/B.cs", BuildRegions.UniTask);
+            var other = new SourceKey("Unity/C.cs", BuildRegions.UniTask);
+            baseline.Entry(moved).Lines.Add(3);
+            baseline.Entry(moved).MovedFrom = "Unity/A.cs";
+            baseline.Entry(other).Lines.Add(4);
+
+            var json = baseline.ToJson();
+            var loaded = Baseline.Load(json);
+
+            Assert.That(json, Does.Contain("{\"file\": \"Unity/B.cs\", \"region\": \"NOPE_UNITASK\", \"mutants\": 0, \"killed\": 0, \"lines\": 3, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0, \"movedFrom\": \"Unity/A.cs\"},"));
+            Assert.That(loaded.ToJson(), Is.EqualTo(json));
+            Assert.That(loaded.Entries[moved].MovedFrom, Is.EqualTo("Unity/A.cs"));
+            Assert.That(loaded.Entries[other].MovedFrom, Is.Null);
+
+            loaded.Remove(Target.UniTask);
+            Assert.That(loaded.Entry(moved).MovedFrom, Is.Null, "an entry measured again starts without the field, so a regeneration drops it");
+        }
+
+        [TestCase("1")]
+        [TestCase("null")]
+        [TestCase("\"\"")]
+        [TestCase("\"A\\\"B.cs\"")]
+        [TestCase("\"A\\\\B.cs\"")]
+        [TestCase("\"A\\nB.cs\"")]
+        public void Baseline_Load_RejectsAMovedFromThatIsNotAFileName(string value)
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            baseline.Entry(new SourceKey("Unity/B.cs", BuildRegions.UniTask)).Lines.Add(3);
+            var json = baseline.ToJson().Replace("\"unreferenced\": 0}", "\"unreferenced\": 0, \"movedFrom\": " + value + "}", System.StringComparison.Ordinal);
+
+            var error = Assert.Throws<InvalidDataException>(() => Baseline.Load(json));
+            Assert.That(error.Message, Does.Contain("the movedFrom of"));
+        }
+
+        [TestCase("\"killed\": 0", "\"killed\": -1")]
+        [TestCase("\"killed\": 0", "\"killed\": [8]")]
+        [TestCase("\"killed\": 0", "\"killed\": [1, 2, 3]")]
+        [TestCase("\"killed\": 0", "\"killed\": [3, 2]")]
+        [TestCase("\"killed\": 0", "\"killed\": [-1, 2]")]
+        [TestCase("\"killed\": 0", "\"killed\": 1.5")]
+        [TestCase("\"members\": 0", "\"members\": -2")]
+        [TestCase("\"unreferenced\": 0", "\"unreferenced\": \"0\"")]
+        public void Baseline_Load_RejectsANumberThatIsNotACountOrARangeOfTwo(string written, string edited)
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            baseline.Entry(new SourceKey("Unity/B.cs", BuildRegions.UniTask)).Lines.Add(3);
+            var json = baseline.ToJson().Replace(written, edited, System.StringComparison.Ordinal);
+
+            var error = Assert.Throws<InvalidDataException>(() => Baseline.Load(json));
+            Assert.That(error.Message, Does.Contain("Unity/B.cs"));
+        }
+
+        [Test]
         public void Baseline_Remove_DropsOnlyTheEntriesMeasuredOnTheTarget()
         {
             var keys = new[]

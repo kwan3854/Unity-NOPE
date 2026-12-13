@@ -14,6 +14,12 @@ namespace NOPE.Tools.AsyncOverloads
     {
         private static readonly Regex Token = new Regex(@"\$(?<name>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
 
+        /// <summary>The line of the <c>@condition</c> directive: the keyword, then what follows it.</summary>
+        private static readonly Regex ConditionDirective = new Regex(@"^@condition(?![A-Za-z0-9_])(?<value>.*)$", RegexOptions.Compiled);
+
+        /// <summary>The one symbol a <c>@condition</c> may name.</summary>
+        private static readonly Regex Symbol = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+
         /// <summary>
         /// A name that starts with a backend's task type (<c>UniTask</c>, <c>UniTaskStatus</c>, <c>AwaitableCompletionSource</c>):
         /// on a line both backends share, it would reach the other backend's block.
@@ -24,14 +30,21 @@ namespace NOPE.Tools.AsyncOverloads
 
         private readonly List<List<Node>> _blocks;
 
-        private Template(string name, List<List<Node>> blocks)
+        private Template(string name, List<List<Node>> blocks, string condition)
         {
             Name = name;
             _blocks = blocks;
+            Condition = condition;
         }
 
         /// <summary>The template's path in messages (relative to the repository root).</summary>
         public string Name { get; }
+
+        /// <summary>
+        /// The symbol of the template's <c>@condition</c> (#206), which every generated <c>#if</c> of its file needs besides
+        /// the backend's, such as <c>NOPE_WEBREQUEST_SUPPORT</c>; null without the directive.
+        /// </summary>
+        public string Condition { get; }
 
         /// <summary>The number of <c>@block</c> sections.</summary>
         public int BlockCount => _blocks.Count;
@@ -54,6 +67,15 @@ namespace NOPE.Tools.AsyncOverloads
             }
         }
 
+        /// <summary>
+        /// The condition of the generated <c>#if</c>s of <paramref name="backend"/> in the template's file: the backend's
+        /// condition, after the template's <see cref="Condition"/> when it has one (<see cref="Backend.Within"/>).
+        /// </summary>
+        public string ConditionOf(Backend backend)
+        {
+            return Condition == null ? backend.Condition : backend.Within(Condition);
+        }
+
         /// <summary>Reads a template. Throws <see cref="TemplateException"/> with the line of the first problem.</summary>
         public static Template Parse(string text, string name)
         {
@@ -69,6 +91,8 @@ namespace NOPE.Tools.AsyncOverloads
             List<string> sub = null; // the lines of an open @comment or @entry
             string subName = null;
             var blockLine = 0;
+            string condition = null;
+            var conditionLine = 0;
             for (var i = 0; i < count; i++)
             {
                 var line = lines[i];
@@ -95,6 +119,16 @@ namespace NOPE.Tools.AsyncOverloads
                 }
 
                 if (line.StartsWith("@//", StringComparison.Ordinal)) continue;
+
+                var conditionDirective = ConditionDirective.Match(line.TrimEnd());
+                if (conditionDirective.Success)
+                {
+                    if (condition != null) throw new TemplateException(name, number, "@condition twice (the first on line " + conditionLine + ")");
+                    if (block != null) throw new TemplateException(name, number, "@condition after the first @block: it applies to every generated #if of the file, so it comes before the first @block");
+                    condition = ReadCondition(conditionDirective.Groups["value"].Value.Trim(), name, number);
+                    conditionLine = number;
+                    continue;
+                }
 
                 if (line.StartsWith('@'))
                 {
@@ -185,7 +219,7 @@ namespace NOPE.Tools.AsyncOverloads
             if (fastPath != null) throw new TemplateException(name, fastPath.Line, "@fastpath without a method after it");
             if (blocks.Count == 0) throw new TemplateException(name, 1, "no @block");
             CheckNotEmpty(block, name, blockLine);
-            return new Template(name, blocks);
+            return new Template(name, blocks, condition);
         }
 
         /// <summary>The lines of the k-th block of <paramref name="backend"/>, between its <c>#if</c> and its <c>#endif</c>.</summary>
@@ -222,6 +256,26 @@ namespace NOPE.Tools.AsyncOverloads
         internal static string Substitute(string line, Backend backend)
         {
             return Token.Replace(line, m => m.Groups["name"].Value == "Task" ? backend.TaskType : backend.Suffix);
+        }
+
+        /// <summary>
+        /// The symbol of a <c>@condition</c>: one symbol, and not one that a backend's condition reads. The backend's
+        /// condition is added to every generated <c>#if</c> anyway, and a backend symbol here would select a backend
+        /// outside <see cref="Backend"/>.
+        /// </summary>
+        private static string ReadCondition(string value, string name, int number)
+        {
+            if (!Symbol.IsMatch(value) || value == "true" || value == "false")
+            {
+                throw new TemplateException(name, number, "@condition takes one symbol, such as '@condition NOPE_WEBREQUEST_SUPPORT'; found '" + value + "'");
+            }
+
+            if (Backend.AllSymbols.Contains(value))
+            {
+                throw new TemplateException(name, number, "@condition names the backend symbol " + value + ": every generated #if already has its backend's condition (Backend.cs). @condition is for the other condition the file needs, such as a module's");
+            }
+
+            return value;
         }
 
         private static void CheckTokens(string line, string name, int number)

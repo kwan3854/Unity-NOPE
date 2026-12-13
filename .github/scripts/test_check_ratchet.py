@@ -324,6 +324,315 @@ class LooseningTests(Repo):
                           "test-floors.json: the floor of ci-mono playmode is not a number any more: True"])
 
 
+class BaselineMoveTests(Repo):
+    """#206: an entry whose code moved to another file, declared with movedFrom on the new entry."""
+    MAP = "Packages/Unity-NOPE/Runtime/Core/Result/Map.cs"
+    MAPPED = "Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs"
+    SELECT = "Packages/Unity-NOPE/Runtime/Core/Maybe/Select.cs"
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.MAP, "// Map\n")
+        self.write(self.SELECT, "// Select\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "sources")
+
+    def moved(self, *changes):
+        """BASE with Result/Map.cs's two entries moved to Result/Mapped.cs, which it writes; each change edits the new
+        entries."""
+        self.write(self.MAPPED, "// Map, moved\n")
+        head = copy.deepcopy(BASE)
+        unitask, awaitable = head["entries"][0], head["entries"][1]
+        for e in (unitask, awaitable):
+            e.update(file="Result/Mapped.cs", movedFrom="Result/Map.cs")
+        for change in changes:
+            change(unitask, awaitable)
+        return head
+
+    def assertFlags(self, expected):
+        self.assertEqual(self.flags(), expected)
+
+    def test_a_declared_move_with_the_same_numbers_or_higher_ones_is_not_a_loosening(self):
+        self.remove(self.MAP)
+        self.write("docs/testing/baseline.json", self.moved())
+        self.assertFlags([])
+
+        def higher(unitask, awaitable):
+            unitask.update(mutants=12, killed=10, lines=[22, 23], linesCovered=[21, 22], members=4, unreferenced=0)
+        self.write("docs/testing/baseline.json", self.moved(higher))
+        self.assertFlags([])
+
+    def test_a_move_of_an_analyzer_file_is_read_under_dotnet_src(self):
+        analyzer = "dotnet/src/NOPE.Analyzers/A.cs"
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/A.cs", "none"))
+        self.write("docs/testing/baseline.json", base)
+        self.write(analyzer, "// A\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "analyzer")
+        self.remove(analyzer)
+        self.write("dotnet/src/NOPE.Analyzers/B.cs", "// A, moved\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="NOPE.Analyzers/B.cs", movedFrom="NOPE.Analyzers/A.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([])
+
+    def test_a_move_without_moved_from_is_a_removed_entry(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        for e in head["entries"][:2]:
+            del e["movedFrom"]
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags(["baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+                          "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed"])
+
+    def test_the_old_file_still_there_or_never_in_the_base(self):
+        head = self.moved()
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_AWAITABLE) claims to be the moved entry Result/Map.cs (NOPE_AWAITABLE), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head",
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head",
+            "baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+        # Result/Gone.cs has an entry in the base but no file there: its path cannot be checked, so it cannot move.
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("Result/Gone.cs"))
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "an entry without its file")
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/Here.cs", "// Here\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="Result/Here.cs", movedFrom="Result/Gone.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Here.cs (NOPE_UNITASK) claims to be the moved entry Result/Gone.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Gone.cs is not a file of the base",
+            "baseline.json: the entry Result/Gone.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_a_move_to_another_region_or_a_file_without_that_entry(self):
+        self.remove(self.MAP)
+        self.remove(self.SELECT)
+
+        def other_region(unitask, awaitable):
+            unitask["region"] = "none"
+        head = self.moved(other_region)
+        self.write("Packages/Unity-NOPE/Runtime/Core/Maybe/Selected.cs", "// Selected\n")
+        head["entries"][2].update(file="Maybe/Selected.cs", region="NOPE_UNITASK", movedFrom="Maybe/Nothing.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Maybe/Selected.cs (NOPE_UNITASK) claims to be the moved entry Maybe/Nothing.cs (NOPE_UNITASK), "
+            "but the base has no NOPE_UNITASK entry of Maybe/Nothing.cs; "
+            "Packages/Unity-NOPE/Runtime/Core/Maybe/Nothing.cs is not a file of the base",
+            "baseline.json: Result/Mapped.cs (none) claims to be the moved entry Result/Map.cs (none), but the base has no "
+            "none entry of Result/Map.cs (it has NOPE_AWAITABLE, NOPE_UNITASK; a move keeps its region)",
+            "baseline.json: the entry Maybe/Select.cs (NOPE_UNITASK) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_one_old_entry_claimed_twice_or_still_at_the_head(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/Mapped2.cs", "// Map, moved twice\n")
+        head["entries"].append(dict(head["entries"][0], file="Result/Mapped2.cs"))
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK), Result/Mapped2.cs (NOPE_UNITASK) claims to be the moved entry "
+            "Result/Map.cs (NOPE_UNITASK), but 2 entries claim it (Result/Mapped.cs (NOPE_UNITASK), Result/Mapped2.cs "
+            "(NOPE_UNITASK)); one old entry moves to one new entry",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+        head = self.moved()
+        head["entries"].append(entry("Result/Map.cs"))
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but the head still has that entry",
+        ])
+
+    def test_every_number_is_compared_on_its_own(self):
+        self.remove(self.MAP)
+        for field, value, said in (("killed", 7, "its killed is 7 below the old entry's 8"),
+                                   ("mutants", 9, "its mutants is 9 below the old entry's 10"),
+                                   ("lines", 19, "its lines is 19 below the old entry's 20"),
+                                   ("linesCovered", [17, 18], "its linesCovered is [17, 18] below the old entry's 18"),
+                                   ("branches", 9, "its branches is 9 below the old entry's 10"),
+                                   ("branchesCovered", 5, "its branchesCovered is 5 below the old entry's 6"),
+                                   ("members", 2, "its members is 2 below the old entry's 3"),
+                                   ("unreferenced", 2, "its unreferenced is 2 above the old entry's 1")):
+            with self.subTest(field=field):
+                self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update({field: value})))
+                flags = self.flags()
+                self.assertEqual(len(flags), 2, flags)
+                self.assertIn(said, flags[0])
+                self.assertTrue(flags[0].startswith("baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved "
+                                                    "entry Result/Map.cs (NOPE_UNITASK), but "), flags[0])
+                self.assertEqual(flags[1], "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed")
+
+    def test_more_code_with_the_same_counts_is_a_lower_ratio(self):
+        self.remove(self.MAP)
+        self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update(lines=40)))
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), but "
+            "its line coverage is lower: 18 of 40 (45.0%) against 18 of 20 (90.0%)",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_moved_from_on_an_entry_the_base_has_is_not_read(self):
+        # The PR after a move keeps the field: it changes nothing, and it cannot move another entry.
+        self.remove(self.MAP)
+        head = copy.deepcopy(BASE)
+        head["entries"][2]["movedFrom"] = "Result/Map.cs"
+        head["entries"] = head["entries"][2:]
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags(["baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+                          "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed"])
+
+    def test_a_number_missing_or_not_whole_or_a_bad_moved_from_cannot_be_read(self):
+        self.remove(self.MAP)
+        for change, message in ((lambda u, a: u.pop("members"), "baseline.json: Result/Mapped.cs (NOPE_UNITASK) has no members"),
+                                (lambda u, a: u.update(killed="8"), "killed is not a whole number of at least 0 or a [lowest, highest] range"),
+                                (lambda u, a: u.update(lines=[21, 20]), "lines is not a whole number of at least 0 or a [lowest, highest] range"),
+                                (lambda u, a: u.update(movedFrom=["Result/Map.cs"]), "the movedFrom of Result/Mapped.cs (NOPE_UNITASK) is not a file name"),
+                                (lambda u, a: u.update(movedFrom=""), "the movedFrom of Result/Mapped.cs (NOPE_UNITASK) is not a file name")):
+            with self.subTest(message=message):
+                self.write("docs/testing/baseline.json", self.moved(change))
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn(message, str(caught.exception))
+        base = copy.deepcopy(BASE)
+        del base["entries"][0]["unreferenced"]
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", "docs/testing/baseline.json")
+        git(self.root, "commit", "-q", "-m", "a base entry without unreferenced")
+        self.write("docs/testing/baseline.json", self.moved())
+        with self.assertRaises(cr.CannotRead) as caught:
+            self.flags()
+        self.assertIn("the base's docs/testing/baseline.json: Result/Map.cs (NOPE_UNITASK) has no unreferenced", str(caught.exception))
+
+    def commit_base(self, base, *files):
+        """Makes base the committed baseline.json, with the given source files."""
+        for path in files:
+            self.write(path, "// " + path + "\n")
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "base for the test")
+
+    def test_a_move_stays_on_its_side_of_the_analyzers_and_the_runtime(self):
+        # check_baseline.BUILDS puts region none in the UniTask build and in the Analyzers: same region, other build.
+        base = copy.deepcopy(BASE)
+        base["entries"] += [entry("NOPE.Analyzers/A.cs", "none"), entry("Result/Core.cs", "none")]
+        self.commit_base(base, "dotnet/src/NOPE.Analyzers/A.cs", "Packages/Unity-NOPE/Runtime/Core/Result/Core.cs")
+        self.remove("dotnet/src/NOPE.Analyzers/A.cs")
+        self.remove("Packages/Unity-NOPE/Runtime/Core/Result/Core.cs")
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/FakeMoved.cs", "// from the analyzers\n")
+        self.write("dotnet/src/NOPE.Analyzers/C.cs", "// from the runtime\n")
+        head = copy.deepcopy(base)
+        head["entries"][-2].update(file="Result/FakeMoved.cs", movedFrom="NOPE.Analyzers/A.cs")
+        head["entries"][-1].update(file="NOPE.Analyzers/C.cs", movedFrom="Result/Core.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/FakeMoved.cs (none) claims to be the moved entry NOPE.Analyzers/A.cs (none), but "
+            "Result/FakeMoved.cs (none) is a runtime file and NOPE.Analyzers/A.cs is one of the analyzers: a move stays "
+            "on its side",
+            "baseline.json: NOPE.Analyzers/C.cs (none) claims to be the moved entry Result/Core.cs (none), but "
+            "NOPE.Analyzers/C.cs (none) is an analyzer file and Result/Core.cs is not: a move stays on its side",
+            "baseline.json: the entry NOPE.Analyzers/A.cs (none) was removed",
+            "baseline.json: the entry Result/Core.cs (none) was removed",
+        ])
+
+    def test_the_new_file_not_there_at_the_head(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        self.remove(self.MAPPED)
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_AWAITABLE) claims to be the moved entry Result/Map.cs (NOPE_AWAITABLE), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs, the file of Result/Mapped.cs (NOPE_AWAITABLE), is not "
+            "there at the head",
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs, the file of Result/Mapped.cs (NOPE_UNITASK), is not "
+            "there at the head",
+            "baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_a_symbolic_link_left_at_the_old_path_is_still_there(self):
+        self.remove(self.MAP)
+        os.symlink("nowhere", os.path.join(self.root, self.MAP))  # broken: os.path.exists says no, lexists yes
+        self.write("docs/testing/baseline.json", self.moved())
+        flags = self.flags()
+        self.assertEqual(len(flags), 4, flags)
+        self.assertTrue(flags[0].endswith("but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head"),
+                        flags[0])
+
+    def test_a_range_of_one_or_three_a_negative_number_or_a_boolean_cannot_be_read(self):
+        # The numbers of every entry are checked, not only those of a move, on both sides, and the check exits 2.
+        self.remove(self.MAP)
+        for field, value in (("killed", [8]), ("lines", [20, 21, 22]), ("unreferenced", -1), ("branches", [-1, 10]),
+                             ("members", True)):
+            said = "{} is not a whole number of at least 0 or a [lowest, highest] range: {!r}".format(field, value)
+            with self.subTest(field=field, value=value):
+                self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update({field: value})))
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn("Result/Mapped.cs (NOPE_UNITASK): " + said, str(caught.exception))
+                unmoved = copy.deepcopy(BASE)
+                unmoved["entries"][2][field] = value
+                self.write("docs/testing/baseline.json", unmoved)
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn("Maybe/Select.cs (NOPE_UNITASK): " + said, str(caught.exception))
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+        bad = copy.deepcopy(BASE)
+        bad["entries"][2]["killed"] = [8]
+        self.commit_base(bad)
+        self.write("docs/testing/baseline.json", BASE)
+        with self.assertRaises(cr.CannotRead) as caught:
+            self.flags()
+        self.assertIn("the base's docs/testing/baseline.json: Maybe/Select.cs (NOPE_UNITASK): killed is not", str(caught.exception))
+
+    def test_a_move_into_a_file_that_has_entries_of_other_regions(self):
+        # As in #206: NopeWebRequest.cs had its none entry, and took the NOPE_UNITASK and NOPE_AWAITABLE entries.
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("Result/Result.cs", "none"))
+        self.commit_base(base, "Packages/Unity-NOPE/Runtime/Core/Result/Result.cs")
+        self.remove(self.MAP)
+        head = copy.deepcopy(base)
+        for e in head["entries"][:2]:
+            e.update(file="Result/Result.cs", movedFrom="Result/Map.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([])
+
+    def test_a_rename_and_back_in_two_pull_requests(self):
+        # The first PR moves Map.cs to Mapped.cs; the second moves it back, and is judged against the first.
+        self.remove(self.MAP)
+        there = self.moved()
+        self.write("docs/testing/baseline.json", there)
+        self.assertFlags([])
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "the first PR")
+        self.remove(self.MAPPED)
+        self.write(self.MAP, "// Map, back\n")
+        back = copy.deepcopy(there)
+        for e in back["entries"][:2]:
+            e.update(file="Result/Map.cs", movedFrom="Result/Mapped.cs")
+        self.write("docs/testing/baseline.json", back)
+        self.assertFlags([])
+        back["entries"][0]["killed"] = 7
+        self.write("docs/testing/baseline.json", back)
+        self.assertFlags([
+            "baseline.json: Result/Map.cs (NOPE_UNITASK) claims to be the moved entry Result/Mapped.cs (NOPE_UNITASK), "
+            "but its killed is 7 below the old entry's 8; its mutation score is lower: 7 of 10 (70.0%) against 8 of 10 "
+            "(80.0%)",
+            "baseline.json: the entry Result/Mapped.cs (NOPE_UNITASK) was removed",
+        ])
+
+
 class RegressionBaselineTests(Repo):
     """dotnet/benchmarks/Regression/baseline.json (#97): each way to loosen the benchmark gates, and what is not one."""
 

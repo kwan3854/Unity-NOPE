@@ -1,6 +1,9 @@
-// Usage: ildump <dll> <out.txt>
+// Usage: ildump <dll> <out.txt> [members]
 // One record per method body: a header "== <type>::<name>(<sig>)" with the IL size, then the IL with every token
 // replaced by the name it resolves to, so that a row-number shift elsewhere does not show as a change.
+// With "members" (#206), also one record per type: "== type <name>", then its attributes, base type, interfaces,
+// fields and methods (with their attributes and signatures), each sorted, so that the order of the metadata rows
+// does not count.
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -110,6 +113,37 @@ foreach (var th in md.TypeDefinitions)
         records.Add((key, sb.ToString()));
     }
 }
+if (args.Length > 2 && args[2] == "members")
+{
+    foreach (var th in md.TypeDefinitions)
+    {
+        var t = md.GetTypeDefinition(th);
+        sb.Clear();
+        var key = "type " + prov.Def(th);
+        sb.Append("== ").Append(key).Append('\n');
+        sb.Append("attributes ").Append(t.Attributes).Append('\n');
+        sb.Append("base ").Append(t.BaseType.IsNil ? "-" : Tok(MetadataTokens.GetToken(t.BaseType))).Append('\n');
+        sb.Append("generic parameters ").Append(t.GetGenericParameters().Count).Append('\n');
+        var members = new List<string>();
+        foreach (var ih in t.GetInterfaceImplementations()) members.Add("implements " + Tok(MetadataTokens.GetToken(md.GetInterfaceImplementation(ih).Interface)));
+        foreach (var fh in t.GetFields())
+        {
+            var f = md.GetFieldDefinition(fh);
+            members.Add("field " + md.GetString(f.Name) + ":" + f.DecodeSignature(prov, null) + " " + f.Attributes);
+        }
+
+        foreach (var mh in t.GetMethods())
+        {
+            var m = md.GetMethodDefinition(mh);
+            members.Add("method " + md.GetString(m.Name) + Sig(m.DecodeSignature(prov, null)) + " " + m.Attributes + " " + m.ImplAttributes + " generic " + m.GetGenericParameters().Count);
+        }
+
+        members.Sort(string.CompareOrdinal);
+        foreach (var member in members) sb.Append(member).Append('\n');
+        records.Add((key, sb.ToString()));
+    }
+}
+
 records.Sort((a, b) => string.CompareOrdinal(a.key, b.key));
 File.WriteAllText(args[1], string.Concat(records.Select(r => r.text)));
 

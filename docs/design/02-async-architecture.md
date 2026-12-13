@@ -448,7 +448,9 @@ because the bodies differ per shape. A Roslyn source generator was rejected for 
 - The gates that read the runtime text would see none of it: `BuildRegions`, ApiCoverage, `baseline.json` and
   Stryker.
 
-The web-request adapter is the one async code still written by hand; `check` compares its two files (#206).
+Since #206 the web-request adapter is generated too: its template's `@condition NOPE_WEBREQUEST_SUPPORT` puts the
+module's symbol before the backend's condition in each generated `#if`, so no async code of the runtime is written by
+hand (`docs/design/experiments/issue206/`).
 
 ### A-10. Code size of async overloads on IL2CPP
 

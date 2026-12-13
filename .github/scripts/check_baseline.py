@@ -117,14 +117,38 @@ def text(entry, num, den):
     return "{} of {}{}".format(show(n), show(d), percent)
 
 
+# The numbers of an entry, in a baseline and in a measurement alike.
+NUMBERS = ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered", "members", "unreferenced")
+
+
+def number_ends(entry, field, where):
+    """(lowest, highest) of a number of an entry: a whole number of at least 0, or a range [lowest, highest] of two
+    such numbers. Anything else, or no such field, is a ValueError: the gates that read the numbers fail closed."""
+    if field not in entry:
+        raise ValueError("{} has no {}".format(where, field))
+    value = entry[field]
+    ends = value if isinstance(value, list) else [value, value]
+    if (len(ends) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in ends)
+            or ends[0] > ends[1]):
+        raise ValueError("{}: {} is not a whole number of at least 0 or a [lowest, highest] range: {!r}".format(
+            where, field, value))
+    return ends[0], ends[1]
+
+
 def read_entries(data, source):
+    """The entries by (file, region). Every number of every entry is checked (number_ends), so no reader of the
+    entries sees a negative number, a range of one or three, or a field that is missing."""
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
         raise ValueError("{}: expected an object with 'entries'".format(source))
     entries = {}
     for e in data["entries"]:
+        if not isinstance(e, dict) or not isinstance(e.get("file"), str) or not isinstance(e.get("region"), str):
+            raise ValueError("{}: an entry without a file and a region: {!r}".format(source, e))
         key = (e["file"], e["region"])
         if key in entries:
             raise ValueError("{}: {} ({}) appears twice".format(source, *key))
+        for field in NUMBERS:
+            number_ends(e, field, "{}: {} ({})".format(source, *key))
         entries[key] = e
     return entries
 
