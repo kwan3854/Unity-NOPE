@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate
-fails, unless a maintainer allowed it with the label ratchet-loosening on the pull request.
+fails, unless a maintainer approves it for the current head commit with both the label ratchet-loosening and a
+non-dismissed pull request review whose commit_id equals that head commit (#161).
 
   check_ratchet.py --base-ref REF [--root DIR] [--allow-loosening WHY]
                    [--allow-if-merged-pr-labelled SHA --repo OWNER/REPO] [--summary FILE]
@@ -10,19 +11,20 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
       The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
       pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
       read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
-      An empty FILE, text that is not JSON, or an entry that is not a pull request fails closed (exit 2, #237).
+      An empty FILE, text that is not JSON, or an entry that is not a pull request (missing number, state, labels,
+      head.sha or base.ref) fails closed (exit 2, #237, #161).
 
   check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--repo OWNER/REPO] [--summary FILE]
-      A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
-      working tree of --root is changed) and compares the merge with that tip. A loosening is allowed only when
-      every PR of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now AND its newest
-      `labeled` event for ratchet-loosening (from the PR timeline API) is strictly later than the first
-      pull_request Ratchet run on HEAD_SHA for that PR since the latest of PR creation, force-push, base-branch
-      change, or reopen (from the Actions workflow runs API and PR timeline API; #161). So a later push or
-      force-push on a labelled PR fails again until a maintainer reviews the new head's Ratchet list and removes
-      and re-applies the label. The event, its PR, its labels and its merge commit do not matter: a re-run judges
-      with today's labels and today's develop, and an event on a closed PR judges the open ones that share its
-      head (.github/workflows/ratchet.yml).
+      A pull_request or pull_request_review run. Merges HEAD_SHA afresh into the current tip of develop (git fetch
+      origin develop; the working tree of --root is changed) and compares the merge with that tip. A loosening is
+      allowed only when every PR of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now AND
+      has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain, or admin permission on the
+      repository whose server-set `commit_id` equals HEAD_SHA and whose body has an approval line naming
+      ratchet-loosening (#161). So any push changes HEAD_SHA and fails again while the merge still loosens a gate,
+      until a maintainer reviews the new head and submits a review naming ratchet-loosening. No extra API calls are
+      made when nothing is loosened or when the label is absent. The event, its PR, its labels and its merge commit
+      do not matter: a re-run judges with today's labels, reviews and develop, and an event on a closed PR judges the
+      open ones that share its head (.github/workflows/ratchet.yml).
 
 A loosening is:
   - docs/testing/baseline.json (gates 2 to 4): an entry removed, a metric whose lowest allowed ratio is lower
@@ -77,24 +79,26 @@ that is empty or is not a list of pull requests.
 
 Each loosening is an error (exit 1), unless:
   --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts)
-      applied strictly after the head commit's first pull_request Ratchet run, PR creation, and any force-push or
-      base change (GitHub REST API through `gh api`, GH_TOKEN in CI). An API error or missing run fails closed (exit 2).
+      AND has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain or admin permission on the
+      repository with commit_id == HEAD_SHA and an approval line naming ratchet-loosening (GitHub REST API through
+      `gh api`, GH_TOKEN in CI; #161). Any API error or unreadable response fails closed (exit 2).
   --allow-loosening WHY: by hand; the loosenings are listed as warnings and in the job summary, for the review.
   --allow-if-merged-pr-labelled SHA: a push. The pushed commit must be the merge (or squash) commit of a merged
-      pull request that carries the label (GitHub REST API through `gh api`, GH_TOKEN in CI). A push that no such
-      pull request explains fails, and so does an API error.
+      pull request that carries the label AND has a commit-bound approval review for that merged PR's head commit
+      (GitHub REST API through `gh api`, GH_TOKEN in CI; #161). A push that no such pull request explains fails, and
+      an API error fails closed (exit 2).
 
 Exit code 0 when nothing is loosened or the loosening is allowed, 1 when a loosening is not allowed, 2 when an
 input cannot be read. Standard library only.
 """
 import argparse
-from datetime import datetime, timezone
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
@@ -865,61 +869,35 @@ def is_pr_number(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def parse_iso_utc(value, where):
-    """Parses a GitHub ISO-8601 timestamp (e.g. '2026-12-09T02:34:46Z') into a UTC datetime; raises CannotRead."""
-    if not isinstance(value, str) or not value:
-        raise CannotRead("{} is not an ISO-8601 timestamp: {!r}".format(where, value))
-    raw = value[:-1] + "+00:00" if value.endswith("Z") else value
-    try:
-        dt = datetime.fromisoformat(raw)
-    except ValueError as e:
-        raise CannotRead("{} is not an ISO-8601 timestamp ({!r}): {}".format(where, value, e))
-    if dt.tzinfo is None:
-        raise CannotRead("{} has no timezone: {!r}".format(where, value))
-    return dt.astimezone(timezone.utc)
-
-
-def fmt_iso_utc(dt):
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def open_prs(pulls_text, head_sha):
-    """[{number, labels, ...}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
+    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
 
-    Preserves created_at, head_ref and head_repo when present so --judge-head can scope Ratchet runs to each PR (#161).
-    Fails closed on an entry that is not a pull request as the API lists it (#237): no whole number, or labels that are
-    not a list of label objects with a name."""
+    Fails closed on an entry that is not a pull request as the API lists it (#237, #161): missing or invalid number,
+    state, labels, head.sha, or base.ref."""
+    if not isinstance(head_sha, str) or not head_sha:
+        raise CannotRead("head_sha is empty")
     latest = {}
     for value in json_values(pulls_text):
         for pr in value if isinstance(value, list) else [value]:
             if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
+            number = pr["number"]
+            if not isinstance(pr.get("state"), str) or not pr["state"]:
+                raise CannotRead("PR #{} has no valid state: {!r}".format(number, pr.get("state"))[:300])
+            head = pr.get("head")
+            if not isinstance(head, dict) or not isinstance(head.get("sha"), str) or not head["sha"]:
+                raise CannotRead("PR #{} has no valid head.sha: {!r}".format(number, head)[:300])
+            base = pr.get("base")
+            if not isinstance(base, dict) or not isinstance(base.get("ref"), str) or not base["ref"]:
+                raise CannotRead("PR #{} has no valid base.ref: {!r}".format(number, base)[:300])
             labels = pr.get("labels", [])
             if not isinstance(labels, list) or not all(
                     isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
-                raise CannotRead("the labels of #{} cannot be read: {!r}".format(pr["number"], labels)[:300])
-            latest[pr["number"]] = pr
-    out = []
-    for number, pr in sorted(latest.items()):
-        head = pr.get("head")
-        base = pr.get("base")
-        if (pr.get("state") == "open" and isinstance(head, dict) and head.get("sha") == head_sha
-                and isinstance(base, dict) and base.get("ref") == BASE_BRANCH):
-            entry = {"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))}
-            if "created_at" in pr:
-                parse_iso_utc(pr["created_at"], "PR #{} created_at".format(number))
-                entry["created_at"] = pr["created_at"]
-            if "ref" in head and head["ref"] is not None:
-                if not isinstance(head["ref"], str) or not head["ref"]:
-                    raise CannotRead("PR #{} head.ref cannot be read: {!r}".format(number, head["ref"])[:300])
-                entry["head_ref"] = head["ref"]
-            if "repo" in head and head["repo"] is not None:
-                repo = head["repo"]
-                if not isinstance(repo, dict) or not isinstance(repo.get("full_name"), str) or not repo["full_name"]:
-                    raise CannotRead("PR #{} head.repo cannot be read: {!r}".format(number, repo)[:300])
-                entry["head_repo"] = repo["full_name"]
-            out.append(entry)
-    return out
+                raise CannotRead("the labels of #{} cannot be read: {!r}".format(number, labels)[:300])
+            latest[number] = pr
+    return [{"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))}
+            for number, pr in sorted(latest.items())
+            if pr["state"] == "open" and pr["head"]["sha"] == head_sha and pr["base"]["ref"] == BASE_BRANCH]
 
 
 def read_prs(text_):
@@ -928,12 +906,6 @@ def read_prs(text_):
             isinstance(pr, dict) and is_pr_number(pr.get("number")) and isinstance(pr.get("labels"), list)
             and all(isinstance(lab, str) for lab in pr["labels"]) for pr in prs):
         raise CannotRead("--prs is not a non-empty list that --list-prs writes: {!r}".format(text_)[:300])
-    for pr in prs:
-        if "created_at" in pr:
-            parse_iso_utc(pr["created_at"], "PR #{} created_at".format(pr["number"]))
-        for key in ("head_ref", "head_repo"):
-            if key in pr and (not isinstance(pr[key], str) or not pr[key]):
-                raise CannotRead("PR #{} {} cannot be read: {!r}".format(pr["number"], key, pr[key])[:300])
     return prs
 
 
@@ -959,166 +931,167 @@ def merge_into_base(root, head_sha):
 
 # --- Who allowed it ----------------------------------------------------------------------------------------------
 
-RATCHET_WORKFLOW = "ratchet.yml"
+REVIEW_APPROVAL_STATES = ("APPROVED", "COMMENTED")
+WRITER_PERMISSIONS = ("write", "maintain", "admin")
 
 
-def gh_api_paginate(endpoint):
-    """Calls `gh api --paginate <endpoint>` and returns stdout; raises CannotRead on failure."""
-    r = subprocess.run(["gh", "api", "--paginate", endpoint], capture_output=True, text=True)
+def strip_fenced_code(text_):
+    """Returns lines of text_ outside CommonMark fenced code blocks (``` or ~~~)."""
+    out, fence_char, fence_len = [], None, 0
+    for line in text_.splitlines():
+        stripped = line.lstrip(" \t")
+        if fence_char is None:
+            if stripped.startswith(("```", "~~~")):
+                ch = stripped[0]
+                n = len(stripped) - len(stripped.lstrip(ch))
+                if ch != "`" or "`" not in stripped[n:]:
+                    fence_char, fence_len = ch, n
+                    continue
+            out.append(line)
+        else:
+            if stripped.startswith(fence_char * fence_len) and not stripped.lstrip(fence_char).strip():
+                fence_char, fence_len = None, 0
+    return out
+
+
+def gh_api(endpoint, paginate=False):
+    """Calls `gh api [--paginate] <endpoint>` and returns stdout; raises CannotRead on failure."""
+    cmd = ["gh", "api"] + (["--paginate"] if paginate else []) + [endpoint]
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise CannotRead("gh api --paginate {} failed: {}".format(endpoint, (r.stderr or r.stdout).strip()))
+        raise CannotRead("gh api{} {} failed: {}".format(" --paginate" if paginate else "", endpoint,
+                                                         (r.stderr or r.stdout).strip()))
     return r.stdout
 
 
-def run_matches_pr(run, pr_number, head_sha, pr_head_ref=None, pr_head_repo=None):
-    """Whether a Ratchet workflow_runs entry is a pull_request run for PR #pr_number on head_sha.
+def review_body_approves(body, label=LABEL):
+    """Whether a review body has a non-quoted, non-code-block approval line naming `label` (#161).
 
-    Scoping runs to the PR prevents an earlier Ratchet run on head_sha from another PR/branch/fork from making a
-    stale label appear newer than the push onto this PR. When GitHub populates pull_requests (open same-repo PRs),
-    PR #pr_number must be listed; when pull_requests is empty or absent (fork PRs, closed PRs), head_branch and
-    head_repository must match when known."""
-    if run.get("event") != "pull_request" or run.get("head_sha") != head_sha:
-        return False
-    run_prs = run.get("pull_requests")
-    if run_prs is not None:
-        if not isinstance(run_prs, list):
-            raise CannotRead("Ratchet run {} has non-list pull_requests: {!r}".format(run.get("id", "?"), run_prs)[:300])
-        if run_prs:
-            return any(isinstance(p, dict) and is_pr_number(p.get("number")) and p["number"] == pr_number
-                       for p in run_prs)
-    if pr_head_ref is not None and run.get("head_branch") != pr_head_ref:
-        return False
-    if pr_head_repo is not None:
-        run_repo = run.get("head_repository")
-        if not isinstance(run_repo, dict) or run_repo.get("full_name") != pr_head_repo:
-            return False
-    return True
-
-
-def check_label_approval(timeline_text, runs_text, pr_number, head_sha, label=LABEL,
-                         pr_created_at=None, pr_head_ref=None, pr_head_repo=None):
-    """Decides whether `label` on PR #pr_number was applied for `head_sha` (#161), using server timestamps only.
-
-    Pitfall (#133 review): timeline `committed` events have `created_at: null` and expose only client-set
-    `committer.date`, which can be backdated before a label (or skewed into the future). Instead we compare the
-    newest server-stamped `labeled` event for `label` against:
-      - the earliest `pull_request` Ratchet workflow run on `head_sha` belonging to this PR at or after the current
-        epoch start (`max` of PR creation, latest `head_ref_force_pushed`, latest `base_ref_changed`, and latest
-        `reopened`). GitHub cannot start a Ratchet run for `head_sha` on this PR before `head_sha` is pushed, and
-        filtering runs to the current epoch prevents a pre-force-push run on `head_sha` from surviving a rollback
-        and re-push.
-    Returns (approved: bool, detail: str). Raises CannotRead if the API responses cannot be read or hold no run.
+    Matches a line such as `ratchet-loosening`, `` `ratchet-loosening` ``, `ratchet-loosening: <reason>`, or
+    `Approve ratchet-loosening`. Requiring a dedicated line rather than any substring keeps automated fallback reviews
+    and blocking comments that discuss the label in prose from approving a loosening by accident.
     """
-    timeline_pages = json_values(timeline_text, what="PR #{} timeline response".format(pr_number))
-    events = []
-    for page in timeline_pages:
+    if not isinstance(body, str) or not body:
+        return False
+    pattern = re.compile(r"^[ \t]*(?:(?i:approve|approved|allow|allowed)[ \t]+)?`?" + re.escape(label)
+                         + r"`?(?![A-Za-z0-9_-])")
+    return any(pattern.match(line) for line in strip_fenced_code(body))
+
+
+def user_permission(repo, login):
+    """Repository permission string ('admin', 'maintain', 'write', 'read', 'none') for `login`. Fails closed."""
+    quoted = urllib.parse.quote(login, safe="")
+    raw = gh_api("repos/{}/collaborators/{}/permission".format(repo, quoted))
+    data = parse_json(raw, "collaborator permission for {}".format(login))
+    if not isinstance(data, dict) or not isinstance(data.get("permission"), str):
+        raise CannotRead("collaborator permission response for {} has no 'permission' string: {!r}".format(
+            login, data)[:300])
+    return data["permission"]
+
+
+def check_review_approval(reviews_text, pr_number, head_sha, permission_of, label=LABEL):
+    """Decides whether PR #pr_number has a commit-bound approval review for `head_sha` (#161).
+
+    GitHub stamps `commit_id` on the server when a review is submitted. Approval holds only when a non-dismissed
+    review (state APPROVED or COMMENTED) has `commit_id == head_sha`, an approval line naming `label` in its body,
+    and an author with write, maintain, or admin permission on the repository.
+
+    Returns (approved: bool, detail: str). Raises CannotRead on unreadable JSON or permission lookup errors.
+    """
+    if not isinstance(head_sha, str) or not head_sha:
+        raise CannotRead("PR #{} head_sha is missing".format(pr_number))
+    pages = json_values(reviews_text, what="PR #{} reviews response".format(pr_number))
+    reviews = []
+    for page in pages:
         if not isinstance(page, list):
-            raise CannotRead("PR #{} timeline page is not a JSON list".format(pr_number))
-        for event in page:
-            if not isinstance(event, dict):
-                raise CannotRead("PR #{} timeline contains a non-object entry".format(pr_number))
-            events.append(event)
+            raise CannotRead("PR #{} reviews page is not a JSON list".format(pr_number))
+        for review in page:
+            if not isinstance(review, dict) or not isinstance(review.get("state"), str):
+                raise CannotRead("PR #{} reviews response contains an invalid entry: {!r}".format(pr_number, review)[:300])
+            reviews.append(review)
 
-    latest_labeled = None
-    latest_unlabeled = None
-    latest_force_push = None
-    latest_base_change = None
-    latest_reopened = None
-    for event in events:
-        kind = event.get("event")
-        ev_label = event.get("label")
-        label_name = ev_label.get("name") if isinstance(ev_label, dict) else None
-        if kind == "labeled" and label_name == label:
-            ts = parse_iso_utc(event.get("created_at"), "PR #{} labeled event created_at".format(pr_number))
-            if latest_labeled is None or ts > latest_labeled:
-                latest_labeled = ts
-        elif kind == "unlabeled" and label_name == label:
-            ts = parse_iso_utc(event.get("created_at"), "PR #{} unlabeled event created_at".format(pr_number))
-            if latest_unlabeled is None or ts > latest_unlabeled:
-                latest_unlabeled = ts
-        elif kind == "head_ref_force_pushed":
-            ts = parse_iso_utc(event.get("created_at"), "PR #{} head_ref_force_pushed created_at".format(pr_number))
-            if latest_force_push is None or ts > latest_force_push:
-                latest_force_push = ts
-        elif kind == "base_ref_changed":
-            ts = parse_iso_utc(event.get("created_at"), "PR #{} base_ref_changed created_at".format(pr_number))
-            if latest_base_change is None or ts > latest_base_change:
-                latest_base_change = ts
-        elif kind == "reopened":
-            ts = parse_iso_utc(event.get("created_at"), "PR #{} reopened created_at".format(pr_number))
-            if latest_reopened is None or ts > latest_reopened:
-                latest_reopened = ts
+    permissions = {}
+    stale_commits = []
+    dismissed_on_head = 0
+    changes_requested_on_head = 0
+    unauthorized = []
 
-    run_pages = json_values(runs_text, what="Ratchet workflow runs response for {}".format(head_sha[:12]))
-    run_times = []
-    for page in run_pages:
-        if not isinstance(page, dict) or not isinstance(page.get("workflow_runs"), list):
-            raise CannotRead("Ratchet workflow runs response for {} has no 'workflow_runs' list".format(head_sha[:12]))
-        for run in page["workflow_runs"]:
-            if not isinstance(run, dict):
-                raise CannotRead("Ratchet workflow runs response for {} has a non-object run".format(head_sha[:12]))
-            if run_matches_pr(run, pr_number, head_sha, pr_head_ref=pr_head_ref, pr_head_repo=pr_head_repo):
-                run_times.append(parse_iso_utc(run.get("created_at"),
-                                               "Ratchet run {} created_at".format(run.get("id", "?"))))
+    for review in reviews:
+        state = review["state"]
+        commit_id = review.get("commit_id")
+        body_ok = review_body_approves(review.get("body"), label)
+        if state == "DISMISSED":
+            if commit_id == head_sha and body_ok:
+                dismissed_on_head += 1
+            continue
+        if state == "CHANGES_REQUESTED":
+            if commit_id == head_sha and body_ok:
+                changes_requested_on_head += 1
+            continue
+        if state not in REVIEW_APPROVAL_STATES:
+            continue
+        if not body_ok:
+            continue
+        if commit_id != head_sha:
+            if isinstance(commit_id, str) and commit_id:
+                stale_commits.append(commit_id[:12])
+            continue
+        user = review.get("user")
+        login = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(login, str) or not login:
+            unauthorized.append(("ghost", "none"))
+            continue
+        if login not in permissions:
+            permissions[login] = permission_of(login)
+        perm = permissions[login]
+        if perm in WRITER_PERMISSIONS:
+            return True, "review {} by @{} ({}) on commit {}".format(review.get("id", "?"), login, perm, head_sha[:12])
+        unauthorized.append((login, perm))
 
-    created_dt = parse_iso_utc(pr_created_at, "PR #{} created_at".format(pr_number)) if pr_created_at else None
-    epoch_barriers = []
-    if created_dt is not None:
-        epoch_barriers.append((created_dt, "PR #{} creation".format(pr_number)))
-    if latest_force_push is not None:
-        epoch_barriers.append((latest_force_push, "the latest force-push on PR #{}".format(pr_number)))
-    if latest_base_change is not None:
-        epoch_barriers.append((latest_base_change, "the latest base-branch change on PR #{}".format(pr_number)))
-    if latest_reopened is not None:
-        epoch_barriers.append((latest_reopened, "the latest reopen of PR #{}".format(pr_number)))
-
-    epoch_start, epoch_why = max(epoch_barriers, key=lambda item: item[0]) if epoch_barriers else (None, None)
-    epoch_runs = [t for t in run_times if epoch_start is None or t >= epoch_start]
-    if not epoch_runs:
-        if epoch_start is not None:
-            raise CannotRead("no pull_request Ratchet run found for PR #{} on head {} at or after {} ({})".format(
-                pr_number, head_sha[:12], epoch_why, fmt_iso_utc(epoch_start)))
-        raise CannotRead("no pull_request Ratchet run found for PR #{} on head {}".format(pr_number, head_sha[:12]))
-
-    earliest_run = min(epoch_runs)
-
-    if latest_labeled is None:
-        return False, "PR #{} has no '{}' labeled event in its timeline".format(pr_number, label)
-    if latest_unlabeled is not None and latest_unlabeled >= latest_labeled:
-        return False, "PR #{} had '{}' removed at {} (not re-applied afterwards)".format(
-            pr_number, label, fmt_iso_utc(latest_unlabeled))
-
-    run_label = "the first Ratchet run on head {}".format(head_sha[:12])
-    if epoch_why is not None and epoch_why != "PR #{} creation".format(pr_number):
-        run_label += " (since {} at {})".format(epoch_why, fmt_iso_utc(epoch_start))
-    if latest_labeled <= earliest_run:
-        return False, (
-            "the label {} on PR #{} was applied at {}, not after {} ({}); "
-            "review the Ratchet list for head {}, then remove and re-apply {}"
-        ).format(label, pr_number, fmt_iso_utc(latest_labeled), run_label,
-                 fmt_iso_utc(earliest_run), head_sha[:12], label)
-
-    return True, "applied at {} (after {} at {})".format(
-        fmt_iso_utc(latest_labeled), run_label, fmt_iso_utc(earliest_run))
+    reasons = []
+    if unauthorized:
+        who = ", ".join("@{} ({})".format(u, p) for u, p in unauthorized)
+        reasons.append("review(s) on head {} by user(s) without write/maintain/admin access: {}".format(head_sha[:12], who))
+    if dismissed_on_head:
+        reasons.append("{} matching review(s) on head {} were dismissed".format(dismissed_on_head, head_sha[:12]))
+    if changes_requested_on_head:
+        reasons.append("{} review(s) on head {} requested changes".format(changes_requested_on_head, head_sha[:12]))
+    if stale_commits:
+        reasons.append("only earlier commit(s) {} had an approval review (head is now {})".format(
+            ", ".join(sorted(set(stale_commits))), head_sha[:12]))
+    suffix = " ({})".format("; ".join(reasons)) if reasons else ""
+    return False, (
+        "PR #{} has no non-dismissed review by a maintainer (write/maintain/admin) on head {} naming {}{}; "
+        "review Ratchet's summary for head {} and submit a COMMENT or APPROVE review with a `{}` line"
+    ).format(pr_number, head_sha[:12], label, suffix, head_sha[:12], label)
 
 
-def label_approval(repo, pr_number, head_sha, label=LABEL, pr_created_at=None, pr_head_ref=None, pr_head_repo=None):
-    """Fetches PR #pr_number's timeline and Ratchet runs for head_sha from GitHub and verifies label freshness."""
-    timeline = gh_api_paginate("repos/{}/issues/{}/timeline?per_page=100".format(repo, pr_number))
-    runs = gh_api_paginate("repos/{}/actions/workflows/{}/runs?head_sha={}&per_page=100".format(
-        repo, RATCHET_WORKFLOW, head_sha))
-    return check_label_approval(timeline, runs, pr_number, head_sha, label=label,
-                                pr_created_at=pr_created_at, pr_head_ref=pr_head_ref, pr_head_repo=pr_head_repo)
+def review_approval(repo, pr_number, head_sha, label=LABEL):
+    """Fetches PR #pr_number's paginated reviews and checks commit-bound approval for `head_sha` (#161)."""
+    reviews_text = gh_api("repos/{}/pulls/{}/reviews?per_page=100".format(repo, pr_number), paginate=True)
+    return check_review_approval(reviews_text, pr_number, head_sha,
+                                 lambda login: user_permission(repo, login), label=label)
 
 
 def labelled_pr(repo, sha, label=LABEL):
-    """(number, labelled) of the merged pull request whose merge commit is sha, or None. Raises RuntimeError."""
-    r = subprocess.run(["gh", "api", "repos/{}/commits/{}/pulls".format(repo, sha)], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("gh api repos/{}/commits/{}/pulls failed: {}".format(repo, sha, (r.stderr or r.stdout).strip()))
-    for pr in json.loads(r.stdout):
-        if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
-            return pr["number"], label in [lab.get("name") for lab in pr.get("labels") or []]
+    """(number, labelled, head_sha) of the merged PR whose merge commit is sha, or None. Raises CannotRead."""
+    raw = gh_api("repos/{}/commits/{}/pulls?per_page=100".format(repo, sha), paginate=True)
+    for page in json_values(raw, what="merged pull requests for {}".format(sha[:12])):
+        if not isinstance(page, list):
+            raise CannotRead("commits/{}/pulls response is not a JSON list".format(sha[:12]))
+        for pr in page:
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
+                raise CannotRead("commits/{}/pulls contains an invalid entry: {!r}".format(sha[:12], pr)[:300])
+            if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
+                labels = pr.get("labels")
+                if not isinstance(labels, list) or not all(
+                        isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                    raise CannotRead("PR #{} labels cannot be read".format(pr["number"]))
+                head = pr.get("head")
+                head_sha = head.get("sha") if isinstance(head, dict) else None
+                if not isinstance(head_sha, str) or not head_sha:
+                    raise CannotRead("merged PR #{} has no valid head.sha".format(pr["number"]))
+                return pr["number"], label in [lab["name"] for lab in labels], head_sha
     return None
 
 
@@ -1138,7 +1111,7 @@ def list_prs(args):
     return 0
 
 
-def main(argv=None, lookup=labelled_pr, approval=label_approval):
+def main(argv=None, lookup=labelled_pr, approval=review_approval):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base-ref")
@@ -1186,7 +1159,7 @@ def main(argv=None, lookup=labelled_pr, approval=label_approval):
         write(args.summary, out + ["", "No gate is loosened."])
         return 0
     allowed = args.allow_loosening
-    stale_reasons = []
+    unapproved_reasons = []
     if args.judge_head is not None:
         for number in unlabelled:
             print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
@@ -1194,29 +1167,47 @@ def main(argv=None, lookup=labelled_pr, approval=label_approval):
             details = []
             try:
                 for pr in prs:
-                    ok, detail = approval(args.repo, pr["number"], args.judge_head, LABEL,
-                                          pr.get("created_at"), pr.get("head_ref"), pr.get("head_repo"))
+                    ok, detail = approval(args.repo, pr["number"], args.judge_head, LABEL)
                     if ok:
                         details.append("#{} ({})".format(pr["number"], detail))
                     else:
-                        stale_reasons.append(detail)
+                        unapproved_reasons.append(detail)
                         print("::error title=Ratchet::{}".format(detail))
             except CannotRead as e:
                 print("::error title=Ratchet::cannot verify {} approval for head {}: {}".format(
                     LABEL, args.judge_head[:12], e))
                 write(args.summary, out + ["", "The ratchet failed closed while checking {} approval: {}".format(LABEL, e)])
                 return 2
-            if not stale_reasons:
-                allowed = "{} carr{} the label {} for head {} ({})".format(
+            if not unapproved_reasons:
+                allowed = "{} carr{} the label {} and commit-bound review for head {} ({})".format(
                     names, "ies" if len(prs) == 1 else "y", LABEL, args.judge_head[:12], "; ".join(details))
     elif not allowed and args.allow_if_merged_pr_labelled:
         try:
             found = lookup(args.repo, args.allow_if_merged_pr_labelled)
-        except (RuntimeError, ValueError) as e:
+        except (CannotRead, RuntimeError, ValueError) as e:
             print("::error title=Ratchet::cannot find the pull request of {}: {}".format(args.allow_if_merged_pr_labelled, e))
-            found = None
+            write(args.summary, out + ["", "The ratchet failed closed while looking up {}: {}".format(
+                args.allow_if_merged_pr_labelled[:12], e)])
+            return 2
         if found and found[1]:
-            allowed = "the merged pull request #{} carries the label {}".format(found[0], LABEL)
+            if len(found) < 3 or not isinstance(found[2], str) or not found[2]:
+                msg = "merged pull request #{} has no head SHA to verify commit-bound review".format(found[0])
+                print("::error title=Ratchet::{}".format(msg))
+                write(args.summary, out + ["", "The ratchet failed closed: {}".format(msg)])
+                return 2
+            pr_number, _, pr_head = found[0], found[1], found[2]
+            try:
+                ok, detail = approval(args.repo, pr_number, pr_head, LABEL)
+            except CannotRead as e:
+                print("::error title=Ratchet::cannot verify {} review on merged PR #{}: {}".format(LABEL, pr_number, e))
+                write(args.summary, out + ["", "The ratchet failed closed while checking {} review on #{}: {}".format(
+                    LABEL, pr_number, e)])
+                return 2
+            if ok:
+                allowed = "the merged pull request #{} carries the label {} and {}".format(pr_number, LABEL, detail)
+            else:
+                unapproved_reasons.append(detail)
+                print("::error title=Ratchet::{}".format(detail))
         elif found:
             print("::error title=Ratchet::the merged pull request #{} does not carry the label {}".format(found[0], LABEL))
         else:
@@ -1227,17 +1218,23 @@ def main(argv=None, lookup=labelled_pr, approval=label_approval):
         print("::{} title=Ratchet ({})::{}".format(kind, "allowed" if allowed else "loosened", line))
     if allowed:
         verdict = "{} change(s) loosen a gate, allowed: {}.".format(len(flags), allowed)
-    elif stale_reasons:
-        verdict = ("{} change(s) loosen a gate, and {} does not approve head {} ({}). "
-                   "Review the list below, then remove and re-apply {} (CONTRIBUTING.md).".format(
-                       len(flags), LABEL, args.judge_head[:12], "; ".join(stale_reasons), LABEL))
+    elif unapproved_reasons and args.judge_head is not None:
+        verdict = ("{} change(s) loosen a gate, and head {} has no commit-bound approval review ({}). "
+                   "Read the list below, submit a COMMENT or APPROVE review naming {} on head {}, and keep {} on the PR "
+                   "(CONTRIBUTING.md).".format(
+                       len(flags), args.judge_head[:12], "; ".join(unapproved_reasons), LABEL, args.judge_head[:12], LABEL))
+    elif unapproved_reasons and args.allow_if_merged_pr_labelled:
+        verdict = ("{} change(s) loosen a gate, and the merged pull request has no commit-bound approval review ({}). "
+                   "Submit a review naming {} on the merged PR and re-run this job, or revert the change "
+                   "(CONTRIBUTING.md).".format(len(flags), "; ".join(unapproved_reasons), LABEL))
     elif args.allow_if_merged_pr_labelled:
-        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} brought them (CONTRIBUTING.md). "
-                   "A label added to a merged pull request does not run this check again: add it, then re-run this "
-                   "job, or revert the change.".format(len(flags), LABEL))
+        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} and a commit-bound review "
+                   "brought them (CONTRIBUTING.md). Approval added to a merged pull request does not run this check "
+                   "again: add it, then re-run this job, or revert the change.".format(len(flags), LABEL))
     else:
-        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: the label {} on the pull request "
-                   "(CONTRIBUTING.md); adding it runs this check again.".format(len(flags), LABEL))
+        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: read Ratchet's summary on the head "
+                   "commit, submit a COMMENT or APPROVE review naming {}, and add the label {} on the pull request "
+                   "(CONTRIBUTING.md); either event runs this check again.".format(len(flags), LABEL, LABEL))
     print("ratchet: " + verdict)
     write(args.summary, out + ["", verdict, ""] + ["- " + line for line in flags])
     return 0 if allowed else 1
