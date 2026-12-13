@@ -904,6 +904,52 @@ def check_package_json(base_ref, allow_unity_change):
     return errors
 
 
+SAMPLES_DIR = PACKAGE_DIR + "/Samples~"
+
+
+def check_samples(files):
+    """package.json's "samples" and the folders of Samples~ match one to one (#108): the Package Manager offers an
+    entry whose folder is missing and fails to import it, and a folder without an entry cannot be imported at all.
+    Each entry has a displayName (the folder it is imported to, so without a slash), a description and a path, and
+    no two share a path or a displayName."""
+    try:
+        data = read_json_at(None, PACKAGE_JSON)
+    except GateError as e:
+        return [str(e)]
+    samples = data.get("samples", [])
+    if not isinstance(samples, list):
+        return ["package.json 'samples' must be a list, got {}".format(json.dumps(samples))]
+    folders = sorted({f[len(SAMPLES_DIR) + 1:].split("/")[0] for f in files
+                      if f.startswith(SAMPLES_DIR + "/") and "/" in f[len(SAMPLES_DIR) + 1:]})
+    errors = []
+    listed = []
+    names = []
+    for i, entry in enumerate(samples):
+        fields = [entry.get(k) if isinstance(entry, dict) else None for k in ("displayName", "description", "path")]
+        if not all(isinstance(v, str) and v.strip() for v in fields):
+            errors.append("package.json samples[{}] needs a displayName, a description and a path: {}".format(
+                i, json.dumps(entry)))
+            continue
+        name, _, path = fields
+        if "/" in name or "\\" in name or name.startswith("."):
+            errors.append("package.json samples[{}]: the displayName {} names the folder Unity imports the sample "
+                          "to, so it has no slash and does not start with a dot".format(i, json.dumps(name)))
+        folder = path[len("Samples~/"):] if path.startswith("Samples~/") else None
+        if folder not in folders:
+            errors.append("package.json samples[{}]: the path {} is not a folder of {} with tracked files".format(
+                i, json.dumps(path), SAMPLES_DIR))
+        listed.append(folder)
+        names.append(name)
+    for folder in folders:
+        if folder not in listed:
+            errors.append("'{}/{}' is not in package.json's samples: no one can import it (#108)".format(
+                SAMPLES_DIR, folder))
+    for kind, values in (("path", ["Samples~/" + f for f in listed if f]), ("displayName", names)):
+        for value in sorted({v for v in values if values.count(v) > 1}):
+            errors.append("package.json lists two samples with the {} {}".format(kind, json.dumps(value)))
+    return errors
+
+
 def npm_pack_files():
     res = run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], cwd=PACKAGE_DIR)
     data = json.loads(res.stdout)
@@ -940,6 +986,7 @@ def cmd_package_check(args):
     errors += check_assembly_definitions(regular, linked)
     errors += check_linker_roots(regular)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
+    errors += check_samples(regular)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
         errors += npm_errors
