@@ -387,6 +387,54 @@ namespace NOPE.Tests.Suite.Results
             }
         }
 
+        /// <summary>
+        /// #286: on its way to the handler, BindSafe captures and rethrows the binder's exception only when it is a cancellation
+        /// (X7). Every capture and rethrow of one instance adds frames to its stack trace, without bound on IL2CPP, so a binder
+        /// that throws the same instance on every call made that trace grow on every call. Only the cases in which the binder
+        /// itself throws: a task that fails has captured the exception already. The trace the handler receives names no frame
+        /// of <see cref="UniTaskRethrowSite"/> (which .NET shows, where the trace does not grow), and keeps its length from call to
+        /// call (Mono and IL2CPP).
+        /// </summary>
+        [Test]
+        public void BindSafe_UniTask_Safe_AnInstanceThrownOnEveryCall_ReachesTheHandlerWithoutARethrow_Issue286()
+        {
+            var reused = new InvalidOperationException("thrown on every call");
+            var lengths = new List<int>[4];
+
+            for (var call = 0; call < lengths.Length; call++)
+            {
+                lengths[call] = new List<int>();
+                foreach (var c in UniTaskCases(reused))
+                {
+                    if (c.Failure != CallbackFailure.Throws && c.Failure != CallbackFailure.ThrowsBeforeItsTask) continue;
+                    var seen = UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release);
+                    Assert.That(FramesNaming(seen, UniTaskRethrowSite), Is.EqualTo(0), c.Name + ": rethrown on its way to the handler");
+                    lengths[call].Add(seen.StackTrace.Length);
+                }
+            }
+
+            Assert.That(lengths[0].Count, Is.EqualTo(5), "cases in which the binder throws");
+            CollectionAssert.AreEqual(lengths[0], lengths[lengths.Length - 1], "length of the stack trace the handler receives, first and last call");
+        }
+
+        /// <summary>
+        /// #286: an exception of the handler leaves BindSafe as it was thrown, and the returned task faults with it: it is captured
+        /// once, by the method builder or by UniTask.FromException, as it is when it leaves an async method, and not a second
+        /// time on the way. The handler runs in the frame of <see cref="UniTaskRethrowSite"/>, so the trace names it once.
+        /// </summary>
+        [Test]
+        public void BindSafe_UniTask_Safe_AHandlerThatThrows_ItsExceptionIsRethrownOnce_InEveryOverloadAndInputState_Issue286()
+        {
+            foreach (var c in UniTaskCases(new InvalidOperationException("binder")))
+            {
+                var thrownByTheHandler = new ArgumentException("handler");
+                var outcome = UniTaskRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Faulted(thrownByTheHandler), c.Name);
+                Assert.That(FramesNaming(outcome.Exception, UniTaskRethrowSite), Is.LessThanOrEqualTo(1), c.Name + ": rethrown on its way to the caller");
+            }
+        }
+
         [Test]
         public void BindSafe_UniTask_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
         {
@@ -753,6 +801,57 @@ namespace NOPE.Tests.Suite.Results
             foreach (var c in AwaitableCases(boom))
             {
                 Assert.That(AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release), Is.SameAs(boom), c.Name);
+            }
+        }
+
+        /// <summary>
+        /// #286: BindSafe calls the async binder itself, inside its try, and awaits only the Awaitable it returns, in
+        /// <see cref="AwaitableRethrowSite"/>: a binder that throws before it returns its Awaitable, like a synchronous one,
+        /// reaches the handler as it was thrown. Until #286 the async binder was called inside that async method, whose builder
+        /// captured the exception, and BindSafe rethrew it; every capture and rethrow of one instance adds frames to its stack
+        /// trace, without bound on IL2CPP. The trace the handler receives names no frame of <see cref="AwaitableRethrowSite"/>
+        /// (which .NET shows, where the trace does not grow), and keeps its length from call to call (Mono and IL2CPP).
+        /// </summary>
+        [Test]
+        public void BindSafe_Awaitable_Safe_AnInstanceThrownOnEveryCall_ReachesTheHandlerWithoutARethrow_Issue286()
+        {
+            var reused = new InvalidOperationException("thrown on every call");
+            var lengths = new List<int>[4];
+
+            for (var call = 0; call < lengths.Length; call++)
+            {
+                lengths[call] = new List<int>();
+                foreach (var c in AwaitableCases(reused))
+                {
+                    if (c.Failure != CallbackFailure.Throws && c.Failure != CallbackFailure.ThrowsBeforeItsTask) continue;
+                    var seen = AwaitableRules.SeenByTheHandler(c.Name, c.Call, c.Release);
+                    Assert.That(FramesNaming(seen, AwaitableRethrowSite), Is.EqualTo(0), c.Name + ": rethrown on its way to the handler");
+                    lengths[call].Add(seen.StackTrace.Length);
+                }
+            }
+
+            Assert.That(lengths[0].Count, Is.EqualTo(5), "cases in which the binder throws");
+            CollectionAssert.AreEqual(lengths[0], lengths[lengths.Length - 1], "length of the stack trace the handler receives, first and last call");
+        }
+
+        /// <summary>
+        /// #286: an exception of the handler leaves BindSafe as it was thrown, and the returned Awaitable faults with it: it is
+        /// captured once, by BindSafe's method builder, as it is when it leaves an async method, and not a second time on the way.
+        /// The handler runs in BindSafe's own frame, outside <see cref="AwaitableRethrowSite"/>. Not counted: a binder whose Awaitable
+        /// was pending, whose completion resumes the call inside the continuation of <see cref="AwaitableRethrowSite"/>, so
+        /// IL2CPP, which records the whole stack at a throw, shows its frames without any rethrow.
+        /// </summary>
+        [Test]
+        public void BindSafe_Awaitable_Safe_AHandlerThatThrows_ItsExceptionIsRethrownOnce_InEveryOverloadAndInputState_Issue286()
+        {
+            foreach (var c in AwaitableCases(new InvalidOperationException("binder")))
+            {
+                var thrownByTheHandler = new ArgumentException("handler");
+                var outcome = AwaitableRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Faulted(thrownByTheHandler), c.Name);
+                if (c.Failure == CallbackFailure.PendingTaskFails) continue;
+                Assert.That(FramesNaming(outcome.Exception, AwaitableRethrowSite), Is.EqualTo(0), c.Name + ": rethrown on its way to the caller");
             }
         }
 

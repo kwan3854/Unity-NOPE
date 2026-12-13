@@ -162,7 +162,7 @@ def floor_problems(floors):
 
 
 def unity_floor_problems(floors):
-    """Structural problems of the optional "unity" section: {job: {platform: floor}}."""
+    """Structural problems of the optional "unity" and "unitySkipped" sections."""
     unity = floors.get("unity", {})
     if not isinstance(unity, dict):
         return ["test-floors.json: 'unity' must be an object of jobs"]
@@ -175,6 +175,25 @@ def unity_floor_problems(floors):
             if not re.match(r"^[a-z]+$", platform) or not isinstance(floor, int) or isinstance(floor, bool) or floor < 0:
                 problems.append("test-floors.json: unity.{}.{}: a platform name (editmode, playmode, standalone) "
                                 "with a whole number >= 0 (got {!r})".format(job, platform, floor))
+    skipped = floors.get("unitySkipped")
+    if skipped is not None:
+        if not isinstance(skipped, dict):
+            problems.append("test-floors.json: 'unitySkipped' must be an object of jobs")
+        else:
+            for job, platforms in skipped.items():
+                if job not in unity or not isinstance(unity.get(job), dict):
+                    problems.append("test-floors.json: unitySkipped.{}: unknown Unity job (not listed under 'unity')".format(job))
+                    continue
+                if not isinstance(platforms, dict) or not platforms:
+                    problems.append("test-floors.json: unitySkipped.{}: must map each pinned platform to an exact skipped count".format(job))
+                    continue
+                for platform, count in platforms.items():
+                    if platform not in unity[job]:
+                        problems.append("test-floors.json: unitySkipped.{}.{}: platform not listed under unity.{}".format(
+                            job, platform, job))
+                    elif not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                        problems.append("test-floors.json: unitySkipped.{}.{}: must be a whole number >= 0 (got {!r})".format(
+                            job, platform, count))
     return problems
 
 
@@ -218,14 +237,17 @@ def check_unity(floors, job, results_dir):
             if f.endswith("-results.xml") and f not in listed:
                 problems.append("{}: results for a platform test-floors.json does not list for unity.{} ({}); "
                                 "add a floor for it".format(os.path.join(results_dir, f), job, ", ".join(sorted(platforms))))
+    pinned_skipped_map = (floors.get("unitySkipped") or {}).get(job) or {}
     for platform, floor in sorted(platforms.items()):
         try:
             c = read_nunit(os.path.join(results_dir, "{}-results.xml".format(platform)))
         except ValueError as e:
             problems.append("{} {}: {}".format(job, platform, e))
             continue
-        report.append("{} {}: {} executed ({} passed, {} failed, {} inconclusive, {} skipped) (floor {})".format(
-            job, platform, c["executed"], c["passed"], c["failed"], c["inconclusive"], c["skipped"], floor))
+        pinned_skipped = pinned_skipped_map.get(platform)
+        suffix = ", expected skipped {}".format(pinned_skipped) if pinned_skipped is not None else ""
+        report.append("{} {}: {} executed ({} passed, {} failed, {} inconclusive, {} skipped) (floor {}{})".format(
+            job, platform, c["executed"], c["passed"], c["failed"], c["inconclusive"], c["skipped"], floor, suffix))
         if c["executed"] < floor:
             problems.append("{} {}: only {} tests executed, below the floor of {} in test-floors.json (skipped "
                             "or filtered tests do not count)".format(job, platform, c["executed"], floor))
@@ -238,6 +260,10 @@ def check_unity(floors, job, results_dir):
                             "so that losing these tests later is noticed (the new tests may come from PRs merged "
                             "earlier; any PR can raise it)".format(
                                 job, platform, c["executed"], why, job, platform, c["executed"]))
+        if pinned_skipped is not None and c["skipped"] != pinned_skipped:
+            problems.append("{} {}: {} tests skipped, expected exactly {} in test-floors.json (unitySkipped.{}.{}; "
+                            "a partial skip or unexpected skip change cannot pass)".format(
+                                job, platform, c["skipped"], pinned_skipped, job, platform))
     return problems, report
 
 

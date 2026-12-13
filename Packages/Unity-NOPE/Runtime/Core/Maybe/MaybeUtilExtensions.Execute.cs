@@ -44,7 +44,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.Execute.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.Execute.template#Execute
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has a value.
         /// </summary>
@@ -146,7 +146,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.Execute.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.Execute.template#Execute
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has a value.
         /// </summary>

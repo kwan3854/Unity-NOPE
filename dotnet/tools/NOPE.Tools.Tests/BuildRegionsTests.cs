@@ -137,6 +137,82 @@ namespace NOPE.Tools.Tests
             Assert.That(error.Message, Does.StartWith("sample.cs(6): code in the #else branch of #if " + BuildRegions.SyncFastPath + "."));
         }
 
+        [Test]
+        public void OfLines_PutsBothBranchesOfTheStateReadInTheRegionNone()
+        {
+            // #197: Unity's Mono and IL2CPP read the state of the parameter; the #else branch, which CoreCLR and the
+            // measured .NET build compile, reads it from a copy. Neither branch is a region of its own.
+            var regions = BuildRegions.OfLines(
+                "class C\n"
+                + "{\n"
+                + "    static int M(R result)\n"
+                + "    {\n"
+                + "#if ENABLE_MONO || ENABLE_IL2CPP\n"
+                + "        if (result.IsSuccess)\n"
+                + "#else // CoreCLR\n"
+                + "        R copy = result;\n"
+                + "        if (copy.IsSuccess)\n"
+                + "#endif\n"
+                + "        {\n"
+                + "            return 1;\n"
+                + "        }\n"
+                + "        return 0;\n"
+                + "    }\n"
+                + "#if NOPE_UNITASK\n"
+                + "    static void U() { }\n"
+                + "#endif\n"
+                + "}",
+                "sample.cs");
+
+            Assert.That(regions, Is.EqualTo(new[]
+            {
+                BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
+                BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
+                BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None, BuildRegions.None,
+                BuildRegions.UniTask, BuildRegions.UniTask, BuildRegions.UniTask,
+                BuildRegions.None,
+            }));
+        }
+
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n#endif\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if NOPE_UNITASK\n#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH\n#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n#endif\n#endif\n#endif",
+            "sample.cs(3): a nested #if")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#if NOPE_UNITASK\n#endif\n#else\n#endif", "sample.cs(2): a nested #if")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n#endif\n#endif", "sample.cs(3): a nested #if")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#endif", "sample.cs(2): #if ENABLE_MONO || ENABLE_IL2CPP without its #else")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n#else\n#endif", "sample.cs(3): #else / #elif")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#elif NOPE_UNITASK\n#endif", "sample.cs(2): #else / #elif")]
+        [TestCase("#if ENABLE_MONO || ENABLE_IL2CPP\n#else\n", "sample.cs(3): an #if without #endif")]
+        [TestCase("#if ENABLE_IL2CPP || ENABLE_MONO\n#else\n#endif", "sample.cs(1): the condition 'ENABLE_IL2CPP || ENABLE_MONO'")]
+        public void OfLines_AllowsTheStateReadOnlyAtTheTopLevelWithItsElse(string source, string expected)
+        {
+            var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, "sample.cs"));
+
+            Assert.That(error.Message, Does.StartWith(expected + " is not a build region this tool knows."));
+        }
+
+        [TestCase("        if (result.IsSuccess) { return 1; }")]
+        [TestCase("        {")]
+        [TestCase("        }")]
+        [TestCase("        var copy = result; // a statement")]
+        [TestCase("        if (Check(result => result.IsSuccess))")]
+        public void OfLines_RefusesCodeInTheFirstBranchOfTheStateRead(string line)
+        {
+            // The measured build compiles only the #else branch, so code in the first would escape coverage, mutation
+            // testing and the API gate; the branch holds the header of the if only (#197).
+            var source = "#if ENABLE_MONO || ENABLE_IL2CPP\n"
+                + "        // Mono and IL2CPP; a comment may say { anything };\n"
+                + line + "\n"
+                + "#else\n"
+                + "        R copy = result;\n"
+                + "        if (copy.IsSuccess)\n"
+                + "#endif";
+
+            var error = Assert.Throws<NotSupportedException>(() => BuildRegions.OfLines(source, "sample.cs"));
+
+            Assert.That(error.Message, Does.StartWith("sample.cs(3): code in the first branch of #if " + BuildRegions.StateRead + "."));
+        }
+
         [TestCase("Maybe/Maybe.Alive.cs")]
         [TestCase("Maybe/MaybeAliveExtensions.cs")]
         [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs")]
@@ -163,7 +239,9 @@ namespace NOPE.Tools.Tests
 
         [TestCase("sample.cs")]
         [TestCase("Maybe/MaybeExtensions.TryGet.cs")]
+        [TestCase("Result/Maybe/Maybe.Alive.cs")]
         [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.TryGet.cs")]
+        [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs")]
         public void OfLines_RejectsUnityRegionInUnlistedFile(string fileName)
         {
             var source = "class C\n{\n#if UNITY_5_3_OR_NEWER\n    public static void UnlistedApi() { }\n#endif\n}";

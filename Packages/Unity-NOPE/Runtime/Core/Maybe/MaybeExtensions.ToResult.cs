@@ -43,7 +43,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : new Result<T, E>(default, false, errorFactory(state));
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.ToResult.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.ToResult.template#ToResult
         /// <summary>
         /// Converts an asynchronous Maybe (UniTask&lt;Maybe&lt;T&gt;&gt;) to a Result.
         /// It awaits the Maybe and then converts it to a Result.
@@ -73,7 +73,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.ToResult.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.ToResult.template#ToResult
         /// <summary>
         /// Converts an asynchronous Maybe (Awaitable&lt;Maybe&lt;T&gt;&gt;) to a Result.
         /// It awaits the Maybe and then converts it to a Result.

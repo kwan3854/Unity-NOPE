@@ -57,7 +57,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -96,7 +96,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -167,7 +167,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -241,7 +241,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, state, action);
+            if (!completed) return TapCore<T, E, TState>(asyncResult, state, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -279,7 +279,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)

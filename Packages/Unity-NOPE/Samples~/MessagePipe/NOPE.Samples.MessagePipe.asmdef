@@ -1,0 +1,33 @@
+{
+    "name": "NOPE.Samples.MessagePipe",
+    "rootNamespace": "NOPE.Samples.MessagePipe",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask",
+        "MessagePipe"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "NOPE_INSTALLED",
+        "NOPE_UNITASK",
+        "NOPE_SAMPLES_MESSAGEPIPE"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.kwanjoong.nope",
+            "expression": "",
+            "define": "NOPE_INSTALLED"
+        },
+        {
+            "name": "com.cysharp.messagepipe",
+            "expression": "1.3.0",
+            "define": "NOPE_SAMPLES_MESSAGEPIPE"
+        }
+    ],
+    "noEngineReferences": false
+}

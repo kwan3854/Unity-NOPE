@@ -3337,6 +3337,7 @@ class SizeTests(unittest.TestCase):
         self.write(os.path.join(assets, "Harness", "Interpolated.cs"),
                    'class I { string s = $"{nameof(PreserveAttribute)}"; }\n')
         self.write(os.path.join(assets, "Harness", "Broken.cs"), "class Broken {\n")
+        self.write(os.path.join(assets, "Harness", "HiddenRoot.cs"), "[Pre\u200cserve] class HiddenRoot { }\n")
         self.write(os.path.join(variant, "csc.rsp"), "-define:NOPE_UNITASK\n-resource:link.xml\n")
         self.write(os.path.join(project, "Assets", "csc.rsp"), "-define:X\n")
         self.write(os.path.join(assets, "Harness", "mcs.rsp"), "-define:X\n")
@@ -3349,7 +3350,8 @@ class SizeTests(unittest.TestCase):
             measured = H.size_project_problems("nope", project, {})
         self.assertEqual(measured[-len(problems):], problems)
         self.assertEqual([p.split(":")[0] for p in problems], [
-            "Assets/Regression/Harness/Broken.cs", "Assets/Regression/Harness/mcs.rsp",
+            "Assets/Regression/Harness/Broken.cs", "Assets/Regression/Harness/HiddenRoot.cs",
+            "Assets/Regression/Harness/mcs.rsp",
             "Assets/Regression/Variants/H2HNope/csc.rsp", "Assets/csc.rsp",
             # NOPE's package, outside the repository here: by its path (repo_path), which sorts first.
             os.path.join(package, "Runtime", "Kept.cs") + " line 1 names Preserve",
@@ -3357,9 +3359,10 @@ class SizeTests(unittest.TestCase):
             "Assets/Regression/Player/Editor/Links.cs line 1 names IUnityLinkerProcessor",
             "Assets/Regression/Player/Runtime/PlayerMain.cs line 2, 5 names RuntimeInitializeOnLoadMethod",
             "Assets/Regression/Variants/H2HNope/Nope/Keep.cs line 2 names DynamicDependency"])
-        self.assertIn("(the entry point holds 1, this file 2)", problems[7])
-        self.assertIn("('-resource:link.xml')", problems[2])
-        self.assertIn("could add a reference or a linker descriptor", problems[3])
+        self.assertIn("a format character U+200C", problems[1])
+        self.assertIn("(the entry point holds 1, this file 2)", problems[8])
+        self.assertIn("('-resource:link.xml')", problems[3])
+        self.assertIn("could add a reference or a linker descriptor", problems[4])
 
     def test_the_repositorys_test_sources_root_nothing_but_the_entry_points(self):
         # #224: the sources sizes-setup copies into a size project (Scenarios/, Harness/, Player/ of both suites) hold the

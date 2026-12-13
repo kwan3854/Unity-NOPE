@@ -12,8 +12,8 @@ namespace NOPE.Tools.AsyncOverloads
     /// <item>inside <c>#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH</c>, the public non-<c>async</c> entry, the
     /// only method with <c>this</c>: the <c>try</c> reads the status and computes the outcome, its <c>catch</c> returns
     /// <c>UniTask.FromException</c>, a receiver that has not succeeded goes to the core, and the completed task is built
-    /// after the <c>try</c>; then the signature of the private <c>async</c> core, <c>&lt;Name&gt;Core</c>, which takes the
-    /// receiver as its first parameter;</item>
+    /// after the <c>try</c>, and the entry calls the core with its type arguments named; then the signature of the private
+    /// <c>async</c> core, <c>&lt;Name&gt;Core</c>, which takes the receiver as its first parameter;</item>
     /// <item><c>#else</c>, the public <c>async</c> signature and nothing else (BuildRegions refuses code there);</item>
     /// <item><c>#endif</c>, and the one body both signatures share.</item>
     /// </list>
@@ -148,7 +148,9 @@ namespace NOPE.Tools.AsyncOverloads
             output.Add(i2 + "return UniTask.FromException<" + result + ">(ex);");
             output.Add(i1 + "}");
             output.Add(string.Empty);
-            output.Add(i1 + "if (!completed) return " + name + "Core(" + receiver + (arguments.Length == 0 ? string.Empty : ", " + arguments) + ");");
+            // The call names the core's type arguments (#272): inferring them fails for a type parameter that only the return
+            // type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one.
+            output.Add(i1 + "if (!completed) return " + name + "Core" + generics + "(" + receiver + (arguments.Length == 0 ? string.Empty : ", " + arguments) + ");");
             output.Add(i1 + "return new UniTask<" + result + ">(outcome);");
             output.Add(indent + "}");
             output.Add(string.Empty);
