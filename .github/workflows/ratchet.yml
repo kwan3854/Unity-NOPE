@@ -31,7 +31,8 @@ on:
 # - the job `prs` asks the API for the open PRs into develop whose head is the run's commit, with their labels as
 #   they are now (the event's copy can be stale: a re-run would decide with the labels of the first run);
 # - the job `ratchet` merges that commit afresh into the current tip of develop, compares the merge with the tip,
-#   and allows a loosening only when every one of those PRs carries ratchet-loosening;
+#   and allows a loosening only when every one of those PRs carries ratchet-loosening applied after the head
+#   commit's first Ratchet run on that PR (since PR creation and any force-push, base change, or reopen; #161);
 # - with no open PR into develop on the commit (an event on a closed PR, the closing or merging of the last open one,
 #   a PR moved to main), it judges nothing and is skipped under another name; as no open PR into develop has that
 #   head, it hides nothing.
@@ -92,6 +93,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # on a push: the labels of the merged PR the commit came from
+      issues: read # on a PR loosening: PR timeline (labeled/unlabeled, force-push, base change)
+      actions: read # on a PR loosening: earliest Ratchet pull_request run on the head commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

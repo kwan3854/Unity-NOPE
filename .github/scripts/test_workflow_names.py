@@ -218,6 +218,8 @@ class RatchetWorkflowTests(unittest.TestCase):
         self.assertIn('--judge-head "$HEAD_SHA" --prs "$PRS"', self.text)
         self.assertIn('--allow-if-merged-pr-labelled "$GITHUB_SHA"', self.text)
         self.assertEqual(self.text.count("pull-requests: read"), 2)
+        self.assertIn("issues: read", self.text)
+        self.assertIn("actions: read", self.text)
 
     def test_a_skipped_job_is_not_named_after_its_check(self):
         raw = self.values[("ratchet", "name")].strip()

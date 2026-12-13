@@ -124,10 +124,15 @@ class Repo(unittest.TestCase):
     def flags(self):
         return cr.loosened(self.root, cr.resolve(self.root, "HEAD"))
 
-    def run_main(self, *args, lookup=None):
+    def run_main(self, *args, lookup=None, approval=None):
         out = io.StringIO()
+        kwargs = {}
+        if lookup:
+            kwargs["lookup"] = lookup
+        if approval:
+            kwargs["approval"] = approval
         with contextlib.redirect_stdout(out):
-            code = cr.main(["--root", self.root] + list(args), **({"lookup": lookup} if lookup else {}))
+            code = cr.main(["--root", self.root] + list(args), **kwargs)
         return code, out.getvalue()
 
 
@@ -1065,9 +1070,18 @@ class CommandLineTests(Repo):
 HEAD_SHA = "h" * 40
 
 
-def pull(number, head=HEAD_SHA, base="develop", state="open", labels=()):
-    return {"number": number, "state": state, "head": {"sha": head}, "base": {"ref": base},
-            "labels": [{"name": name} for name in labels]}
+def pull(number, head=HEAD_SHA, base="develop", state="open", labels=(), created_at="2026-12-09T01:00:00Z",
+         head_ref=None, head_repo=None):
+    head_obj = {"sha": head}
+    if head_ref is not None:
+        head_obj["ref"] = head_ref
+    if head_repo is not None:
+        head_obj["repo"] = {"full_name": head_repo}
+    pr = {"number": number, "state": state, "head": head_obj, "base": {"ref": base},
+          "labels": [{"name": name} for name in labels]}
+    if created_at is not None:
+        pr["created_at"] = created_at
+    return pr
 
 
 class ListPrsTests(unittest.TestCase):
@@ -1076,8 +1090,8 @@ class ListPrsTests(unittest.TestCase):
                  + "\n" + json.dumps([pull(45, head="o" * 40), pull(46, labels=["ratchet-loosening"])])
                  + "\n" + json.dumps(pull(42, labels=["ratchet-loosening", "documentation"])))
         self.assertEqual(cr.open_prs(pages, HEAD_SHA), [
-            {"number": 42, "labels": ["documentation", "ratchet-loosening"]},
-            {"number": 46, "labels": ["ratchet-loosening"]}])
+            {"number": 42, "labels": ["documentation", "ratchet-loosening"], "created_at": "2026-12-09T01:00:00Z"},
+            {"number": 46, "labels": ["ratchet-loosening"], "created_at": "2026-12-09T01:00:00Z"}])
         self.assertEqual(cr.open_prs("[]", HEAD_SHA), [])
 
     def test_the_command_writes_the_outputs(self):
@@ -1086,9 +1100,10 @@ class ListPrsTests(unittest.TestCase):
             pulls.write_text(json.dumps([pull(42, labels=["ratchet-loosening"])]), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)]), 0)
-            self.assertEqual(output.read_text(encoding="utf-8"),
-                             'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
-            for broken in ("[{\"no\": 1}]", "not json"):
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                'prs=[{"number":42,"labels":["ratchet-loosening"],"created_at":"2026-12-09T01:00:00Z"}]\ncount=1\n')
+            for broken in ("[{\"no\": 1}]", "not json", json.dumps([pull(42, created_at="not-a-date")])):
                 pulls.write_text(broken, encoding="utf-8")
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls)]), 2)
@@ -1132,9 +1147,22 @@ class ListPrsTests(unittest.TestCase):
             self.assertIn("::error title=Ratchet::cannot list the open pull requests: the pull request list has an "
                           "entry without a number", out.getvalue())
             self.assertFalse(output.exists())
-        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA), [{"number": 42, "labels": []}])
+        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA),
+                         [{"number": 42, "labels": [], "created_at": "2026-12-09T01:00:00Z"}])
+        # Preserves head_ref and head_repo when present and rejects malformed values.
+        with_head = pull(42, head_ref="feat/a", head_repo="kwan3854/Unity-NOPE")
+        self.assertEqual(cr.open_prs(json.dumps([with_head]), HEAD_SHA), [{
+            "number": 42, "labels": [], "created_at": "2026-12-09T01:00:00Z",
+            "head_ref": "feat/a", "head_repo": "kwan3854/Unity-NOPE",
+        }])
+        for bad_head in ({"sha": HEAD_SHA, "ref": 123}, {"sha": HEAD_SHA, "ref": ""},
+                         {"sha": HEAD_SHA, "repo": "not-a-dict"}, {"sha": HEAD_SHA, "repo": {"full_name": ""}}):
+            with self.subTest(bad_head=bad_head), self.assertRaises(cr.CannotRead):
+                cr.open_prs(json.dumps([dict(good, head=bad_head)]), HEAD_SHA)
         for prs in ('[{"number": true, "labels": []}]', '[{"number": 42, "labels": [1]}]',
-                    '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]'):
+                    '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]',
+                    '[{"number": 42, "labels": [], "head_ref": ""}]',
+                    '[{"number": 42, "labels": [], "head_repo": 1}]'):
             with self.subTest(prs=prs), self.assertRaises(cr.CannotRead):
                 cr.read_prs(prs)
         self.assertEqual(cr.read_prs('[{"number": 42, "labels": ["ratchet-loosening"]}]'),
@@ -1145,11 +1173,246 @@ class ListPrsTests(unittest.TestCase):
         # still shows it open, the later copy wins, so only the PRs still open on the commit are judged.
         pages = (json.dumps([pull(42), pull(43, labels=["ratchet-loosening"])]) + "\n"
                  + json.dumps(pull(43, state="closed", labels=["ratchet-loosening"])))
-        self.assertEqual(cr.open_prs(pages, HEAD_SHA), [{"number": 42, "labels": []}])
+        self.assertEqual(cr.open_prs(pages, HEAD_SHA),
+                         [{"number": 42, "labels": [], "created_at": "2026-12-09T01:00:00Z"}])
+
+
+class LabelApprovalTests(unittest.TestCase):
+    """#161: ratchet-loosening must approve only the head commit it was applied to (server timestamps only)."""
+
+    def runs(self, *items):
+        return json.dumps({"workflow_runs": list(items)})
+
+    def run_item(self, created_at, head_sha=HEAD_SHA, event="pull_request", run_id=1,
+                 head_branch="feat/a", head_repo="kwan3854/Unity-NOPE", pull_requests=None):
+        item = {
+            "id": run_id,
+            "event": event,
+            "head_sha": head_sha,
+            "created_at": created_at,
+            "head_branch": head_branch,
+            "head_repository": {"full_name": head_repo} if head_repo is not None else None,
+        }
+        if pull_requests is not None:
+            item["pull_requests"] = [{"number": n} for n in pull_requests]
+        return item
+
+    def labeled(self, created_at, name="ratchet-loosening"):
+        return {"event": "labeled", "created_at": created_at, "label": {"name": name}}
+
+    def unlabeled(self, created_at, name="ratchet-loosening"):
+        return {"event": "unlabeled", "created_at": created_at, "label": {"name": name}}
+
+    def committed(self, sha, committer_date):
+        # Real GitHub timeline payload: created_at is always null; committer.date is client-controlled.
+        return {"event": "committed", "created_at": None, "sha": sha, "committer": {"date": committer_date}}
+
+    def test_label_applied_after_first_ratchet_run_approves_head(self):
+        timeline = json.dumps([
+            self.committed(HEAD_SHA, "2026-12-09T01:00:00Z"),
+            self.labeled("2026-12-09T01:05:00Z"),
+        ])
+        runs = self.runs(
+            self.run_item("2026-12-09T01:01:00Z", run_id=1, pull_requests=[42]),
+            self.run_item("2026-12-09T01:05:02Z", run_id=2, pull_requests=[42]),
+        )
+        ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA,
+                                             pr_created_at="2026-12-09T01:00:30Z",
+                                             pr_head_ref="feat/a", pr_head_repo="kwan3854/Unity-NOPE")
+        self.assertTrue(ok, detail)
+        self.assertIn("2026-12-09T01:05:00Z", detail)
+
+    def test_loosening_pushed_after_label_fails_even_with_backdated_commit_and_null_committed_created_at(self):
+        # Pitfall from #133 review: committed.created_at is null and committer.date can be backdated before the label.
+        timeline = json.dumps([
+            self.committed("a" * 40, "2026-12-08T22:43:00Z"),
+            self.labeled("2026-12-08T22:47:52Z"),
+            self.committed(HEAD_SHA, "2020-01-01T00:00:00Z"),
+        ])
+        runs = self.runs(self.run_item("2026-12-09T01:39:44Z", run_id=10))
+        ok, detail = cr.check_label_approval(timeline, runs, 133, HEAD_SHA, pr_created_at="2026-12-08T21:00:00Z")
+        self.assertFalse(ok, detail)
+        self.assertIn("2026-12-08T22:47:52Z", detail)
+        self.assertIn("2026-12-09T01:39:44Z", detail)
+
+    def test_removing_and_reapplying_label_after_new_push_approves_new_head(self):
+        timeline = json.dumps([
+            self.labeled("2026-12-08T22:47:52Z"),
+            self.committed(HEAD_SHA, "2026-12-09T01:39:35Z"),
+            self.unlabeled("2026-12-09T01:45:00Z"),
+            self.labeled("2026-12-09T01:45:05Z"),
+        ])
+        runs = self.runs(
+            self.run_item("2026-12-09T01:39:44Z", run_id=10),
+            self.run_item("2026-12-09T01:45:07Z", run_id=11),
+        )
+        ok, detail = cr.check_label_approval(timeline, runs, 133, HEAD_SHA, pr_created_at="2026-12-08T21:00:00Z")
+        self.assertTrue(ok, detail)
+
+    def test_force_push_back_to_earlier_commit_invalidates_prior_label(self):
+        timeline = json.dumps([
+            self.labeled("2026-12-09T01:05:00Z"),
+            {"event": "head_ref_force_pushed", "created_at": "2026-12-09T01:10:00Z", "commit_id": HEAD_SHA},
+        ])
+        # A pre-force-push run alone fails closed (no run in the post-force-push epoch).
+        with self.assertRaises(cr.CannotRead):
+            cr.check_label_approval(timeline, self.runs(self.run_item("2026-12-09T01:01:00Z", run_id=1)),
+                                    42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z")
+
+        # With the post-force-push Ratchet run, the prior label (01:05) is rejected.
+        runs = self.runs(
+            self.run_item("2026-12-09T01:01:00Z", run_id=1),
+            self.run_item("2026-12-09T01:10:02Z", run_id=2),
+        )
+        ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z")
+        self.assertFalse(ok, detail)
+        self.assertIn("force-push", detail)
+
+        # Re-applying the label after the post-force-push Ratchet run approves it again.
+        timeline_reapplied = json.dumps([
+            self.labeled("2026-12-09T01:05:00Z"),
+            {"event": "head_ref_force_pushed", "created_at": "2026-12-09T01:10:00Z", "commit_id": HEAD_SHA},
+            self.unlabeled("2026-12-09T01:11:00Z"),
+            self.labeled("2026-12-09T01:11:05Z"),
+        ])
+        ok2, detail2 = cr.check_label_approval(timeline_reapplied, runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z")
+        self.assertTrue(ok2, detail2)
+
+    def test_pre_force_push_run_cannot_approve_fast_forward_repush_after_label(self):
+        # Attack: push C2 at 01:01 (Ratchet runs on C2), force-push back to C1 at 01:03, get labeled on C1 at 01:05,
+        # then fast-forward push C2 back at 01:10 (no force-push event at 01:10). The 01:01 run is before the 01:03
+        # force-push epoch, so only the 01:10 run counts and the 01:05 label is rejected.
+        timeline = json.dumps([
+            {"event": "head_ref_force_pushed", "created_at": "2026-12-09T01:03:00Z"},
+            self.labeled("2026-12-09T01:05:00Z"),
+        ])
+        runs = self.runs(
+            self.run_item("2026-12-09T01:01:00Z", run_id=1),
+            self.run_item("2026-12-09T01:10:02Z", run_id=2),
+        )
+        ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z")
+        self.assertFalse(ok, detail)
+        self.assertIn("2026-12-09T01:10:02Z", detail)
+
+    def test_other_pr_or_branch_preseeded_run_cannot_approve_this_pr(self):
+        # Attack: PR #99 (branch feat/other or a fork) ran Ratchet on HEAD_SHA at 01:01, PR #42 (feat/a) was labeled
+        # on an earlier commit at 01:05, then HEAD_SHA is fast-forward pushed onto PR #42 at 01:10. PR #99's run
+        # must be ignored, leaving only PR #42's 01:10 run.
+        timeline = json.dumps([self.labeled("2026-12-09T01:05:00Z")])
+        cases = (
+            ("other open PR number", self.run_item("2026-12-09T01:01:00Z", run_id=1, head_branch="feat/other",
+                                                   pull_requests=[99])),
+            ("other closed PR branch", self.run_item("2026-12-09T01:01:00Z", run_id=1, head_branch="feat/other",
+                                                     pull_requests=[])),
+            ("fork PR with same branch name", self.run_item("2026-12-09T01:01:00Z", run_id=1, head_branch="feat/a",
+                                                            head_repo="attacker/Unity-NOPE", pull_requests=[])),
+        )
+        for name, other_run in cases:
+            with self.subTest(name):
+                runs = self.runs(
+                    other_run,
+                    self.run_item("2026-12-09T01:10:02Z", run_id=2, head_branch="feat/a",
+                                  head_repo="kwan3854/Unity-NOPE", pull_requests=[42]),
+                )
+                ok, detail = cr.check_label_approval(
+                    timeline, runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z",
+                    pr_head_ref="feat/a", pr_head_repo="kwan3854/Unity-NOPE")
+                self.assertFalse(ok, detail)
+                self.assertIn("2026-12-09T01:10:02Z", detail)
+
+    def test_fork_pr_and_renamed_same_repo_branch_still_match_their_runs(self):
+        timeline = json.dumps([self.labeled("2026-12-09T01:05:00Z")])
+        # Fork PR: pull_requests is empty on GitHub Actions; matched by head_branch + head_repository.
+        fork_runs = self.runs(self.run_item("2026-12-09T01:01:00Z", head_branch="contrib-fix",
+                                            head_repo="contrib/Unity-NOPE", pull_requests=[]))
+        ok_fork, detail_fork = cr.check_label_approval(
+            timeline, fork_runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z",
+            pr_head_ref="contrib-fix", pr_head_repo="contrib/Unity-NOPE")
+        self.assertTrue(ok_fork, detail_fork)
+
+        # Same-repo PR whose head branch was renamed: matched by pull_requests containing its PR number.
+        renamed_runs = self.runs(self.run_item("2026-12-09T01:01:00Z", head_branch="old-branch-name",
+                                               head_repo="kwan3854/Unity-NOPE", pull_requests=[42]))
+        ok_renamed, detail_renamed = cr.check_label_approval(
+            timeline, renamed_runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z",
+            pr_head_ref="new-branch-name", pr_head_repo="kwan3854/Unity-NOPE")
+        self.assertTrue(ok_renamed, detail_renamed)
+
+    def test_base_branch_change_and_reopen_invalidate_prior_label(self):
+        for event_name, expected_word in (("base_ref_changed", "base-branch change"), ("reopened", "reopen")):
+            with self.subTest(event=event_name):
+                timeline = json.dumps([
+                    self.labeled("2026-12-09T01:05:00Z"),
+                    {"event": event_name, "created_at": "2026-12-09T01:10:00Z"},
+                ])
+                runs = self.runs(
+                    self.run_item("2026-12-09T01:01:00Z", run_id=1),
+                    self.run_item("2026-12-09T01:10:02Z", run_id=2),
+                )
+                ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA)
+                self.assertFalse(ok, detail)
+                self.assertIn(expected_word, detail)
+
+    def test_label_at_pr_creation_before_first_run_is_rejected(self):
+        timeline = json.dumps([self.labeled("2026-12-09T01:00:00Z")])
+        runs = self.runs(self.run_item("2026-12-09T01:00:02Z", run_id=1))
+        ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA, pr_created_at="2026-12-09T01:00:00Z")
+        self.assertFalse(ok, detail)
+
+    def test_second_pr_on_earlier_checked_head_uses_runs_from_its_own_creation(self):
+        # Commit HEAD_SHA was checked on an older PR at 01:00; PR #99 opens at 02:00 with the label pre-applied.
+        timeline = json.dumps([self.labeled("2026-12-09T02:00:00Z")])
+        runs = self.runs(
+            self.run_item("2026-12-09T01:00:02Z", run_id=1),
+            self.run_item("2026-12-09T02:00:03Z", run_id=2),
+        )
+        ok, detail = cr.check_label_approval(timeline, runs, 99, HEAD_SHA, pr_created_at="2026-12-09T02:00:00Z")
+        self.assertFalse(ok, detail)
+        self.assertIn("2026-12-09T02:00:03Z", detail)
+
+    def test_unlabeled_after_or_at_labeled_and_missing_label_event_are_rejected(self):
+        runs = self.runs(self.run_item("2026-12-09T01:01:00Z"))
+        ok_none, detail_none = cr.check_label_approval(json.dumps([self.labeled("2026-12-09T01:05:00Z", "area:ci")]),
+                                                       runs, 42, HEAD_SHA)
+        self.assertFalse(ok_none, detail_none)
+        ok_removed, detail_removed = cr.check_label_approval(
+            json.dumps([self.labeled("2026-12-09T01:05:00Z"), self.unlabeled("2026-12-09T01:06:00Z")]),
+            runs, 42, HEAD_SHA)
+        self.assertFalse(ok_removed, detail_removed)
+
+    def test_paginated_responses_and_non_pull_request_runs_are_handled(self):
+        # Page 1 has an old label; page 2 has the fresh re-application. Runs page 1 has a push run (ignored).
+        timeline = json.dumps([self.labeled("2026-12-09T01:00:00Z")]) + "\n" + json.dumps([self.labeled("2026-12-09T02:00:00Z")])
+        runs = (self.runs(self.run_item("2026-12-08T00:00:00Z", event="push", run_id=1)) + "\n"
+                + self.runs(self.run_item("2026-12-09T01:30:00Z", event="pull_request", run_id=2)))
+        ok, detail = cr.check_label_approval(timeline, runs, 42, HEAD_SHA)
+        self.assertTrue(ok, detail)
+
+    def test_unreadable_or_missing_api_data_fails_closed(self):
+        good_timeline = json.dumps([self.labeled("2026-12-09T01:05:00Z")])
+        good_runs = self.runs(self.run_item("2026-12-09T01:01:00Z"))
+        cases = (
+            ("", good_runs),
+            ("{}", good_runs),
+            ("[1]", good_runs),
+            (json.dumps([{"event": "labeled", "created_at": None, "label": {"name": "ratchet-loosening"}}]), good_runs),
+            (json.dumps([{"event": "head_ref_force_pushed", "created_at": "bad"}]), good_runs),
+            (good_timeline, ""),
+            (good_timeline, "[]"),
+            (good_timeline, self.runs()),
+            (good_timeline, self.runs(self.run_item("2026-12-09T01:01:00Z", event="push"))),
+            (good_timeline, self.runs(self.run_item("2026-12-09T01:01:00Z", head_sha="0" * 40))),
+            (good_timeline, self.runs(self.run_item("2026-12-09T01:01:00"))),  # naive timestamp without timezone
+            (good_timeline, self.runs(dict(self.run_item("2026-12-09T01:01:00Z"), pull_requests="bad"))),
+        )
+        for timeline, runs in cases:
+            with self.subTest(timeline=timeline[:60], runs=runs[:60]):
+                with self.assertRaises(cr.CannotRead):
+                    cr.check_label_approval(timeline, runs, 42, HEAD_SHA)
 
 
 class JudgeHeadTests(Repo):
-    """A pull_request run: the head is merged afresh into origin's develop, and the labels of --prs decide."""
+    """A pull_request run: the head is merged afresh into origin's develop, and the labels + freshness of --prs decide."""
 
     def setUp(self):
         super().setUp()
@@ -1168,8 +1431,11 @@ class JudgeHeadTests(Repo):
         git(self.root, "commit", "-q", "-m", message)
         return subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-    def judge(self, head, *prs):
-        return self.run_main("--judge-head", head, "--prs", json.dumps([{"number": n, "labels": list(l)} for n, l in prs]))
+    def judge(self, head, *prs, approval=None):
+        stub = approval or (lambda *a: (True, "applied after head run"))
+        return self.run_main("--judge-head", head, "--prs",
+                             json.dumps([{"number": n, "labels": list(l)} for n, l in prs]),
+                             approval=stub)
 
     def lowered_head(self):
         floors = copy.deepcopy(FLOORS)
@@ -1188,6 +1454,38 @@ class JudgeHeadTests(Repo):
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:
                     self.assertIn("the pull request #{} does not carry the label ratchet-loosening".format(prs[-1][0]), out)
+
+    def test_stale_label_on_any_pr_fails_and_api_error_fails_closed(self):
+        head = self.lowered_head()
+        # Label carried, but applied before head commit's first Ratchet run.
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (False, "PR #42 label is stale"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #42 label is stale", out)
+        self.assertIn("remove and re-apply ratchet-loosening", out)
+
+        # Two PRs both carry the label, but #46's label is stale.
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)), (46, ("ratchet-loosening",)),
+                               approval=lambda repo, num, *a: (
+                                   (True, "fresh") if num == 42 else (False, "PR #46 label is stale")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #46 label is stale", out)
+
+        # API lookup failure fails closed (exit 2).
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 502", out)
+
+    def test_nothing_loosened_does_not_check_label_approval(self):
+        self.write("README.md", "hi\n")
+        head = self.commit("no loosening")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: self.fail("should not query GitHub when nothing is loosened"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing loosened", out)
 
     def test_it_judges_a_fresh_merge_into_the_tip_of_develop(self):
         head = self.lowered_head()
@@ -1213,7 +1511,8 @@ class JudgeHeadTests(Repo):
         code, out = self.judge(head, (42, ("ratchet-loosening",)))
         self.assertEqual(code, 2, out)
         self.assertIn("does not merge cleanly into develop", out)
-        for prs in ("", "[]", "{\"number\": 42}", "[{\"number\": \"42\", \"labels\": []}]"):
+        for prs in ("", "[]", "{\"number\": 42}", "[{\"number\": \"42\", \"labels\": []}]",
+                    "[{\"number\": 42, \"labels\": [], \"created_at\": \"bad\"}]"):
             with self.subTest(prs=prs):
                 code, out = self.run_main("--judge-head", head, "--prs", prs)
                 self.assertEqual(code, 2, out)
@@ -1241,7 +1540,8 @@ class JudgeHeadTests(Repo):
         for name, pulls, expected in cases:
             with self.subTest(name):
                 git(self.root, "checkout", "-q", "feature")
-                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls))
+                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls),
+                                          approval=lambda *a: (True, "applied after head run"))
                 self.assertEqual(code, expected, out)
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:
