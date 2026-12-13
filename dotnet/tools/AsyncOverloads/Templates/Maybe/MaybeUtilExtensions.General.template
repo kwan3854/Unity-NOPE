@@ -3,13 +3,7 @@
 @block
 
         /// <summary>
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.
-@end
-@awaitable
-        /// Awaits an async Maybe (Awaitable) and returns its value, or throws if no value.
-@end
         /// </summary>
         /// <exception cref="InvalidOperationException"></exception>
         public static async $Task<T> GetValueOrThrow<T>(
@@ -25,13 +19,7 @@
         }
 
         /// <summary>
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
         /// Awaits an async Maybe and returns its value, or a provided default if no value.
-@end
-@awaitable
-        /// Awaits an async Maybe (Awaitable) and returns its value, or a default if no value.
-@end
         /// </summary>
         public static async $Task<T> GetValueOrDefault<T>(
             this $Task<Maybe<T>> asyncMaybe,
@@ -40,10 +28,6 @@
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe._value : defaultValue;
         }
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-
-@end
 
         /// <summary>
         /// Asynchronously returns this Maybe if it has a value; if None, returns the fallback Maybe.

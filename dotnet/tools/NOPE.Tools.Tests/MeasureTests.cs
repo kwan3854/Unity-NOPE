@@ -330,6 +330,69 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Coverage_ReadRun_FailsWithInvalidDataExceptionWhenCoberturaAttributesAreMissing()
+        {
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            var cobertura = Coverage.CoberturaOf(json);
+            var source = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var malformed = new Dictionary<string, (string Xml, string Expected)>
+            {
+                ["class without filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["class with empty filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["line without number"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'number' attribute"),
+                ["line without hits"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'hits' attribute"),
+            };
+            foreach (var entry in malformed)
+            {
+                File.WriteAllText(cobertura, entry.Value.Xml);
+                Assert.That(
+                    () => Coverage.ReadRun(json, _sources, 5),
+                    Throws.InstanceOf<InvalidDataException>()
+                        .With.Message.StartsWith("Coverage run 5: the Cobertura report " + cobertura + " cannot be read: ")
+                        .And.Message.Contains(entry.Value.Expected),
+                    entry.Key);
+            }
+        }
+
+        [Test]
+        public void Coverage_ReadRun_FailsWithInvalidDataExceptionWhenCoberturaNumbersAreMalformed()
+        {
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            var cobertura = Coverage.CoberturaOf(json);
+            var source = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var malformed = new Dictionary<string, (string Xml, string Expected)>
+            {
+                ["non-integer number"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"five\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "non-integer 'number' attribute 'five'"),
+                ["non-integer hits"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" hits=\"many\" /></lines></class></classes></package></packages></coverage>",
+                    "non-integer 'hits' attribute 'many'"),
+                ["overflow condition-coverage"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/9999999999999)\" /></lines></class></classes></package></packages></coverage>",
+                    "out-of-range 'condition-coverage' attribute"),
+            };
+            foreach (var entry in malformed)
+            {
+                File.WriteAllText(cobertura, entry.Value.Xml);
+                Assert.That(
+                    () => Coverage.ReadRun(json, _sources, 5),
+                    Throws.InstanceOf<InvalidDataException>()
+                        .With.Message.StartsWith("Coverage run 5: the Cobertura report " + cobertura + " cannot be read: ")
+                        .And.Message.Contains(entry.Value.Expected),
+                    entry.Key);
+            }
+        }
+
+        [Test]
         public void Main_ExitsWith2AndNamesTheFile_WhenAReportIsMissingOrMalformed()
         {
             var reports = new Dictionary<string, string>
@@ -508,6 +571,62 @@ namespace NOPE.Tools.Tests
             Assert.Throws<InvalidDataException>(() => Baseline.Load(
                 new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" }.ToJson().Replace("\"entries\": [", "\"entries\": [{\"file\": \"A.cs\", \"region\": \"none\", \"mutants\": 0, \"killed\": 0, \"lines\": 0, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0}, {\"file\": \"A.cs\", \"region\": \"none\", \"mutants\": 0, \"killed\": 0, \"lines\": 0, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0}", System.StringComparison.Ordinal)),
                 "an entry that appears twice");
+        }
+
+        [Test]
+        public void Baseline_Load_KeepsADeclaredMove_AndAnEntryMeasuredAgainStartsWithoutIt()
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            var moved = new SourceKey("Unity/B.cs", BuildRegions.UniTask);
+            var other = new SourceKey("Unity/C.cs", BuildRegions.UniTask);
+            baseline.Entry(moved).Lines.Add(3);
+            baseline.Entry(moved).MovedFrom = "Unity/A.cs";
+            baseline.Entry(other).Lines.Add(4);
+
+            var json = baseline.ToJson();
+            var loaded = Baseline.Load(json);
+
+            Assert.That(json, Does.Contain("{\"file\": \"Unity/B.cs\", \"region\": \"NOPE_UNITASK\", \"mutants\": 0, \"killed\": 0, \"lines\": 3, \"linesCovered\": 0, \"branches\": 0, \"branchesCovered\": 0, \"members\": 0, \"unreferenced\": 0, \"movedFrom\": \"Unity/A.cs\"},"));
+            Assert.That(loaded.ToJson(), Is.EqualTo(json));
+            Assert.That(loaded.Entries[moved].MovedFrom, Is.EqualTo("Unity/A.cs"));
+            Assert.That(loaded.Entries[other].MovedFrom, Is.Null);
+
+            loaded.Remove(Target.UniTask);
+            Assert.That(loaded.Entry(moved).MovedFrom, Is.Null, "an entry measured again starts without the field, so a regeneration drops it");
+        }
+
+        [TestCase("1")]
+        [TestCase("null")]
+        [TestCase("\"\"")]
+        [TestCase("\"A\\\"B.cs\"")]
+        [TestCase("\"A\\\\B.cs\"")]
+        [TestCase("\"A\\nB.cs\"")]
+        public void Baseline_Load_RejectsAMovedFromThatIsNotAFileName(string value)
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            baseline.Entry(new SourceKey("Unity/B.cs", BuildRegions.UniTask)).Lines.Add(3);
+            var json = baseline.ToJson().Replace("\"unreferenced\": 0}", "\"unreferenced\": 0, \"movedFrom\": " + value + "}", System.StringComparison.Ordinal);
+
+            var error = Assert.Throws<InvalidDataException>(() => Baseline.Load(json));
+            Assert.That(error.Message, Does.Contain("the movedFrom of"));
+        }
+
+        [TestCase("\"killed\": 0", "\"killed\": -1")]
+        [TestCase("\"killed\": 0", "\"killed\": [8]")]
+        [TestCase("\"killed\": 0", "\"killed\": [1, 2, 3]")]
+        [TestCase("\"killed\": 0", "\"killed\": [3, 2]")]
+        [TestCase("\"killed\": 0", "\"killed\": [-1, 2]")]
+        [TestCase("\"killed\": 0", "\"killed\": 1.5")]
+        [TestCase("\"members\": 0", "\"members\": -2")]
+        [TestCase("\"unreferenced\": 0", "\"unreferenced\": \"0\"")]
+        public void Baseline_Load_RejectsANumberThatIsNotACountOrARangeOfTwo(string written, string edited)
+        {
+            var baseline = new Baseline { CoverageRuns = 1, MutationRuns = 1, CoverageConfiguration = "Debug" };
+            baseline.Entry(new SourceKey("Unity/B.cs", BuildRegions.UniTask)).Lines.Add(3);
+            var json = baseline.ToJson().Replace(written, edited, System.StringComparison.Ordinal);
+
+            var error = Assert.Throws<InvalidDataException>(() => Baseline.Load(json));
+            Assert.That(error.Message, Does.Contain("Unity/B.cs"));
         }
 
         [Test]
