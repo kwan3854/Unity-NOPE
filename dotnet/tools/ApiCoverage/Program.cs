@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Mono.Cecil;
 
 namespace NOPE.Tools.ApiCoverage
 {
@@ -26,11 +27,20 @@ namespace NOPE.Tools.ApiCoverage
     ///   --not-yet-referenced  Gate 5 (test-architecture.md, section 10): the exit code is 0 when every
     ///                       unreferenced member is listed in FILE and every line of FILE names an unreferenced
     ///                       member (<see cref="NotYetReferenced"/>), 1 otherwise.
+    ///
+    ///   ApiCoverage --coexistence RUNTIME.dll COEXISTENCE.dll
+    ///
+    /// The checks of the coexistence smoke test (<see cref="Coexistence"/>) on an assembly of
+    /// dotnet/tests/NOPE.Coexistence and the runtime it was compiled against. Exit code: 0 when the surface uses
+    /// every public type and family and each foreign call binds the same with and without NOPE's namespaces, 1 when
+    /// not, 2 for a wrong command line.
     /// </summary>
     internal static class Program
     {
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--coexistence") return CheckCoexistence(args.Skip(1).ToList());
+
             var assemblies = new List<string>();
             var ignored = new List<string>(ApiScanner.NotTests);
             var only = new List<string>();
@@ -108,6 +118,43 @@ namespace NOPE.Tools.ApiCoverage
             return problems.Count == 0 ? 0 : 1;
         }
 
+        private static int CheckCoexistence(IReadOnlyList<string> paths)
+        {
+            if (paths.Count != 2) return Usage("--coexistence takes the runtime assembly and the coexistence assembly");
+            foreach (var path in paths)
+            {
+                if (!File.Exists(path)) return Usage("no such file: " + path + " (build the coexistence project first)");
+            }
+
+            using var resolver = new DefaultAssemblyResolver();
+            foreach (var path in paths) resolver.AddSearchDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+            var parameters = new ReaderParameters { AssemblyResolver = resolver };
+            using var runtime = AssemblyDefinition.ReadAssembly(paths[0], parameters);
+            using var coexistence = AssemblyDefinition.ReadAssembly(paths[1], parameters);
+
+            var enums = new HashSet<string>(StringComparer.Ordinal);
+            var required = Coexistence.Required(runtime.MainModule, enums);
+            var covered = Coexistence.Covered(coexistence.MainModule, Coexistence.SurfaceType, runtime.Name.Name, enums);
+            var problems = new List<string>();
+            Console.WriteLine("coexistence: " + paths[1] + " against " + paths[0]);
+            foreach (var kind in new[] { Coexistence.TypeKind, Coexistence.ExtensionKind, Coexistence.StaticKind })
+            {
+                var all = required.Where(key => key.StartsWith(kind + " ", StringComparison.Ordinal)).ToList();
+                var missing = all.Where(key => !covered.Contains(key)).ToList();
+                Console.WriteLine("  " + kind + ": " + all.Count + " required, " + (all.Count - missing.Count) + " used by " + Coexistence.SurfaceType);
+                problems.AddRange(missing.Select(key => Coexistence.SurfaceType + " does not use " + key + " (add a call to AllNamespaces.cs)"));
+            }
+
+            problems.AddRange(Coexistence.CompareBindings(
+                coexistence.MainModule, Coexistence.WithNopeType, Coexistence.WithoutNopeType, Coexistence.ForeignNamespaces, out var compared));
+            Console.WriteLine("  bindings: " + compared + " method(s) of " + Coexistence.WithNopeType + " compared with " + Coexistence.WithoutNopeType);
+
+            var annotate = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+            foreach (var problem in problems) Console.WriteLine((annotate ? "::error title=Coexistence::" : "error: ") + problem);
+            Console.WriteLine(problems.Count == 0 ? "coexistence: OK" : "coexistence: FAILED (" + problems.Count + " problem(s))");
+            return problems.Count == 0 ? 0 : 1;
+        }
+
         private static void PrintByFile(IReadOnlyList<ApiMember> members)
         {
             // Paths are printed relative to the directory that contains all the files.
@@ -137,6 +184,7 @@ namespace NOPE.Tools.ApiCoverage
             Console.Error.WriteLine(
                 "usage: ApiCoverage RUNTIME.dll TESTS.dll... [--ignore-namespace PREFIX]... [--only-namespace PREFIX]... [--by-file]"
                 + " [--regions REGION,...] [--not-yet-referenced FILE]");
+            Console.Error.WriteLine("       ApiCoverage --coexistence RUNTIME.dll COEXISTENCE.dll");
             return 2;
         }
     }

@@ -409,7 +409,7 @@ namespace NOPE.Tests.Suite.UnitySmoke
             var resumed = 0;
 
             // The selector's type names the backend: with NOPE_UNITASK and NOPE_AWAITABLE both defined, an untyped
-            // async lambda on a plain Result is ambiguous (CS0121, #159; README, "Using both defines").
+            // async lambda on a plain Result is ambiguous (CS0121, #159; Documentation~/async.md, "Using both defines").
             System.Func<int, Awaitable<int>> roundTrip = async x =>
             {
                 await Awaitable.BackgroundThreadAsync();
