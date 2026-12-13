@@ -430,21 +430,21 @@ class RealProbeTests(unittest.TestCase):
             "Editor": (True, 0, 0),
             "GlobalConfig": (True, 1, 1),
             "Indirect": (True, 0, 0),
-            "Raised": (True, 23, 0),
-            "RaisedAwaitable": (True, 4, 0),
+            "Raised": (True, 28, 0),
+            "RaisedAwaitable": (True, 5, 0),
             "Unrelated": (True, 0, 0),
             "WarningsAsErrors": (True, 0, 1),
         }
         for version in ("6000.0.85f2", "6000.6.12f1", "7000.0.0a23"):
             self.assertEqual(expected, self.counts(version), version)
-        expected["RaisedAwaitable"] = (False, 4, 0)
+        expected["RaisedAwaitable"] = (False, 5, 0)
         self.assertEqual(expected, self.counts("2022.3.62f2"))
 
     def test_rules_of_the_expected_lines(self):
         assemblies = {a.folder: a for a in c.read_probe(str(REAL_PROBE), (6000, 0))}
         rules = lambda folder: sorted(rule for _p, _l, rule in assemblies[folder].expect)  # noqa: E731
-        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4 + ["NOPE003"] * 6, rules("Raised"))
-        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003"], rules("RaisedAwaitable"))
+        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4 + ["NOPE003"] * 6 + ["NOPE004"] * 5, rules("Raised"))
+        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003", "NOPE004"], rules("RaisedAwaitable"))
         self.assertEqual(["NOPE001"], rules("Default"))
         self.assertEqual(["NOPE001"], rules("BulkCategory"))
         self.assertEqual([], rules("BulkAll"))

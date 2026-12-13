@@ -1,7 +1,7 @@
 // Analyzer probe (#146): what a project gets without asking. This assembly has no ruleset, no
 // .globalconfig and no csc.rsp. NOPE001 is a warning, so the compiler prints the marked line on every
-// Unity version. NOPE002 and NOPE003 are off until a project names them, so the catch and the read of
-// Value below must not appear in the log.
+// Unity version. NOPE002, NOPE003 and NOPE004 are off until a project names them, so the catch, the
+// read of Value and the lambda below must not appear in the log.
 // The last two methods silence one place each: the compiler must print nothing for them.
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -34,6 +34,8 @@ namespace NOPE.AnalyzerProbe.Default
         }
 
         public int Unchecked() => Save().Value;
+
+        public Result<int, string> Captured(int bonus) => Save().Map(x => x + bonus);
 
         public void SilencedByPragma()
         {

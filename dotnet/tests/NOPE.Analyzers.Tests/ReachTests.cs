@@ -98,17 +98,17 @@ namespace NOPE.Runtime.Core.Result
             var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
             var with = AnalyzerCase.Of(Shapes).Actions();
 
-            Assert.AreEqual("IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
-            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
         }
 
         [Test]
-        public void Reach_TestAssembly_RegistersNoUncheckedValueAction()
+        public void Reach_TestAssembly_RegistersNoActionOfTheRulesThatSkipTests()
         {
-            // NOPE003 leaves test code alone (UncheckedValueAnalyzer): the other rules still apply there.
+            // NOPE003 and NOPE004 leave test code alone: the other rules still apply there.
             var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
 
-            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", tests);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", tests);
         }
 
         [Test]

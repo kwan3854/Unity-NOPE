@@ -79,6 +79,12 @@ public partial class Game
             return AnalyzerCase.Of(World.With(members)).Verify();
         }
 
+        /// <summary>As <see cref="Members"/>, against NOPE.Runtime with its Awaitable overloads (<see cref="References.AllWithAwaitable"/>).</summary>
+        public static Outcome MembersWithAwaitable(string members)
+        {
+            return AnalyzerCase.Of(World.With(members)).Referencing(References.AllWithAwaitable).Verify();
+        }
+
         /// <summary>Analyzes a complete source file and compares the reported lines with the markers.</summary>
         public static Outcome Source(string source)
         {

@@ -27,7 +27,7 @@ namespace NOPE.Analyzers.Tests.Kit
     /// diagnostic that is not a NOPE rule comes back. A case that is about code with errors says so with
     /// <see cref="NotCompiling"/>, and then it fails when the code does compile.
     ///
-    /// A case starts with every rule on. NOPE002 and NOPE003 are off until a project asks for them, so the
+    /// A case starts with every rule on. NOPE002, NOPE003 and NOPE004 are off until a project asks for them, so the
     /// case asks for them as a project does, by name (<see cref="RulesOn"/>). A case about what a project gets without
     /// asking replaces the options (<see cref="Options"/>) with the ones of a build.
     /// </summary>
@@ -36,11 +36,11 @@ namespace NOPE.Analyzers.Tests.Kit
         private static readonly Regex Marker = new Regex(@"^//\s*(?:expect|silent)((?:\s+NOPE\d{3})+)\s*$", RegexOptions.CultureInvariant);
 
         /// <summary>
-        /// The options of a library in which a project turned NOPE002 and NOPE003 on at their own severity,
+        /// The options of a library in which a project turned NOPE002, NOPE003 and NOPE004 on at their own severity,
         /// as <c>&lt;Rule Id="NOPE002" Action="Info" /&gt;</c> in a ruleset does.
         /// </summary>
         public static readonly CSharpCompilationOptions RulesOn = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-            .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["NOPE002"] = ReportDiagnostic.Info, ["NOPE003"] = ReportDiagnostic.Info });
+            .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["NOPE002"] = ReportDiagnostic.Info, ["NOPE003"] = ReportDiagnostic.Info, ["NOPE004"] = ReportDiagnostic.Info });
 
         private readonly List<KeyValuePair<string, string>> _sources = new List<KeyValuePair<string, string>>();
         private readonly List<KeyValuePair<string, string>> _configs = new List<KeyValuePair<string, string>>();

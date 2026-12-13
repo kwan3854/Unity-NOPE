@@ -17,9 +17,9 @@ namespace NOPE.Analyzers.Tests
         }
 
         [Test]
-        public void Rules_Ids_AreNope001ToNope003()
+        public void Rules_Ids_AreNope001ToNope004()
         {
-            CollectionAssert.AreEquivalent(new[] { "NOPE001", "NOPE002", "NOPE003" }, Table().Keys);
+            CollectionAssert.AreEquivalent(new[] { "NOPE001", "NOPE002", "NOPE003", "NOPE004" }, Table().Keys);
         }
 
         [Test]
@@ -30,7 +30,8 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual("NOPE001", byAnalyzer["IgnoredResultAnalyzer"]);
             Assert.AreEqual("NOPE002", byAnalyzer["SwallowedCancellationAnalyzer"]);
             Assert.AreEqual("NOPE003", byAnalyzer["UncheckedValueAnalyzer"]);
-            Assert.AreEqual(3, byAnalyzer.Count);
+            Assert.AreEqual("NOPE004", byAnalyzer["CapturingLambdaAnalyzer"]);
+            Assert.AreEqual(4, byAnalyzer.Count);
         }
 
         [Test]
@@ -50,9 +51,12 @@ namespace NOPE.Analyzers.Tests
             Assert.IsFalse(Table()["NOPE002"].IsEnabledByDefault, "NOPE002 is off until a project names it");
             Assert.AreEqual(DiagnosticSeverity.Info, Table()["NOPE003"].DefaultSeverity);
             Assert.IsFalse(Table()["NOPE003"].IsEnabledByDefault, "NOPE003 is off until a project names it");
+            Assert.AreEqual(DiagnosticSeverity.Info, Table()["NOPE004"].DefaultSeverity);
+            Assert.IsFalse(Table()["NOPE004"].IsEnabledByDefault, "NOPE004 is off until a project names it");
             Assert.AreEqual("A result is ignored", Table()["NOPE001"].Title.ToString(CultureInfo.InvariantCulture));
             Assert.AreEqual("A catch swallows cancellation", Table()["NOPE002"].Title.ToString(CultureInfo.InvariantCulture));
             Assert.AreEqual("Value or Error is read without a check", Table()["NOPE003"].Title.ToString(CultureInfo.InvariantCulture));
+            Assert.AreEqual("A capturing lambda where a state can be passed", Table()["NOPE004"].Title.ToString(CultureInfo.InvariantCulture));
         }
 
         [Test]

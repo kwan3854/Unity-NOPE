@@ -48,6 +48,11 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             return level.Value; // expect NOPE003
         }
 
+        public async Awaitable<Result<int, string>> ReportedCapture(int bonus)
+        {
+            return await SaveAsync().Map(x => x + bonus); // expect NOPE004
+        }
+
         public async Awaitable<Result<int, string>> NotReported()
         {
             _ = await SaveAsync();
@@ -58,6 +63,11 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
         {
             var level = await SaveAsync();
             return level.IsSuccess ? level.Value : 0;
+        }
+
+        public async Awaitable<Result<int, string>> NotReportedCapture(int bonus)
+        {
+            return await SaveAsync().Map(bonus, (x, b) => x + b);
         }
     }
 }

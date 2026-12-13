@@ -33,6 +33,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(13, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
             Assert.AreEqual(6, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
+            Assert.AreEqual(5, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
@@ -42,14 +43,16 @@ namespace NOPE.Analyzers.Tests
             Probe.Assembly("Raised").Options(_ => Probe.Ruleset("Raised")).Language(LanguageVersion.Latest).Verify();
         }
 
+        /// <summary>Unity compiles this assembly from 2023.1 on, where NOPE.Runtime has its Awaitable overloads (NOPE_AWAITABLE).</summary>
         [Test]
         public void Probe_RaisedAwaitable_ReportsTheMarkedLinesAsWarnings()
         {
-            var outcome = Probe.Assembly("RaisedAwaitable").Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
+            var outcome = Probe.Assembly("RaisedAwaitable").Referencing(References.AllWithAwaitable).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
 
             Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
+            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
