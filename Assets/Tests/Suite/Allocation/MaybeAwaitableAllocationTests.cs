@@ -32,14 +32,14 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.Map(Maybe<T>, Func<T, Awaitable<TNew>>)")
-                    .Zero("value", () => Keep(Done(Some.Map(x => Completed(x + 1))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.Map(x => Completed(x + 1))))).OnDouble(80),
+                    .Zero("value", () => Keep(Done(Some.Map(x => Completed(x + 1))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Map(x => Completed(x + 1))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Map(Awaitable<Maybe<T>>, Func<T, TNew>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => x + 1)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Map(x => x + 1)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => x + 1)))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).Map(x => x + 1)))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Map(Awaitable<Maybe<T>>, Func<T, Awaitable<TNew>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => Completed(x + 1))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Map(x => Completed(x + 1))))).OnDouble(160));
+                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => Completed(x + 1))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Map(x => Completed(x + 1))))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -47,14 +47,14 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.Bind(Maybe<T>, Func<T, Awaitable<Maybe<TNew>>>)")
-                    .Zero("value", () => Keep(Done(Some.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(80),
+                    .Zero("value", () => Keep(Done(Some.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Bind(Awaitable<Maybe<T>>, Func<T, Maybe<TNew>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Bind(Awaitable<Maybe<T>>, Func<T, Awaitable<Maybe<TNew>>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(160));
+                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -62,14 +62,14 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.Tap(Maybe<T>, Func<T, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Some.Tap(x => Completed())))).OnDouble(152)
-                    .Zero("none", () => Keep(Done(None.Tap(x => Completed())))).OnDouble(80),
+                    .Zero("value", () => Keep(Done(Some.Tap(x => Completed())))).OnDouble(152).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Tap(x => Completed())))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Tap(Awaitable<Maybe<T>>, Action<T>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Tap(x => Keep(x))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Tap(x => Keep(x))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Tap(x => Keep(x))))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).Tap(x => Keep(x))))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Tap(Awaitable<Maybe<T>>, Func<T, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Tap(x => Completed())))).OnDouble(232)
-                    .Zero("none", () => Keep(Done(Completed(None).Tap(x => Completed())))).OnDouble(160));
+                    .Zero("value", () => Keep(Done(Completed(Some).Tap(x => Completed())))).OnDouble(232).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Tap(x => Completed())))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -77,26 +77,26 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Some.Match(x => x, () => Completed(-1))))).OnDouble(80)
-                    .Zero("none", () => Keep(Done(None.Match(x => x, () => Completed(-1))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Some.Match(x => x, () => Completed(-1))))).OnDouble(80).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Match(x => x, () => Completed(-1))))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<TResult>)")
-                    .Zero("value", () => Keep(Done(Some.Match(x => Completed(x), () => -1)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.Match(x => Completed(x), () => -1)))).OnDouble(80),
+                    .Zero("value", () => Keep(Done(Some.Match(x => Completed(x), () => -1)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Match(x => Completed(x), () => -1)))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Some.Match(x => Completed(x), () => Completed(-1))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.Match(x => Completed(x), () => Completed(-1))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Some.Match(x => Completed(x), () => Completed(-1))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Match(x => Completed(x), () => Completed(-1))))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, TResult>, Func<TResult>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => x, () => -1)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Match(x => x, () => -1)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => x, () => -1)))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).Match(x => x, () => -1)))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, TResult>, Func<Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => x, () => Completed(-1))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Match(x => x, () => Completed(-1))))).OnDouble(240),
+                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => x, () => Completed(-1))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Match(x => x, () => Completed(-1))))).OnDouble(240).AllocatesOnDebug(),
                 Member("MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>, Func<TResult>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => Completed(x), () => -1)))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Match(x => Completed(x), () => -1)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => Completed(x), () => -1)))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Match(x => Completed(x), () => -1)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => Completed(x), () => Completed(-1))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Match(x => Completed(x), () => Completed(-1))))).OnDouble(240));
+                    .Zero("value", () => Keep(Done(Completed(Some).Match(x => Completed(x), () => Completed(-1))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Match(x => Completed(x), () => Completed(-1))))).OnDouble(240).AllocatesOnDebug());
         }
 
         [Test]
@@ -104,14 +104,14 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Some.Finally(m => Completed())))).OnDouble(152)
-                    .Zero("none", () => Keep(Done(None.Finally(m => Completed())))).OnDouble(152),
+                    .Zero("value", () => Keep(Done(Some.Finally(m => Completed())))).OnDouble(152).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Finally(m => Completed())))).OnDouble(152).AllocatesOnDebug(),
                 Member("MaybeExtensions.Finally(Awaitable<Maybe<T>>, Action<Maybe<T>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Finally(m => Keep(m.HasValue))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Finally(m => Keep(m.HasValue))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Finally(m => Keep(m.HasValue))))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).Finally(m => Keep(m.HasValue))))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Finally(Awaitable<Maybe<T>>, Func<Maybe<T>, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Finally(m => Completed())))).OnDouble(232)
-                    .Zero("none", () => Keep(Done(Completed(None).Finally(m => Completed())))).OnDouble(232));
+                    .Zero("value", () => Keep(Done(Completed(Some).Finally(m => Completed())))).OnDouble(232).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Finally(m => Completed())))).OnDouble(232).AllocatesOnDebug());
         }
 
         [Test]
@@ -119,23 +119,23 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.OrElse(Maybe<T>, Func<Awaitable<Maybe<T>>>)")
-                    .Zero("value", () => Keep(Done(Some.OrElse(() => Completed(SomeAgain))))).OnDouble(80)
-                    .Zero("none", () => Keep(Done(None.OrElse(() => Completed(SomeAgain))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Some.OrElse(() => Completed(SomeAgain))))).OnDouble(80).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(None.OrElse(() => Completed(SomeAgain))))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Maybe<T>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => SomeAgain)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => SomeAgain)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => SomeAgain)))).OnDouble(160).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => SomeAgain)))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Awaitable<Maybe<T>>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Completed(SomeAgain))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Completed(SomeAgain))))).OnDouble(240),
+                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Completed(SomeAgain))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Completed(SomeAgain))))).OnDouble(240).AllocatesOnDebug(),
                 Member("MaybeExtensions.OrElse(Maybe<T>, Func<Awaitable<Result<T, E>>>)")
-                    .Zero("value", () => Keep(Done(Some.OrElse(() => Completed(Err))))).OnDouble(88)
-                    .Zero("none", () => Keep(Done(None.OrElse(() => Completed(Err))))).OnDouble(176),
+                    .Zero("value", () => Keep(Done(Some.OrElse(() => Completed(Err))))).OnDouble(88).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(None.OrElse(() => Completed(Err))))).OnDouble(176).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Result<T, E>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Err)))).OnDouble(168)
-                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Err)))).OnDouble(168),
+                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Err)))).OnDouble(168).AllocatesOnDebugWithPooling()
+                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Err)))).OnDouble(168).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Awaitable<Result<T, E>>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Completed(Err))))).OnDouble(168)
-                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Completed(Err))))).OnDouble(256));
+                    .Zero("value", () => Keep(Done(Completed(Some).OrElse(() => Completed(Err))))).OnDouble(168).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).OrElse(() => Completed(Err))))).OnDouble(256).AllocatesOnDebug());
         }
 
         [Test]
@@ -143,8 +143,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeExtensions.ToResult(Awaitable<Maybe<T>>, E)")
-                    .Zero("value", () => Keep(Done(Completed(Some).ToResult("e1")))).OnDouble(168)
-                    .Zero("none", () => Keep(Done(Completed(None).ToResult("e1")))).OnDouble(168));
+                    .Zero("value", () => Keep(Done(Completed(Some).ToResult("e1")))).OnDouble(168).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).ToResult("e1")))).OnDouble(168).AllocatesOnDebug());
         }
 
         [Test]
@@ -152,14 +152,14 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeSelectExtensions.Select(Maybe<T>, Func<T, Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Some.Select(x => Completed(x + 1))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(None.Select(x => Completed(x + 1))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Some.Select(x => Completed(x + 1))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Select(x => Completed(x + 1))))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeSelectExtensions.Select(Awaitable<Maybe<T>>, Func<T, TResult>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Select(x => x + 1)))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Select(x => x + 1)))).OnDouble(240),
+                    .Zero("value", () => Keep(Done(Completed(Some).Select(x => x + 1)))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Select(x => x + 1)))).OnDouble(240).AllocatesOnDebug(),
                 Member("MaybeSelectExtensions.Select(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Select(x => Completed(x + 1))))).OnDouble(320)
-                    .Zero("none", () => Keep(Done(Completed(None).Select(x => Completed(x + 1))))).OnDouble(240));
+                    .Zero("value", () => Keep(Done(Completed(Some).Select(x => Completed(x + 1))))).OnDouble(320).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Select(x => Completed(x + 1))))).OnDouble(240).AllocatesOnDebug());
         }
 
         [Test]
@@ -167,26 +167,26 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, Awaitable<TResult>>)")
-                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(80),
+                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Awaitable<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)")
-                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(80),
+                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Awaitable<Maybe<TIntermediate>>>, Func<T, TIntermediate, Awaitable<TResult>>)")
-                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(None.SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(80),
+                    .Zero("value, then value", () => Keep(Done(Some.SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Awaitable<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)")
-                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => SomeAgain, (x, y) => x + y)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => SomeAgain, (x, y) => x + y)))).OnDouble(160),
+                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => SomeAgain, (x, y) => x + y)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => SomeAgain, (x, y) => x + y)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Awaitable<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, Awaitable<TResult>>)")
-                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(160),
+                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => SomeAgain, (x, y) => Completed(x + y))))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Awaitable<Maybe<T>>, Func<T, Awaitable<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)")
-                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(160),
+                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => Completed(SomeAgain), (x, y) => x + y)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeSelectManyExtensions.SelectMany(Awaitable<Maybe<T>>, Func<T, Awaitable<Maybe<TIntermediate>>>, Func<T, TIntermediate, Awaitable<TResult>>)")
-                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(320)
-                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(160));
+                    .Zero("value, then value", () => Keep(Done(Completed(Some).SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(320).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).SelectMany(x => Completed(SomeAgain), (x, y) => Completed(x + y))))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -194,17 +194,17 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeWhereExtensions.Where(Maybe<T>, Func<T, Awaitable<bool>>)")
-                    .Zero("value, the predicate holds", () => Keep(Done(Some.Where(x => Completed(x > 0))))).OnDouble(160)
-                    .Zero("value, the predicate fails", () => Keep(Done(Some.Where(x => Completed(x < 0))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(None.Where(x => Completed(x > 0))))).OnDouble(80),
+                    .Zero("value, the predicate holds", () => Keep(Done(Some.Where(x => Completed(x > 0))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value, the predicate fails", () => Keep(Done(Some.Where(x => Completed(x < 0))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Where(x => Completed(x > 0))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeWhereExtensions.Where(Awaitable<Maybe<T>>, Func<T, bool>)")
-                    .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => x > 0)))).OnDouble(160)
-                    .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => x < 0)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Where(x => x > 0)))).OnDouble(160),
+                    .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => x > 0)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => x < 0)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Where(x => x > 0)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeWhereExtensions.Where(Awaitable<Maybe<T>>, Func<T, Awaitable<bool>>)")
-                    .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => Completed(x > 0))))).OnDouble(240)
-                    .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => Completed(x < 0))))).OnDouble(240)
-                    .Zero("none", () => Keep(Done(Completed(None).Where(x => Completed(x > 0))))).OnDouble(160));
+                    .Zero("value, the predicate holds", () => Keep(Done(Completed(Some).Where(x => Completed(x > 0))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("value, the predicate fails", () => Keep(Done(Completed(Some).Where(x => Completed(x < 0))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Where(x => Completed(x > 0))))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -212,8 +212,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeAliveExtensions.WhereAlive(Awaitable<Maybe<T>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).WhereAlive()))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).WhereAlive()))).OnDouble(160));
+                    .Zero("value", () => Keep(Done(Completed(Some).WhereAlive()))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).WhereAlive()))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -221,23 +221,23 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeUtilExtensions.Execute(Maybe<T>, Func<T, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Some.Execute(x => Completed())))).OnDouble(152)
-                    .Zero("none", () => Keep(Done(None.Execute(x => Completed())))).OnDouble(80),
+                    .Zero("value", () => Keep(Done(Some.Execute(x => Completed())))).OnDouble(152).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.Execute(x => Completed())))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.Execute(Awaitable<Maybe<T>>, Action<T>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Execute(x => Keep(x))))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Execute(x => Keep(x))))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Execute(x => Keep(x))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Execute(x => Keep(x))))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.Execute(Awaitable<Maybe<T>>, Func<T, Awaitable>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Execute(x => Completed())))).OnDouble(232)
-                    .Zero("none", () => Keep(Done(Completed(None).Execute(x => Completed())))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Execute(x => Completed())))).OnDouble(232).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Execute(x => Completed())))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Func<Awaitable>)")
-                    .Zero("value", () => Keep(Done(Some.ExecuteNoValue(() => Completed())))).OnDouble(80)
-                    .Zero("none", () => Keep(Done(None.ExecuteNoValue(() => Completed())))).OnDouble(152),
+                    .Zero("value", () => Keep(Done(Some.ExecuteNoValue(() => Completed())))).OnDouble(80).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(None.ExecuteNoValue(() => Completed())))).OnDouble(152).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.ExecuteNoValue(Awaitable<Maybe<T>>, Action)")
-                    .Zero("value", () => Keep(Done(Completed(Some).ExecuteNoValue(() => { })))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).ExecuteNoValue(() => { })))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).ExecuteNoValue(() => { })))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).ExecuteNoValue(() => { })))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.ExecuteNoValue(Awaitable<Maybe<T>>, Func<Awaitable>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).ExecuteNoValue(() => Completed())))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).ExecuteNoValue(() => Completed())))).OnDouble(232));
+                    .Zero("value", () => Keep(Done(Completed(Some).ExecuteNoValue(() => Completed())))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).ExecuteNoValue(() => Completed())))).OnDouble(232).AllocatesOnDebug());
         }
 
         [Test]
@@ -245,11 +245,11 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeUtilExtensions.Or(Awaitable<Maybe<T>>, Maybe<T>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Or(SomeAgain)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Or(SomeAgain)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).Or(SomeAgain)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Or(SomeAgain)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.Or(Awaitable<Maybe<T>>, T)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Or(2)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).Or(2)))).OnDouble(160));
+                    .Zero("value", () => Keep(Done(Completed(Some).Or(2)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).Or(2)))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]
@@ -257,10 +257,10 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeUtilExtensions.GetValueOrDefault(Awaitable<Maybe<T>>, T)")
-                    .Zero("value", () => Keep(Done(Completed(Some).GetValueOrDefault(7)))).OnDouble(160)
-                    .Zero("none", () => Keep(Done(Completed(None).GetValueOrDefault(7)))).OnDouble(160),
+                    .Zero("value", () => Keep(Done(Completed(Some).GetValueOrDefault(7)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none", () => Keep(Done(Completed(None).GetValueOrDefault(7)))).OnDouble(160).AllocatesOnDebug(),
                 Member("MaybeUtilExtensions.GetValueOrThrow(Awaitable<Maybe<T>>, Exception)")
-                    .Zero("value", () => Keep(Done(Completed(Some).GetValueOrThrow(Missing)))).OnDouble(160)
+                    .Zero("value", () => Keep(Done(Completed(Some).GetValueOrThrow(Missing)))).OnDouble(160).AllocatesOnDebug()
                     .NotMeasured("none", Throws));
         }
 
@@ -269,8 +269,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Awaitable,
                 Member("MaybeDictionaryExtensions.TryFind(Awaitable<IDictionary<TKey, TValue>>, TKey)")
-                    .Zero("the key exists", () => Keep(Done(Completed(Lookup).TryFind(1)))).OnDouble(160)
-                    .Zero("the key is missing", () => Keep(Done(Completed(Lookup).TryFind(9)))).OnDouble(160));
+                    .Zero("the key exists", () => Keep(Done(Completed(Lookup).TryFind(1)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("the key is missing", () => Keep(Done(Completed(Lookup).TryFind(9)))).OnDouble(160).AllocatesOnDebug());
         }
 
         [Test]

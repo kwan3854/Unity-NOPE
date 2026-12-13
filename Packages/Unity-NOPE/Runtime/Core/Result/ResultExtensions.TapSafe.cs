@@ -48,7 +48,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template#TapSafe
         public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, UniTask> asyncAction,
@@ -138,7 +138,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template#TapSafe
         public static async Awaitable<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, Awaitable> asyncAction,

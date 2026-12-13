@@ -34,7 +34,7 @@ namespace NOPE.Runtime.Core.Result
             return result.IsSuccess ? result : fallbackFunc(state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template#OrElse
         // --- UniTask-based Async Methods (OrElse) ---
 
         /// <summary>
@@ -61,7 +61,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncResult, fallbackFunc);
+            if (!completed) return OrElseCore<T, E>(asyncResult, fallbackFunc);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -101,7 +101,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template#OrElse
         // --- Awaitable-based Async Methods (OrElse) ---
 
         /// <summary>

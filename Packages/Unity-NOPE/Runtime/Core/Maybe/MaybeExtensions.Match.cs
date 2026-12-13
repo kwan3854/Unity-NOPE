@@ -42,7 +42,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : onNone(state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template#Match
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
@@ -105,7 +105,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncMaybe, onValue, onNone);
+            if (!completed) return MatchCore<T, TResult>(asyncMaybe, onValue, onNone);
             return new UniTask<TResult>(outcome);
         }
 
@@ -192,7 +192,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Match.template#Match
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.

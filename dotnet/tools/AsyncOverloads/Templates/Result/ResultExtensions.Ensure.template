@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Ensure.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Ensure
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.

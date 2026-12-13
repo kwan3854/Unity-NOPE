@@ -43,7 +43,7 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template#TapError
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// (side-effect only; the error counterpart of Tap)
@@ -80,7 +80,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapErrorCore(asyncResult, action);
+            if (!completed) return TapErrorCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -130,7 +130,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapError.template#TapError
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// (side-effect only; the error counterpart of Tap)

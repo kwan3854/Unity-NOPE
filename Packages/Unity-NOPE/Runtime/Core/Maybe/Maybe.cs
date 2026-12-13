@@ -60,9 +60,11 @@ namespace NOPE.Runtime.Core.Maybe
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Maybe<T> From(T value)
         {
-            if (value == null)
-                return default;
-            return new Maybe<T>(value, true);
+            // Keep the conditional expression: under -optimize- (Debug C#), `if (value == null)` emits
+            // `box !0; ldnull; ceq; stloc.0; ldloc.0; brfalse.s`, which prevents Mono's JIT from folding the
+            // value-type null check and allocates 20 B per call. This ternary emits `box !0; brtrue.s` in Debug
+            // (0 B) and byte-for-byte identical IL in Release (#162).
+            return value != null ? new Maybe<T>(value, true) : default;
         }
 
         /// <summary>

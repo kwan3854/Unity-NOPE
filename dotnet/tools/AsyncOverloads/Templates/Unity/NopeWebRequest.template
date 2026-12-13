@@ -5,7 +5,7 @@
 @// Each block holds its own namespace and class: the file's hand-written code, and the usings it shares with the
 @// blocks, sit in an #if of the module alone, which a generated block may not be nested in.
 @condition NOPE_WEBREQUEST_SUPPORT
-@block
+@block Requests
 namespace NOPE.Runtime.UnityKit
 {
     public static partial class NopeWebRequest

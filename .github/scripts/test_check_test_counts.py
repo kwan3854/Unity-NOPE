@@ -469,6 +469,55 @@ class UnityTests(unittest.TestCase):
                 problems = c.unity_floor_problems({"projects": FLOORS["projects"], "unity": unity})
                 self.assertTrue(problems and text in problems[0], problems)
 
+    def test_unity_skipped_pins_exact_skip_count_and_rejects_partial_skips(self):
+        # #163: with maxAboveFloor=10, a partial skip (e.g. 95 skipped instead of 100, so 1007 executed <= 1002+10)
+        # used to pass silently. Pinning unitySkipped fails on any deviation in either direction.
+        floors = {
+            "projects": FLOORS["projects"],
+            "unity": {"ci-mono-debug-6000.0.85f2": {"editmode": 23, "playmode": 1002}},
+            "unitySkipped": {"ci-mono-debug-6000.0.85f2": {"editmode": 0, "playmode": 100}},
+        }
+        self.assertEqual(c.unity_floor_problems(floors), [])
+        self.results("editmode", 23, skipped=0)
+        self.results("playmode", 1102, skipped=100)
+        problems, report = c.check_unity(floors, "ci-mono-debug-6000.0.85f2", str(self.dir))
+        self.assertEqual(problems, [])
+        self.assertTrue(any("expected skipped 100" in line for line in report), report)
+
+        # Partial skip (95 skipped, 1007 executed is still within floor+10) must fail.
+        self.results("playmode", 1102, skipped=95)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("95 tests skipped, expected exactly 100", problems[0])
+
+        # Extra skip while executed stays at floor (e.g. 1002 executed, 101 skipped) must also fail.
+        self.results("playmode", 1103, skipped=101)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("101 tests skipped, expected exactly 100", problems[0])
+
+        # EditMode unexpected skip (1 skipped, 23 executed) fails.
+        self.results("playmode", 1102, skipped=100)
+        self.results("editmode", 24, skipped=1)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("1 tests skipped, expected exactly 0", problems[0])
+
+    def test_malformed_unity_skipped_section_gives_messages(self):
+        base = {"projects": FLOORS["projects"], "unity": {"ci-debug": {"editmode": 23, "playmode": 1002}}}
+        for skipped, needle in (
+            ([], "'unitySkipped' must be an object"),
+            ({"unknown-job": {"playmode": 10}}, "unknown Unity job"),
+            ({"ci-debug": {}}, "must map each pinned platform"),
+            ({"ci-debug": {"standalone": 10}}, "platform not listed under unity.ci-debug"),
+            ({"ci-debug": {"playmode": -1}}, "must be a whole number >= 0"),
+            ({"ci-debug": {"playmode": True}}, "must be a whole number >= 0"),
+            ({"ci-debug": {"playmode": "100"}}, "must be a whole number >= 0"),
+        ):
+            with self.subTest(skipped=skipped):
+                problems = c.unity_floor_problems(dict(base, unitySkipped=skipped))
+                self.assertTrue(problems and needle in problems[0], problems)
+
     def test_command_line_exit_codes(self):
         floors = self.dir / "floors.json"
         floors.write_text(json.dumps(UNITY), encoding="utf-8")

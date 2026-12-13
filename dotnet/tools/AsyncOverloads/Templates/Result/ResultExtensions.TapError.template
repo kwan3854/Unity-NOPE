@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapError.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block TapError
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// (side-effect only; the error counterpart of Tap)

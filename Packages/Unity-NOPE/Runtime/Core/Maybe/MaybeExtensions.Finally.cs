@@ -23,7 +23,7 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template#Finally
         // ------------------- UniTask-based Async Methods (FINALLY) -------------------
 
         /// <summary>
@@ -62,7 +62,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            if (!completed) return FinallyCore(asyncMaybe, finalAction);
+            if (!completed) return FinallyCore<T>(asyncMaybe, finalAction);
             return new UniTask<Maybe<T>>(outcome);
         }
 
@@ -94,7 +94,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template#Finally
         // ------------------- Awaitable-based Async Methods (FINALLY) -------------------
 
         /// <summary>

@@ -20,7 +20,7 @@ namespace NOPE.Runtime.Core.Result
             return result.IsSuccess ? result : fallbackResult;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template#Or
         // --- UniTask ---
 
         /// <summary>
@@ -56,7 +56,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template#Or
         // --- Awaitable ---
 
         /// <summary>
