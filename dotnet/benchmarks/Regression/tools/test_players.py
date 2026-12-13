@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1844,6 +1845,9 @@ class FrameSlicedRunTests(unittest.TestCase):
         for cmd in commands:
             self.assertEqual(cmd[:3], ["docker", "run", "--rm"])
         self.assertEqual(env["launcher"], "docker run --rm IMAGE")
+        commands, env = self.run_players(launcher="xvfb-run -a -s '-screen 0 640x480x24'", machine=HEADLESS_LINUX)
+        self.assertEqual(commands[0][:4], ["xvfb-run", "-a", "-s", "-screen 0 640x480x24"])
+        self.assertEqual(env["launcher"], "xvfb-run -a -s '-screen 0 640x480x24'")
 
     def test_linux_without_a_display_or_xvfb_run_is_refused_before_any_player_starts(self):
         builds = player_builds(self)
@@ -1870,6 +1874,7 @@ class FrameSlicedRunTests(unittest.TestCase):
         found = lambda name: "/usr/bin/" + name  # noqa: E731
         self.assertEqual(P.player_launcher(None, "linux", {}, found), ["xvfb-run", "--auto-servernum"])
         self.assertEqual(P.player_launcher("", "linux", {"DISPLAY": ""}, found), ["xvfb-run", "--auto-servernum"])
+        self.assertEqual(P.player_launcher("   ", "linux", {}, found), ["xvfb-run", "--auto-servernum"])
         self.assertEqual(P.player_launcher(None, "linux", {"DISPLAY": ":0"}, found), [])
         self.assertEqual(P.player_launcher(None, "darwin", {}, found), [])
         self.assertEqual(P.player_launcher(None, "win32", {}, found), [])
@@ -1877,6 +1882,8 @@ class FrameSlicedRunTests(unittest.TestCase):
                          ["xvfb-run", "-a", "-s", "-screen 0 640x480x24"])
         self.assertEqual(P.player_launcher("docker run IMAGE", "linux", {}, lambda name: None),
                          ["docker", "run", "IMAGE"])
+        with self.assertRaises(R.GateError):
+            P.player_launcher("xvfb-run 'unterminated", "linux", {}, found)
 
     def test_the_command_line_has_no_frames_unless_given_and_refuses_fewer_than_one(self):
         seen = []
@@ -2153,6 +2160,55 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertEqual(P.crash_words(True), "crashed while it shut down, after its output")
         self.assertEqual(P.crash_words(False), "crashed before its output was complete")
         self.assertEqual(P.crash_words(None), "crashed")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process groups")
+    def test_a_timed_out_player_kills_its_whole_process_group(self):
+        """#298 review: on POSIX, a timed-out player_process must kill the whole process group (wrapper, background
+        Xvfb, a SIGTERM-ignoring player and its child) via SIGTERM -> grace -> SIGKILL, with the same timeout error."""
+        child_code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+        player_code = (
+            "import os, signal, subprocess, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "c = subprocess.Popen([sys.executable, '-c', sys.argv[2]])\n"
+            "with open(sys.argv[1], 'a', encoding='utf-8') as fh:\n"
+            "    fh.write('player={}\\nchild={}\\n'.format(os.getpid(), c.pid))\n"
+            "time.sleep(60)\n"
+        )
+        wrapper_code = (
+            "import os, subprocess, sys\n"
+            "xvfb = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "with open(sys.argv[1], 'a', encoding='utf-8') as fh:\n"
+            "    fh.write('wrapper={}\\nxvfb={}\\n'.format(os.getpid(), xvfb.pid))\n"
+            "sys.exit(subprocess.call(sys.argv[2:]))\n"
+        )
+        for wrapped, expected_roles in ((True, {"wrapper", "xvfb", "player", "child"}), (False, {"player", "child"})):
+            with self.subTest(wrapped=wrapped):
+                d = self.folder()
+                pids_path = os.path.join(d, "pids.txt")
+                log = os.path.join(d, "run.log")
+                out_file = os.path.join(d, "verify-baseline.json")
+                player_cmd = [sys.executable, "-c", player_code, pids_path, child_code]
+                cmd = [sys.executable, "-c", wrapper_code, pids_path] + player_cmd if wrapped else player_cmd
+                pids = {}
+                try:
+                    with mock.patch.object(P, "TIMEOUT_GRACE_S", 0.2), mock.patch("sys.stdout"):
+                        with self.assertRaises(R.GateError) as e:
+                            P.player_process(cmd, log, out_file, timeout=1.5)
+                    self.assertEqual(str(e.exception), "verify-baseline.json did not finish within 1.5 s")
+                    with open(pids_path, encoding="utf-8") as fh:
+                        for line in fh:
+                            role, _, pid = line.strip().partition("=")
+                            pids[role] = int(pid)
+                    self.assertEqual(set(pids), expected_roles)
+                    for role, pid in pids.items():
+                        with self.assertRaises(ProcessLookupError, msg="{} (pid {}) survived timeout".format(role, pid)):
+                            os.kill(pid, 0)
+                finally:
+                    for pid in pids.values():
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
 
     def run_players(self, behaviour):
         """players.py run with fake players: behaviour[file] = (crash line, before_output, exit code[, wrote]) for the

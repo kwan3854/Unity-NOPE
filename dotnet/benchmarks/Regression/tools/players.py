@@ -49,6 +49,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -104,6 +105,9 @@ HEAP_BLOCK = 8192
 PLAYER_MODES = ("verify", "mixed")
 PLAYER_MODE_STATES = ("pending", "done", "failed", "refused", "skipped")
 PROCESS_TIMEOUT_S = 900
+# After a player times out on POSIX, SIGTERM the whole process group (so xvfb-run's Xvfb can remove its lock file) and
+# wait this long before SIGKILLing anything left (#298).
+TIMEOUT_GRACE_S = 5
 # A player that crashed while it shut down (#192): the crash handler's line on IL2CPP ("Received signal SIGSEGV (11)
 # ...") and on Mono. When the players quit in the frame that measured, about one process in twelve crashed so after its
 # file was complete, mostly with exit 0; they now quit a few frames later (Player/Runtime/PlayerExit.cs). players.py run
@@ -524,7 +528,12 @@ def player_launcher(text, platform=None, environ=None, which=None):
     without an X display (no DISPLAY), xvfb-run --auto-servernum (XVFB_LAUNCHER); otherwise none. A Linux run with no
     display and no xvfb-run is refused before any player starts: its players would crash in their first frame."""
     if text:
-        return shlex.split(text)
+        try:
+            words = shlex.split(text)
+        except ValueError as e:
+            raise GateError("--launcher cannot be parsed: {}".format(e))
+        if words:
+            return words
     platform = sys.platform if platform is None else platform
     environ = os.environ if environ is None else environ
     if not platform.startswith("linux") or environ.get("DISPLAY"):
@@ -536,27 +545,87 @@ def player_launcher(text, platform=None, environ=None, which=None):
     return list(XVFB_LAUNCHER)
 
 
+def _kill_process_group(proc, grace=None):
+    """Terminates a POSIX child's process group (start_new_session=True, pgid == proc.pid) so a wrapper like xvfb-run
+    cannot leave its player or Xvfb orphaned on timeout (#298): SIGTERM, a short grace window, then SIGKILL and reap."""
+    grace = TIMEOUT_GRACE_S if grace is None else grace
+    pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        proc.terminate()
+    deadline = time.monotonic() + grace
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        try:
+            proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            pass
+    # Even if the wrapper (proc) exited on SIGTERM and was reaped above, a descendant (e.g. a hung player ignoring
+    # SIGTERM, or Xvfb still removing its lock file) can stay in the group; wait out the grace window while any member
+    # is still alive, then SIGKILL the whole group.
+    while proc.poll() is not None and time.monotonic() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            break
+        time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        proc.kill()
+    proc.wait()
+    # Reaping proc does not wait for grandchildren reparented after SIGKILL; wait briefly for the group to vanish so
+    # callers never race with a dying child.
+    kill_deadline = time.monotonic() + 1.0
+    while time.monotonic() < kill_deadline:
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            break
+        time.sleep(0.02)
+
+
 def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     start = time.time()
-    print("$ " + " ".join(cmd), flush=True)
+    shown = " ".join(shlex.quote(c) for c in cmd)
+    print("$ " + shown, flush=True)
     with open(log, "a", encoding="utf-8") as fh:
-        fh.write("$ " + " ".join(cmd) + "\n")
+        fh.write("$ " + shown + "\n")
         fh.flush()
-        try:
-            r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
-    if r.returncode == EXIT_REFUSED and os.path.exists(out_file):
+        if os.name == "posix":
+            proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_process_group(proc)
+                raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
+            except BaseException:
+                _kill_process_group(proc)
+                raise
+        else:
+            try:
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                raise GateError("{} did not finish within {} s".format(os.path.basename(out_file), timeout))
+            returncode = r.returncode
+    if returncode == EXIT_REFUSED and os.path.exists(out_file):
         data = rg.load(out_file)
         reasons = data.get("reasons") if isinstance(data, dict) else None
         raise Refused("; ".join(reasons) if isinstance(reasons, list) and reasons else "no reason given")
-    if r.returncode != 0:
+    if returncode != 0:
         with open(log, encoding="utf-8") as fh:
             tail = fh.read()[-3000:]
         crash = shutdown_crash(player_log(cmd))
         raise PlayerExited("the player exited with {} writing {}{}:\n{}".format(
-            r.returncode, os.path.basename(out_file),
-            " (it crashed: {}; #192)".format(crash["line"]) if crash else "", tail), r.returncode)
+            returncode, os.path.basename(out_file),
+            " (it crashed: {}; #192)".format(crash["line"]) if crash else "", tail), returncode)
     if not os.path.exists(out_file):
         # A crash that still exits 0 before the file is written fails the run too, and run() records it (#250 review).
         crash = shutdown_crash(player_log(cmd))
@@ -613,7 +682,7 @@ def run(args, frames=None):
         "event": os.environ.get("GITHUB_EVENT_NAME") or "local",
         "modes": {"verify": "pending", "mixed": "pending"},
         "machine": rg.machine(),
-        "launcher": " ".join(launcher) or None,
+        "launcher": " ".join(shlex.quote(c) for c in launcher) or None,
         "candidate_commit": rg.git("rev-parse", "HEAD"),
         "candidate_describe": rg.git("log", "-1", "--format=%h %s"),
         "candidate_head": os.environ.get("REGRESSION_HEAD_SHA") or None,
