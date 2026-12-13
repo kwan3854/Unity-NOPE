@@ -5,16 +5,27 @@
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
         /// </summary>
-        public static async $Task<Maybe<T>> Where<T>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<T>> Where<T>(
             this Maybe<T> maybe,
-            Func<T, $Task<bool>> predicate$Async)
+            Func<T, UniTask<bool>> predicateAsync)
+        {
+            return MaybeWhereExtensions.Where<T>(new UniTask<Maybe<T>>(maybe), predicateAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> Where<T>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<bool>> predicateAwaitable)
         {
             if (!maybe._hasValue)
                 return maybe;
 
-            bool valid = await predicate$Async(maybe._value);
+            bool valid = await predicateAwaitable(maybe._value);
             return valid ? maybe : default(Maybe<T>);
         }
+@end
 
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.

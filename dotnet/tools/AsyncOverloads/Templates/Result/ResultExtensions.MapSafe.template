@@ -6,37 +6,24 @@
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async $Task<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
-            Func<TOriginal, $Task<TNew>> asyncSelector,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector, errorHandler);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, Awaitable<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
-@// #99: an async callback of the UniTask flavor that fails before it is pending goes through FailedBeforeSuspension; the Awaitable flavor awaits it in AwaitWhereStarted (both below).
-@uniTask
-            UniTask<TNew> task;
-            try
-            {
-                task = asyncSelector(result._value);
-                var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return new Result<TNew, E>(awaiter.GetResult(), true, default);
-            }
-            catch (Exception ex)
-            {
-                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
-            }
-
-            try
-            {
-                return new Result<TNew, E>(await task, true, default);
-            }
-            catch (Exception ex)
-            {
-                return new Result<TNew, E>(default, false, errorHandler(ex));
-            }
-@end
-@awaitable
             try
             {
                 return new Result<TNew, E>(await AwaitWhereStarted(asyncSelector(result._value)), true, default);
@@ -45,8 +32,8 @@
             {
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
-@end
         }
+@end
 
         /// <summary>
         /// Maps the value of a successful Result into a new form.

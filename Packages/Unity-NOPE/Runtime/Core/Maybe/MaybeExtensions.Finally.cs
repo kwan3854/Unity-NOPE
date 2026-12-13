@@ -32,12 +32,11 @@ namespace NOPE.Runtime.Core.Maybe
         /// Executes an action regardless of whether the Maybe has a value or not.
         /// Returns the original Maybe.
         /// </summary>
-        public static async UniTask<Maybe<T>> Finally<T>(
+        public static UniTask<Maybe<T>> Finally<T>(
             this Maybe<T> maybe,
             Func<Maybe<T>, UniTask> finalAction)
         {
-            await finalAction(maybe);
-            return maybe;
+            return MaybeExtensions.Finally<T>(new UniTask<Maybe<T>>(maybe), finalAction);
         }
 
         /// <summary>

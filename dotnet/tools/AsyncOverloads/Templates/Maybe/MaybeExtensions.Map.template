@@ -6,9 +6,19 @@
         /// <summary>
         /// Projects the inner value to a new form if present; otherwise returns None.
         /// </summary>
-        public static async $Task<Maybe<TNew>> Map<T, TNew>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TNew>> Map<T, TNew>(
             this Maybe<T> maybe,
-            Func<T, $Task<TNew>> asyncSelector)
+            Func<T, UniTask<TNew>> asyncSelector)
+        {
+            return MaybeExtensions.Map<T, TNew>(new UniTask<Maybe<T>>(maybe), asyncSelector);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<TNew>> Map<T, TNew>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<TNew>> asyncSelector)
         {
             if (!maybe._hasValue)
                 return default(Maybe<TNew>);
@@ -16,6 +26,7 @@
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
+@end
 
         /// <summary>
         /// Projects the inner value to a new form if present; otherwise returns None.

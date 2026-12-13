@@ -5,14 +5,25 @@
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// (side-effect only; the error counterpart of Tap)
         /// </summary>
-        public static async $Task<Result<T, E>> TapError<T, E>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> TapError<T, E>(
             this Result<T, E> result,
-            Func<E, $Task> asyncAction)
+            Func<E, UniTask> asyncAction)
+        {
+            return ResultExtensions.TapError<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> TapError<T, E>(
+            this Result<T, E> result,
+            Func<E, Awaitable> asyncAction)
         {
             if (result.IsFailure)
                 await asyncAction(result._error);
             return result;
         }
+@end
 
         /// <summary>
         /// Executes the given action if the Result failed, then returns the original Result as-is.

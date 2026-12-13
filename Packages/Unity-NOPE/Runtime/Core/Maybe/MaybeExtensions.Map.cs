@@ -48,15 +48,11 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Projects the inner value to a new form if present; otherwise returns None.
         /// </summary>
-        public static async UniTask<Maybe<TNew>> Map<T, TNew>(
+        public static UniTask<Maybe<TNew>> Map<T, TNew>(
             this Maybe<T> maybe,
             Func<T, UniTask<TNew>> asyncSelector)
         {
-            if (!maybe._hasValue)
-                return default(Maybe<TNew>);
-
-            var newValue = await asyncSelector(maybe._value);
-            return Maybe<TNew>.From(newValue);
+            return MaybeExtensions.Map<T, TNew>(new UniTask<Maybe<T>>(maybe), asyncSelector);
         }
 
         /// <summary>

@@ -110,7 +110,8 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
 - **#99:** `MapSafe` and `BindSafe` (`FailedBeforeSuspension` against `AwaitWhereStarted`);
 - **#58:** the `OrElse` overloads that return the fallback's task without a state machine;
 - **public API:** the parameter of `Result.Of`;
-- **#160:** the thread remark of the async `WhereAlive` (UniTask resumes where the task completes; `Awaitable` resumes by Unity's rule for the receiver).
+- **#160:** the thread remark of the async `WhereAlive` (UniTask resumes where the task completes; `Awaitable` resumes by Unity's rule for the receiver);
+- **#307, code size:** the 35 overloads with a `Result` or `Maybe` receiver and a callback that returns a task, whose overload with a task receiver has the same body after its `await` of the receiver. The UniTask one is not `async`: it calls that overload with `new UniTask<…>(result)`, a completed task that allocates nothing, so IL2CPP compiles no state machine for it. The `Awaitable` one stays an `async` method, as an `Awaitable` has no completed task that allocates nothing. A change to what such an overload does goes into its overload with the task receiver, which the UniTask one follows, and into the `@awaitable` copy.
 
 The 16 sections that only kept drift from the hand-written copies are gone since #203 ([`docs/design/experiments/issue203`](../../../docs/design/experiments/issue203/README.md)).
 
