@@ -107,9 +107,17 @@ PROCESS_TIMEOUT_S = 900
 # A player that crashed while it shut down (#192): the crash handler's line on IL2CPP ("Received signal SIGSEGV (11)
 # ...") and on Mono. When the players quit in the frame that measured, about one process in twelve crashed so after its
 # file was complete, mostly with exit 0; they now quit a few frames later (Player/Runtime/PlayerExit.cs). players.py run
-# counts every crash in environment.json, whatever the exit code, and the report shows the count. headtohead.py's
-# PLAYER_CRASH is the same pattern.
-SHUTDOWN_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code")
+# counts every crash in environment.json, whatever the exit code, and the report shows the count. The Mono players of
+# the nightly of #298, which ran their frames without an X display, printed a third line ("Caught fatal signal -
+# signo:11 ...", PlayerMain at the top of the stack). headtohead.py's PLAYER_CRASH is this pattern.
+SHUTDOWN_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code"
+                            r"|Caught fatal signal - signo:\d+")
+# A Linux player that runs frames needs an X display, even with -nographics: without one it crashes in its first frame
+# (README, "Frame-sliced mode"), and since #192 every player runs a few frames before it quits. players.py run therefore
+# starts each player under xvfb-run on Linux when there is no DISPLAY and --launcher gives no other prefix (#298): the
+# scheduled nightly runs develop's players.py with the workflow of the default branch (main), so the display cannot
+# depend on the workflow passing --launcher.
+XVFB_LAUNCHER = ("xvfb-run", "--auto-servernum")
 # The selection of a player process (Player/Runtime/PlayerMain.cs, Harness/CaseSelection.cs): only these scenarios, or
 # all but these (regression.py run passes the CoreCLR host's --scenarios and --except the same way).
 SCENARIOS_OPTION = "-regressionScenarios"
@@ -511,6 +519,23 @@ def shutdown_crash(path, role=None, wrote=True):
     return {"line": lines[crash].strip(), "after_output": after}
 
 
+def player_launcher(text, platform=None, environ=None, which=None):
+    """The command prefix of every player process (#298): --launcher's words when it gives some; otherwise, on Linux
+    without an X display (no DISPLAY), xvfb-run --auto-servernum (XVFB_LAUNCHER); otherwise none. A Linux run with no
+    display and no xvfb-run is refused before any player starts: its players would crash in their first frame."""
+    if text:
+        return shlex.split(text)
+    platform = sys.platform if platform is None else platform
+    environ = os.environ if environ is None else environ
+    if not platform.startswith("linux") or environ.get("DISPLAY"):
+        return []
+    if (which or shutil.which)(XVFB_LAUNCHER[0]) is None:
+        raise GateError("a Linux player runs frames before it quits (#192) and needs an X display for them, but there "
+                        "is no DISPLAY and no {}: install it (apt-get install xvfb), or give --launcher a command that "
+                        "provides a display (#298)".format(XVFB_LAUNCHER[0]))
+    return list(XVFB_LAUNCHER)
+
+
 def player_process(cmd, log, out_file, timeout=PROCESS_TIMEOUT_S):
     start = time.time()
     print("$ " + " ".join(cmd), flush=True)
@@ -567,6 +592,7 @@ def run(args, frames=None):
         if not os.path.exists(exes[role]):
             raise GateError("{} is missing".format(exes[role]))
         facts[role]["regression_assemblies"] = check_variant(d, role, variant)
+    launcher = player_launcher(args.launcher)
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
     os.makedirs(logs, exist_ok=True)
@@ -574,7 +600,6 @@ def run(args, frames=None):
         os.remove(old)
     log = os.path.join(out, "run.log")
     open(log, "w", encoding="utf-8").close()
-    launcher = shlex.split(args.launcher) if args.launcher else []
     # The scenarios the candidate runs apart, as regression.py run does (#182, #189); an A/A run has none, since the
     # release lacks them.
     apart = [] if args.aa else rg.since_scenarios(cfg)
@@ -2001,9 +2026,9 @@ def main(argv=None):
     r.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     r.add_argument("--variants", default="Baseline,Candidate",
                    help="the variants of the baseline and candidate roles (a third variant, #86, takes one of them)")
-    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE', or "
-                   "'xvfb-run --auto-servernum' on Linux, where a player that runs frames needs an X display (every "
-                   "player runs a few before it quits, #192)")
+    r.add_argument("--launcher", help="a command prefix that runs each player, e.g. 'docker run --rm -v ... IMAGE'. "
+                   "Without it a Linux run with no DISPLAY uses 'xvfb-run --auto-servernum' (#298): a player that runs "
+                   "frames needs an X display, and every player runs a few before it quits (#192)")
     r.add_argument("--frames", type=int, help="the frame-sliced mode (#202): at most this many operations per frame")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="*", help="players-<config>[-aa].json of report --player --tables (A/A runs, or "

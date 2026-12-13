@@ -12,8 +12,8 @@
 //
 // So every launch now ends here: the player loop runs QuitFrames more frames, in which nothing is measured, and only then
 // does the player quit with its code. The file is written before, as it was, so what is measured does not change. A
-// Linux player that runs frames needs an X display even with -nographics, so benchmark-players.yml runs the players
-// under xvfb-run (README, "How a player quits").
+// Linux player that runs frames needs an X display even with -nographics, so players.py run starts the players under
+// xvfb-run on Linux without one (#298; README, "Frame-sliced mode").
 using System;
 using System.Collections;
 using UnityEngine;

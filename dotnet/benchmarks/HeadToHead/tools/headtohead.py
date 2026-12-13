@@ -4236,8 +4236,9 @@ def size_expected_ids(cfg, config):
             if role in r["variants"] and (config != "base" or r["library"] == "hand")]
 
 
-# What a player prints when it crashes, exit code 0 or not (#192): IL2CPP's signal handler, and Mono's.
-PLAYER_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code")
+# What a player prints when it crashes, exit code 0 or not (#192, #298): players.py's pattern, IL2CPP's signal handler,
+# Mono's, and the line of a Mono player that crashed in its first frame without an X display.
+PLAYER_CRASH = P.SHUTDOWN_CRASH
 
 
 def size_runtime_problems(data, facts, build_config, backend, level):
