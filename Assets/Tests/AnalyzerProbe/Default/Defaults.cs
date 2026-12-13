@@ -1,7 +1,7 @@
 // Analyzer probe (#146): what a project gets without asking. This assembly has no ruleset, no
 // .globalconfig and no csc.rsp. NOPE001 is a warning, so the compiler prints the marked line on every
-// Unity version. NOPE002 to NOPE005 are off until a project names them, so the catch, the read of
-// Value, the lambda and the Maybe of a Texture2D below must not appear in the log.
+// Unity version. NOPE002 to NOPE008 are off until a project names them, so the catch, the read of
+// Value, the lambda, the Maybe of a Texture2D and the three methods after them must not appear in the log.
 // The last two methods silence one place each: the compiler must print nothing for them.
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -38,6 +38,15 @@ namespace NOPE.AnalyzerProbe.Default
         public Result<int, string> Captured(int bonus) => Save().Map(x => x + bonus);
 
         public NOPE.Runtime.Core.Maybe.Maybe<UnityEngine.Texture2D> Wrapped(UnityEngine.Texture2D icon) => NOPE.Runtime.Core.Maybe.Maybe<UnityEngine.Texture2D>.From(icon);
+
+        public void AsyncCallback()
+        {
+            _ = Save().Tap(new Action<int>(async x => await LoadAsync()));
+        }
+
+        public Result<int, string> DefaultResult() => default(Result<int, string>);
+
+        public Result<int, string> NullArgument() => Result<int, string>.Failure(null);
 
         public void SilencedByPragma()
         {

@@ -2,9 +2,9 @@
 // -warnaserror+) and ignores a result. NOPE001 is a warning, so without more this assembly does not
 // compile: the .NET tests show that with these sources (ProbeSourceTests), because a compile error here
 // would stop the whole Unity job. WarningsAsErrors.ruleset holds the one line that lowers NOPE001 to
-// Info, and with it the assembly compiles on every Unity version. NOPE002 to NOPE005 are off until a
-// project names them, so the catch, the read of Value, the lambda and the Maybe of a Texture2D below
-// neither fail this build nor appear in the log.
+// Info, and with it the assembly compiles on every Unity version. NOPE002 to NOPE008 are off until a
+// project names them, so the catch, the read of Value, the lambda, the Maybe of a Texture2D and the last
+// three methods below neither fail this build nor appear in the log.
 // A line that ends in "silent NOPE00x" is one the analyzer reports at a severity that the compiler does
 // not print (the .NET tests check that it is reported); in a Unity log it must not appear.
 // Keep this file free of compiler warnings: here every warning is an error.
@@ -42,5 +42,14 @@ namespace NOPE.AnalyzerProbe.WarningsAsErrors
                 return e.Message;
             }
         }
+
+        public void AsyncCallback()
+        {
+            _ = Save().Tap(new Action<int>(async x => await LoadAsync()));
+        }
+
+        public Result<int, string> DefaultResult() => default(Result<int, string>);
+
+        public Result<int, string> NullArgument() => Result<int, string>.Failure(null);
     }
 }

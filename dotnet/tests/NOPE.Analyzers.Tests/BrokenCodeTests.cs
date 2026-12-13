@@ -123,6 +123,35 @@ public class Game
         }
 
         [Test]
+        public void BrokenCode_Issue306ShapesWithErrors_DoNotThrowAndStillReportValidLines()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void Callbacks()
+    {
+        _ = Save().Tap((Missing)(async x => await WorkTask()));
+        _ = Save().Tap(new Missing(async x => await WorkTask()));
+        _ = Result<Missing, string>.Success(async () => await WorkTask());
+        _ = Save().Map(async x => await Missing());
+        _ = ResultExtensions.Map(async (int x) => await CountTask());
+        _ = Save().Tap(async => );
+        _ = Save().Tap(new Action<int>(async x => await Task.Yield())) // expect NOPE006
+    }
+
+    void DefaultsAndNulls()
+    {
+        _ = default(Result<>);
+        _ = new Result<int, string>(1, 2);
+        _ = Result<int, string>.Failure();
+        _ = Result<int, string>.Failure(null, null);
+        _ = Result<int, string>.Failure(MissingVar);
+        Result<string, string> ambiguous = null;
+        _ = ambiguous;
+        Use(default(Result<int, string>)) // expect NOPE007
+        Use(Result<int, string>.Failure(null)) // expect NOPE008
+    }")).NotCompiling().Verify();
+        }
+
+        [Test]
         public void BrokenCode_CaseThatCompiles_Fails()
         {
             var failure = Assert.Throws<AssertionException>(() => AnalyzerCase.Of("class C { }").NotCompiling().Run());

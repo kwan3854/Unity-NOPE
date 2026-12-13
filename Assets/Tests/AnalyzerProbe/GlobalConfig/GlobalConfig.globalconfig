@@ -2,3 +2,6 @@
 is_global = true
 dotnet_diagnostic.NOPE001.severity = suggestion
 dotnet_diagnostic.NOPE002.severity = warning
+dotnet_diagnostic.NOPE006.severity = warning
+dotnet_diagnostic.NOPE007.severity = warning
+dotnet_diagnostic.NOPE008.severity = suggestion

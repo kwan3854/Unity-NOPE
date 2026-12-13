@@ -40,6 +40,15 @@ public class Service
         var result = Save();
         return result.Value;
     }
+
+    void Callback()
+    {
+        _ = Save().Tap(new Action<int>(async x => await Task.Yield()));
+    }
+
+    Result<int, string> Made() => default(Result<int, string>);
+
+    Result<int, string> Failed() => Result<int, string>.Failure(null);
 }
 ";
 
@@ -68,6 +77,15 @@ public class Service
         var result = Save();
         return result.Value; // expect NOPE003
     }
+
+    void Callback()
+    {
+        _ = Save().Tap(new Action<int>(async x => await Task.Yield())); // expect NOPE006
+    }
+
+    Result<int, string> Made() => default(Result<int, string>); // expect NOPE007
+
+    Result<int, string> Failed() => Result<int, string>.Failure(null); // expect NOPE008
 }
 ";
 
@@ -77,6 +95,10 @@ namespace NOPE.Runtime.Core.Result
     public readonly struct Result<T, E>
     {
         public T Value => default;
+
+        public static Result<T, E> Failure(E error) => default;
+
+        public Result<T, E> Tap(System.Action<T> action) => this;
     }
 }
 ";
@@ -100,20 +122,21 @@ namespace NOPE.Runtime.Core.Result
             var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
             var with = AnalyzerCase.Of(Shapes).Actions();
 
-            Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
-            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 0 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 2 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
         }
 
         [Test]
         public void Reach_AssemblyThatSeesTheTestFrameworks_RegistersEveryAction()
         {
             // NOPE003, NOPE004 and NOPE005 leave test classes alone, not assemblies (TestCode): in Unity every assembly
-            // sees NUnit, and every Editor assembly sees UnityEngine.TestRunner.
+            // sees NUnit, and every Editor assembly sees UnityEngine.TestRunner. NOPE007 and NOPE008 leave an
+            // assembly that sees NUnit alone (#306).
             var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
             var tests = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Actions();
             var nunit = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit)).Actions();
 
-            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
             Assert.AreEqual(tests, nunit);
         }
 
@@ -126,6 +149,15 @@ namespace NOPE.Runtime.Core.Result
             Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All).Actions()));
             Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(References.All).Actions()));
             Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope.Add(UnityObjects.Reference)).Actions()));
+        }
+
+        [Test]
+        public void Reach_TestAssembly_RegistersNoDefaultResultOrNullArgumentAction()
+        {
+            // NOPE007 and NOPE008 leave test code alone (a test makes such a Result on purpose): the other rules still apply there.
+            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
         }
 
         [Test]

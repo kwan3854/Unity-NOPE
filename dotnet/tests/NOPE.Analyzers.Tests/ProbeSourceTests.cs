@@ -36,6 +36,9 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(6, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             Assert.AreEqual(5, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
             Assert.AreEqual(3, outcome.Findings.Count(finding => finding.Id == "NOPE005"));
+            Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE006"));
+            Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE007"));
+            Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE008"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
@@ -56,10 +59,12 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE005"));
+            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE006"));
+            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE007"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
-        /// <summary>No ruleset, no .globalconfig, no csc.rsp: the ignored result is a warning, the catch is not reported, the two silenced places are silent.</summary>
+        /// <summary>No ruleset, no .globalconfig, no csc.rsp: the ignored result is a warning, the rules that are off report nothing, the two silenced places are silent.</summary>
         [Test]
         public void Probe_Default_IgnoredResultIsAWarning_SwallowedCancellationIsOff()
         {
@@ -106,15 +111,18 @@ namespace NOPE.Analyzers.Tests
             Assert.IsTrue(finding.IsWarningAsError);
         }
 
-        /// <summary>A .globalconfig that names both rules: NOPE001 lowered to Info, NOPE002 turned on as a warning.</summary>
+        /// <summary>A .globalconfig that names the rules: NOPE001 lowered to Info, NOPE002, NOPE006 and NOPE007 turned on as warnings, NOPE008 at Info.</summary>
         [Test]
-        public void Probe_GlobalConfig_LowersTheIgnoredResult_TurnsSwallowedCancellationOn()
+        public void Probe_GlobalConfig_LowersTheIgnoredResult_TurnsTheOtherRulesOn()
         {
             var outcome = Probe.Assembly("GlobalConfig").WithGlobalConfig("GlobalConfig").Verify();
 
             Assert.AreEqual(DiagnosticSeverity.Info, outcome.Findings.Single(finding => finding.Id == "NOPE001").Severity);
             Assert.AreEqual(DiagnosticSeverity.Warning, outcome.Findings.Single(finding => finding.Id == "NOPE002").Severity);
-            Assert.AreEqual(2, outcome.Findings.Count);
+            Assert.AreEqual(DiagnosticSeverity.Warning, outcome.Findings.Single(finding => finding.Id == "NOPE006").Severity);
+            Assert.AreEqual(DiagnosticSeverity.Warning, outcome.Findings.Single(finding => finding.Id == "NOPE007").Severity);
+            Assert.AreEqual(DiagnosticSeverity.Info, outcome.Findings.Single(finding => finding.Id == "NOPE008").Severity);
+            Assert.AreEqual(5, outcome.Findings.Count);
         }
 
         /// <summary>Every analyzer diagnostic of the category Reliability is an error: the rules are not in it, so the assembly compiles.</summary>
@@ -128,7 +136,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(DiagnosticSeverity.Warning, finding.Severity);
         }
 
-        /// <summary>Every analyzer diagnostic is an error: NOPE002 stays off, and the ignored result is silenced in place, so the assembly compiles.</summary>
+        /// <summary>Every analyzer diagnostic is an error: NOPE002 and NOPE006 to NOPE008 stay off, and the ignored result is silenced in place, so the assembly compiles.</summary>
         [Test]
         public void Probe_BulkAll_LeavesSwallowedCancellationOff()
         {

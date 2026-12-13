@@ -17,9 +17,9 @@ namespace NOPE.Analyzers.Tests
         }
 
         [Test]
-        public void Rules_Ids_AreNope001ToNope005()
+        public void Rules_Ids_AreTheShippedOnes()
         {
-            CollectionAssert.AreEquivalent(new[] { "NOPE001", "NOPE002", "NOPE003", "NOPE004", "NOPE005" }, Table().Keys);
+            CollectionAssert.AreEquivalent(new[] { "NOPE001", "NOPE002", "NOPE003", "NOPE004", "NOPE005", "NOPE006", "NOPE007", "NOPE008" }, Table().Keys);
         }
 
         [Test]
@@ -32,7 +32,10 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual("NOPE003", byAnalyzer["UncheckedValueAnalyzer"]);
             Assert.AreEqual("NOPE004", byAnalyzer["CapturingLambdaAnalyzer"]);
             Assert.AreEqual("NOPE005", byAnalyzer["MaybeOfUnityObjectAnalyzer"]);
-            Assert.AreEqual(5, byAnalyzer.Count);
+            Assert.AreEqual("NOPE006", byAnalyzer["AsyncCallbackAnalyzer"]);
+            Assert.AreEqual("NOPE007", byAnalyzer["DefaultResultAnalyzer"]);
+            Assert.AreEqual("NOPE008", byAnalyzer["NullArgumentAnalyzer"]);
+            Assert.AreEqual(8, byAnalyzer.Count);
         }
 
         [Test]
@@ -61,6 +64,21 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual("Value or Error is read without a check", Table()["NOPE003"].Title.ToString(CultureInfo.InvariantCulture));
             Assert.AreEqual("A capturing lambda where a state can be passed", Table()["NOPE004"].Title.ToString(CultureInfo.InvariantCulture));
             Assert.AreEqual("Maybe.From of a UnityEngine.Object", Table()["NOPE005"].Title.ToString(CultureInfo.InvariantCulture));
+        }
+
+        [Test]
+        public void Rules_Issue306Rules_AreOffUntilAProjectNamesThem()
+        {
+            // #306: on by default, or a warning by default, is the maintainer's decision (CONTRIBUTING.md).
+            foreach (var id in new[] { "NOPE006", "NOPE007", "NOPE008" })
+            {
+                Assert.AreEqual(DiagnosticSeverity.Info, Table()[id].DefaultSeverity, id);
+                Assert.IsFalse(Table()[id].IsEnabledByDefault, id + " is off until a project names it");
+            }
+
+            Assert.AreEqual("An async lambda is passed as a synchronous callback", Table()["NOPE006"].Title.ToString(CultureInfo.InvariantCulture));
+            Assert.AreEqual("A Result is created as default", Table()["NOPE007"].Title.ToString(CultureInfo.InvariantCulture));
+            Assert.AreEqual("A Result is created with a constant null", Table()["NOPE008"].Title.ToString(CultureInfo.InvariantCulture));
         }
 
         [Test]

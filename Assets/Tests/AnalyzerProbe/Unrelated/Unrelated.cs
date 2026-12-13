@@ -10,6 +10,10 @@ namespace NOPE.AnalyzerProbe.Unrelated
     {
         public T Value => default;
 
+        public static Result<T, E> Failure(E error) => default;
+
+        public Result<T, E> Tap(Action<T> action) => this;
+
         public Result<TNew, E> Map<TNew>(Func<T, TNew> selector) => default;
 
         public Result<TNew, E> Map<TNew, TState>(TState state, Func<T, TState, TNew> selector) => default;
@@ -45,5 +49,14 @@ namespace NOPE.AnalyzerProbe.Unrelated
             {
             }
         }
+
+        public void AsyncCallback()
+        {
+            _ = Save().Tap(new Action<int>(async x => await Task.Delay(x)));
+        }
+
+        public Result<int, string> DefaultResult() => default(Result<int, string>);
+
+        public Result<int, string> NullArgument() => Result<int, string>.Failure(null);
     }
 }

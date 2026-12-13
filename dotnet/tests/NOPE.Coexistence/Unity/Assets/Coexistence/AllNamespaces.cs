@@ -328,7 +328,7 @@ namespace Coexistence
                 .Select(r => Sink.Same(r))
                 .Where(r => Sink.Keep(r))
                 .Do(r => Sink.Take(r))
-                .Catch((Exception e) => Observable.Return(Sink.Same(default(Result<int, string>))))
+                .Catch((Exception e) => Observable.Return(Sink.Same(Result<int, string>.Failure(e.Message))))
                 .Materialize()
                 .Dematerialize()
                 .OfType<Result<int, string>, Result<int, string>>()
