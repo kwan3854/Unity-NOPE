@@ -69,6 +69,7 @@ DIAGNOSTIC = re.compile(
 LOAD_FAILURE = re.compile(r"\b(CS8032|CS8033|CS8034|CS8040|CS9057|CS9067|AD0001)\b")
 ANALYZER_NAMES = ("NOPE.Analyzers", "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer")
 COMPILER_PROBE = re.compile(r"\[NOPE compiler probe\] (compiler|compilation|setup) \| (.*?)\s*$")
+NO_RESULTS_LOG = re.compile(r"\.no-results-\d+\.log$")
 VERSION_DEFINE = re.compile(r"^UNITY_(\d+)_(\d+)_OR_NEWER$")
 
 
@@ -179,8 +180,13 @@ class CompilerProbe:
 
 
 def read_compiler_probe(files):
+    # CompilerSeverityTests is an EditMode fixture that always runs in the Editor writing editmode.log.
+    # Skip crashed attempts (*.no-results-N.log, which sort after <mode>.log alphabetically) so a crashed
+    # attempt's lines cannot overwrite or mask the final editmode.log's compiler probe (#322 review).
     probe = CompilerProbe()
     for file in files:
+        if NO_RESULTS_LOG.search(os.path.basename(file)):
+            continue
         with open(file, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 m = COMPILER_PROBE.search(line)

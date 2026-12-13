@@ -18,12 +18,14 @@ still have no results, into the same artifacts folder. Every other failure stays
   unity_retry.py verdict --results-dir DIR --first OUTCOME [--missing1 MODES --retry1 OUTCOME]
                          [--missing2 MODES --retry2 OUTCOME] [--summary FILE]
       After the runs. OUTCOME is a step outcome (success, failure, skipped, cancelled, or empty for a step that did not
-      run); MODES is what `missing` wrote. Fails when:
-        - a run failed and every mode it ran left its results (a failed test, a compiler error, any other error);
-        - the second run again failed (results or not: three crashes in a row are not luck);
+      run); MODES is what `missing` wrote. Fails closed when:
+        - a run failed and every mode it ran left its results (a failed test, exit code 3, any other error);
+        - the second run again failed (results or not: three crashes, compile errors or license errors in a row fail);
+        - any step outcome or `missing` output is unexpected (e.g. a triggered retry was skipped or cancelled);
         - a mode of --modes (default: editmode playmode) still has no results;
-        - a results file reports a failed test, or cannot be read. A run that crashed in one mode may have left a
-          failed test in the other mode's results; the exit code that said so belonged to the crashed run.
+        - a results file cannot be read, reports a failed or inconclusive test, or has a Failed <test-run> result
+          (e.g. a fixture teardown failure). A run that crashed in one mode may have left a failure in the other
+          mode's results; the exit code that said so belonged to the crashed run.
       A run again that passed is not hidden: a warning names the crash and the summary says which run wrote which
       results.
 
@@ -36,6 +38,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 MODES = ("editmode", "playmode")
+RETRY_MODES = ("all",) + MODES
 
 
 def results_path(results_dir, mode):
@@ -72,37 +75,96 @@ def set_aside_logs(results_dir, missing, attempt):
     return moved
 
 
-def failed_tests(path):
-    """The failed counter of a NUnit <test-run>; raises ValueError when the file cannot be read as one."""
+def result_problems(path):
+    """Problems of one NUnit <test-run> file (unreadable, failed/inconclusive tests, or Failed <test-run>)."""
     try:
         root = ET.parse(path).getroot()
     except (ET.ParseError, OSError) as e:
-        raise ValueError("{}: not a readable NUnit XML file ({})".format(path, e))
+        return ["{}: not a readable NUnit XML file ({})".format(path, e)]
     if root.tag != "test-run":
-        raise ValueError("{}: no NUnit <test-run> element (root is <{}>)".format(path, root.tag))
+        return ["{}: no NUnit <test-run> element (root is <{}>)".format(path, root.tag)]
     try:
-        return int(root.get("failed"))
+        failed = int(root.get("failed"))
     except (TypeError, ValueError):
-        raise ValueError("{}: <test-run> has no failed counter".format(path))
+        return ["{}: <test-run> has no failed counter".format(path)]
+    if failed < 0:
+        return ["{}: <test-run> has negative failed counter ({})".format(path, failed)]
+    raw_inc = root.get("inconclusive")
+    if raw_inc is not None:
+        try:
+            inconclusive = int(raw_inc)
+        except ValueError:
+            return ["{}: <test-run> has invalid inconclusive counter ({!r})".format(path, raw_inc)]
+        if inconclusive < 0:
+            return ["{}: <test-run> has negative inconclusive counter ({})".format(path, inconclusive)]
+    else:
+        inconclusive = 0
+    problems = []
+    if failed:
+        problems.append("{}: {} failed test(s)".format(path, failed))
+    if inconclusive:
+        problems.append("{}: {} inconclusive test(s)".format(path, inconclusive))
+    run_result = root.get("result") or ""
+    if run_result.startswith("Failed") and not failed:
+        problems.append("{}: <test-run result={!r}> (a fixture or run failure with failed=0)".format(path, run_result))
+    case_failed = sum(1 for tc in root.iter("test-case") if (tc.get("result") or "").startswith("Failed"))
+    if case_failed and not failed:
+        problems.append("{}: {} failed <test-case> element(s) although failed=0".format(path, case_failed))
+    case_inc = sum(1 for tc in root.iter("test-case") if (tc.get("result") or "").startswith("Inconclusive"))
+    if case_inc and not inconclusive:
+        problems.append("{}: {} inconclusive <test-case> element(s) although inconclusive=0".format(path, case_inc))
+    return problems
 
 
 def verdict(results_dir, first, missing1="", retry1="", missing2="", retry2="", modes=MODES):
     """(problems, notes): problems fail the job; notes say what ran again."""
     problems, notes = [], []
+    if first not in ("success", "failure"):
+        problems.append("unexpected outcome {!r} for the test step (expected 'success' or 'failure')".format(first))
+    if missing1 and missing1 not in RETRY_MODES:
+        problems.append("unexpected missing1 modes {!r}".format(missing1))
+    if missing2 and missing2 not in RETRY_MODES:
+        problems.append("unexpected missing2 modes {!r}".format(missing2))
     if first == "failure":
         if not missing1:
             problems.append("the test step failed and every mode left its results: a failed test or another error, "
                             "not a crash before results (see the test step's log)")
-        else:
+            if retry1 not in ("", "skipped"):
+                problems.append("unexpected outcome {!r} for the first run again when no mode was missing"
+                                .format(retry1))
+        elif missing1 in RETRY_MODES:
             notes.append("the test step left no results for {} (the Editor crashed or stopped before writing them); "
                          "run again: {}".format(missing1, retry1 or "not run"))
+            if retry1 not in ("success", "failure"):
+                problems.append("the run again of {} did not finish with success or failure (outcome: {!r})".format(
+                    missing1, retry1))
+    else:
+        if missing1:
+            problems.append("missing1={!r} was set although the test step did not fail (outcome: {!r})".format(
+                missing1, first))
+        if retry1 not in ("", "skipped"):
+            problems.append("unexpected outcome {!r} for the first run again when the test step did not trigger one"
+                            .format(retry1))
     if retry1 == "failure":
         if not missing2:
             problems.append("the run again of {} failed and left its results: a failed test or another error "
                             "(see the step 'Run the modes without results again, 1 of 2')".format(missing1))
-        else:
+            if retry2 not in ("", "skipped"):
+                problems.append("unexpected outcome {!r} for the second run again when no mode was missing"
+                                .format(retry2))
+        elif missing2 in RETRY_MODES:
             notes.append("the run again of {} left no results for {} either; second run again: {}".format(
                 missing1, missing2, retry2 or "not run"))
+            if retry2 not in ("success", "failure"):
+                problems.append("the second run again of {} did not finish with success or failure (outcome: {!r})"
+                                .format(missing2, retry2))
+    else:
+        if missing2:
+            problems.append("missing2={!r} was set although the first run again did not fail (outcome: {!r})".format(
+                missing2, retry1))
+        if retry2 not in ("", "skipped"):
+            problems.append("unexpected outcome {!r} for the second run again when the first run again did not "
+                            "trigger one".format(retry2))
     if retry2 == "failure":
         problems.append("the second run again of {} failed as well (see the step 'Run the modes without results "
                         "again, 2 of 2')".format(missing2))
@@ -110,13 +172,7 @@ def verdict(results_dir, first, missing1="", retry1="", missing2="", retry2="", 
         if not has_results(results_dir, mode):
             problems.append("{}: missing or empty after every run".format(results_path(results_dir, mode)))
             continue
-        try:
-            failed = failed_tests(results_path(results_dir, mode))
-        except ValueError as e:
-            problems.append(str(e))
-            continue
-        if failed:
-            problems.append("{}: {} failed test(s)".format(results_path(results_dir, mode), failed))
+        problems.extend(result_problems(results_path(results_dir, mode)))
     return problems, notes
 
 

@@ -592,6 +592,40 @@ MONO_JOBS = {"mono-tests": "TestResults/ci-mono-${{ matrix.unityVersion }}",
 GAME_CI = "game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2"
 GATE_CONDITION = "${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}"
 RETRY_IDS = ("tests", "missing1", "retry1", "missing2", "retry2")
+NO_JOB_COE_WORKFLOWS = ("unity-tests.yml", "unity-samples.yml", "dotnet-ci.yml", "package-gate.yml", "ratchet.yml")
+
+
+def workflow_jobs(text):
+    """Every job id defined under `jobs:` in a workflow file, in file order."""
+    body = text.split("\njobs:\n", 1)[1]
+    return re.findall(r"^  ([a-z0-9-]+):\s*$", body, re.M)
+
+
+def unity_continue_on_error_problems(text, filename="unity-tests.yml"):
+    """Fail closed if any job uses job-level continue-on-error or any continue-on-error runner step lacks a verdict."""
+    problems = []
+    body = text.split("\njobs:\n", 1)[1]
+    for job_text in re.split(r"^  (?=[A-Za-z0-9_-]+:\s*$)", body, flags=re.M)[1:]:
+        job_id = job_text.split(":", 1)[0]
+        header = job_text.split("\n    steps:\n", 1)[0]
+        if re.search(r"^    continue-on-error:", header, re.M):
+            problems.append("{}:{}: job-level continue-on-error is not allowed".format(filename, job_id))
+        steps = job_steps(text, job_id)
+        runners = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("game-ci/unity-test-runner@")]
+        if not runners:
+            continue
+        for idx, s in enumerate(steps):
+            if idx not in runners and s.get("continue-on-error"):
+                problems.append("{}:{}: non-runner step {!r} must not use continue-on-error".format(
+                    filename, job_id, s.get("name") or s.get("id")))
+        coe_runners = [i for i in runners if steps[i].get("continue-on-error")]
+        if coe_runners:
+            last = max(runners)
+            verdicts = [i for i in range(last + 1, len(steps)) if "unity_retry.py verdict" in (steps[i].get("run") or "")]
+            if len(verdicts) != 1:
+                problems.append("{}:{}: continue-on-error runner steps need one unity_retry.py verdict step after them"
+                                .format(filename, job_id))
+    return problems
 
 
 def step_mapping(text, job, step_id, key):
@@ -614,12 +648,15 @@ def step_mapping(text, job, step_id, key):
     return out
 
 
-def nunit(failed, total=3):
-    cases = "".join('<test-case name="T{}" result="{}" />'.format(i, "Failed" if i < failed else "Passed")
-                    for i in range(total))
+def nunit(failed, total=3, inconclusive=0, result=None):
+    cases = "".join('<test-case name="T{}" result="{}" />'.format(
+        i, "Failed" if i < failed else ("Inconclusive" if i < failed + inconclusive else "Passed"))
+        for i in range(total))
+    if result is None:
+        result = "Failed(Child)" if failed else ("Inconclusive" if inconclusive else "Passed")
     return ('<?xml version="1.0" encoding="utf-8"?>\n<test-run id="2" testcasecount="{t}" result="{r}" total="{t}" '
-            'passed="{p}" failed="{f}" inconclusive="0" skipped="0">{c}</test-run>\n').format(
-        t=total, r="Failed(Child)" if failed else "Passed", p=total - failed, f=failed, c=cases)
+            'passed="{p}" failed="{f}" inconclusive="{inc}" skipped="0">{c}</test-run>\n').format(
+        t=total, r=result, p=total - failed - inconclusive, f=failed, inc=inconclusive, c=cases)
 
 
 class StepOutputs(dict):
@@ -717,12 +754,42 @@ class UnityRetryScriptTests(unittest.TestCase):
             ((0, 1), dict(first="success"), False, 0),
             ((0, "<test-run"), dict(first="success"), False, 0),  # unreadable
             ((0, "<other />"), dict(first="success"), False, 0),
+            # #322 review: fail closed on unexpected outcomes and non-failed-counter NUnit failures.
+            ((0, 0), dict(first="skipped"), False, 0),
+            ((0, 0), dict(first="cancelled"), False, 0),
+            ((0, 0), dict(first=""), False, 0),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="cancelled"), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="skipped"), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1=""), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="cancelled"), False, 2),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="skipped"), False, 2),
+            ((0, 0), dict(first="failure", missing1="bogus", retry1="success"), False, 0),
+            ((0, 0), dict(first="success", retry1="cancelled"), False, 0),
+            ((nunit(0, result="Failed(Child)"), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0, result="Failed:Error"), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0, inconclusive=1), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0).replace('result="Passed" />', 'result="Failed" />', 1), 0),
+             dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0).replace('failed="0"', 'failed="-1"'), 0), dict(first="success"), False, 0),
         )
         for (editmode, playmode), outcomes, passes, notes in cases:
             with self.subTest(results=(editmode, playmode), outcomes=outcomes):
                 problems, said = self.verdict(editmode, playmode, **outcomes)
                 self.assertEqual(not problems, passes, problems)
                 self.assertEqual(len(said), notes, said)
+
+    def test_a_truncated_or_whitespace_results_file_does_not_retry_and_fails_verdict(self):
+        for name, text in (("truncated", '<?xml version="1.0"?><test-run id="2"'), ("whitespace", "   \n")):
+            with self.subTest(name=name):
+                self.write("editmode-results.xml", nunit(0))
+                self.write("playmode-results.xml", text)
+                self.assertEqual(unity_retry.missing_modes(str(self.dir)), [])
+                problems, notes = unity_retry.verdict(str(self.dir), first="failure")
+                self.assertEqual(notes, [])
+                self.assertEqual(len(problems), 2, problems)
+                self.assertIn("not a readable NUnit XML file", problems[1])
 
     def test_the_verdict_command_exits_with_the_verdict_and_writes_the_summary(self):
         self.verdict(0, 0, first="success")
@@ -752,16 +819,52 @@ class UnityRetryWorkflowTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_only_the_test_step_and_its_runs_again_continue_on_error(self):
-        for job in MONO_JOBS:
+        all_jobs = workflow_jobs(self.text)
+        self.assertTrue(set(MONO_JOBS).issubset(set(all_jobs)), all_jobs)
+        # No job-level continue-on-error in any gate or Unity test workflow.
+        for name in NO_JOB_COE_WORKFLOWS:
+            wf = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"^    continue-on-error:", wf, re.M), name)
+        # Raw non-comment continue-on-error count in unity-tests.yml must equal the 3 Mono jobs x 3 runner steps.
+        raw_coe = [line for line in self.text.splitlines()
+                   if not line.lstrip().startswith("#") and "continue-on-error:" in line]
+        self.assertEqual(len(raw_coe), 3 * len(MONO_JOBS), raw_coe)
+        for job in all_jobs:
             with self.subTest(job=job):
                 steps = job_steps(self.text, job)
-                self.assertEqual([s.get("id") for s in steps if s.get("continue-on-error")], ["tests", "retry1", "retry2"])
-                self.assertTrue(all(s["continue-on-error"] == "true" for s in steps if s.get("continue-on-error")))
-                self.assertEqual([s.get("id") for s in steps if s.get("uses") == GAME_CI], ["tests", "retry1", "retry2"])
-        # The other Unity jobs keep their single test step without continue-on-error.
-        for job in ("il2cpp-player-tests", "il2cpp-awaitable-player-tests", "coexistence", "memorypack-il2cpp"):
-            with self.subTest(job=job):
-                self.assertFalse([s for s in job_steps(self.text, job) if s.get("continue-on-error")])
+                if job in MONO_JOBS:
+                    self.assertEqual([s.get("id") for s in steps if s.get("continue-on-error")], ["tests", "retry1", "retry2"])
+                    self.assertTrue(all(s["continue-on-error"] == "true" for s in steps if s.get("continue-on-error")))
+                    runners = [s for s in steps if s.get("uses", "").startswith("game-ci/unity-test-runner@")]
+                    self.assertEqual([s.get("id") for s in runners], ["tests", "retry1", "retry2"])
+                    self.assertTrue(all(s["uses"] == GAME_CI for s in runners))
+                else:
+                    self.assertFalse([s for s in steps if s.get("continue-on-error")], job)
+        # Across every workflow in the repository, any continue-on-error unity-test-runner step must be followed by a verdict.
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            wf = path.read_text(encoding="utf-8")
+            if "game-ci/unity-test-runner@" in wf:
+                self.assertEqual(unity_continue_on_error_problems(wf, path.name), [], path.name)
+
+    def test_continue_on_error_pin_catches_deleted_verdict_and_bypasses(self):
+        self.assertEqual(unity_continue_on_error_problems(self.text), [])
+        start_v = self.text.index("      - name: Test verdict")
+        end_v = self.text.index("      - name: Save the Unity Library", start_v)
+        mutants = {
+            "deleted verdict": self.text[:start_v] + self.text[end_v:],
+            "job-level continue-on-error": self.text.replace(
+                "    runs-on: ubuntu-latest\n    timeout-minutes: 30",
+                "    runs-on: ubuntu-latest\n    continue-on-error: true\n    timeout-minutes: 30", 1),
+            "continue-on-error on verdict": self.text.replace(
+                "      - name: Test verdict",
+                "      - name: Test verdict\n        continue-on-error: true", 1),
+            "continue-on-error on il2cpp without verdict": self.text.replace(
+                "        id: il2cpp\n        uses: game-ci/unity-test-runner@",
+                "        id: il2cpp\n        continue-on-error: true\n        uses: game-ci/unity-test-runner@", 1),
+        }
+        for name, text in mutants.items():
+            with self.subTest(name=name):
+                self.assertTrue(unity_continue_on_error_problems(text), name)
 
     def test_a_run_again_is_the_test_step_for_the_modes_without_results(self):
         for job, results in MONO_JOBS.items():
@@ -793,13 +896,19 @@ class UnityRetryWorkflowTests(unittest.TestCase):
                                      'python3 -B .github/scripts/unity_retry.py missing --attempt {} --results-dir {} '
                                      '--github-output "$GITHUB_OUTPUT"'.format(n, results))
                 v = steps[verdict]
+                self.assertNotIn("continue-on-error", v)
                 self.assertEqual(v["if"], GATE_CONDITION)
                 self.assertEqual(v["env"], {"FIRST": "${{ steps.tests.outcome }}",
                                             "MISSING1": "${{ steps.missing1.outputs.modes }}",
                                             "RETRY1": "${{ steps.retry1.outcome }}",
                                             "MISSING2": "${{ steps.missing2.outputs.modes }}",
                                             "RETRY2": "${{ steps.retry2.outcome }}"})
-                self.assertIn("unity_retry.py verdict --results-dir {} ".format(results), v["run"])
+                self.assertEqual(
+                    v["run"],
+                    'python3 -B .github/scripts/unity_retry.py verdict --results-dir {} '
+                    '--first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" '
+                    '--missing2 "$MISSING2" --retry2 "$RETRY2" --summary "$GITHUB_STEP_SUMMARY"'.format(results),
+                )
                 # The folder exists before the container writes into it, so that a log can be renamed in it.
                 clean = next(x for x in steps if x["name"].startswith("Clean per-run"))
                 self.assertEqual(clean["run"], "rm -rf {0} && mkdir -p {0}".format(results))
@@ -821,8 +930,20 @@ class UnityRetryWorkflowTests(unittest.TestCase):
         self.assertEqual(sorted(plan), sorted(modes), "the run's plan names the modes it runs")
         for mode in modes:
             (results / (mode + ".log")).write_text("run {} {}\n".format(run, mode))
-            if plan[mode] != "crash":
-                (results / (mode + "-results.xml")).write_text(nunit(1 if plan[mode] == "fail" else 0))
+            what = plan[mode]
+            if what == "crash":
+                continue
+            elif what == "empty":
+                xml = ""
+            elif what == "truncated":
+                xml = '<?xml version="1.0"?><test-run id="2"'
+            elif what == "teardown_fail":
+                xml = nunit(0, result="Failed(Child)")
+            elif what == "inconclusive":
+                xml = nunit(0, inconclusive=1)
+            else:
+                xml = nunit(1 if what == "fail" else 0)
+            (results / (mode + "-results.xml")).write_text(xml)
         return "success" if all(plan[m] == "pass" for m in modes) else "failure"
 
     def simulate(self, job, plans, version="2022.3.62f2"):
@@ -889,6 +1010,12 @@ class UnityRetryWorkflowTests(unittest.TestCase):
              ["all", "all", "editmode"]),
             # A project that does not compile writes no results at all: three runs, then red.
             ([dict(playmode=crash, editmode=crash)] * 3, False, ["all", "all", "all"]),
+            # #322 review: symmetric PlayMode fail + EditMode crash, truncated/empty XML, fixture/inconclusive failures.
+            ([dict(playmode=fail, editmode=crash), dict(editmode=ok)], False, ["all", "editmode"]),
+            ([dict(playmode="truncated", editmode=ok)], False, ["all"]),
+            ([dict(playmode="empty", editmode=ok), dict(playmode=ok)], True, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode="teardown_fail"), dict(playmode=ok)], False, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode="inconclusive"), dict(playmode=ok)], False, ["all", "playmode"]),
         )
         for job in MONO_JOBS:
             for n, (plans, passes, modes) in enumerate(scenarios):
