@@ -210,7 +210,7 @@ differently: `ToString()` prints `Some(v)` / `None` instead of `v` / `No value` 
 
 CFE 3.7.0 has overloads that take a context argument after the function (`TContext`), so that the function captures
 nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and `Bind`, `Map` and `Match` on
-`Maybe`. NOPE 1.7.0 has the same overloads with the state first, before the functions (#81). Move the context to the
+`Maybe`. Since 1.7.0, NOPE has the same overloads with the state first, before the functions (#81). Move the context to the
 front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
 nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
 with, so wrap it: `static (x, c) => func(x, c)`. Since 1.8.0, `Map`, `Bind`, `Tap`, `Ensure` and `Match` of a result
