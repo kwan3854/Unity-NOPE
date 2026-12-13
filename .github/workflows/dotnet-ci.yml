@@ -226,31 +226,40 @@ jobs:
         run: |
           python3 -B ../.github/scripts/test_check_coexistence.py
           python3 -B ../.github/scripts/check_coexistence.py
-      - name: Build both flavors and the checker
-        id: build
+      - name: Build the checker and restore
+        id: checker
         if: ${{ !cancelled() }}
         run: |
           dotnet restore NOPE.sln --locked-mode
-          dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore
-          dotnet build tests/NOPE.Coexistence.Awaitable/NOPE.Coexistence.Awaitable.csproj -c Release --no-restore
           dotnet build tools/ApiCoverage/ApiCoverage.csproj -c Release --no-restore
-      - name: Every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+      - name: Build the UniTask flavor (tests/NOPE.Coexistence)
+        id: unitask
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore
+      - name: Build the Awaitable flavor (tests/NOPE.Coexistence.Awaitable)
+        id: awaitable
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence.Awaitable/NOPE.Coexistence.Awaitable.csproj -c Release --no-restore
+      - name: UniTask flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
         # tools/ApiCoverage --coexistence (Coexistence.cs): NopeSurface must use every public type, extension family and
         # static method name of the runtime it compiled against (so new API fails here until AllNamespaces.cs calls it),
         # and each method of ForeignCalls must call the same methods as its twin in ForeignCallsWithoutNope.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          status=0
-          for project in NOPE.Coexistence NOPE.Coexistence.Awaitable; do
-            out="tests/$project/bin/Release/netstandard2.1"
-            dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence "$out/NOPE.Runtime.dll" "$out/$project.dll" || status=1
-          done
-          exit "$status"
+        if: ${{ !cancelled() && steps.unitask.outcome == 'success' }}
+        run: >-
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
+          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Runtime.dll
+          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+      - name: Awaitable flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        if: ${{ !cancelled() && steps.awaitable.outcome == 'success' }}
+        run: >-
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
+          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Runtime.dll
+          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
       - name: The known collisions fail as pinned (CS0104 without the aliases, CS0234 in a namespace named Result)
         # NOPE_COEXISTENCE_PROBE compiles KnownCollisions*.cs, whose lines marked "// expect CSxxxx" must fail with exactly
         # those errors and no other line may fail: R3's Unit and Result against NOPE's (docs/design/04-ecosystem-coexistence.md,
         # E-1 and E-2). When R3 or NOPE renames a type, an error disappears and the pin fails until the files are updated.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
         env:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
