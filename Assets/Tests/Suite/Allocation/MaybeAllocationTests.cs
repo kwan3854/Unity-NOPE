@@ -264,7 +264,13 @@ namespace NOPE.Tests.Suite.Allocation
             Check(Sections.Sync,
                 Member("MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)")
                     .Zero("the key exists", () => Keep(Lookup.TryFind(1)))
-                    .Zero("the key is missing", () => Keep(Lookup.TryFind(9))));
+                    .Zero("the key is missing", () => Keep(Lookup.TryFind(9))),
+                Member("MaybeDictionaryExtensions.TryFind(Dictionary<TKey, TValue>, TKey)")
+                    .Zero("the key exists", () => Keep(LookupDictionary.TryFind(1)))
+                    .Zero("the key is missing", () => Keep(LookupDictionary.TryFind(9))),
+                Member("MaybeDictionaryExtensions.TryFind(IReadOnlyDictionary<TKey, TValue>, in TKey)")
+                    .Zero("the key exists", () => Keep(ReadOnlyLookup.TryFind(1)))
+                    .Zero("the key is missing", () => Keep(ReadOnlyLookup.TryFind(9))));
         }
 
         [Test]
@@ -272,13 +278,15 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)")
-                    .Bytes(32, "an array", () => Keep(Numbers.TryFirst())).Note(Enumerator).Differs(On.CoreClrEditor, EnumeratorOnTheStack)
-                    .Bytes(40, "a List<T>", () => Keep(NumberList.TryFirst())).Note(Enumerator)
-                    .Zero("an empty array", () => Keep(NoNumbers.TryFirst())),
+                    .Zero("an array", () => Keep(Numbers.TryFirst()))
+                    .Zero("a List<T>", () => Keep(NumberList.TryFirst()))
+                    .Zero("an empty array", () => Keep(NoNumbers.TryFirst()))
+                    .Bytes(40, "a HashSet<T>", () => Keep(NumberSet.TryFirst())).Note(Enumerator),
                 Member("MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)")
-                    .Bytes(32, "an array, an element matches", () => Keep(Numbers.TryFirst(x => x > 1))).Note(Enumerator)
-                    .Bytes(32, "an array, no element matches", () => Keep(Numbers.TryFirst(x => x > 9))).Note(Enumerator)
-                    .Bytes(40, "a List<T>, an element matches", () => Keep(NumberList.TryFirst(x => x > 1))).Note(Enumerator));
+                    .Zero("an array, an element matches", () => Keep(Numbers.TryFirst(x => x > 1)))
+                    .Zero("an array, no element matches", () => Keep(Numbers.TryFirst(x => x > 9)))
+                    .Zero("a List<T>, an element matches", () => Keep(NumberList.TryFirst(x => x > 1)))
+                    .Bytes(40, "a HashSet<T>, an element matches", () => Keep(NumberSet.TryFirst(x => x > 1))).Note(Enumerator));
         }
 
         [Test]
@@ -286,13 +294,15 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>)")
-                    .Bytes(32, "an array", () => Keep(Numbers.TryLast())).Note(Enumerator).Differs(On.CoreClrEditor, EnumeratorOnTheStack)
-                    .Bytes(40, "a List<T>", () => Keep(NumberList.TryLast())).Note(Enumerator)
-                    .Zero("an empty array", () => Keep(NoNumbers.TryLast())),
+                    .Zero("an array", () => Keep(Numbers.TryLast()))
+                    .Zero("a List<T>", () => Keep(NumberList.TryLast()))
+                    .Zero("an empty array", () => Keep(NoNumbers.TryLast()))
+                    .Bytes(40, "a HashSet<T>", () => Keep(NumberSet.TryLast())).Note(Enumerator),
                 Member("MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)")
-                    .Bytes(32, "an array, an element matches", () => Keep(Numbers.TryLast(x => x > 1))).Note(Enumerator)
-                    .Bytes(32, "an array, no element matches", () => Keep(Numbers.TryLast(x => x > 9))).Note(Enumerator)
-                    .Bytes(40, "a List<T>, an element matches", () => Keep(NumberList.TryLast(x => x > 1))).Note(Enumerator));
+                    .Zero("an array, an element matches", () => Keep(Numbers.TryLast(x => x > 1)))
+                    .Zero("an array, no element matches", () => Keep(Numbers.TryLast(x => x > 9)))
+                    .Zero("a List<T>, an element matches", () => Keep(NumberList.TryLast(x => x > 1)))
+                    .Bytes(40, "a HashSet<T>, an element matches", () => Keep(NumberSet.TryLast(x => x > 1))).Note(Enumerator));
         }
 
         [Test]

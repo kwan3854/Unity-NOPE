@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 using NOPE.Runtime.Core.Maybe;
@@ -44,10 +46,10 @@ namespace NOPE.Runtime.UnityKit
         private T _value;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private SerializableMaybe(T value, bool hasValue)
+        private SerializableMaybe(T? value, bool hasValue)
         {
             _hasValue = hasValue;
-            _value = value;
+            _value = value!;
         }
 
         /// <summary>
@@ -55,7 +57,7 @@ namespace NOPE.Runtime.UnityKit
         /// when <paramref name="value"/> is <c>null</c>, matching <see cref="Maybe{T}.From(T)"/>. In Unity, a
         /// destroyed <c>UnityEngine.Object</c> still converts to <see cref="Maybe{T}.None"/> in <see cref="ToMaybe"/>.
         /// </summary>
-        public SerializableMaybe(T value)
+        public SerializableMaybe(T? value)
         {
             // Keep the conditional expression: under -optimize- (Debug C#), `if (value == null)` allocates on Mono
             // for value types, whereas this ternary matches Maybe<T>.From (#162) and stays 0 B.

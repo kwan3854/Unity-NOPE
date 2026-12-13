@@ -97,7 +97,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-117 members, 276 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+121 members, 290 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -141,24 +141,32 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | a reference | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(Dictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | – | – | – | – | – | |
+| `MaybeDictionaryExtensions.TryFind(Dictionary<TKey, TValue>, TKey)` | the key is missing | 0 | 0 | – | – | – | – | – | |
 | `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(IReadOnlyDictionary<TKey, TValue>, in TKey)` | the key exists | 0 | 0 | – | – | – | – | – | |
+| `MaybeDictionaryExtensions.TryFind(IReadOnlyDictionary<TKey, TValue>, in TKey)` | the key is missing | 0 | 0 | – | – | – | – | – | |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, the call alone | 56 | 56 | 56 | 56 | 64 | 56 | 56 | the lazy sequence |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, enumerated | 88 | 88 | 88 | 88 | 96 | 88 | 88 | the lazy sequence and the enumerator of the array |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, the call alone | 72 | 72 | 72 | 72 | 80 | 72 | 72 | the lazy sequence |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, enumerated | 104 | 104 | 104 | 104 | 112 | 104 | 104 | the lazy sequence and the enumerator of the array |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an array | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a List<T> | 0 | 0 | – | – | – | – | – | |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a HashSet<T> | 40 | 40 | – | – | – | – | – | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | a HashSet<T>, an element matches | 40 | 40 | – | – | – | – | – | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an array | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a List<T> | 0 | 0 | – | – | – | – | – | |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a HashSet<T> | 40 | 40 | – | – | – | – | – | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 0 | 0 | – | – | – | – | – | |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a HashSet<T>, an element matches | 40 | 40 | – | – | – | – | – | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | 0 | – | – | |
@@ -217,6 +225,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeWhereExtensions.Where(Maybe<T>, TState, Func<T, TState, bool>)` | value, the predicate holds, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeWhereExtensions.Where(Maybe<T>, TState, Func<T, TState, bool>)` | value, the predicate fails, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeWhereExtensions.Where(Maybe<T>, TState, Func<T, TState, bool>)` | none, a reference state | 0 | 0 | – | – | 0 | – | – | |
+| `Result.Combine(IReadOnlyList<Result<T, E>>)` | all success, a List<T> | 0 | 0 | – | – | – | – | – | |
+| `Result.Combine(IReadOnlyList<Result<T, E>>)` | a failure, a List<T> | 0 | 0 | – | – | – | – | – | |
+| `Result.Combine(IReadOnlyList<Result<T, E>>)` | Result<int, E>, all success, a List<T> | 0 | 0 | – | – | – | – | – | |
 | `Result.Combine(Result<T1, E>, Result<T2, E>)` | all success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<T1, E>, Result<T2, E>)` | a failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<T1, E>, Result<T2, E>, Result<T3, E>)` | all success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -228,6 +239,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.Combine(Result<Unit, E>[])` | all success, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Combine(Result<Unit, E>[])` | all success, six arguments | 120 | 120 | 176 | 176 | 128 | 120 | 176 | six arguments: the compiler allocates the params array at the call |
+| `Result.CombineValues(IReadOnlyList<Result<T, E>>)` | all success, a List<T> | 40 | 40 | – | – | – | – | – | the array of the values, which the signature requires (#100) |
+| `Result.CombineValues(IReadOnlyList<Result<T, E>>)` | a failure, a List<T> | 0 | 0 | – | – | – | – | – | |
+| `Result.CombineValues(IReadOnlyList<Result<T, E>>)` | empty, a List<T> | 0 | 0 | – | – | – | – | – | |
 | `Result.CombineValues(Result<T, E>[])` | all success, an existing array | 40 | 40 | 156 | 92 | 44 | 88 | 132 | the array of the values, which the signature requires (#100) |
 | `Result.CombineValues(Result<T, E>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.CombineValues(Result<T, E>[])` | empty, an existing array | 0 | 0 | – | – | 0 | – | – | |
@@ -1173,7 +1187,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: NopeJson and ToResult
 
-3 members, 14 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
+3 members, 14 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured here: the release players of the code-size gate measure `ToResult` and the requests over frames, against the same calls by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -1189,12 +1203,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `NopeWebRequest.ToResult(UnityWebRequest)` | a request that succeeded | 0 | 0 | – | – | – | |
-| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | – | – | – | the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164) |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | – | – | – | the .NET double returns the error text it stores; in Unity the text comes from the engine, which the code-size gate's release players measure (#164) |
 | `NopeWebRequest.ToResult(UnityWebRequest)` | a request that has not finished | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## Unity adapters: UniTask requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -1214,7 +1228,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: Awaitable requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |

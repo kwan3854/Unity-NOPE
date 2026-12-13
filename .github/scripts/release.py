@@ -768,9 +768,12 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # NOPE.Editor (the setup warning of K-1, and the drawer of SerializableMaybe<T> of #85) must stay Editor only:
 # includePlatforms exactly ["Editor"]. Unity then never builds it into a player, and the code-size gate, which measures
 # what NOPE adds to a player, does not have to see it.
-# A player assembly may not reference an Editor-only one. A new assembly is added here on purpose, with its rule.
+# A player assembly may not reference an Editor-only one. NOPE.R3, the optional R3 adapter (#88), is a player
+# assembly too, but Unity compiles it only in a game that has R3 1.0.4 or later (its defineConstraints come from
+# versionDefines). The code-size gate's projects have no R3, so it does not measure NOPE.R3. A new assembly is added
+# here on purpose, with its rule.
 PLAYER, EDITOR_ONLY = "player", "editor"
-PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY}
+PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY, "NOPE.R3": PLAYER}
 LINKER_ROOTS = cs_source.LINKER_ROOTS
 LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
 LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES

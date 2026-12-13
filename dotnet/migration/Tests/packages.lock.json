@@ -43,6 +43,12 @@
           "Microsoft.Testing.Platform.MSBuild": "1.9.0"
         }
       },
+      "R3": {
+        "type": "Direct",
+        "requested": "[1.3.1, )",
+        "resolved": "1.3.1",
+        "contentHash": "HzZ2wGlkxOgpMhtTtJkBUP5xiKqeH5P9oD0Ll1JfO8mMyA75u0zwDssN/TGb1/5EIOY0Vuv07unyVtAaPmV6Tg=="
+      },
       "UniTask": {
         "type": "Direct",
         "requested": "[2.5.10, )",
@@ -147,6 +153,13 @@
         "type": "Transitive",
         "resolved": "4.5.4",
         "contentHash": "zteT+G8xuGu6mS+mzDzYXbzS7rd3K6Fjb9RiZlYlJPam2/hU7JCBZBVEcywNuR+oZ1ncTvc/cq0faRr3P01OVg=="
+      },
+      "nope.r3": {
+        "type": "Project",
+        "dependencies": {
+          "NOPE.Runtime": "[1.0.0, )",
+          "R3": "[1.3.1, )"
+        }
       },
       "nope.runtime": {
         "type": "Project",
@@ -209,6 +222,12 @@
           "Microsoft.Testing.Platform.MSBuild": "1.9.0"
         }
       },
+      "R3": {
+        "type": "Direct",
+        "requested": "[1.3.1, )",
+        "resolved": "1.3.1",
+        "contentHash": "HzZ2wGlkxOgpMhtTtJkBUP5xiKqeH5P9oD0Ll1JfO8mMyA75u0zwDssN/TGb1/5EIOY0Vuv07unyVtAaPmV6Tg=="
+      },
       "UniTask": {
         "type": "Direct",
         "requested": "[2.5.10, )",
@@ -313,6 +332,13 @@
         "type": "Transitive",
         "resolved": "4.5.4",
         "contentHash": "zteT+G8xuGu6mS+mzDzYXbzS7rd3K6Fjb9RiZlYlJPam2/hU7JCBZBVEcywNuR+oZ1ncTvc/cq0faRr3P01OVg=="
+      },
+      "nope.r3": {
+        "type": "Project",
+        "dependencies": {
+          "NOPE.Runtime": "[1.0.0, )",
+          "R3": "[1.3.1, )"
+        }
       },
       "nope.runtime": {
         "type": "Project",

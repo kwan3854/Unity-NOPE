@@ -73,6 +73,27 @@ MANIFEST = {
     }
 }
 
+R3_ASMDEF = {
+    "name": "NOPE.R3",
+    "versionDefines": [{"name": "com.cysharp.r3", "expression": "1.0.4", "define": "NOPE_R3_INTEGRATION"}],
+}
+
+R3_FLOOR_PROPS = """<Project>
+  <ItemGroup>
+    <PackageVersion Update="R3" Version="1.0.4" />
+  </ItemGroup>
+</Project>
+"""
+
+R3_FLOOR_LOCK = {
+    "version": 1,
+    "dependencies": {
+        ".NETStandard,Version=v2.1": {
+            "R3": {"type": "Direct", "requested": "[1.0.4, )", "resolved": "1.0.4", "contentHash": "abc=="}
+        }
+    },
+}
+
 
 class CheckCoexistenceTests(unittest.TestCase):
     def setUp(self):
@@ -87,6 +108,9 @@ class CheckCoexistenceTests(unittest.TestCase):
         self.write(cc.PACKAGES_PROPS, PROPS)
         self.write(cc.COEXISTENCE_MANIFEST, json.dumps(MANIFEST))
         self.write(cc.MAIN_MANIFEST, json.dumps({"dependencies": {"com.cysharp.unitask": "2.5.11"}}))
+        self.write(cc.R3_ASMDEF, json.dumps(R3_ASMDEF))
+        self.write(cc.R3_FLOOR_PROPS, R3_FLOOR_PROPS)
+        self.write(cc.R3_FLOOR_LOCK, json.dumps(R3_FLOOR_LOCK))
 
     def tearDown(self):
         self.dir.cleanup()
@@ -188,6 +212,22 @@ class CheckCoexistenceTests(unittest.TestCase):
     def test_a_unitask_other_than_the_main_projects_fails(self):
         self.manifest(**{"com.cysharp.unitask": "2.5.10"})
         self.assert_one_problem("com.cysharp.unitask is 2.5.10", "but 2.5.11 in Packages/manifest.json")
+
+    def test_r3_floor_asmdef_mismatch_with_floor_props_fails(self):
+        self.write(cc.R3_FLOOR_PROPS, R3_FLOOR_PROPS.replace("1.0.4", "1.1.0"))
+        self.assert_one_problem(cc.R3_FLOOR_PROPS, "expected 1.0.4")
+
+    def test_r3_floor_lock_mismatch_fails(self):
+        lock = json.loads(json.dumps(R3_FLOOR_LOCK))
+        lock["dependencies"][".NETStandard,Version=v2.1"]["R3"]["resolved"] = "1.3.1"
+        self.write(cc.R3_FLOOR_LOCK, json.dumps(lock))
+        self.assert_one_problem(cc.R3_FLOOR_LOCK, "expected 1.0.4")
+
+    def test_r3_floor_non_exact_expression_fails(self):
+        asmdef = json.loads(json.dumps(R3_ASMDEF))
+        asmdef["versionDefines"][0]["expression"] = "[1.0.4,2.0.0)"
+        self.write(cc.R3_ASMDEF, json.dumps(asmdef))
+        self.assert_one_problem(cc.R3_ASMDEF, "not an exact version")
 
     def test_main_prints_and_returns_one_on_a_problem(self):
         self.manifest(**{"com.cysharp.r3": "1.3.0"})

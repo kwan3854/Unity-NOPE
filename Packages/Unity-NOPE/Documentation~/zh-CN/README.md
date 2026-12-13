@@ -6,11 +6,12 @@
 
 | 指南 | 内容 |
 |---|---|
-| [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、示例（Samples）、在同一文件中使用 R3 |
+| [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、可为 null 的引用类型、示例（Samples）、在同一文件中使用 R3 |
 | [Result\<T, E\>](result.md) | 创建和组合 Result；`Bind`、`Map`、`Ensure`、`Tap`、`Match`、`Finally` 等；输出与解构；状态传递重载 |
 | [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查、Inspector 字段（`SerializableMaybe<T>`） |
 | [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
+| [R3 适配器](r3.md) | 面向 `Observable<Result<T, E>>` 与 `Maybe<T>` 流的可选程序集 `NOPE.R3`，每元素 0 B |
 | [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）和 `NOPE002`（吞掉取消的 catch）：报告什么、严重级别、抑制 |
 | [示例](examples.md) | 前后对比和简短的用法 |
 | [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
@@ -69,5 +70,10 @@
 **Unity 适配器**（`NOPE.Runtime.UnityKit`）
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable** 版本、**ToResult**
 - **NopeJson**: **FromJson**、**FromJsonOverwrite**。错误类型 **NopeError** / **NopeErrorKind**
+
+**R3 适配器**（`NOPE.R3`，安装 `com.cysharp.r3` >= 1.0.4 时自动启用 — 共 21 个方法）
+- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**SelectSuccess**、**SelectFailure**、**BindSuccess**、**BindAwait**、**DoSuccess**、**DoFailure**、**EnsureSuccess**、**SubscribeResult**、**ToResultObservable**（同步转换、副作用、订阅与转换运算符均含 `TState` 状态传递重载）
+- **MaybeObservableExtensions**: **WhereHasValue**
+- **R3ResultExtensions**: **ToNopeResult**
 
 > 完整API列表请查看`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`中的源代码文件

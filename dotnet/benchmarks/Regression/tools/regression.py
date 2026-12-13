@@ -1562,6 +1562,8 @@ def read_noise(framework):
 
 
 def report(args):
+    if getattr(args, "confirm_of", None) and not args.player:
+        raise GateError("--confirm-of confirms a player run (#188): give it with --player")
     if args.player:
         # The Unity players (#97, phase 2): RUN is the CoreCLR run their checksums are compared with (players.py).
         import players
@@ -1688,6 +1690,8 @@ def main(argv=None):
     g.add_argument("--tables")
     g.add_argument("--player", action="append", default=[],
                    help="a player run (players.py run) to report, RUN being the CoreCLR run of its checksums")
+    g.add_argument("--confirm-of", help="with one --player: the table (players-<config>[-aa].json) of the first run, "
+                                        "whose time failures this independent run confirms (#188)")
     sub.add_parser("check-baseline")
     n = sub.add_parser("noise")
     n.add_argument("tables", nargs="+", help="regression-<framework>[-aa].json of report --tables")

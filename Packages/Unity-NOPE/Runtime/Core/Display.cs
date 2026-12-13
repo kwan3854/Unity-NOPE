@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Globalization;
 
@@ -14,7 +16,7 @@ namespace NOPE.Runtime.Core
     /// </remarks>
     internal static class Display
     {
-        private static string Of(object payload)
+        private static string? Of(object? payload)
         {
             if (payload == null) return "null";
             return payload is IFormattable formattable
@@ -22,10 +24,10 @@ namespace NOPE.Runtime.Core
                 : payload.ToString();
         }
 
-        internal static string Success(object value) => "Success(" + Of(value) + ")";
+        internal static string Success(object? value) => "Success(" + Of(value) + ")";
 
-        internal static string Failure(object error) => "Failure(" + Of(error) + ")";
+        internal static string Failure(object? error) => "Failure(" + Of(error) + ")";
 
-        internal static string Some(object value) => "Some(" + Of(value) + ")";
+        internal static string Some(object? value) => "Some(" + Of(value) + ")";
     }
 }

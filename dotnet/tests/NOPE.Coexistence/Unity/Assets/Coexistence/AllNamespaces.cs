@@ -23,10 +23,12 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Cysharp.Threading.Tasks.CompilerServices;
 using Cysharp.Threading.Tasks.Linq;
 using MessagePipe;
+using NOPE.R3;
 using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.Core.Result;
@@ -62,6 +64,8 @@ namespace Coexistence
             var list = new List<int> { 1, 2 };
             var maybes = new List<Maybe<int>> { some, Maybe<int>.None };
             IDictionary<string, int> dictionary = new Dictionary<string, int> { ["one"] = 1 };
+            var concreteDictionary = new Dictionary<string, int> { ["one"] = 1 };
+            IReadOnlyDictionary<string, int> readOnlyDictionary = concreteDictionary;
 
             // Types and static members.
             _ = Maybe<int>.From(1);
@@ -132,7 +136,27 @@ namespace Coexistence
             _ = list.TryLast();
             _ = maybes.Choose();
             _ = dictionary.TryFind("one");
+            _ = concreteDictionary.TryFind("one");
+            _ = readOnlyDictionary.TryFind("one");
             _ = request.ToResult();
+
+            // R3 adapter (NOPE.R3)
+            var resultStream = Observable.Return(ok);
+            var maybeStream = Observable.Return(some);
+            var valueStream = Observable.Return(1);
+            _ = resultStream.WhereSuccess();
+            _ = resultStream.WhereFailure();
+            _ = resultStream.SelectSuccess(x => x + 1);
+            _ = resultStream.BindSuccess(x => Result<int, string>.Success(x + 1));
+            _ = resultStream.BindAwait((x, ct) => new ValueTask<Result<int, string>>(Result<int, string>.Success(x + 1)));
+            _ = resultStream.DoSuccess(x => Sink.Take(x));
+            _ = resultStream.DoFailure(e => Sink.Take(e));
+            _ = resultStream.SelectFailure(e => e.Length);
+            _ = resultStream.EnsureSuccess(x => x > 0, "not positive");
+            using (resultStream.SubscribeResult(x => Sink.Take(x), e => Sink.Take(e))) { }
+            _ = valueStream.ToResultObservable(ex => ex.Message);
+            _ = maybeStream.WhereHasValue();
+            _ = global::R3.Result.Success.ToNopeResult();
         }
 
 #if NOPE_UNITASK
@@ -311,6 +335,18 @@ namespace Coexistence
 
         public static ReactiveProperty<Maybe<int>> R3ReactiveProperty(Maybe<int> initial) => new ReactiveProperty<Maybe<int>>(initial);
 
+        public static Observable<Result<int, string>> R3FromAsync(Result<int, string> result) =>
+            Observable.FromAsync(ct => new ValueTask<Result<int, string>>(Sink.Same(result)));
+
+        public static Observable<Result<int, string>> R3SelectAwait(Observable<Result<int, string>> results) =>
+            results.SelectAwait((r, ct) => new ValueTask<Result<int, string>>(Sink.Same(r)));
+
+        public static Task<Result<int, string>> R3FirstOrDefaultAsync(Observable<Result<int, string>> results, CancellationToken token) =>
+            results.FirstOrDefaultAsync(cancellationToken: token);
+
+        public static Observable<Maybe<int>> R3ValueTaskToObservable(Maybe<int> maybe) =>
+            new ValueTask<Maybe<int>>(Sink.Same(maybe)).ToObservable();
+
         // MessagePipe: Result<T, E> as a message and as a response (E-6).
         public static IDisposable MessagePipeSubscribe(ISubscriber<Result<int, string>> subscriber) =>
             subscriber.Subscribe(message => Sink.Take(message));
@@ -404,10 +440,10 @@ namespace Coexistence
             var errors = new List<string>();
             using var subject = new Subject<Result<int, string>>();
             using var stream = subject
-                .Where(r => r.IsSuccess)
-                .Select(r => r.Map(x => x * 10))
-                .Subscribe(r => sum += r.GetValueOrDefault(0));
-            using var failures = subject.Subscribe(r => { _ = r.TapError(e => errors.Add(e)); });
+                .SelectSuccess(x => x * 10)
+                .DoFailure(e => errors.Add(e))
+                .WhereSuccess()
+                .Subscribe(x => sum += x);
             using var bridge = subscriber.Subscribe(message => subject.OnNext(message));
 
             foreach (var input in inputs)
