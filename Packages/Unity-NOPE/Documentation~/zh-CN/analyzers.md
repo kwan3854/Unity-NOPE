@@ -87,7 +87,7 @@ return Result<int?, string>.Success(null);   // 没问题：类型表明 null �
 - 只有当 NOPE 中有同一运算符的另一个重载，它接收一个 state，并把这个 state 作为同样那些回调的最后一个参数时，`NOPE004` 才报告 lambda，例如 `Map(x => ...)` 对应的 `Map(state, (x, s) => ...)`。不捕获任何东西的 lambda、已经传了 state 的调用、没有这种重载的运算符（例如 `UniTask<Maybe<T>>` 上的 `Map`，或回调不接收值的 `Tap`），以及方法组或保存在变量中的委托，都不报告。改用 state 会改变代码行为的地方也不报告：声明之后还会被写入的捕获变量（state 是副本，lambda 将看不到这个变化）、捕获非 `readonly` 的结构体（同理）、使用 `base` 或调用方法中非 `static` 本地函数的 lambda。与 `NOPE003` 一样，**不分析测试代码**。
 - `NOPE005` 看的是按书写形式的值的类型。类型为 `object` 或接口的值（`Maybe<ITarget>.From(target)`）虽然可能装着 `UnityEngine.Object`，也不报告。不可能被销毁的 `null`、`default` 和 `new` 出来的对象不报告；结果 `Maybe` 直接交给 `WhereAlive()` 或 `TryGetAlive(...)` 的 `From` 也不报告，这两者会自己询问 Unity。与 `NOPE003` 一样，**不分析测试代码**：测试会为已销毁的对象创建 `Maybe`，以展示 `From` 的行为。
 - `NOPE006`：被 NOPE 的异步重载接收的 lambda：有 `NOPE_UNITASK` 或 `NOPE_AWAITABLE` 时，`Tap(async x => ...)` 接收 `Func<T, UniTask>` 或 `Func<T, Awaitable>` 并 await 它。方法把任务返回给调用方的 `Func`（`Match`、`Finally`）。作为值而不是回调的 lambda（`Result<Func<Task>, E>.Success(async () => ...)`）。在调用之前创建的委托（`Action<int> a = async x => ...; result.Tap(a);`）：它的类型是代码自己选的。方法组，以及对 `NOPE.Runtime` 之外的方法的调用（`List<T>.ForEach`、你自己的扩展方法）。
-- `NOPE007`：`default` 字面量：在给它赋值的分支之前写 `Result<T, E> r = default;`，或可选参数 `= default`。值为 `null` 的 `default(Result<T, E>?)`。从未赋值的字段。**不分析测试代码**（引用 NUnit 的程序集）：测试有意创建默认的 `Result`，以固定它的行为。
+- `NOPE007`：`default` 字面量：在给它赋值的分支之前写 `Result<T, E> r = default;`，或可选参数 `= default`。值为 `null` 的 `default(Result<T, E>?)`。从未赋值的字段。与 `NOPE003` 一样，**不分析测试代码**：测试有意创建默认的 `Result`，以固定它的行为。
 - `NOPE008`：声明为可以容纳 `null` 的类型参数：`int?`，或可空上下文中的 `string?`。不是常量的 `null`（变量、调用）。`SuccessIf`、`FailureIf` 等其他工厂方法。与 `NOPE007` 一样不分析测试代码。
 
 **已知的局限。**

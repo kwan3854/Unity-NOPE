@@ -153,16 +153,26 @@ namespace NOPE.Analyzers.Tests
 ")).Built(flavor).Verify();
         }
 
+        /// <summary>
+        /// Test classes are not analyzed (TestCode), their helpers included. Code that only sees NUnit is analyzed: in
+        /// Unity every assembly does (com.unity.ext.nunit is auto-referenced).
+        /// </summary>
         [Test]
         public void NullArgument_InTestCode_IsNotReported()
         {
             AnalyzerCase.Of(World.With(@"
-    public Result<int, string> Literal() => Result<int, string>.Failure(null);
+    public Result<int, string> Outside() => Result<int, string>.Failure(null); // expect NOPE008
+") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Pins() => Use(Result<int, string>.Failure(null));
 
-    public Result<string, int> Value() => Result<string, int>.Success(null);
+    private Result<string, int> Value() => Result<string, int>.Success(null);
 
-    public Result<int, string> Returned() => null;
-")).File("Stubs/NUnit.cs", "namespace NUnit.Framework { public sealed class TestAttribute : System.Attribute { } }").Verify();
+    private Result<int, string> Returned() => null;
+}
+").Referencing(References.All.Add(References.NUnit)).Verify();
         }
 
         [Test]

@@ -129,14 +129,13 @@ namespace NOPE.Runtime.Core.Result
         [Test]
         public void Reach_AssemblyThatSeesTheTestFrameworks_RegistersEveryAction()
         {
-            // NOPE003, NOPE004 and NOPE005 leave test classes alone, not assemblies (TestCode): in Unity every assembly
-            // sees NUnit, and every Editor assembly sees UnityEngine.TestRunner. NOPE007 and NOPE008 leave an
-            // assembly that sees NUnit alone (#306).
+            // NOPE003, NOPE004, NOPE005, NOPE007 and NOPE008 leave test classes alone, not assemblies (TestCode): in
+            // Unity every assembly sees NUnit, and every Editor assembly sees UnityEngine.TestRunner.
             var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
             var tests = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Actions();
             var nunit = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit)).Actions();
 
-            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 2 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
             Assert.AreEqual(tests, nunit);
         }
 
@@ -152,12 +151,15 @@ namespace NOPE.Runtime.Core.Result
         }
 
         [Test]
-        public void Reach_TestAssembly_RegistersNoDefaultResultOrNullArgumentAction()
+        public void Reach_AssemblyThatSeesNUnit_RegistersTheDefaultResultAndNullArgumentActions()
         {
-            // NOPE007 and NOPE008 leave test code alone (a test makes such a Result on purpose): the other rules still apply there.
+            // NOPE007 and NOPE008 leave test classes alone (a test makes such a Result on purpose), not an assembly that
+            // sees NUnit: in Unity every assembly does. Without NUnit or with it, the same actions are registered.
             var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
 
-            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 operation block, 0 syntax node; CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
+            Assert.AreEqual(AnalyzerCase.Of(Shapes).Actions(), tests);
+            StringAssert.Contains("DefaultResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; ", tests);
+            StringAssert.Contains("NullArgumentAnalyzer: 2 operation, 0 operation block, 0 syntax node; ", tests);
         }
 
         [Test]

@@ -111,25 +111,39 @@ namespace NOPE.Analyzers.Tests
 ")).Built(flavor).Verify();
         }
 
+        /// <summary>
+        /// Test classes are not analyzed (TestCode), their helpers included. Code that only sees NUnit is analyzed: in
+        /// Unity every assembly does (com.unity.ext.nunit is auto-referenced).
+        /// </summary>
         [Test]
         public void DefaultResult_InTestCode_IsNotReported()
         {
             AnalyzerCase.Of(World.With(@"
-    public Result<int, string> Expression() => default(Result<int, string>);
+    public Result<int, string> Expression() => default(Result<int, string>); // expect NOPE007
+") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Combines() => Use(default(Result<int, string>));
 
-    public Result<int, string> Created() => new Result<int, string>();
-")).File("Stubs/NUnit.cs", "namespace NUnit.Framework { public sealed class TestAttribute : System.Attribute { } }").Verify();
+    private Result<int, string> Created() => new Result<int, string>();
+}
+").Referencing(References.All.Add(References.NUnit)).Verify();
         }
 
-        [TestCase("namespace NUnit.Engine { public interface ITestEngine { } }")]
-        [TestCase("namespace NUnit { public static class Framework { } }")]
-        [TestCase("public static class NUnit { }")]
-        public void DefaultResult_NUnitWithoutTheNamespaceFramework_IsNotTestCode(string nunit)
+        /// <summary>An attribute counts by its namespace and name (TestCode): one that only looks like NUnit's does not make a test class.</summary>
+        [TestCase("namespace NUnit.Frameworks { public sealed class TestAttribute : System.Attribute { } }", "NUnit.Frameworks.Test")]
+        [TestCase("namespace NUnit { public class Framework { public sealed class TestAttribute : System.Attribute { } } }", "NUnit.Framework.Test")]
+        [TestCase("namespace NUnit.Framework { public sealed class FactAttribute : System.Attribute { } }", "NUnit.Framework.Fact")]
+        public void DefaultResult_AnAttributeThatOnlyLooksLikeATest_IsNotTestCode(string declaration, string attribute)
         {
-            // Test code is code that sees the namespace NUnit.Framework; another NUnit name is not enough.
-            AnalyzerCase.Of(World.With(@"
-    public Result<int, string> Expression() => default(Result<int, string>); // expect NOPE007
-")).File("Stubs/NUnit.cs", nunit).Verify();
+            AnalyzerCase.Of(World.With("") + @"
+public class Levels : Game
+{
+    [" + attribute + @"]
+    public void Combines() => Use(default(Result<int, string>)); // expect NOPE007
+}
+" + declaration + "\n").Verify();
         }
 
         [Test]

@@ -412,7 +412,7 @@ The package ships `Runtime/Analyzers/NOPE.Analyzers.dll` with five diagnostics. 
 ### `NOPE007`: a `Result` is created as default (added by #306)
 
 - **AN34. Reported** on `default(Result<T, E>)`, and on `new Result<T, E>()` or a target-typed `new()` of a `Result<T, E>` without arguments, with or without an empty initializer, in any member, lambda or `async` method. The finding covers the expression. The message shows it as written and names the error the value holds: `null` for a reference type or a `Nullable<T>`, `default(E)` otherwise. **U**
-- **AN35. Not reported:** the `default` literal; `default(Result<T, E>?)` and `new Result<T, E>?()`; `default(Maybe<T>)`; a field that is never assigned; any code of a compilation that sees the namespace `NUnit.Framework` (test code).
+- **AN35. Not reported:** the `default` literal; `default(Result<T, E>?)` and `new Result<T, E>?()`; `default(Maybe<T>)`; a field that is never assigned; test classes, as for `NOPE003` (AN18), whatever the assembly references.
 
 ### `NOPE008`: a `Result` is created with a constant `null` (added by #306)
 

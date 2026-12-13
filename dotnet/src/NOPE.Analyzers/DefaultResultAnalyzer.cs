@@ -18,9 +18,9 @@ namespace NOPE.Analyzers
     /// Not reported: the <c>default</c> literal (<c>Result&lt;T, E&gt; r = default;</c> before the branches
     /// that assign it is a common way to declare a local, and <c>default</c> is the only default value an
     /// optional parameter of a struct type can have besides these two); a <c>Result&lt;T, E&gt;?</c>
-    /// (<c>default</c> is <c>null</c> there); a field that is never assigned. Test code is not analyzed: a
-    /// compilation that sees the namespace NUnit.Framework. A test makes a default Result on purpose, to
-    /// pin down what it does (NOPE's own DisplayTests and CombineSyncTests).
+    /// (<c>default</c> is <c>null</c> there); a field that is never assigned. Test classes are not analyzed
+    /// (<see cref="TestCode"/>), whatever the assembly references: a test makes a default Result on purpose,
+    /// to pin down what it does (NOPE's own DisplayTests and CombineSyncTests).
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class DefaultResultAnalyzer : DiagnosticAnalyzer
@@ -34,17 +34,19 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || NopeRuntime.IsTestCode(start.Compilation)) return;
-                start.RegisterOperationAction(operation => Analyze(operation, result), OperationKind.DefaultValue, OperationKind.ObjectCreation);
+                if (result == null) return;
+                var tests = new TestCode();
+                start.RegisterOperationAction(operation => Analyze(operation, result, tests), OperationKind.DefaultValue, OperationKind.ObjectCreation);
             });
         }
 
-        private static void Analyze(OperationAnalysisContext context, INamedTypeSymbol resultDefinition)
+        private static void Analyze(OperationAnalysisContext context, INamedTypeSymbol resultDefinition, TestCode tests)
         {
             var operation = context.Operation;
             if (!(operation.Type is INamedTypeSymbol type) || !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, resultDefinition)) return;
             if (operation is IDefaultValueOperation && !(operation.Syntax is DefaultExpressionSyntax)) return;
             if (operation is IObjectCreationOperation creation && !creation.Arguments.IsEmpty) return;
+            if (tests.Contains(context.ContainingSymbol)) return;
 
             context.ReportDiagnostic(Diagnostic.Create(Rules.DefaultResult, operation.Syntax.GetLocation(), operation.Syntax.ToString(), DefaultError(type.TypeArguments[1])));
         }

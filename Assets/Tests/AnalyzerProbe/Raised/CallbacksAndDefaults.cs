@@ -1,8 +1,8 @@
 // Analyzer probe (#306): NOPE006, NOPE007 and NOPE008. Raised.ruleset turns them on as warnings. The
 // markers are explained in IgnoredResults.cs. Each async lambda below goes to a synchronous overload
 // whatever the defines of NOPE.Runtime are: a delegate of the synchronous type is made at the call, or the
-// type arguments fit no async overload. This assembly does not see NUnit: in an assembly that does,
-// NOPE007 and NOPE008 report nothing.
+// type arguments fit no async overload. In Unity 6 it sees NUnit and UnityEngine.TestRunner, like every
+// Editor assembly; it has no test class, so NOPE007 and NOPE008 report here.
 using System;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;

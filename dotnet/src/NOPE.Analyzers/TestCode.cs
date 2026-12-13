@@ -5,9 +5,10 @@ using Microsoft.CodeAnalysis;
 namespace NOPE.Analyzers
 {
     /// <summary>
-    /// Decides what is test code, which NOPE003, NOPE004 and NOPE005 do not analyze: a test reads <c>Value</c> to
-    /// say what it expects, allocates what never reaches a player, and makes a Maybe of a destroyed object to show
-    /// what <c>From</c> does with it.
+    /// Decides what is test code, which NOPE003, NOPE004, NOPE005, NOPE007 and NOPE008 do not analyze: a test reads
+    /// <c>Value</c> to say what it expects, allocates what never reaches a player, makes a Maybe of a destroyed object
+    /// to show what <c>From</c> does with it, and makes a default Result or passes null to pin down what a Result
+    /// does with them.
     ///
     /// A reference to NUnit says nothing. Unity's built-in com.unity.ext.nunit (2.0.5 in Unity 6) imports
     /// nunit.framework.dll as auto-referenced, so every assembly that does not override its references sees the
