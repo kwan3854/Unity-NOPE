@@ -1418,6 +1418,19 @@ class ReleaseTests(unittest.TestCase):
         return {1: job_names(sha, P.SUITES["nightly"], conclusion=conclusion),
                 2: job_names(sha, P.SUITES["pre-release"], conclusion=conclusion)}
 
+    def test_a_failed_confirmation_holds_the_release_and_is_named(self):
+        # #188: a confirmed time failure fails the run; its player jobs passed, so the check names the confirmation.
+        jobs = job_names(SHA, ["mono", "il2cpp-release"]) + [
+            {"name": "Confirmation (il2cpp-release), full run at " + SHA, "conclusion": "failure", "run_attempt": 1}]
+        m = P.measured(jobs)
+        self.assertEqual(m["confirmations"], {"il2cpp-release": "failure"})
+        self.assertEqual(m["players"], {"mono": "success", "il2cpp-release": "success"})
+        problems, _, _, _ = P.release_problems([a_run(1, conclusion="failure")], lambda r: jobs, SHA,
+                                               lambda a, b: [], NOW, 48)
+        self.assertTrue(any("not passed: confirmation of il2cpp-release failure" in p for p in problems), problems)
+        twice = jobs + [dict(jobs[-1])]
+        self.assertIsNone(P.measured(twice))
+
     def test_a_release_goes_ahead_when_both_suites_measured_its_files_and_passed(self):
         problems, warnings, _, used = self.decide([a_run(1), a_run(2)], self.both())
         self.assertEqual((problems, warnings), ([], []))
@@ -1990,9 +2003,10 @@ class WorkflowTests(unittest.TestCase):
         # Its name is not a player job's: the release check reads what a run measured from those (PLAYER_JOB).
         name = re.search(r"\n    name: (.+)\n", self.jobs["confirmation"]).group(1)
         self.assertTrue(name.startswith("Confirmation (${{ matrix.config }}), "))
-        self.assertIsNone(P.PLAYER_JOB.match(name.replace("${{ matrix.config }}", "il2cpp-release")
-                                             .replace("${{ needs.plan.outputs.mode }}", "full")
-                                             .replace("${{ needs.plan.outputs.sha }}", SHA)))
+        filled = (name.replace("${{ matrix.config }}", "il2cpp-release").replace("${{ needs.plan.outputs.mode }}", "full")
+                  .replace("${{ needs.plan.outputs.sha }}", SHA))
+        self.assertIsNone(P.PLAYER_JOB.match(filled))
+        self.assertEqual(P.CONFIRMATION_JOB.match(filled).group("config", "mode", "sha"), ("il2cpp-release", "full", SHA))
         # It runs the configurations confirm-needed names, which reads the plan's `confirm`.
         self.assertIn("config: ${{ fromJSON(needs.confirm-needed.outputs.configs) }}", self.jobs["confirmation"])
         self.assertIn("needs: [plan, coreclr, players, confirm-needed]", self.jobs["confirmation"])

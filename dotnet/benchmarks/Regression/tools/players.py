@@ -1878,7 +1878,7 @@ def tracking_body(status, tables_dir, run_url, sha):
             t = rg.load(path)
             if t.get("blocking"):
                 found = True
-                lines.append("**{}**:".format(t.get("config")))
+                lines.append("**{}**{}:".format(t.get("config"), " (confirmation, #188)" if t.get("confirmation") else ""))
                 lines += ["- " + b for b in t["blocking"][:20]]
                 lines.append("")
         if not found:
@@ -1932,6 +1932,10 @@ CORECLR_JOB = re.compile(r"^CoreCLR checksums \(net9\.0\), (?P<mode>full|A/A|\d+
                          r"(?P<configs>[a-z0-9-]+(?:,[a-z0-9-]+)*) at (?P<sha>[0-9a-f]{40})$")
 PLAYER_JOB = re.compile(r"^Player \((?P<config>[a-z0-9-]+)\), (?P<mode>full|A/A|\d+ passes) run at "
                         r"(?P<sha>[0-9a-f]{40})$")
+# The confirmation of a player job's time failures (#188): its failure fails the run, which is what the release check
+# reads; the name only lets the check say so.
+CONFIRMATION_JOB = re.compile(r"^Confirmation \((?P<config>[a-z0-9-]+)\), (?P<mode>full|A/A|\d+ passes) run at "
+                              r"(?P<sha>[0-9a-f]{40})$")
 # attempt: the run's final attempt, whose conclusion `conclusion` is and whose jobs list_jobs reads (#193): a re-run of
 # the failed jobs makes a new attempt that holds the jobs it did not run as they ended, so the final attempt is the
 # whole run as it stands, and an earlier attempt that passed never decides.
@@ -2006,13 +2010,14 @@ def measured(jobs):
     if len(core) != 1:
         return None
     m = core[0]
-    out = {"sha": m["sha"], "mode": m["mode"], "configs": m["configs"].split(","), "players": {}}
+    out = {"sha": m["sha"], "mode": m["mode"], "configs": m["configs"].split(","), "players": {}, "confirmations": {}}
     for j in jobs:
-        p = PLAYER_JOB.match(j["name"])
-        if p:
-            if p["sha"] != out["sha"] or p["mode"] != out["mode"] or p["config"] in out["players"]:
-                return None
-            out["players"][p["config"]] = j["conclusion"]
+        for regex, key in ((PLAYER_JOB, "players"), (CONFIRMATION_JOB, "confirmations")):
+            p = regex.match(j["name"])
+            if p:
+                if p["sha"] != out["sha"] or p["mode"] != out["mode"] or p["config"] in out[key]:
+                    return None
+                out[key][p["config"]] = j["conclusion"]
     return out
 
 
@@ -2070,9 +2075,12 @@ def release_problems(runs, jobs_of, against, differs, now, max_age_hours):
                     warnings.append("the {} run that measured this release ({}) is {:.0f} hours old: its files are the "
                                     "release's, so it counts, but is the schedule still running?".format(suite, r["url"], age))
                 break
+            unconfirmed = ["confirmation of {} {}".format(c, m["confirmations"][c]) for c in configs
+                           if m["confirmations"].get(c) not in (None, "success", "skipped")]
             problems.append("the newest full {} run that measured this release's files failed: {} ({}{}); fix it and run "
                             "it again".format(suite, r["url"], r["conclusion"], "; not passed: " + ", ".join(
-                                "{} {}".format(c, m["players"].get(c) or "missing") for c in missing) if missing else ""))
+                                ["{} {}".format(c, m["players"].get(c) or "missing") for c in missing] + unconfirmed)
+                                if missing or unconfirmed else ""))
             decided = r
             break
         if decided is None:
