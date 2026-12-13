@@ -121,6 +121,17 @@ namespace NOPE.Analyzers.Tests
 ")).File("Stubs/NUnit.cs", "namespace NUnit.Framework { public sealed class TestAttribute : System.Attribute { } }").Verify();
         }
 
+        [TestCase("namespace NUnit.Engine { public interface ITestEngine { } }")]
+        [TestCase("namespace NUnit { public static class Framework { } }")]
+        [TestCase("public static class NUnit { }")]
+        public void DefaultResult_NUnitWithoutTheNamespaceFramework_IsNotTestCode(string nunit)
+        {
+            // Test code is code that sees the namespace NUnit.Framework; another NUnit name is not enough.
+            AnalyzerCase.Of(World.With(@"
+    public Result<int, string> Expression() => default(Result<int, string>); // expect NOPE007
+")).File("Stubs/NUnit.cs", nunit).Verify();
+        }
+
         [Test]
         public void DefaultResult_Message_SaysWhatTheErrorIs()
         {

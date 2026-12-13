@@ -39,6 +39,9 @@ namespace NOPE.Analyzers.Tests
         Use(Result<int, string>.Failure(null)); // expect NOPE008
         Use(null); // expect NOPE008
     }
+
+    // Equals(Result<int, string>) wins over Equals(object): the null becomes a failure through the conversion from E.
+    public bool Compared(Result<int, string> result) => result.Equals(null); // expect NOPE008
 ")).Built(flavor).Verify();
         }
 
@@ -103,6 +106,34 @@ namespace NOPE.Analyzers.Tests
     public Maybe<string> NoValue() => Maybe<string>.From(null);
 
     public string Describe() => null;
+")).Built(flavor).Verify();
+        }
+
+        [TestCaseSource(nameof(Builds))]
+        public void NullArgument_NullPassedToAnotherMethodOrOperator_IsNotReported(Flavor flavor)
+        {
+            // Only Success and Failure of Result<T, E> and its conversion operators: not another member of
+            // Result, nor a method of the same name or a conversion of another type.
+            AnalyzerCase.Of(World.With(@"
+    public static class Outcome
+    {
+        public static int Success(string value) => 0;
+
+        public static int Failure(string error) => 0;
+    }
+
+    public struct Money
+    {
+        public static implicit operator Money(string amount) => throw null;
+    }
+
+    public bool Same(Result<int, string> result) => result.Equals((object)null);
+
+    public int Kept() => Outcome.Success(null);
+
+    public int Lost() => Outcome.Failure(null);
+
+    public Money Cash() => (string)null;
 ")).Built(flavor).Verify();
         }
 

@@ -74,7 +74,7 @@ namespace NOPE.Analyzers
 
         private static bool IsResult(INamedTypeSymbol type, INamedTypeSymbol resultDefinition)
         {
-            return type != null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, resultDefinition);
+            return SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, resultDefinition);
         }
 
         /// <summary>A type argument that is declared to hold null: int? or, in a nullable context, string?.</summary>

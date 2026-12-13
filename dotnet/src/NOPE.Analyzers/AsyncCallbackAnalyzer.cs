@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -62,8 +62,8 @@ namespace NOPE.Analyzers
             var parameter = argument.Parameter;
             if (!(parameter?.ContainingSymbol is IMethodSymbol method)) return;
             if (!SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, result.ContainingAssembly)) return;
-            var invoke = (creation.Type as INamedTypeSymbol)?.DelegateInvokeMethod;
-            if (invoke == null) return;
+            // The operation exists only for a conversion to a delegate type, so the type has an Invoke method.
+            var invoke = ((INamedTypeSymbol)creation.Type).DelegateInvokeMethod;
 
             string reason;
             if (invoke.ReturnsVoid)
@@ -73,8 +73,8 @@ namespace NOPE.Analyzers
             else
             {
                 if (!IsTaskType(invoke.ReturnType)) return;
-                if (!(DeclaredReturnType(method, parameter) is ITypeParameterSymbol declared)) return;
-                var definition = (method.ReducedFrom ?? method).OriginalDefinition;
+                var definition = method.OriginalDefinition;
+                if (!(DeclaredReturnType(definition, parameter) is ITypeParameterSymbol declared)) return;
                 if (!HoldsInResult(definition.ReturnType, declared, result, maybe)) return;
                 reason = "its " + Display(invoke.ReturnType) + " ends up inside the returned " + Display(method.ReturnType) + ", and nothing awaits it";
             }
@@ -83,25 +83,21 @@ namespace NOPE.Analyzers
         }
 
         /// <summary>
-        /// The return type of the delegate that NOPE's declaration of <paramref name="method"/> gives the
+        /// The return type of the delegate that NOPE's declaration (<paramref name="definition"/>) gives the
         /// parameter, in terms of the declaration's type parameters (TNew of Func&lt;T, TNew&gt;), or null when
-        /// the declared parameter is not a delegate.
+        /// the declared parameter is not a delegate (the T of Success). The definition of a method called as
+        /// an extension method lists its parameters without the receiver, as the call does.
         /// </summary>
-        private static ITypeSymbol DeclaredReturnType(IMethodSymbol method, IParameterSymbol parameter)
+        private static ITypeSymbol DeclaredReturnType(IMethodSymbol definition, IParameterSymbol parameter)
         {
-            var definition = (method.ReducedFrom ?? method).OriginalDefinition;
-            foreach (var declared in definition.Parameters)
-            {
-                if (declared.Name == parameter.Name) return (declared.Type as INamedTypeSymbol)?.DelegateInvokeMethod?.ReturnType;
-            }
-
-            return null;
+            return (definition.Parameters[parameter.Ordinal].Type as INamedTypeSymbol)?.DelegateInvokeMethod?.ReturnType;
         }
 
         /// <summary>
-        /// True when <paramref name="type"/> holds <paramref name="typeParameter"/> in a type argument of a
+        /// True when <paramref name="type"/> has <paramref name="typeParameter"/> as a type argument of a
         /// Result or a Maybe, at any depth: Result&lt;TNew, E&gt;, Maybe&lt;TNew&gt;, UniTask&lt;Result&lt;T, TNew&gt;&gt;.
-        /// False for the type parameter itself (Match returns what its callbacks return).
+        /// False for the type parameter itself (Match returns what its callbacks return) and for other types
+        /// that hold it (Choose returns IEnumerable&lt;TResult&gt;).
         /// </summary>
         private static bool HoldsInResult(ITypeSymbol type, ITypeParameterSymbol typeParameter, INamedTypeSymbol result, INamedTypeSymbol maybe)
         {
@@ -109,21 +105,8 @@ namespace NOPE.Analyzers
             var holder = SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, result) || SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, maybe);
             foreach (var argument in named.TypeArguments)
             {
-                if (holder && Mentions(argument, typeParameter)) return true;
+                if (holder && SymbolEqualityComparer.Default.Equals(argument, typeParameter)) return true;
                 if (HoldsInResult(argument, typeParameter, result, maybe)) return true;
-            }
-
-            return false;
-        }
-
-        private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol typeParameter)
-        {
-            if (SymbolEqualityComparer.Default.Equals(type, typeParameter)) return true;
-            if (type is IArrayTypeSymbol array) return Mentions(array.ElementType, typeParameter);
-            if (!(type is INamedTypeSymbol named)) return false;
-            foreach (var argument in named.TypeArguments)
-            {
-                if (Mentions(argument, typeParameter)) return true;
             }
 
             return false;
@@ -156,15 +139,13 @@ namespace NOPE.Analyzers
             return type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         }
 
-        /// <summary>The squiggle goes under the <c>async</c> keyword: that is the word to remove or the overload to change.</summary>
+        /// <summary>
+        /// The squiggle goes under the <c>async</c> keyword: that is the word to remove or the overload to change.
+        /// The syntax of an anonymous function is a lambda or an anonymous method, and IsAsync says it has the keyword.
+        /// </summary>
         private static Location AsyncKeyword(SyntaxNode lambda)
         {
-            foreach (var token in lambda.ChildTokens())
-            {
-                if (token.IsKind(SyntaxKind.AsyncKeyword)) return token.GetLocation();
-            }
-
-            return lambda.GetLocation();
+            return ((AnonymousFunctionExpressionSyntax)lambda).AsyncKeyword.GetLocation();
         }
     }
 }

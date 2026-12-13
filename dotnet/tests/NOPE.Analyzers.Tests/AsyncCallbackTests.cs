@@ -80,7 +80,10 @@ namespace NOPE.Analyzers.Tests
                 ("_ = Save().Tap(new Action<int>(async x => await WorkTask()));", PerBuild.Everywhere, PerBuild.Everywhere),
                 ("_ = Save().TapError(new Action<string>(async e => await WorkTask()));", PerBuild.Everywhere, PerBuild.Everywhere),
                 ("_ = Save().Tap((Action<int>)(async x => await WorkTask()));", PerBuild.Everywhere, PerBuild.Everywhere),
-                ("_ = Find().Map((Func<int, Task<int>>)(async x => await CountTask()));", PerBuild.Everywhere, PerBuild.Everywhere));
+                ("_ = Find().Map((Func<int, Task<int>>)(async x => await CountTask()));", PerBuild.Everywhere, PerBuild.Everywhere),
+                // On an async receiver: the task ends up in the Result that the UniTask or Awaitable completes with.
+                ("_ = await SaveUniTask().Map<int, Task<int>, string>(async x => await CountTask());", "UB", "UB"),
+                ("_ = await SaveAwaitable().Map<int, Task<int>, string>(async x => await CountTask());", "AB", "AB"));
         }
 
         [TestCaseSource(nameof(Builds))]
@@ -145,7 +148,48 @@ namespace NOPE.Analyzers.Tests
                 ("new List<int>().ForEach(async x => await WorkTask());", "", PerBuild.Everywhere),
                 ("Task.Run(async () => await WorkTask()).Wait();", "", PerBuild.Everywhere),
                 // A method group.
-                ("_ = Save().Tap(Work);", "", PerBuild.Everywhere));
+                ("_ = Save().Tap(Work);", "", PerBuild.Everywhere),
+                // A Func whose task ends up in a sequence, not in a Result or a Maybe: Choose returns IEnumerable<Task<int>>.
+                ("_ = new[] { Find() }.Choose<int, Task<int>>(async x => await CountTask());", "", PerBuild.Everywhere));
+        }
+
+        [TestCaseSource(nameof(Builds))]
+        public void AsyncCallback_ATaskTypeNopeDoesNotKnow_IsNotReported(Flavor flavor)
+        {
+            // The rule names the task types it reports: those of .NET, UniTask and Unity. An async lambda can
+            // also make a task-like type of the code's own, which the rule leaves alone (precision first).
+            AnalyzerCase.Of(World.Usings + @"
+[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(OwnTaskBuilder))]
+public struct OwnTask
+{
+    public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter() => throw null;
+}
+
+public struct OwnTaskBuilder
+{
+    public static OwnTaskBuilder Create() => throw null;
+    public OwnTask Task => throw null;
+    public void Start<TMachine>(ref TMachine machine) where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+    public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine machine) { }
+    public void SetResult() { }
+    public void SetException(Exception exception) { }
+    public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+        where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+        where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+    public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+        where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+        where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+}
+
+public static class Uses
+{
+    public static async Task M(Result<int, string> result)
+    {
+        _ = result.Map<int, OwnTask, string>(async x => await Task.Delay(x));
+        await Task.Yield();
+    }
+}
+").Built(flavor).Verify();
         }
 
         [TestCaseSource(nameof(Builds))]
