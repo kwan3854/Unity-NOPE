@@ -90,51 +90,23 @@ namespace NOPE.R3
 
         /// <summary>
         /// Asynchronously binds each successful <see cref="Result{T, TError}"/> in the stream using R3's
-        /// <see cref="AwaitOperation"/> scheduling; failures bypass <paramref name="asyncBinder"/>
-        /// and forward without allocating.
+        /// <see cref="AwaitOperation"/> scheduling; failures bypass <paramref name="asyncBinder"/> without
+        /// allocating (though they still pass through the selected <see cref="AwaitOperation"/> scheduler).
+        /// Defaults to <see cref="AwaitOperation.Sequential"/> with <paramref name="cancelOnCompleted"/> set to
+        /// <see langword="false"/> (matching R3 1.2.0+) so in-flight and queued items drain on source completion.
         /// </summary>
         public static Observable<Result<TNew, TError>> BindAwait<TOriginal, TNew, TError>(
             this Observable<Result<TOriginal, TError>> source,
             Func<TOriginal, CancellationToken, ValueTask<Result<TNew, TError>>> asyncBinder,
             AwaitOperation awaitOperation = AwaitOperation.Sequential,
             bool configureAwait = true,
-            bool cancelOnCompleted = true,
+            bool cancelOnCompleted = false,
             int maxConcurrent = -1)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (asyncBinder == null) throw new ArgumentNullException(nameof(asyncBinder));
             var selector = new BindAwaitSelector<TOriginal, TNew, TError>(asyncBinder);
             return source.SelectAwait(selector.Invoke, awaitOperation, configureAwait, cancelOnCompleted, maxConcurrent);
-        }
-
-        /// <summary>
-        /// State-passing overload of <see cref="BindAwait{TOriginal, TNew, TError}(Observable{Result{TOriginal, TError}}, Func{TOriginal, CancellationToken, ValueTask{Result{TNew, TError}}}, AwaitOperation, bool, bool, int)"/>
-        /// that passes <paramref name="state"/> to <paramref name="asyncBinder"/> without a closure,
-        /// using <see cref="AwaitOperation.Sequential"/>.
-        /// </summary>
-        public static Observable<Result<TNew, TError>> BindAwait<TOriginal, TNew, TError, TState>(
-            this Observable<Result<TOriginal, TError>> source,
-            TState state,
-            Func<TOriginal, TState, CancellationToken, ValueTask<Result<TNew, TError>>> asyncBinder)
-        {
-            return BindAwait(source, state, asyncBinder, AwaitOperation.Sequential);
-        }
-
-        /// <summary>
-        /// State-passing overload of <see cref="BindAwait{TOriginal, TNew, TError}(Observable{Result{TOriginal, TError}}, Func{TOriginal, CancellationToken, ValueTask{Result{TNew, TError}}}, AwaitOperation, bool, bool, int)"/>
-        /// that passes <paramref name="state"/> to <paramref name="asyncBinder"/> without a closure,
-        /// with an explicit <see cref="AwaitOperation"/>.
-        /// </summary>
-        public static Observable<Result<TNew, TError>> BindAwait<TOriginal, TNew, TError, TState>(
-            this Observable<Result<TOriginal, TError>> source,
-            TState state,
-            Func<TOriginal, TState, CancellationToken, ValueTask<Result<TNew, TError>>> asyncBinder,
-            AwaitOperation awaitOperation)
-        {
-            if (source == null) throw new ArgumentNullException(nameof(source));
-            if (asyncBinder == null) throw new ArgumentNullException(nameof(asyncBinder));
-            var selector = new BindAwaitStateSelector<TOriginal, TNew, TError, TState>(state, asyncBinder);
-            return source.SelectAwait(selector.Invoke, awaitOperation);
         }
 
         /// <summary>
@@ -642,31 +614,6 @@ namespace NOPE.R3
                 if (result.TryGetValue(out var value))
                 {
                     return _asyncBinder(value, cancellationToken);
-                }
-
-                result.TryGetError(out var error);
-                return new ValueTask<Result<TNew, TError>>(Result<TNew, TError>.Failure(error));
-            }
-        }
-
-        private sealed class BindAwaitStateSelector<TOriginal, TNew, TError, TState>
-        {
-            private readonly TState _state;
-            private readonly Func<TOriginal, TState, CancellationToken, ValueTask<Result<TNew, TError>>> _asyncBinder;
-
-            public BindAwaitStateSelector(
-                TState state,
-                Func<TOriginal, TState, CancellationToken, ValueTask<Result<TNew, TError>>> asyncBinder)
-            {
-                _state = state;
-                _asyncBinder = asyncBinder;
-            }
-
-            public ValueTask<Result<TNew, TError>> Invoke(Result<TOriginal, TError> result, CancellationToken cancellationToken)
-            {
-                if (result.TryGetValue(out var value))
-                {
-                    return _asyncBinder(value, _state, cancellationToken);
                 }
 
                 result.TryGetError(out var error);

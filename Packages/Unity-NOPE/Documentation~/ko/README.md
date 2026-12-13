@@ -70,10 +70,9 @@
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, **Awaitable** 버전, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. 에러 타입 **NopeError** / **NopeErrorKind**.
 
-**R3 어댑터** (`NOPE.R3`, `com.cysharp.r3` 설치 시 자동 활성화)
-- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **Map**, **Bind**, **BindAwait**, **Tap**, **TapError**, **MapError**, **Ensure**, **SubscribeResult**, **ToResultObservable**(상태 전달 오버로드 포함).
-- **MaybeObservableExtensions**: **WhereHasValue**, **ToObservable**, **TryFirstAsync**.
-- **R3ResultExtensions**: **ToNopeResult**, **ToR3Result**.
-- **NopeObservable**: **FromAsync**, **FromResultAsync**(상태 전달 오버로드 포함).
+**R3 어댑터** (`NOPE.R3`, `com.cysharp.r3` >= 1.0.4 설치 시 자동 활성화 — 총 21개 메서드)
+- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **SelectSuccess**, **SelectFailure**, **BindSuccess**, **BindAwait**, **DoSuccess**, **DoFailure**, **EnsureSuccess**, **SubscribeResult**, **ToResultObservable**(동기 변환·부수효과·구독·변환 연산자는 `TState` 상태 전달 오버로드 포함).
+- **MaybeObservableExtensions**: **WhereHasValue**.
+- **R3ResultExtensions**: **ToNopeResult**.
 
 > 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`의 `.cs` 파일을 참조하세요.

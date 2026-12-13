@@ -152,7 +152,7 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 <td valign="top"><b>隠れた動作なし</b><br>グローバル設定も、独自のスレッド切り替えもありません。<code>default(Result&lt;T, E&gt;)</code> は失敗です。<a href="Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき">詳しく</a></td>
 </tr>
 <tr>
-<td colspan="2" valign="top"><b>R3 アダプター</b> — <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> と <code>Maybe&lt;T&gt;</code> ストリーム向けのオプショナルアセンブリ <code>NOPE.R3</code>（要素あたり 0 B、R3 導入時のみコンパイル）。<a href="Packages/Unity-NOPE/Documentation~/ja/r3.md">ガイド</a></td>
+<td colspan="2" valign="top"><b>R3 アダプター</b><br><code>Observable&lt;Result&lt;T, E&gt;&gt;</code> と <code>Maybe&lt;T&gt;</code> ストリーム向けのオプショナルアセンブリ <code>NOPE.R3</code>（要素あたり 0 B、R3 導入時のみコンパイル）。<a href="Packages/Unity-NOPE/Documentation~/ja/r3.md">ガイド</a></td>
 </tr>
 </table>
 

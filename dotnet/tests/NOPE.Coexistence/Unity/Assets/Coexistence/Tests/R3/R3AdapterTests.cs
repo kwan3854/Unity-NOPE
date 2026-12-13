@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 using NOPE.R3;
 using NOPE.Runtime.Core.Maybe;
@@ -198,23 +197,16 @@ namespace Coexistence.Tests.R3
         }
 
         [Test]
-        public void BindAwait_PlainAndState_BypassesFailuresAndSupportsAwaitOperationSwitch()
+        public void BindAwait_BypassesFailuresAndSupportsAwaitOperationSwitch()
         {
             Assert.Throws<ArgumentNullException>(() =>
                 ((Observable<Result<int, string>>)null).BindAwait((x, ct) => new ValueTask<Result<int, string>>(x)));
             Assert.Throws<ArgumentNullException>(() =>
                 Observable.Empty<Result<int, string>>().BindAwait<int, int, string>(null));
-            Assert.Throws<ArgumentNullException>(() =>
-                ((Observable<Result<int, string>>)null).BindAwait(1, static (x, s, ct) => new ValueTask<Result<int, string>>(x + s)));
-            Assert.Throws<ArgumentNullException>(() =>
-                Observable.Empty<Result<int, string>>().BindAwait<int, int, string, int>(1, null));
-            Assert.Throws<ArgumentNullException>(() =>
-                Observable.Empty<Result<int, string>>().BindAwait<int, int, string, int>(1, null, AwaitOperation.Switch));
 
             // Synchronous ValueTask completion + failure bypass.
             using var syncSubject = new Subject<Result<int, string>>();
             var syncItems = new List<Result<int, string>>();
-            var stateItems = new List<Result<int, string>>();
             var binderCalls = 0;
 
             using var ds1 = syncSubject.BindAwait((x, _) =>
@@ -222,10 +214,6 @@ namespace Coexistence.Tests.R3
                 binderCalls++;
                 return new ValueTask<Result<int, string>>(x > 0 ? Result<int, string>.Success(x * 3) : Result<int, string>.Failure("neg"));
             }).Subscribe(syncItems.Add);
-
-            using var ds2 = syncSubject.BindAwait(7, static (x, add, _) =>
-                new ValueTask<Result<int, string>>(Result<int, string>.Success(x + add)))
-                .Subscribe(stateItems.Add);
 
             syncSubject.OnNext(2);
             syncSubject.OnNext("upstream-err");
@@ -238,12 +226,6 @@ namespace Coexistence.Tests.R3
                 Result<int, string>.Failure("upstream-err"),
                 Result<int, string>.Failure("neg"),
             }));
-            Assert.That(stateItems, Is.EqualTo(new[]
-            {
-                Result<int, string>.Success(9),
-                Result<int, string>.Failure("upstream-err"),
-                Result<int, string>.Success(3),
-            }));
 
             // Pending async step with AwaitOperation.Switch cancels the first in-flight token.
             using var switchSubject = new Subject<Result<int, string>>();
@@ -253,20 +235,19 @@ namespace Coexistence.Tests.R3
             var emitted = new List<Result<int, string>>();
 
             using (switchSubject.BindAwait(
-                (firstTcs, secondTcs),
-                (x, state, ct) =>
+                (x, ct) =>
                 {
                     if (x == 1)
                     {
                         ct.Register(() =>
                         {
                             firstCanceled = true;
-                            state.firstTcs.TrySetCanceled(ct);
+                            firstTcs.TrySetCanceled(ct);
                         });
-                        return new ValueTask<Result<int, string>>(state.firstTcs.Task);
+                        return new ValueTask<Result<int, string>>(firstTcs.Task);
                     }
 
-                    return new ValueTask<Result<int, string>>(state.secondTcs.Task);
+                    return new ValueTask<Result<int, string>>(secondTcs.Task);
                 },
                 AwaitOperation.Switch).Subscribe(emitted.Add))
             {
@@ -277,6 +258,141 @@ namespace Coexistence.Tests.R3
                 secondTcs.SetResult(Result<int, string>.Success(200));
                 Assert.That(emitted, Is.EqualTo(new[] { Result<int, string>.Success(200) }));
             }
+        }
+
+        [Test]
+        public void BindAwait_DefaultCancelOnCompletedFalse_DrainsInFlightAndQueuedFailureOnSourceComplete()
+        {
+            // Default cancelOnCompleted = false (matching R3 1.2.0+): completing the source while a binder is
+            // pending must drain both the in-flight item and any queued failures before completing downstream.
+            using var subject = new Subject<Result<int, string>>();
+            var pendingTcs = new TaskCompletionSource<Result<int, string>>();
+            var items = new List<Result<int, string>>();
+            var tokenCanceled = false;
+            global::R3.Result? completed = null;
+
+            using (subject.BindAwait((x, ct) =>
+            {
+                ct.Register(() =>
+                {
+                    tokenCanceled = true;
+                    pendingTcs.TrySetCanceled(ct);
+                });
+                return new ValueTask<Result<int, string>>(pendingTcs.Task);
+            }).Subscribe(items.Add, r => completed = r))
+            {
+                subject.OnNext(Result<int, string>.Success(21));
+                subject.OnNext(Result<int, string>.Failure("queued-err"));
+                subject.OnCompleted();
+
+                Assert.That(tokenCanceled, Is.False);
+                Assert.That(completed, Is.Null);
+                Assert.That(items, Is.Empty);
+
+                pendingTcs.SetResult(Result<int, string>.Success(42));
+
+                Assert.That(items, Is.EqualTo(new[]
+                {
+                    Result<int, string>.Success(42),
+                    Result<int, string>.Failure("queued-err"),
+                }));
+                Assert.That(completed.HasValue && completed.Value.IsSuccess, Is.True);
+            }
+
+            // Explicit cancelOnCompleted: true cancels the in-flight binder token and drops queued items.
+            using var cancelSubject = new Subject<Result<int, string>>();
+            var cancelTcs = new TaskCompletionSource<Result<int, string>>();
+            var canceledOnComplete = false;
+            var cancelItems = new List<Result<int, string>>();
+            global::R3.Result? cancelCompleted = null;
+
+            using (cancelSubject.BindAwait(
+                (x, ct) =>
+                {
+                    ct.Register(() =>
+                    {
+                        canceledOnComplete = true;
+                        cancelTcs.TrySetCanceled(ct);
+                    });
+                    return new ValueTask<Result<int, string>>(cancelTcs.Task);
+                },
+                cancelOnCompleted: true).Subscribe(cancelItems.Add, r => cancelCompleted = r))
+            {
+                cancelSubject.OnNext(Result<int, string>.Success(21));
+                cancelSubject.OnNext(Result<int, string>.Failure("dropped-err"));
+                cancelSubject.OnCompleted();
+
+                Assert.That(canceledOnComplete, Is.True);
+                Assert.That(cancelItems, Is.Empty);
+                Assert.That(cancelCompleted.HasValue && cancelCompleted.Value.IsSuccess, Is.True);
+            }
+        }
+
+        [Test]
+        public void BindAwait_DropSwitchFailureAndDispose_FollowR3SchedulerSemantics()
+        {
+            // Under AwaitOperation.Drop, a failure arriving while a success is in flight is dropped by the scheduler.
+            using var dropSubject = new Subject<Result<int, string>>();
+            var dropTcs = new TaskCompletionSource<Result<int, string>>();
+            var dropItems = new List<Result<int, string>>();
+
+            using (dropSubject.BindAwait(
+                (x, _) => new ValueTask<Result<int, string>>(dropTcs.Task),
+                AwaitOperation.Drop).Subscribe(dropItems.Add))
+            {
+                dropSubject.OnNext(Result<int, string>.Success(1));
+                dropSubject.OnNext(Result<int, string>.Failure("dropped-while-busy"));
+                dropTcs.SetResult(Result<int, string>.Success(2));
+
+                Assert.That(dropItems, Is.EqualTo(new[] { Result<int, string>.Success(2) }));
+            }
+
+            // Under AwaitOperation.Switch, a failure arriving while a success is in flight cancels the binder and emits the failure.
+            using var switchSubject = new Subject<Result<int, string>>();
+            var switchTcs = new TaskCompletionSource<Result<int, string>>();
+            var switchCanceled = false;
+            var switchItems = new List<Result<int, string>>();
+
+            using (switchSubject.BindAwait(
+                (x, ct) =>
+                {
+                    ct.Register(() =>
+                    {
+                        switchCanceled = true;
+                        switchTcs.TrySetCanceled(ct);
+                    });
+                    return new ValueTask<Result<int, string>>(switchTcs.Task);
+                },
+                AwaitOperation.Switch).Subscribe(switchItems.Add))
+            {
+                switchSubject.OnNext(Result<int, string>.Success(1));
+                switchSubject.OnNext(Result<int, string>.Failure("preempt"));
+
+                Assert.That(switchCanceled, Is.True);
+                Assert.That(switchItems, Is.EqualTo(new[] { Result<int, string>.Failure("preempt") }));
+            }
+
+            // Disposing the subscription cancels the in-flight binder's CancellationToken.
+            using var disposeSubject = new Subject<Result<int, string>>();
+            var disposeTcs = new TaskCompletionSource<Result<int, string>>();
+            var disposeCanceled = false;
+            var disposeItems = new List<Result<int, string>>();
+
+            var sub = disposeSubject.BindAwait((x, ct) =>
+            {
+                ct.Register(() =>
+                {
+                    disposeCanceled = true;
+                    disposeTcs.TrySetCanceled(ct);
+                });
+                return new ValueTask<Result<int, string>>(disposeTcs.Task);
+            }).Subscribe(disposeItems.Add);
+
+            disposeSubject.OnNext(Result<int, string>.Success(1));
+            sub.Dispose();
+
+            Assert.That(disposeCanceled, Is.True);
+            Assert.That(disposeItems, Is.Empty);
         }
 
         [Test]
@@ -528,136 +644,10 @@ namespace Coexistence.Tests.R3
                 Assert.That(resumed, Is.EqualTo(new[] { ex }));
                 Assert.That(completed.HasValue && completed.Value.IsSuccess, Is.True);
             }
-
-            // Maybe<T>.ToObservable: Some emits once and completes; None completes empty; both replay per subscription.
-            var someStream = Maybe<int>.From(42).ToObservable();
-            var some1 = new List<int>();
-            var some2 = new List<int>();
-            var someCompleted = false;
-            using (someStream.Subscribe(some1.Add, _ => someCompleted = true)) { }
-            using (someStream.Subscribe(some2.Add)) { }
-            Assert.That(some1, Is.EqualTo(new[] { 42 }));
-            Assert.That(some2, Is.EqualTo(new[] { 42 }));
-            Assert.That(someCompleted, Is.True);
-
-            var noneStream = Maybe<int>.None.ToObservable();
-            var noneItems = new List<int>();
-            var noneCompleted = false;
-            using (noneStream.Subscribe(noneItems.Add, r => noneCompleted = r.IsSuccess)) { }
-            Assert.That(noneItems, Is.Empty);
-            Assert.That(noneCompleted, Is.True);
         }
 
         [Test]
-        public void TryFirstAsync_HandlesSyncPendingEmptyNullFailureAndCancellation()
-        {
-            Assert.Throws<ArgumentNullException>(() => ((Observable<int>)null).TryFirstAsync());
-
-            // Sync Return / Empty / null reference value.
-            var syncSome = Observable.Return(99).TryFirstAsync();
-            Assert.That(syncSome.IsCompletedSuccessfully, Is.True);
-            Assert.That(syncSome.Result, Is.EqualTo(Maybe<int>.From(99)));
-
-            var syncNone = Observable.Empty<int>().TryFirstAsync();
-            Assert.That(syncNone.IsCompletedSuccessfully, Is.True);
-            Assert.That(syncNone.Result, Is.EqualTo(Maybe<int>.None));
-
-            var syncNull = Observable.Return<string>(null).TryFirstAsync();
-            Assert.That(syncNull.IsCompletedSuccessfully, Is.True);
-            Assert.That(syncNull.Result, Is.EqualTo(Maybe<string>.None));
-
-            // Sync terminal failure.
-            var syncErr = new InvalidOperationException("sync-fail");
-            var syncFailTask = Observable.Throw<int>(syncErr).TryFirstAsync();
-            Assert.That(syncFailTask.IsFaulted, Is.True);
-            Assert.That(Assert.Throws<InvalidOperationException>(() => syncFailTask.GetAwaiter().GetResult()), Is.SameAs(syncErr));
-
-            // Pre-canceled token does not subscribe.
-            var subscribed = false;
-            var guarded = Observable.Create<int>(_ =>
-            {
-                subscribed = true;
-                return Disposable.Empty;
-            });
-            using var preCts = new CancellationTokenSource();
-            preCts.Cancel();
-            var preCanceledTask = guarded.TryFirstAsync(preCts.Token);
-            Assert.That(preCanceledTask.IsCanceled, Is.True);
-            Assert.That(subscribed, Is.False);
-
-            // Pending Subject: resolves on first item and immediately unsubscribes.
-            var upstreamDisposed = false;
-            using var subject = new Subject<int>();
-            var tracked = Observable.Create<int>(obs =>
-            {
-                var d = subject.Subscribe(obs);
-                return Disposable.Create(() =>
-                {
-                    upstreamDisposed = true;
-                    d.Dispose();
-                });
-            });
-            var pending = tracked.TryFirstAsync();
-            Assert.That(pending.IsCompleted, Is.False);
-            subject.OnNext(7);
-            subject.OnNext(8);
-            Assert.That(upstreamDisposed, Is.True);
-            Assert.That(pending.AsTask().GetAwaiter().GetResult(), Is.EqualTo(Maybe<int>.From(7)));
-
-            // Pending Subject completing empty -> None.
-            using var emptySubject = new Subject<int>();
-            var pendingEmpty = emptySubject.TryFirstAsync();
-            emptySubject.OnCompleted();
-            Assert.That(pendingEmpty.AsTask().GetAwaiter().GetResult(), Is.EqualTo(Maybe<int>.None));
-
-            // Pending Subject completing with failure -> throws original exception.
-            using var failSubject = new Subject<int>();
-            var pendingFail = failSubject.TryFirstAsync();
-            var asyncErr = new FormatException("async-fail");
-            failSubject.OnCompleted(global::R3.Result.Failure(asyncErr));
-            Assert.That(Assert.Throws<FormatException>(() => pendingFail.AsTask().GetAwaiter().GetResult()), Is.SameAs(asyncErr));
-
-            // Pending Subject canceled mid-flight -> cancels task and disposes upstream.
-            var cancelDisposed = false;
-            using var cancelSubject = new Subject<int>();
-            var cancelTracked = Observable.Create<int>(obs =>
-            {
-                var d = cancelSubject.Subscribe(obs);
-                return Disposable.Create(() =>
-                {
-                    cancelDisposed = true;
-                    d.Dispose();
-                });
-            });
-            using var midCts = new CancellationTokenSource();
-            var pendingCancel = cancelTracked.TryFirstAsync(midCts.Token);
-            midCts.Cancel();
-            Assert.That(cancelDisposed, Is.True);
-            Assert.Throws<TaskCanceledException>(() => pendingCancel.AsTask().GetAwaiter().GetResult());
-
-            // OnErrorResume is forwarded to UnhandledExceptionHandler without completing TryFirstAsync.
-            var previousHandler = ObservableSystem.GetUnhandledExceptionHandler();
-            var unhandled = new List<Exception>();
-            ObservableSystem.RegisterUnhandledExceptionHandler(unhandled.Add);
-            try
-            {
-                using var resumeSubject = new Subject<int>();
-                var waitTask = resumeSubject.TryFirstAsync();
-                var resumeErr = new ArgumentException("non-terminal");
-                resumeSubject.OnErrorResume(resumeErr);
-                Assert.That(waitTask.IsCompleted, Is.False);
-                Assert.That(unhandled, Is.EqualTo(new[] { resumeErr }));
-                resumeSubject.OnNext(55);
-                Assert.That(waitTask.AsTask().GetAwaiter().GetResult(), Is.EqualTo(Maybe<int>.From(55)));
-            }
-            finally
-            {
-                ObservableSystem.RegisterUnhandledExceptionHandler(previousHandler);
-            }
-        }
-
-        [Test]
-        public void R3ResultConversions_RoundTripSuccessFailureAndDefault()
+        public void ToNopeResult_ConvertsSuccessFailureAndDefault()
         {
             Assert.That(global::R3.Result.Success.ToNopeResult(), Is.EqualTo(Result<Unit, Exception>.Success(Unit.Value)));
             Assert.That(default(global::R3.Result).ToNopeResult(), Is.EqualTo(Result<Unit, Exception>.Success(Unit.Value)));
@@ -666,205 +656,6 @@ namespace Coexistence.Tests.R3
             var nopeFail = global::R3.Result.Failure(ex).ToNopeResult();
             Assert.That(nopeFail.IsFailure, Is.True);
             Assert.That(nopeFail.Error, Is.SameAs(ex));
-
-            var backOk = Result<Unit, Exception>.Success(Unit.Value).ToR3Result();
-            Assert.That(backOk.IsSuccess, Is.True);
-
-            var backGenericOk = Result<int, Exception>.Success(123).ToR3Result();
-            Assert.That(backGenericOk.IsSuccess, Is.True);
-
-            var backFail = nopeFail.ToR3Result();
-            Assert.That(backFail.IsFailure, Is.True);
-            Assert.That(backFail.Exception, Is.SameAs(ex));
-
-            Assert.Throws<ArgumentNullException>(() => Result<int, Exception>.Failure(null).ToR3Result());
-        }
-
-        [Test]
-        public void NopeObservable_FromAsync_HandlesSyncPendingThrowsErrorsAndCancellation()
-        {
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromAsync<int, string>(null, e => e.Message));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromAsync<int, string>(_ => new ValueTask<int>(1), null));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromAsync<int, string, int>(1, null, e => e.Message));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromAsync<int, string, int>(1, static (s, _) => new ValueTask<int>(s), null));
-
-            // Cold + sync success.
-            var invocations = 0;
-            var cold = NopeObservable.FromAsync(_ => new ValueTask<int>(++invocations), e => e.Message);
-            var first = new List<Result<int, string>>();
-            var second = new List<Result<int, string>>();
-            var completed = false;
-            using (cold.Subscribe(first.Add, r => completed = r.IsSuccess)) { }
-            using (cold.Subscribe(second.Add)) { }
-            Assert.That(first, Is.EqualTo(new[] { Result<int, string>.Success(1) }));
-            Assert.That(second, Is.EqualTo(new[] { Result<int, string>.Success(2) }));
-            Assert.That(completed, Is.True);
-
-            // State-passing overload.
-            var stateItems = new List<Result<int, string>>();
-            using (NopeObservable.FromAsync(42, static (s, _) => new ValueTask<int>(s), static e => e.Message).Subscribe(stateItems.Add)) { }
-            Assert.That(stateItems, Is.EqualTo(new[] { Result<int, string>.Success(42) }));
-
-            // Direct synchronous throw -> Failure(mapped) + Success completion.
-            var syncThrowItems = new List<Result<int, string>>();
-            global::R3.Result? syncThrowCompleted = null;
-            using (NopeObservable.FromAsync<int, string>(
-                _ => throw new InvalidOperationException("direct"),
-                e => "mapped:" + e.Message).Subscribe(syncThrowItems.Add, r => syncThrowCompleted = r)) { }
-            Assert.That(syncThrowItems, Is.EqualTo(new[] { Result<int, string>.Failure("mapped:direct") }));
-            Assert.That(syncThrowCompleted.HasValue && syncThrowCompleted.Value.IsSuccess, Is.True);
-
-            // Faulted ValueTask (sync) -> Failure(mapped).
-            var faultedItems = new List<Result<int, string>>();
-            using (NopeObservable.FromAsync(
-                _ => new ValueTask<int>(Task.FromException<int>(new ArgumentException("faulted"))),
-                e => e.Message).Subscribe(faultedItems.Add)) { }
-            Assert.That(faultedItems, Is.EqualTo(new[] { Result<int, string>.Failure("faulted") }));
-
-            // Pending TCS -> success and failure.
-            var okTcs = new TaskCompletionSource<int>();
-            var pendingOk = new List<Result<int, string>>();
-            global::R3.Result? pendingOkComp = null;
-            using (NopeObservable.FromAsync(_ => new ValueTask<int>(okTcs.Task), e => e.Message)
-                .Subscribe(pendingOk.Add, r => pendingOkComp = r))
-            {
-                Assert.That(pendingOk, Is.Empty);
-                okTcs.SetResult(77);
-                Assert.That(pendingOk, Is.EqualTo(new[] { Result<int, string>.Success(77) }));
-                Assert.That(pendingOkComp.HasValue && pendingOkComp.Value.IsSuccess, Is.True);
-            }
-
-            var errTcs = new TaskCompletionSource<int>();
-            var pendingErr = new List<Result<int, string>>();
-            global::R3.Result? pendingErrComp = null;
-            using (NopeObservable.FromAsync(_ => new ValueTask<int>(errTcs.Task), e => "e:" + e.Message)
-                .Subscribe(pendingErr.Add, r => pendingErrComp = r))
-            {
-                errTcs.SetException(new InvalidOperationException("async-boom"));
-                Assert.That(pendingErr, Is.EqualTo(new[] { Result<int, string>.Failure("e:async-boom") }));
-                Assert.That(pendingErrComp.HasValue && pendingErrComp.Value.IsSuccess, Is.True);
-            }
-
-            // Dispose cancels token and suppresses errorFactory + emissions.
-            var disposeTcs = new TaskCompletionSource<int>();
-            var tokenCanceled = false;
-            var errorFactoryCalled = false;
-            var afterDispose = new List<Result<int, string>>();
-            var sub = NopeObservable.FromAsync(
-                ct =>
-                {
-                    ct.Register(() =>
-                    {
-                        tokenCanceled = true;
-                        disposeTcs.TrySetCanceled(ct);
-                    });
-                    return new ValueTask<int>(disposeTcs.Task);
-                },
-                e =>
-                {
-                    errorFactoryCalled = true;
-                    return e.Message;
-                }).Subscribe(afterDispose.Add);
-            sub.Dispose();
-            Assert.That(tokenCanceled, Is.True);
-            Assert.That(errorFactoryCalled, Is.False);
-            Assert.That(afterDispose, Is.Empty);
-
-            // External OperationCanceledException is NOT mapped to E; completes with R3.Result.Failure(oce).
-            var extOce = new OperationCanceledException("external");
-            var extErrorCalled = false;
-            var extItems = new List<Result<int, string>>();
-            global::R3.Result? extCompleted = null;
-            using (NopeObservable.FromAsync<int, string>(
-                _ => throw extOce,
-                e =>
-                {
-                    extErrorCalled = true;
-                    return e.Message;
-                }).Subscribe(extItems.Add, r => extCompleted = r)) { }
-            Assert.That(extErrorCalled, Is.False);
-            Assert.That(extItems, Is.Empty);
-            Assert.That(extCompleted.HasValue && extCompleted.Value.IsFailure, Is.True);
-            Assert.That(extCompleted.Value.Exception, Is.SameAs(extOce));
-
-            // errorFactory throwing terminates with R3.Result.Failure(factoryError).
-            var mapperErr = new FormatException("bad-mapper");
-            global::R3.Result? mapperCompleted = null;
-            using (NopeObservable.FromAsync<int, string>(
-                _ => throw new InvalidOperationException("orig"),
-                _ => throw mapperErr).Subscribe(_ => { }, r => mapperCompleted = r)) { }
-            Assert.That(mapperCompleted.HasValue && mapperCompleted.Value.IsFailure, Is.True);
-            Assert.That(mapperCompleted.Value.Exception, Is.SameAs(mapperErr));
-        }
-
-        [Test]
-        public void NopeObservable_FromResultAsync_EmitsResultsMapsUnexpectedExceptionsAndPreservesCancellation()
-        {
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromResultAsync<int, string>(null, e => e.Message));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromResultAsync<int, string>(_ => new ValueTask<Result<int, string>>(1), null));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromResultAsync<int, string, int>(1, null, e => e.Message));
-            Assert.Throws<ArgumentNullException>(() => NopeObservable.FromResultAsync<int, string, int>(1, static (s, _) => new ValueTask<Result<int, string>>(s), null));
-
-            // Sync success & domain failure pass through untouched.
-            var okOut = new List<Result<int, string>>();
-            using (NopeObservable.FromResultAsync(_ => new ValueTask<Result<int, string>>(Result<int, string>.Success(5)), e => e.Message).Subscribe(okOut.Add)) { }
-            Assert.That(okOut, Is.EqualTo(new[] { Result<int, string>.Success(5) }));
-
-            var failOut = new List<Result<int, string>>();
-            using (NopeObservable.FromResultAsync("domain-err", static (err, _) => new ValueTask<Result<int, string>>(Result<int, string>.Failure(err)), static e => e.Message).Subscribe(failOut.Add)) { }
-            Assert.That(failOut, Is.EqualTo(new[] { Result<int, string>.Failure("domain-err") }));
-
-            // Pending Result + unexpected exception mapping.
-            var tcs = new TaskCompletionSource<Result<int, string>>();
-            var pendingOut = new List<Result<int, string>>();
-            global::R3.Result? pendingComp = null;
-            using (NopeObservable.FromResultAsync(_ => new ValueTask<Result<int, string>>(tcs.Task), e => "ex:" + e.Message)
-                .Subscribe(pendingOut.Add, r => pendingComp = r))
-            {
-                tcs.SetException(new InvalidOperationException("kaboom"));
-                Assert.That(pendingOut, Is.EqualTo(new[] { Result<int, string>.Failure("ex:kaboom") }));
-                Assert.That(pendingComp.HasValue && pendingComp.Value.IsSuccess, Is.True);
-            }
-
-            // Pending external cancellation preserves OperationCanceledException.
-            var cancelTcs = new TaskCompletionSource<Result<int, string>>();
-            var extErrorCalled = false;
-            global::R3.Result? cancelComp = null;
-            using var extCts = new CancellationTokenSource();
-            using (NopeObservable.FromResultAsync(
-                _ => new ValueTask<Result<int, string>>(cancelTcs.Task),
-                e =>
-                {
-                    extErrorCalled = true;
-                    return e.Message;
-                }).Subscribe(_ => { }, r => cancelComp = r))
-            {
-                extCts.Cancel();
-                Assert.That(cancelTcs.TrySetCanceled(extCts.Token), Is.True);
-                Assert.That(extErrorCalled, Is.False);
-                Assert.That(cancelComp.HasValue && cancelComp.Value.IsFailure, Is.True);
-                Assert.That(cancelComp.Value.Exception, Is.InstanceOf<OperationCanceledException>());
-            }
-
-            // Subscription disposal cancels the factory token and emits nothing.
-            var disposeTcs = new TaskCompletionSource<Result<int, string>>();
-            var disposedTokenCanceled = false;
-            var emitted = new List<Result<int, string>>();
-            var sub = NopeObservable.FromResultAsync(
-                disposeTcs,
-                (state, ct) =>
-                {
-                    ct.Register(() =>
-                    {
-                        disposedTokenCanceled = true;
-                        state.TrySetCanceled(ct);
-                    });
-                    return new ValueTask<Result<int, string>>(state.Task);
-                },
-                static e => e.Message).Subscribe(emitted.Add);
-            sub.Dispose();
-            Assert.That(disposedTokenCanceled, Is.True);
-            Assert.That(emitted, Is.Empty);
         }
 
         [Test]

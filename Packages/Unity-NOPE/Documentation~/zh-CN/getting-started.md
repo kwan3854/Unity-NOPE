@@ -66,4 +66,4 @@ using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
 
-当项目安装了 `com.cysharp.r3`（1.0.0 及以上）时，包含 `Observable<Result<T, E>>` 与 `Maybe<T>` 流运算符的可选程序集 `NOPE.R3` 会自动编译（[R3 适配器指南](r3.md)）。
+当项目安装了 `com.cysharp.r3`（1.0.4 及以上）时，包含 `Observable<Result<T, E>>` 与 `Maybe<T>` 流运算符的可选程序集 `NOPE.R3` 会自动编译（[R3 适配器指南](r3.md)）。

@@ -150,7 +150,7 @@ NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a i
 <td valign="top"><b>No hidden behaviour</b><br>No global settings and no thread hops of its own; <code>default(Result&lt;T, E&gt;)</code> is a failure. <a href="Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread">Details</a></td>
 </tr>
 <tr>
-<td colspan="2" valign="top"><b>R3 adapter</b> — optional <code>NOPE.R3</code> assembly for <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> and <code>Maybe&lt;T&gt;</code> streams (0 B per item; compiles only when R3 is installed). <a href="Packages/Unity-NOPE/Documentation~/r3.md">Guide</a></td>
+<td colspan="2" valign="top"><b>R3 adapter</b><br>Optional <code>NOPE.R3</code> assembly for <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> and <code>Maybe&lt;T&gt;</code> streams (0 B per item; compiles only when R3 is installed). <a href="Packages/Unity-NOPE/Documentation~/r3.md">Guide</a></td>
 </tr>
 </table>
 

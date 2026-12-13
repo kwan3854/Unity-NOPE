@@ -70,10 +70,9 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
 
-**R3 adapter** (`NOPE.R3`, optional when `com.cysharp.r3` is installed)
-- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **Map**, **Bind**, **BindAwait**, **Tap**, **TapError**, **MapError**, **Ensure**, **SubscribeResult**, **ToResultObservable** (plus state-passing overloads).
-- **MaybeObservableExtensions**: **WhereHasValue**, **ToObservable**, **TryFirstAsync**.
-- **R3ResultExtensions**: **ToNopeResult**, **ToR3Result**.
-- **NopeObservable**: **FromAsync**, **FromResultAsync** (plus state-passing overloads).
+**R3 adapter** (`NOPE.R3`, optional when `com.cysharp.r3` >= 1.0.4 is installed — 21 methods)
+- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **SelectSuccess**, **SelectFailure**, **BindSuccess**, **BindAwait**, **DoSuccess**, **DoFailure**, **EnsureSuccess**, **SubscribeResult**, **ToResultObservable** (synchronous transform, side-effect, subscribe, and conversion operators also have `TState` state-passing overloads).
+- **MaybeObservableExtensions**: **WhereHasValue**.
+- **R3ResultExtensions**: **ToNopeResult**.
 
 > For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.

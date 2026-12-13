@@ -20,8 +20,6 @@ namespace Coexistence.Tests.R3
         private static int _intSink;
         private static Result<int, int> _resultSink;
         private static Result<Unit, Exception> _nopeResultSink;
-        private static global::R3.Result _r3ResultSink;
-        private static Observable<int> _obsSink;
 
         [Test]
         public void Canary_DetectsAllocations()
@@ -89,19 +87,18 @@ namespace Coexistence.Tests.R3
         }
 
         [Test]
-        public void BindAwait_PlainAndState_AllocateZeroPerItem_WhenSyncOrFailed()
+        public void BindAwait_AllocatesZeroPerItem_WhenSyncOrFailed()
         {
             using var subject = new Subject<Result<int, int>>();
             using var sub = subject
                 .BindAwait(static (x, _) => new ValueTask<Result<int, int>>(Result<int, int>.Success(x + 1)))
-                .BindAwait(2, static (x, mult, _) => new ValueTask<Result<int, int>>(Result<int, int>.Success(x * mult)))
                 .Subscribe(static r => _resultSink = r);
 
             var ok = Result<int, int>.Success(5);
             var fail = Result<int, int>.Failure(9);
 
-            R3AllocAssert.Zero(() => subject.OnNext(ok), "BindAwait + BindAwait(state) (sync ValueTask success)");
-            R3AllocAssert.Zero(() => subject.OnNext(fail), "BindAwait + BindAwait(state) (failure short-circuit)");
+            R3AllocAssert.Zero(() => subject.OnNext(ok), "BindAwait (sync ValueTask success)");
+            R3AllocAssert.Zero(() => subject.OnNext(fail), "BindAwait (failure short-circuit)");
         }
 
         [Test]
@@ -193,19 +190,13 @@ namespace Coexistence.Tests.R3
         }
 
         [Test]
-        public void ConversionsAndNoneToObservable_AllocateZeroPerCall()
+        public void ToNopeResult_AllocatesZeroPerCall()
         {
             var r3Ok = global::R3.Result.Success;
             var r3Fail = global::R3.Result.Failure(new InvalidOperationException("err"));
-            var nopeOk = Result<Unit, Exception>.Success(Unit.Value);
-            var nopeFail = Result<Unit, Exception>.Failure(new InvalidOperationException("err"));
-            var none = Maybe<int>.None;
 
             R3AllocAssert.Zero(() => _nopeResultSink = r3Ok.ToNopeResult(), "R3.Result.Success.ToNopeResult");
             R3AllocAssert.Zero(() => _nopeResultSink = r3Fail.ToNopeResult(), "R3.Result.Failure.ToNopeResult");
-            R3AllocAssert.Zero(() => _r3ResultSink = nopeOk.ToR3Result(), "Result.Success.ToR3Result");
-            R3AllocAssert.Zero(() => _r3ResultSink = nopeFail.ToR3Result(), "Result.Failure.ToR3Result");
-            R3AllocAssert.Zero(() => _obsSink = none.ToObservable(), "Maybe<T>.None.ToObservable");
         }
 
         private sealed class Counter

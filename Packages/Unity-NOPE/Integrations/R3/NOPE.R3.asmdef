@@ -16,7 +16,7 @@
   "versionDefines": [
     {
       "name": "com.cysharp.r3",
-      "expression": "1.0.0",
+      "expression": "1.0.4",
       "define": "NOPE_R3_INTEGRATION"
     }
   ],

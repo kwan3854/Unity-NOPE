@@ -70,10 +70,9 @@
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable** 版本、**ToResult**
 - **NopeJson**: **FromJson**、**FromJsonOverwrite**。错误类型 **NopeError** / **NopeErrorKind**
 
-**R3 适配器**（`NOPE.R3`，安装 `com.cysharp.r3` 时自动启用）
-- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**Map**、**Bind**、**BindAwait**、**Tap**、**TapError**、**MapError**、**Ensure**、**SubscribeResult**、**ToResultObservable**（含状态传递重载）
-- **MaybeObservableExtensions**: **WhereHasValue**、**ToObservable**、**TryFirstAsync**
-- **R3ResultExtensions**: **ToNopeResult**、**ToR3Result**
-- **NopeObservable**: **FromAsync**、**FromResultAsync**（含状态传递重载）
+**R3 适配器**（`NOPE.R3`，安装 `com.cysharp.r3` >= 1.0.4 时自动启用 — 共 21 个方法）
+- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**SelectSuccess**、**SelectFailure**、**BindSuccess**、**BindAwait**、**DoSuccess**、**DoFailure**、**EnsureSuccess**、**SubscribeResult**、**ToResultObservable**（同步转换、副作用、订阅与转换运算符均含 `TState` 状态传递重载）
+- **MaybeObservableExtensions**: **WhereHasValue**
+- **R3ResultExtensions**: **ToNopeResult**
 
 > 完整API列表请查看`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`中的源代码文件

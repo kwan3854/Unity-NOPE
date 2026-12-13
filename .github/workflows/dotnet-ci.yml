@@ -232,6 +232,11 @@ jobs:
         run: |
           dotnet restore NOPE.sln --locked-mode
           dotnet build tools/ApiCoverage/ApiCoverage.csproj -c Release --no-restore
+      - name: Build the R3 minimum version floor (src/NOPE.R3.Floor, R3 1.0.4)
+        # Compiles NOPE.R3 against the minimum R3 version declared in NOPE.R3.asmdef (checked by check_coexistence.py),
+        # pinned via locked restore in dotnet/src/NOPE.R3.Floor/Directory.Packages.props + packages.lock.json (#88).
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build src/NOPE.R3.Floor/NOPE.R3.Floor.csproj -c Release --no-restore
       - name: Build the UniTask flavor (tests/NOPE.Coexistence)
         id: unitask
         if: ${{ !cancelled() && steps.checker.outcome == 'success' }}

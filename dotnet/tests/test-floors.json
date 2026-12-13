@@ -79,7 +79,7 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 30
+      "minPassed": 29
     }
   },
   "unity": {
@@ -110,10 +110,10 @@
       "standalone": 1098
     },
     "ci-coexistence-unitask-6000.0.85f2": {
-      "editmode": 32
+      "editmode": 31
     },
     "ci-coexistence-awaitable-6000.0.85f2": {
-      "editmode": 32
+      "editmode": 31
     },
     "ci-samples-unitask-6000.0.85f2": {
       "editmode": 2

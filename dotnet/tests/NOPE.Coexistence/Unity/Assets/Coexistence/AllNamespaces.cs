@@ -150,12 +150,7 @@ namespace Coexistence
             using (resultStream.SubscribeResult(x => Sink.Take(x), e => Sink.Take(e))) { }
             _ = valueStream.ToResultObservable(ex => ex.Message);
             _ = maybeStream.WhereHasValue();
-            _ = some.ToObservable();
-            _ = valueStream.TryFirstAsync();
             _ = global::R3.Result.Success.ToNopeResult();
-            _ = Result<Unit, Exception>.Success(Unit.Value).ToR3Result();
-            _ = NopeObservable.FromAsync(ct => new ValueTask<int>(1), ex => ex.Message);
-            _ = NopeObservable.FromResultAsync(ct => new ValueTask<Result<int, string>>(ok), ex => ex.Message);
         }
 
 #if NOPE_UNITASK

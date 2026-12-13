@@ -66,4 +66,4 @@ using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
 
-`com.cysharp.r3`(1.0.0 이상)가 설치되어 있으면 `Observable<Result<T, E>>`와 `Maybe<T>` 스트림 연산자를 담은 선택 어셈블리 `NOPE.R3`가 자동으로 컴파일됩니다([R3 어댑터 가이드](r3.md)).
+`com.cysharp.r3`(1.0.4 이상)가 설치되어 있으면 `Observable<Result<T, E>>`와 `Maybe<T>` 스트림 연산자를 담은 선택 어셈블리 `NOPE.R3`가 자동으로 컴파일됩니다([R3 어댑터 가이드](r3.md)).

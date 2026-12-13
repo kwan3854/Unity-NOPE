@@ -70,10 +70,9 @@
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**、**Awaitable**版、**ToResult**。
 - **NopeJson**: **FromJson**、**FromJsonOverwrite**。エラー型**NopeError** / **NopeErrorKind**。
 
-**R3アダプター**（`NOPE.R3`、`com.cysharp.r3` 導入時に自動有効化）
-- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**Map**、**Bind**、**BindAwait**、**Tap**、**TapError**、**MapError**、**Ensure**、**SubscribeResult**、**ToResultObservable**（状態渡しオーバーロードあり）。
-- **MaybeObservableExtensions**: **WhereHasValue**、**ToObservable**、**TryFirstAsync**。
-- **R3ResultExtensions**: **ToNopeResult**、**ToR3Result**。
-- **NopeObservable**: **FromAsync**、**FromResultAsync**（状態渡しオーバーロードあり）。
+**R3アダプター**（`NOPE.R3`、`com.cysharp.r3` >= 1.0.4 導入時に自動有効化 — 全 21 メソッド）
+- **ResultObservableExtensions**: **WhereSuccess**、**WhereFailure**、**SelectSuccess**、**SelectFailure**、**BindSuccess**、**BindAwait**、**DoSuccess**、**DoFailure**、**EnsureSuccess**、**SubscribeResult**、**ToResultObservable**（同期変換・副作用・購読・変換演算子には `TState` 状態渡しオーバーロードあり）。
+- **MaybeObservableExtensions**: **WhereHasValue**。
+- **R3ResultExtensions**: **ToNopeResult**。
 
 > 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`の`.cs`ファイルを参照してください。

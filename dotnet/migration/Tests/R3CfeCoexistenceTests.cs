@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CSharpFunctionalExtensions;
@@ -6,7 +5,6 @@ using NOPE.R3;
 using NOPE.Runtime.Core.Result;
 using NUnit.Framework;
 using R3;
-using NopeUnit = NOPE.Runtime.Core.Unit;
 
 namespace NOPE.Migration.Tests
 {
@@ -52,14 +50,7 @@ namespace NOPE.Migration.Tests
             var maybeValues = new List<int>();
             using (Observable.Return(nopeMaybe).WhereHasValue().Subscribe(maybeValues.Add)) { }
             Assert.That(maybeValues, Is.EqualTo(new[] { 4 }));
-            Assert.That(nopeMaybe.ToObservable().TryFirstAsync().Result.Value, Is.EqualTo(4));
             Assert.That(global::R3.Result.Success.ToNopeResult().IsSuccess, Is.True);
-            Assert.That(NOPE.Runtime.Core.Result.Result<NopeUnit, Exception>.Success(NopeUnit.Value).ToR3Result().IsSuccess, Is.True);
-
-            var fromAsync = new List<NOPE.Runtime.Core.Result.Result<int, string>>();
-            using (NopeObservable.FromAsync(_ => new ValueTask<int>(7), ex => ex.Message).Subscribe(fromAsync.Add)) { }
-            using (NopeObservable.FromResultAsync(_ => new ValueTask<NOPE.Runtime.Core.Result.Result<int, string>>(nopeOk), ex => ex.Message).Subscribe(fromAsync.Add)) { }
-            Assert.That(fromAsync, Has.Count.EqualTo(2));
         }
     }
 }

@@ -183,23 +183,30 @@ Packages/Unity-NOPE/
 ```json
 {
   "name": "NOPE.R3",
-  "references": ["NOPE.Runtime", "R3.Unity"],
-  "overrideReferences": true,
-  "precompiledReferences": ["R3.dll"],
+  "rootNamespace": "NOPE.R3",
+  "references": ["NOPE.Runtime"],
+  "overrideReferences": false,
+  "precompiledReferences": [],
   "autoReferenced": true,
-  "versionDefines": [{ "name": "com.cysharp.r3", "expression": "1.0.0", "define": "NOPE_R3_INTEGRATION" }],
-  "defineConstraints": ["NOPE_R3_INTEGRATION"]
+  "versionDefines": [{ "name": "com.cysharp.r3", "expression": "1.0.4", "define": "NOPE_R3_INTEGRATION" }],
+  "defineConstraints": ["NOPE_R3_INTEGRATION"],
+  "noEngineReferences": true
 }
 ```
 
 Notes:
 
-- R3's core is a precompiled `R3.dll` delivered through NuGetForUnity; `com.cysharp.r3` (assembly `R3.Unity`,
-  `overrideReferences: true`, `precompiledReferences: ["R3.dll", ...]`) is the Unity layer. A NOPE integration
-  needs the DLL reference for `Observable<T>`. The package version define is a proxy for "R3 is installed".
+- R3's core is a precompiled `R3.dll` delivered through NuGetForUnity or UnityNuGet (`org.nuget.r3`), bringing
+  four transitive DLLs (`Microsoft.Bcl.TimeProvider`, `System.Threading.Channels`,
+  `System.ComponentModel.Annotations`, `System.Runtime.CompilerServices.Unsafe`); `com.cysharp.r3` (`R3.Unity`)
+  is the Unity layer. `NOPE.R3` ships with `overrideReferences: false` and `precompiledReferences: []` so it
+  auto-references `R3.dll` and its transitive DLLs without referencing `R3.Unity` or loosening the #83 package
+  gate (`release.py check_assembly_definitions` rejects `precompiledReferences` and foreign asmdef references).
+  `expression` is `1.0.4`, the first R3 version whose `SelectAwait` accepts `cancelOnCompleted`, guarded by
+  `dotnet/src/NOPE.R3.Floor` in CI (#88).
 - Every new file and folder needs a `.meta` file (release rule from #44).
-- `[assembly: InternalsVisibleTo("NOPE.R3")]` in the core lets integrations use the unchecked accessors from
-  [P-1](01-runtime-performance.md#p-1-accessors-and-factories-are-called-out-of-line).
+- `NOPE.R3` uses public `TryGetValue`/`TryGetError` and `Result.Success`/`Failure` instead of adding
+  `[assembly: InternalsVisibleTo("NOPE.R3")]` to `NOPE.Runtime`, keeping `NOPE.Runtime` untouched.
 - What each integration should contain is in [4. Ecosystem coexistence](04-ecosystem-coexistence.md).
 
 **Why not separate UPM packages** (`com.kwanjoong.nope.r3`)? They would declare real dependencies in
