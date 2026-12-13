@@ -72,7 +72,14 @@
         "net8.0",
         "net9.0"
       ],
-      "minPassed": 95
+      "minPassed": 96
+    },
+    "NOPE.R3.Tests": {
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
+      "minPassed": 30
     }
   },
   "unity": {
@@ -103,10 +110,10 @@
       "standalone": 1098
     },
     "ci-coexistence-unitask-6000.0.85f2": {
-      "editmode": 2
+      "editmode": 32
     },
     "ci-coexistence-awaitable-6000.0.85f2": {
-      "editmode": 2
+      "editmode": 32
     },
     "ci-samples-unitask-6000.0.85f2": {
       "editmode": 2

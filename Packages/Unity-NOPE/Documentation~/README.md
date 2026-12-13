@@ -11,6 +11,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness |
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
+| [R3 adapter](r3.md) | Optional `NOPE.R3` assembly for `Observable<Result<T, E>>` and `Maybe<T>` streams, 0 B per item |
 | [Analyzers](analyzers.md) | `NOPE001` (a dropped result) and `NOPE002` (a catch that swallows cancellation): what they report, severity, suppression |
 | [Examples](examples.md) | Before and after, and short recipes |
 | [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
@@ -68,5 +69,11 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 **Unity adapters** (`NOPE.Runtime.UnityKit`)
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, the **Awaitable** twins, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. Error type **NopeError** / **NopeErrorKind**.
+
+**R3 adapter** (`NOPE.R3`, optional when `com.cysharp.r3` is installed)
+- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **Map**, **Bind**, **BindAwait**, **Tap**, **TapError**, **MapError**, **Ensure**, **SubscribeResult**, **ToResultObservable** (plus state-passing overloads).
+- **MaybeObservableExtensions**: **WhereHasValue**, **ToObservable**, **TryFirstAsync**.
+- **R3ResultExtensions**: **ToNopeResult**, **ToR3Result**.
+- **NopeObservable**: **FromAsync**, **FromResultAsync** (plus state-passing overloads).
 
 > For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.

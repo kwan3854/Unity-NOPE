@@ -29,9 +29,10 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `src/UnityEngine.AwaitableDouble` | A behavioral double of `UnityEngine.Awaitable`: completion sources, inline continuations, one await per instance, `async Awaitable` methods. `Assets/Tests/Suite/Kit/AwaitableConformanceTests.cs` runs the same list against the double here and against the real type in Unity. |
 | `src/UnityEngine.ModuleDoubles` | Behavioral doubles of the built-in modules the Unity adapters use (#147): `AsyncOperation`, `UnityWebRequest` with its operation and download handlers, `JsonUtility`; plus `NOPE.ModuleDoubles.WebRequestDouble` / `JsonDouble`, through which a test ends each request (no network) or replaces `JsonUtility`'s result. Every variant except Plain compiles against it with `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT` (the defines Unity sets through the `versionDefines` of `NOPE.Runtime.asmdef`). The adapters (`Runtime/Core/Unity`) are part of `NOPE.Runtime`, in Unity and here. |
 | `src/NOPE.Analyzers` | The Roslyn analyzers that ship in the package (`NOPE001`, `NOPE002`). netstandard2.0, built against Microsoft.CodeAnalysis 3.8.0. Its build output is committed as `Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll` (see below) |
+| `src/NOPE.R3`, `.Plain`, `.Awaitable` | The optional R3 adapter assembly (`Packages/Unity-NOPE/Integrations/R3`, #88), netstandard2.1 / C# 9 against each runtime variant (`NOPE.Runtime`, `NOPE.Runtime.Plain`, `NOPE.Runtime.Awaitable`) and R3 from NuGet, gated by `api/r3/PublicAPI.*.txt` |
 | `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
-| `api/{core,modules,unitask,awaitable}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`) |
+| `api/{core,modules,unitask,awaitable,r3}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`), `r3` holds `NOPE.R3` |
 | `build/NOPE.Suite.targets` | Links `Assets/Tests/TestKit` and `Assets/Tests/Suite` into a test project, as they are |
 | `tests/NOPE.Tests` | The suite with `NOPE_UNITASK`, plus the legacy tests `Assets/Tests/MaybeTests`; net8.0 / net9.0 |
 | `tests/NOPE.Tests.NoFastPath` | The suite with `NOPE_UNITASK` against `src/NOPE.Runtime.NoFastPath`, plus `Assets/Tests/Regression/Issue82_ConsumedReceiverTests.cs`: both shapes of #82 pass the same contract; net8.0 / net9.0 |
@@ -43,6 +44,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `tests/NOPE.TestKit`, `tests/NOPE.TestKit.Tests` | The kit as an assembly of its own and its self-tests (`Assets/Tests/Suite/Kit`), so that mutation testing can mutate the kit; net9.0 |
 | `build/NOPE.AnalyzerTests.targets` | Shared settings of the analyzer test projects: the test sources, the reference assemblies the analyzed code compiles against, the Unity probe sources |
 | `tests/NOPE.Analyzers.Tests`, `.Roslyn43`, `.Roslyn56` | The analyzer tests. The same sources and the same analyzer DLL on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (the compiler of Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7); net9.0 |
+| `tests/NOPE.R3.Tests` | Behavioral and zero-allocation tests for `NOPE.R3` (#88), compiling the same sources that `NOPE.Coexistence/Unity` runs in Unity EditMode; net8.0 / net9.0 |
 | `tests/test-floors.json` | Minimum number of passed tests per test project and target framework (see below) |
 | `tools/FlavorTwins` | Writes the Awaitable twin of a UniTask test source and checks that the two have not drifted apart (`dotnet run -c Release --project tools/FlavorTwins -- check`) |
 | `tools/AsyncOverloads` | Writes the `NOPE_UNITASK` and `NOPE_AWAITABLE` blocks of `Packages/Unity-NOPE/Runtime` from one template per file (`tools/AsyncOverloads/Templates`), with #82's fast path where a template asks for it (#101). `generate` writes them, `check` fails on a stale or hand-edited block (a step of the build job), `list` prints every overload with its shape (see its README and CONTRIBUTING.md, "Adding or changing an async overload") |
@@ -80,6 +82,7 @@ The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity:
 - `api/modules/`: API added by the built-in modules `com.unity.modules.unitywebrequest` and `.jsonserialize` (`NOPE_WEBREQUEST_SUPPORT`, `NOPE_JSONSERIALIZE_SUPPORT`) without a flavor define
 - `api/unitask/`: API added by `NOPE_UNITASK`
 - `api/awaitable/`: API added by `NOPE_AWAITABLE`
+- `api/r3/`: API of the optional `NOPE.R3` adapter assembly (#88)
 
 `PublicAPI.Shipped.txt` is the released surface (1.7.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
 

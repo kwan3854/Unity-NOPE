@@ -49,8 +49,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <ProjectReference Include="../../src/NOPE.R3/NOPE.R3.csproj" />
     <ProjectReference Include="../Sample/NOPE.Migration.Sample.csproj" />
     <PackageReference Include="CSharpFunctionalExtensions" GeneratePathProperty="true" />
+    <PackageReference Include="R3" />
     <PackageReference Include="UniTask" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />

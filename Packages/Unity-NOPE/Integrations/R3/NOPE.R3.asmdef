@@ -1,0 +1,24 @@
+{
+  "name": "NOPE.R3",
+  "rootNamespace": "NOPE.R3",
+  "references": [
+    "NOPE.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "NOPE_R3_INTEGRATION"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.r3",
+      "expression": "1.0.0",
+      "define": "NOPE_R3_INTEGRATION"
+    }
+  ],
+  "noEngineReferences": true
+}
