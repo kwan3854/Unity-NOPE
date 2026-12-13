@@ -2514,6 +2514,17 @@ class MsBuildIndirectionTests(Repo):
              "outside the suite scope"),
             ("UnityTestFolder of an unscoped folder", csproj, '  <ItemGroup><UnityTestFolder Include="Runner" /></ItemGroup>\n',
              "outside the suite scope"),
+            # Review of PR #304: UnityTestSource, and the restore properties that defeat the lock file.
+            ("UnityTestSource outside the scope", csproj,
+             '  <ItemGroup><UnityTestSource Include="$(NopeTestsDir)Other/Extra.cs" /></ItemGroup>\n', "outside the suite scope"),
+            ("RestoreForceEvaluate", props, "  <PropertyGroup><RestoreForceEvaluate>true</RestoreForceEvaluate></PropertyGroup>\n",
+             "RestoreForceEvaluate"),
+            ("RestorePackagesPath in the repository", props,
+             "  <PropertyGroup><RestorePackagesPath>$(RepoRoot)pkgs/</RestorePackagesPath></PropertyGroup>\n",
+             "RestorePackagesPath"),
+            ("RestoreAdditionalProjectFallbackFolders", csproj,
+             "  <PropertyGroup>\n    <RestoreAdditionalProjectFallbackFolders>\n      $(RepoRoot)pkgs\n"
+             "    </RestoreAdditionalProjectFallbackFolders>\n  </PropertyGroup>\n", "RestoreAdditionalProjectFallbackFolders"),
         )
         for name, path, addition, needle in vectors:
             with self.subTest(vector=name):
@@ -2547,21 +2558,46 @@ class MsBuildIndirectionTests(Repo):
                 flags = self.flags()
                 self.assertTrue(any(f.startswith(path + ": was added") for f in flags), (name, flags))
 
+        # Review of PR #304: a NuGet.config next to or above an analyzed project that takes packages from a folder of
+        # the repository, where a package with the analyzer's hash marker but without its DLLs passes the locked restore.
+        for name, path, content, needle in (
+            ("globalPackagesFolder", "dotnet/NuGet.config",
+             '<configuration>\n  <config>\n    <add key="globalPackagesFolder" value="../pkgs" />\n  </config>\n'
+             "</configuration>\n", "globalPackagesFolder `../pkgs`"),
+            ("fallbackPackageFolders", "dotnet/tests/NOPE.Tests/nuget.config",
+             '<configuration>\n  <fallbackPackageFolders>\n    <add key="repo" value="../../pkgs" />\n'
+             "  </fallbackPackageFolders>\n</configuration>\n", "fallbackPackageFolders"),
+        ):
+            with self.subTest(vector=name):
+                self.reset()
+                self.write(path, content)
+                flags = self.flags()
+                self.assertTrue(any(f.startswith(path + ": ") and needle in f for f in flags), (name, flags))
+
         lock = "dotnet/tests/NOPE.Tests/packages.lock.json"
-        for name, content, needle in (
-            ("analyzer unlocked for one framework", lock_without, "no longer locked for net9.0"),
-            ("analyzer entry changed", lock_bumped, "changed for net8.0"),
-            ("analyzer gone from every framework", lock_moved, "no longer locked for net8.0"),
-            ("lock file deleted", None, "was deleted"),
+        named = "dotnet/tests/NOPE.Tests/packages.NOPE.Tests.lock.json"
+        lock_none = copy.deepcopy(LOCK)
+        for fw in lock_none["dependencies"].values():
+            del fw["Microsoft.CodeAnalysis.BannedApiAnalyzers"]
+        lock_new_framework = copy.deepcopy(LOCK)
+        lock_new_framework["dependencies"]["net10.0"] = {"NUnit": LOCK["dependencies"]["net9.0"]["NUnit"]}
+        for name, path, content, needle in (
+            ("analyzer unlocked for one framework", lock, lock_without, "no longer locked for net9.0"),
+            ("analyzer entry changed", lock, lock_bumped, "changed for net8.0"),
+            ("analyzer gone from every framework", lock, lock_moved, "no longer locked for net8.0"),
+            ("lock file deleted", lock, None, "was deleted"),
+            # Review of PR #304: NuGet's project-specific lock file, which it takes in place of packages.lock.json.
+            ("a project-specific lock file without the analyzer", named, lock_none, "no longer locked for net8.0"),
+            ("a framework added without the analyzer", lock, lock_new_framework, "net10.0 was added without"),
         ):
             with self.subTest(vector=name):
                 self.reset()
                 if content is None:
-                    self.remove(lock)
+                    self.remove(path)
                 else:
-                    self.write(lock, json.dumps(content, indent=2))
+                    self.write(path, json.dumps(content, indent=2))
                 flags = self.flags()
-                self.assertTrue(any(f.startswith(lock) and needle in f for f in flags), (name, flags))
+                self.assertTrue(any(f.startswith(path) and needle in f for f in flags), (name, flags))
 
     def test_legitimate_edits_pass(self):
         csproj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
@@ -2571,6 +2607,11 @@ class MsBuildIndirectionTests(Repo):
         for fw in grown["dependencies"].values():
             fw["UniTask"] = {"type": "Direct", "requested": "[2.5.10, )", "resolved": "2.5.10", "contentHash": "ghi"}
         single = {"version": 1, "dependencies": {"net9.0": LOCK["dependencies"]["net9.0"]}}
+        named = "dotnet/tests/NOPE.Tests/packages.NOPE.Tests.lock.json"
+        net10 = copy.deepcopy(LOCK)
+        net10["dependencies"]["net10.0"] = copy.deepcopy(LOCK["dependencies"]["net9.0"])
+        runtime = copy.deepcopy(LOCK)
+        runtime["dependencies"]["net9.0/linux-x64"] = {"NUnit": LOCK["dependencies"]["net9.0"]["NUnit"]}
         for name, change in (
             ("a package added", lambda: self.add_to(csproj, '  <ItemGroup><PackageReference Include="UniTask" /></ItemGroup>\n')),
             ("a package removed by name", lambda: self.write(csproj, CSPROJ_279.replace('    <PackageReference Include="NUnit" />\n', ""))),
@@ -2581,6 +2622,17 @@ class MsBuildIndirectionTests(Repo):
             ("a package in the lock file", lambda: self.write(lock, json.dumps(grown, indent=2))),
             ("a framework dropped from the lock file", lambda: self.write(lock, json.dumps(single, indent=2))),
             ("an ignored obj/ file", lambda: self.write("dotnet/tests/NOPE.Tests/obj/project.assets.json", "{}")),
+            ("a UnityTestSource in the suite",
+             lambda: self.add_to(csproj, '  <ItemGroup><UnityTestSource Include="$(NopeTestsDir)Suite/Extra.cs" /></ItemGroup>\n')),
+            ("RestoreForceEvaluate false",
+             lambda: self.add_to(props, "  <PropertyGroup><RestoreForceEvaluate>false</RestoreForceEvaluate></PropertyGroup>\n")),
+            ("a framework added with the analyzer", lambda: self.write(lock, json.dumps(net10, indent=2))),
+            ("a runtime section without the analyzer", lambda: self.write(lock, json.dumps(runtime, indent=2))),
+            ("a project-specific lock file that pins the analyzer", lambda: self.write(named, json.dumps(LOCK, indent=2))),
+            ("a NuGet.config with a package source", lambda: self.write(
+                "dotnet/NuGet.config", '<configuration>\n  <packageSources>\n    <clear />\n'
+                '    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />\n  </packageSources>\n'
+                "</configuration>\n")),
         ):
             with self.subTest(edit=name):
                 self.reset()
@@ -2606,6 +2658,62 @@ class MsBuildIndirectionTests(Repo):
         flags = self.flags()
         self.assertTrue(flags)  # the analyzer's own lines
         self.assertEqual([f for f in flags if "path property" in f], [], flags)
+
+    def test_a_removed_path_property_is_flagged(self):
+        # Review of PR #304: a project that sets its own suite folder (NOPE.TestKit.Tests: Suite/Kit/) keeps the
+        # property's values in scope, but every other project evaluates NopeSuiteDir as empty once the shared default
+        # is gone, and $(NopeTestsDir)$(NopeSuiteDir)**/*.cs is then Assets/Tests/**/*.cs.
+        kit = "dotnet/tests/NOPE.TestKit.Tests/NOPE.TestKit.Tests.csproj"
+        self.write(kit, CSPROJ_279.replace("<ItemGroup>", "<PropertyGroup>\n    <NopeSuiteDir>Suite/Kit/</NopeSuiteDir>\n"
+                                                         "  </PropertyGroup>\n  <ItemGroup>", 1))
+        self.write("dotnet/tests/NOPE.TestKit.Tests/packages.lock.json", json.dumps(LOCK, indent=2))
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "a project with its own suite folder")
+        guard = "    <NopeSuiteDir Condition=\"'$(NopeSuiteDir)' == ''\">Suite/</NopeSuiteDir>\n"
+        props = "dotnet/Directory.Build.props"
+        for name, path, content, needle in (
+            ("the shared default of NopeSuiteDir", "dotnet/build/NOPE.Suite.targets", SUITE_279.replace(guard, ""),
+             "now compiles `$(NopeTestsDir)**/*.cs`"),
+            ("NopeTestsDir", props, DIR_PROPS_279.replace("    <NopeTestsDir>$(RepoRoot)Assets/Tests/</NopeTestsDir>\n", ""),
+             "`<nopetestsdir>$(RepoRoot)Assets/Tests/</nopetestsdir>` was removed"),
+            ("RepoRoot", props, DIR_PROPS_279.replace(
+                "    <RepoRoot>$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory), '..'))</RepoRoot>\n", ""),
+             "<reporoot>"),
+        ):
+            with self.subTest(removed=name):
+                self.reset()
+                self.assertNotEqual(content, Path(self.root, path).read_text(encoding="utf-8"))
+                self.write(path, content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f and "removed" in f for f in flags), (name, flags))
+        with self.subTest(edit="the project's own suite folder"):
+            self.reset()
+            self.write(kit, CSPROJ_279)
+            self.assertEqual(self.flags(), [])
+        with self.subTest(edit="the shared default moved to Directory.Build.props"):
+            # The added Condition= line is flagged on its own (#255); the move leaves the suite scope as it was.
+            self.reset()
+            self.write("dotnet/build/NOPE.Suite.targets", SUITE_279.replace(guard, ""))
+            self.write(props, DIR_PROPS_279.replace("  </PropertyGroup>", guard + "  </PropertyGroup>", 1))
+            flags = self.flags()
+            self.assertTrue(flags)
+            self.assertEqual([f for f in flags if "path property" in f], [], flags)
+
+    def test_path_properties_in_an_imported_xml_file(self):
+        # Review of PR #304: a watched import is MSBuild whatever its extension.
+        self.write("dotnet/build/NOPE.Suite.targets", SUITE_279.replace(
+            '  <Import Project="NOPE.BannedApis.targets" />\n',
+            '  <Import Project="NOPE.BannedApis.targets" />\n  <Import Project="Extra.xml" />\n'))
+        self.write("dotnet/build/Extra.xml", "<Project>\n  <PropertyGroup>\n    <NopeSuiteDir>Suite/</NopeSuiteDir>\n"
+                                             "  </PropertyGroup>\n</Project>\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "an imported .xml file")
+        self.assertEqual(self.flags(), [])
+        self.write("dotnet/build/Extra.xml", "<Project>\n  <PropertyGroup>\n"
+                                             "    <NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>\n"
+                                             "  </PropertyGroup>\n</Project>\n")
+        flags = self.flags()
+        self.assertTrue(any("docs/kit/**/*.cs" in f for f in flags), flags)
 
     def test_a_lock_file_that_cannot_be_read_fails_closed(self):
         for content in ("{ not json", json.dumps(["not", "a", "lock"]), json.dumps({"dependencies": {"net9.0": []}})):

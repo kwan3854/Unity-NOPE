@@ -1382,6 +1382,10 @@ class ExclusionTests(Repo):
             ("docs/kit/Escaped.cs", suppress.replace('"RS0030"', '"\\u0052S0030"'), "escape sequence"),
             ("docs/kit/Template.cs", "$Using\n[assembly: SuppressMessage(\"ApiDesign\", $Id)]\n", "`SuppressMessage`"),
             ("docs/kit/Template2.cs", "$Using\n// turns rs0030 off\n", "`rs0030`"),
+            # Review of PR #304: a lone CR keeps the lexer out, and C# escapes spell the names; the compiler reads them.
+            ("docs/kit/LoneCr.cs", 'using System;\r[assembly: System.Diagnostics.CodeAnalysis.Suppress\\u004dessage('
+                                   '"ApiDesign", "\\u0052S0030")]\n', "`SuppressMessage`"),
+            ("docs/kit/LoneCrHex.cs", 'using System;\r[assembly: S("ApiDesign", "\\x52S0030")]\n', "`RS0030`"),
         ):
             with self.subTest(path=path):
                 self.add(path, content, meta=False)

@@ -596,8 +596,20 @@ ALLOWED_PROBE_OR_DOC_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
 # A docs/ file the lexer reads is scanned like any other; one it cannot read is not a problem as such, but is read as
 # plain text and fails on any RS0030 or SuppressMessage in it (#279): a build file that compiled a docs/ file into the
 # suite would bring its attributes along.
+# The text is read with its C# escapes decoded (review of PR #304): `Suppress\u004dessage` in an identifier and
+# `"\x52S0030"` in a string are what the compiler reads. The pragma scan stays in SUPPRESSION_SCOPE: a pragma acts
+# only on its own file, and every route that would compile a docs/ file into an analyzed project is Ratchet's to flag.
 SUPPRESS_SCAN_TEXT_ONLY_PREFIXES = ("docs/",)
 TEXT_ONLY_SWITCH = re.compile(r"RS0030|SuppressMessage", re.IGNORECASE)
+CS_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{1,4}))")
+
+
+def decode_cs_escapes(line):
+    """line with its \\uXXXX, \\UXXXXXXXX and \\x escapes decoded (an escape past U+10FFFF stays as written)."""
+    def one(m):
+        code = int(m.group(1) or m.group(2) or m.group(3), 16)
+        return chr(code) if code <= 0x10FFFF else m.group(0)
+    return CS_ESCAPE.sub(one, line)
 
 
 def pragma_warning(line):
@@ -681,7 +693,7 @@ def check_analyzer_switches(root, suite_sources, pragmas=None):
         except cs_source.CsSyntaxError as e:
             if rel.startswith(SUPPRESS_SCAN_TEXT_ONLY_PREFIXES):
                 for number, line in enumerate(text.splitlines(), 1):
-                    m = TEXT_ONLY_SWITCH.search(line)
+                    m = TEXT_ONLY_SWITCH.search(decode_cs_escapes(line))
                     if m:
                         problems.append("{}:{}: `{}` in a file the gate cannot read as C# ({}); a build file that compiled "
                                         "it could turn off {}, the banned-API analyzer of gate 7. Keep {} and "
