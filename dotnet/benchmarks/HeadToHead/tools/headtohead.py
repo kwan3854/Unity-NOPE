@@ -1356,11 +1356,17 @@ def report(args):
 PLAYER_DATA = re.compile(r"^(player-[a-z0-9.]+-[a-z0-9-]+-[a-z0-9]+)-(?:run1|run2|runs)\.json$")
 
 
+def player_order(names):
+    """Player series in the page's order: by name, the desktop players before the WebGL players (#214), so that a WebGL
+    section follows every desktop section and leaves their anchors, which the READMEs link, where they were."""
+    return sorted(names, key=lambda n: (WEB_TARGET.lower() in n.split("-")[2:], n))
+
+
 def data_runs(data_dir=DATA):
     """{series: (run1, run2)} of the committed tables: each CoreCLR framework's, and each player series' (#86 phase 3),
     the players after the frameworks. Each file must hold a run of the series its name gives. A player series is named
     by any of its three files, so that one left without its runs is refused, not dropped (#215 review, Neon N1)."""
-    names = list(FRAMEWORKS) + sorted({m.group(1) for m in (PLAYER_DATA.match(n) for n in (
+    names = list(FRAMEWORKS) + player_order({m.group(1) for m in (PLAYER_DATA.match(n) for n in (
         os.listdir(data_dir) if os.path.isdir(data_dir) else [])) if m})
     out = {}
     for name in names:
@@ -2405,7 +2411,7 @@ def publish(args, data_dir=DATA, page_path=PAGE):
     runs = data_runs(data_dir)
     records = data_records(runs, data_dir)
     runs[name], records[name] = (a, b), record
-    order = [n for n in FRAMEWORKS if n in runs] + sorted(n for n in runs if n.startswith("player-"))
+    order = [n for n in FRAMEWORKS if n in runs] + player_order(n for n in runs if n.startswith("player-"))
     runs = {n: runs[n] for n in order}
     want = {}
     for part, data in (("run1", a), ("run2", b), ("runs", record)):

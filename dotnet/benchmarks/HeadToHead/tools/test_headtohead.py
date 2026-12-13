@@ -6472,6 +6472,16 @@ class WebPlayerTests(unittest.TestCase):
         web = lambda run: web_run(run)
         return pub, pub.player("11", tweak=web), pub.player("13", tweak=web, edit=extra_edit)
 
+    def test_a_webgl_series_follows_every_desktop_series_on_the_page(self):
+        """The READMEs link the desktop sections' anchors (#async-the-task-types-floors-2 is the Mono player's): a WebGL
+        section after them leaves them where they were."""
+        names = ["player-6000.0.85f2-mono-standalonelinux64", self.SERIES,
+                 "player-6000.0.85f2-il2cpp-release-standalonelinux64",
+                 "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation"]
+        self.assertEqual(H.player_order(names), [
+            "player-6000.0.85f2-il2cpp-release-standalonelinux64", "player-6000.0.85f2-mono-standalonelinux64",
+            "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation", self.SERIES])
+
     def test_a_webgl_player_that_cannot_turn_the_collector_off_says_so(self):
         """As the first CI run's players (49074070974): setting GarbageCollector.GCMode threw in every measurement. The
         column is withheld, as Unity 7's CoreCLR player's, the summary and the page say why, and the README's
