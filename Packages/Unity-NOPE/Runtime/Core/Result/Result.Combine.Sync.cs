@@ -1,9 +1,5 @@
 using System;
 
-#if NOPE_AWAITABLE
-// using NOPE.Runtime.Core.Awaitable;
-#endif
-
 namespace NOPE.Runtime.Core.Result
 {
     public readonly partial struct Result

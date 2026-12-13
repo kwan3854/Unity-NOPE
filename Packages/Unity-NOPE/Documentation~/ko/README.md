@@ -6,7 +6,7 @@
 
 | 가이드 | 다루는 내용 |
 |---|---|
-| [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, 예제 프로젝트, 같은 파일의 R3 |
+| [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, 샘플, 같은 파일의 R3 |
 | [Result\<T, E\>](result.md) | Result 생성과 결합; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` 등; 출력과 분해; 상태 전달 오버로드 |
 | [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
