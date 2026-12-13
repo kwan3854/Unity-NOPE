@@ -105,22 +105,26 @@ namespace NOPE.Runtime.Core.Result
         }
 
         [Test]
-        public void Reach_TestAssembly_RegistersNoActionOfTheRulesThatSkipTests()
+        public void Reach_TestAssemblyOfUnity_RegistersNoActionOfTheRulesThatSkipTests()
         {
-            // NOPE003, NOPE004 and NOPE005 leave test code alone: the other rules still apply there.
-            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+            // NOPE003, NOPE004 and NOPE005 leave a test assembly of Unity's Test Framework alone (TestCode): the other
+            // rules still apply there. A reference to NUnit alone is not one: in Unity every assembly sees NUnit.
+            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var tests = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Actions();
+            var nunit = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit)).Actions();
 
             Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", tests);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", nunit);
         }
 
-        /// <summary>NOPE005 needs UnityEngine.Object from a referenced assembly as well as NOPE, and skips test code as the others do.</summary>
+        /// <summary>NOPE005 needs UnityEngine.Object from a referenced assembly as well as NOPE.</summary>
         [Test]
         public void Reach_MaybeOfUnityObject_RegistersOnlyWhereUnityObjectIsReferenced()
         {
             string Of(string actions) => actions.Split(new[] { "; " }, StringSplitOptions.None).Single(part => part.StartsWith("MaybeOfUnityObjectAnalyzer", StringComparison.Ordinal));
 
             Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All).Actions()));
-            Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit)).Actions()));
+            Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(References.All).Actions()));
             Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope.Add(UnityObjects.Reference)).Actions()));
         }
 

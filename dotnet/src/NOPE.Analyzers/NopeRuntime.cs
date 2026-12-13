@@ -1,4 +1,3 @@
-using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace NOPE.Analyzers
@@ -38,17 +37,6 @@ namespace NOPE.Analyzers
 
         /// <summary>The definition of Maybe&lt;T&gt; in the assembly of <paramref name="result"/>, the definition <see cref="FindResult"/> found.</summary>
         public static INamedTypeSymbol FindMaybe(INamedTypeSymbol result) => result.ContainingAssembly.GetTypeByMetadataName(MaybeMetadataName);
-
-        /// <summary>True when the compilation sees the namespace NUnit.Framework, from any assembly or its own source: test code.</summary>
-        public static bool IsTestCode(Compilation compilation)
-        {
-            foreach (var nunit in compilation.GlobalNamespace.GetMembers("NUnit"))
-            {
-                if (nunit is INamespaceSymbol nunitNamespace && nunitNamespace.GetMembers("Framework").Any(member => member is INamespaceSymbol)) return true;
-            }
-
-            return false;
-        }
 
         /// <summary>
         /// True when <paramref name="symbol"/> is directly in the namespace made of <paramref name="parts"/>,

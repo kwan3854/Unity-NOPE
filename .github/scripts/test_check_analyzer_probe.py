@@ -76,8 +76,10 @@ class ProbeCase(unittest.TestCase):
     def good(self):
         return warning("Raised/Raised.cs", 6, "NOPE001") + warning("Raised/Raised.cs", 8, "NOPE002")
 
-    def run_check(self, version="6000.0.85f2", logs=None, summary=None, compiler_probe=None):
+    def run_check(self, version="6000.0.85f2", logs=None, summary=None, compiler_probe=None, project_settings=None):
         argv = ["check", "--probe", str(self.probe), "--unity-version", version, "--logs"] + (logs or [str(self.logs)])
+        if project_settings:
+            argv += ["--project-settings", project_settings]
         if summary:
             argv += ["--summary", summary]
         if compiler_probe:
@@ -373,6 +375,111 @@ class MarkerTests(ProbeCase):
         path.write_bytes(b"\xef\xbb\xbfclass W { }\r\nSave(); // expect NOPE001\r\n")
         self.assertEqual([(2, "expect", "NOPE001")], c.read_markers(str(path)))
 
+    def test_a_marker_in_a_part_an_if_leaves_out_is_not_read(self):
+        path = self.dir / "Flavors.cs"
+        path.write_text(
+            "#if NOPE_AWAITABLE // only in the Awaitable flavor\n"
+            "A(); // expect NOPE001\n"
+            "#else\n"
+            "B(); // expect NOPE002\n"
+            "#endif\n"
+            "#if !NOPE_UNITASK\n"
+            "C(); // expect NOPE003\n"
+            "#endif\n"
+            "#if UNITY_6000_0_OR_NEWER\n"
+            "  #  if NOPE_UNITASK\n"
+            "D(); // expect NOPE004\n"
+            "#endif\n"
+            "#endif\n"
+            "E(); // silent NOPE005\n", encoding="utf-8")
+
+        def read(version, *defines):
+            return [(number, rule) for number, _kind, rule in c.read_markers(str(path), version, frozenset(defines))]
+
+        self.assertEqual([(4, "NOPE002"), (11, "NOPE004"), (14, "NOPE005")], read((6000, 0), "NOPE_UNITASK"))
+        self.assertEqual([(2, "NOPE001"), (7, "NOPE003"), (14, "NOPE005")], read((6000, 0), "NOPE_AWAITABLE"))
+        self.assertEqual([(2, "NOPE001"), (11, "NOPE004"), (14, "NOPE005")], read((6000, 0), "NOPE_UNITASK", "NOPE_AWAITABLE", "OTHER"))
+        self.assertEqual([(4, "NOPE002"), (7, "NOPE003"), (14, "NOPE005")], read((2022, 3)))
+
+    def test_a_directive_that_cannot_be_evaluated_fails_with_its_place(self):
+        cases = {
+            "#if DEBUG\n#endif\n": "#if DEBUG cannot be evaluated",
+            "#if NOPE_UNITASK || NOPE_AWAITABLE\n#endif\n": "is not one symbol",
+            "#if NOPE_UNITASK\n#elif NOPE_AWAITABLE\n#endif\n": "#elif cannot be evaluated",
+            "X();\n#endif\n": "M.cs(2): #endif without #if",
+            "#else\n": "#else without #if",
+            "#if NOPE_UNITASK\nX(); // expect NOPE001\n": "#if without #endif",
+        }
+        for text, message in cases.items():
+            with self.assertRaises(ValueError, msg=text) as raised:
+                self.markers(text)
+            self.assertIn(message, str(raised.exception), text)
+        path = self.dir / "V.cs"
+        path.write_text("#if UNITY_6000_0_OR_NEWER\n#endif\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            c.read_markers(str(path))
+
+    def test_other_directives_are_left_alone(self):
+        self.assertEqual([(2, "expect", "NOPE001")], self.markers("#pragma warning disable CS4014\nSave(); // expect NOPE001\n#region X\n#endregion\n"))
+
+
+class ProjectDefinesTests(unittest.TestCase):
+    def defines(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ProjectSettings.asset")
+            Path(path).write_text(text, encoding="utf-8")
+            return c.project_defines(path)
+
+    def test_the_standalone_line_of_the_define_block(self):
+        text = ("PlayerSettings:\n  applicationIdentifier:\n    Standalone: com.example.game\n  scriptingDefineSymbols:\n"
+                "    Android: OTHER\n    Standalone: NOPE_AWAITABLE;FOO;\n  additionalCompilerArguments: {}\n  next:\n    Standalone: BAR\n")
+        self.assertEqual(frozenset({"NOPE_AWAITABLE", "FOO"}), self.defines(text))
+
+    def test_an_empty_block_or_one_without_standalone_defines_nothing(self):
+        self.assertEqual(frozenset(), self.defines("  scriptingDefineSymbols: {}\n  next:\n    Standalone: BAR\n"))
+        self.assertEqual(frozenset(), self.defines("  scriptingDefineSymbols:\n    Android: A\n  next:\n    Standalone: B\n"))
+        self.assertEqual(frozenset(), self.defines("  scriptingDefineSymbols:\n    Standalone:\n"))
+
+    def test_a_file_without_the_block_fails(self):
+        with self.assertRaises(ValueError):
+            self.defines("PlayerSettings:\n  productName: x\n")
+
+
+class FlavorCheckTests(ProbeCase):
+    """check reads the defines of --project-settings: a marker in the other flavor's #if is not expected."""
+
+    def setUp(self):
+        super().setUp()
+        self.assembly("Flavors", {"Flavors.cs": "#if NOPE_AWAITABLE\nA(); // expect NOPE004\n#else\nB(); // expect NOPE003\n#endif\n"})
+        self.settings = self.dir / "ProjectSettings.asset"
+
+    def flavor(self, symbols):
+        self.settings.write_text("PlayerSettings:\n  scriptingDefineSymbols:\n    Standalone: {}\n".format(symbols), encoding="utf-8")
+
+    def test_the_unitask_flavor_expects_the_lines_of_its_part(self):
+        self.flavor("NOPE_UNITASK")
+        self.log(self.good() + warning("Flavors/Flavors.cs", 4, "NOPE003"))
+        code, out, err = self.run_check(project_settings=str(self.settings))
+        self.assertEqual(0, code, err)
+        self.assertIn("Flavor defines: NOPE_UNITASK", out)
+        self.assertIn("| `Probe.Flavors` | yes | 1 | 1 | 0 | 0 |", out)
+
+    def test_the_awaitable_flavor_expects_the_other_part_and_a_warning_of_the_left_out_part_fails(self):
+        self.flavor("NOPE_AWAITABLE;OTHER")
+        self.log(self.good() + warning("Flavors/Flavors.cs", 4, "NOPE003"))
+        code, out, err = self.run_check(project_settings=str(self.settings))
+        self.assertEqual(1, code)
+        self.assertIn("Flavor defines: NOPE_AWAITABLE", out)
+        self.assertIn("Flavors.cs(2): warning NOPE004 was expected", err)
+        self.assertIn("Flavors.cs(4)", err)
+
+    def test_settings_without_the_define_block_fail_with_a_message(self):
+        self.settings.write_text("PlayerSettings:\n", encoding="utf-8")
+        self.log(self.good())
+        code, _out, err = self.run_check(project_settings=str(self.settings))
+        self.assertEqual(1, code)
+        self.assertIn("no scriptingDefineSymbols", err)
+
 
 class StampTests(ProbeCase):
     def stamp(self, run_id):
@@ -418,9 +525,14 @@ class StampTests(ProbeCase):
 class RealProbeTests(unittest.TestCase):
     """The probe of this repository: the numbers here are the ones ProbeSourceTests.cs asserts on the .NET side."""
 
-    def counts(self, version):
-        assemblies = c.read_probe(str(REAL_PROBE), c.unity_version(version))
+    UNITASK = frozenset({"NOPE_UNITASK"})
+
+    def counts(self, version, defines=UNITASK):
+        assemblies = c.read_probe(str(REAL_PROBE), c.unity_version(version), defines)
         return {a.folder: (a.active, len(a.expect), len(a.silent)) for a in assemblies}
+
+    def test_the_project_compiles_the_probe_in_the_unitask_flavor(self):
+        self.assertEqual(self.UNITASK, c.project_defines(str(REPO / "ProjectSettings" / "ProjectSettings.asset")))
 
     def test_expectations_per_unity_version(self):
         expected = {
@@ -431,20 +543,28 @@ class RealProbeTests(unittest.TestCase):
             "GlobalConfig": (True, 1, 1),
             "Indirect": (True, 0, 0),
             "Raised": (True, 31, 0),
-            "RaisedAwaitable": (True, 6, 0),
+            "RaisedAwaitable": (True, 5, 0),
             "Unrelated": (True, 0, 0),
             "WarningsAsErrors": (True, 0, 1),
         }
         for version in ("6000.0.85f2", "6000.6.12f1", "7000.0.0a23"):
             self.assertEqual(expected, self.counts(version), version)
-        expected["RaisedAwaitable"] = (False, 6, 0)
+        expected["RaisedAwaitable"] = (False, 5, 0)
         self.assertEqual(expected, self.counts("2022.3.62f2"))
 
+    def test_each_flavor_expects_the_lines_of_its_overloads(self):
+        # NOPE004 of a UniTask overload (Raised) and of an Awaitable one (RaisedAwaitable), each in an #if of its flavor.
+        lines = lambda defines: {f: n for f, (_a, n, _s) in self.counts("6000.0.85f2", frozenset(defines)).items() if f.startswith("Raised")}  # noqa: E731
+        self.assertEqual({"Raised": 30, "RaisedAwaitable": 5}, lines(()))
+        self.assertEqual({"Raised": 31, "RaisedAwaitable": 5}, lines({"NOPE_UNITASK"}))
+        self.assertEqual({"Raised": 30, "RaisedAwaitable": 6}, lines({"NOPE_AWAITABLE"}))
+        self.assertEqual({"Raised": 31, "RaisedAwaitable": 6}, lines({"NOPE_UNITASK", "NOPE_AWAITABLE"}))
+
     def test_rules_of_the_expected_lines(self):
-        assemblies = {a.folder: a for a in c.read_probe(str(REAL_PROBE), (6000, 0))}
+        assemblies = {a.folder: a for a in c.read_probe(str(REAL_PROBE), (6000, 0), self.UNITASK)}
         rules = lambda folder: sorted(rule for _p, _l, rule in assemblies[folder].expect)  # noqa: E731
         self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4 + ["NOPE003"] * 6 + ["NOPE004"] * 5 + ["NOPE005"] * 3, rules("Raised"))
-        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003", "NOPE004", "NOPE005"], rules("RaisedAwaitable"))
+        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003", "NOPE005"], rules("RaisedAwaitable"))
         self.assertEqual(["NOPE001"], rules("Default"))
         self.assertEqual(["NOPE001"], rules("BulkCategory"))
         self.assertEqual([], rules("BulkAll"))
@@ -454,7 +574,7 @@ class RealProbeTests(unittest.TestCase):
         self.assertEqual(["NOPE001"], silent("WarningsAsErrors"))
 
     def test_a_log_with_every_expected_line_passes_and_the_awaitable_lines_fail_on_2022(self):
-        assemblies = c.read_probe(str(REAL_PROBE), (6000, 0))
+        assemblies = c.read_probe(str(REAL_PROBE), (6000, 0), self.UNITASK)
         log = "".join("{}({},13): warning {}: text\n".format(p, l, r) for a in assemblies for p, l, r in sorted(a.expect))
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "editmode.log")

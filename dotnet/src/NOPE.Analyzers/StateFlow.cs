@@ -207,7 +207,11 @@ namespace NOPE.Analyzers
             {
                 case ISimpleAssignmentOperation assignment when !assignment.IsRef && Slot(assignment.Target, out slot):
                     Walk(assignment.Value, state);
-                    state[slot] = Evaluate(assignment.Value, state);
+                    // A declaration or a statement only stores the value. An assignment whose value the code goes on
+                    // to use (`(r = Save()) is { IsSuccess: true }`, `IsGood(r = Save())`) is a use of the local as
+                    // well, as a plain `r` in that place would be. A branch condition that checks it refines the
+                    // local afterwards (CheckedSlot).
+                    state[slot] = assignment.Parent == null || assignment.Parent is IExpressionStatementOperation ? Evaluate(assignment.Value, state) : Looked(Evaluate(assignment.Value, state));
                     return;
 
                 case IFlowCaptureOperation capture:

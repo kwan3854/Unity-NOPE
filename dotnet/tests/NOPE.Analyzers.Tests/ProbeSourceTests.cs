@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -28,7 +29,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Probe_Raised_ReportsTheMarkedLinesAsWarnings()
         {
-            var outcome = Probe.Assembly("Raised").Options(_ => Probe.Ruleset("Raised")).Verify();
+            var outcome = Probe.Assembly("Raised").Defining(UniTaskFlavor).Options(_ => Probe.Ruleset("Raised")).Verify();
 
             Assert.AreEqual(13, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
@@ -41,14 +42,14 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Probe_Raised_NewestLanguageVersion_ReportsTheSameLines()
         {
-            Probe.Assembly("Raised").Options(_ => Probe.Ruleset("Raised")).Language(LanguageVersion.Latest).Verify();
+            Probe.Assembly("Raised").Defining(UniTaskFlavor).Options(_ => Probe.Ruleset("Raised")).Language(LanguageVersion.Latest).Verify();
         }
 
         /// <summary>Unity compiles this assembly from 2023.1 on, where NOPE.Runtime has its Awaitable overloads (NOPE_AWAITABLE).</summary>
         [Test]
         public void Probe_RaisedAwaitable_ReportsTheMarkedLinesAsWarnings()
         {
-            var outcome = Probe.Assembly("RaisedAwaitable").Referencing(UnityObjects.AllWithAwaitable).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
+            var outcome = Probe.Assembly("RaisedAwaitable").Referencing(UnityObjects.AllWithAwaitable).Defining(BothFlavors).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
 
             Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
@@ -183,6 +184,55 @@ namespace NOPE.Analyzers.Tests
             var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, UnityObjects.Reference, raised, References.Nope }).Options(_ => Probe.Ruleset("Indirect")).Run();
 
             Assert.AreEqual("NOPE002", outcome.Single().Id);
+        }
+
+        /// <summary>
+        /// The probe compiles in every flavor of NOPE.Runtime, as Unity compiles it with the project's defines: neither,
+        /// NOPE_UNITASK (the project's own), NOPE_AWAITABLE (the Awaitable jobs), both. NOPE's UniTask overloads exist only
+        /// with NOPE_UNITASK and its Awaitable overloads only with NOPE_AWAITABLE, so a probe line that calls one is inside
+        /// an #if of its flavor (#84: unguarded, they broke the compile of every Unity job). NOPE.Runtime is compiled here
+        /// from its sources with the same defines. The two raised assemblies report exactly their marked lines that the
+        /// defines leave in; check_analyzer_probe.py leaves the others out in the same way.
+        /// </summary>
+        [TestCase("")]
+        [TestCase("NOPE_UNITASK")]
+        [TestCase("NOPE_AWAITABLE")]
+        [TestCase("NOPE_UNITASK;NOPE_AWAITABLE")]
+        public void Probe_EveryFlavor_Compiles_RaisedReportItsLines(string defines)
+        {
+            var symbols = defines.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            var references = new[] { References.NetStandard, Runtime(symbols), References.UniTask, References.Unity, UnityObjects.Reference };
+
+            foreach (var folder in new[] { "Default", "GlobalConfig", "BulkAll", "BulkCategory", "WarningsAsErrors" })
+            {
+                var errors = Probe.Assembly(folder).Referencing(references).Defining(symbols).Compile().GetDiagnostics()
+                    .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(AnalyzerCase.Invariant).ToList();
+                CollectionAssert.IsEmpty(errors, folder + " with " + (defines.Length == 0 ? "no define" : defines));
+            }
+
+            var raised = Probe.Assembly("Raised").Referencing(references).Defining(symbols).Options(_ => Probe.Ruleset("Raised")).Verify();
+            var awaitable = Probe.Assembly("RaisedAwaitable").Referencing(references).Defining(symbols).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
+
+            Assert.AreEqual(symbols.Contains("NOPE_UNITASK") ? 5 : 4, raised.Findings.Count(finding => finding.Id == "NOPE004"));
+            Assert.AreEqual(symbols.Contains("NOPE_AWAITABLE") ? 1 : 0, awaitable.Findings.Count(finding => finding.Id == "NOPE004"));
+        }
+
+        /// <summary>The defines of the project (ProjectSettings.asset, Standalone): the flavor of the runtime of <see cref="References.All"/>.</summary>
+        private static readonly string[] UniTaskFlavor = { "NOPE_UNITASK" };
+
+        /// <summary>The flavor of the runtime of <see cref="References.AllWithAwaitable"/>.</summary>
+        private static readonly string[] BothFlavors = { "NOPE_UNITASK", "NOPE_AWAITABLE" };
+
+        /// <summary>NOPE.Runtime compiled from its sources with <paramref name="symbols"/>, against what Unity gives it.</summary>
+        private static MetadataReference Runtime(string[] symbols)
+        {
+            var runtime = AnalyzerCase.Empty().Named("NOPE.Runtime").Defining(symbols).Referencing(new[] { References.NetStandard, References.UniTask, References.Unity });
+            foreach (var file in Directory.GetFiles(References.OutputPath("Runtime"), "*.cs", SearchOption.AllDirectories).OrderBy(file => file, StringComparer.Ordinal))
+            {
+                runtime.File(file, File.ReadAllText(file));
+            }
+
+            return Probe.Image(runtime);
         }
 
         private static CSharpCompilationOptions WarningsAsErrors(CSharpCompilationOptions options)

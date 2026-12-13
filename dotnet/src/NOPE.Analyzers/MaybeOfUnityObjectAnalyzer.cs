@@ -20,8 +20,9 @@ namespace NOPE.Analyzers
     /// Not reported: a value whose type does not derive from <c>UnityEngine.Object</c> (<c>object</c>, an interface),
     /// although it may hold one; a constant (<c>null</c>, <c>default</c>) and a new object, which cannot be destroyed;
     /// a From or conversion whose Maybe goes straight to NOPE's <c>WhereAlive</c> or <c>TryGetAlive</c>, which ask Unity
-    /// themselves. Test code is not analyzed (<see cref="NopeRuntime.IsTestCode"/>): a test makes a Maybe of a
-    /// destroyed object to show what From does with it.
+    /// themselves. Test code is not analyzed (<see cref="TestCode"/>: a test class, or a test assembly of Unity's Test
+    /// Framework; a reference to NUnit alone is not test code): a test makes a Maybe of a destroyed object to show what
+    /// From does with it.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class MaybeOfUnityObjectAnalyzer : DiagnosticAnalyzer
@@ -44,11 +45,11 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || NopeRuntime.IsTestCode(start.Compilation)) return;
+                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
                 var maybe = NopeRuntime.FindMaybe(result);
                 var unityObject = start.Compilation.GetTypeByMetadataName(UnityObjectMetadataName);
                 if (maybe == null || unityObject == null || SymbolEqualityComparer.Default.Equals(unityObject.ContainingAssembly, start.Compilation.Assembly)) return;
-                var types = new Types(maybe, unityObject, maybe.ContainingAssembly.GetTypeByMetadataName(AliveExtensionsMetadataName));
+                var types = new Types(maybe, unityObject, maybe.ContainingAssembly.GetTypeByMetadataName(AliveExtensionsMetadataName), new TestCode());
                 start.RegisterOperationAction(operation => AnalyzeFrom(operation, types), OperationKind.Invocation);
                 start.RegisterOperationAction(operation => AnalyzeConversion(operation, types), OperationKind.Conversion);
             });
@@ -60,7 +61,7 @@ namespace NOPE.Analyzers
             var method = invocation.TargetMethod;
             if (method.Name != "From" || !method.IsStatic || invocation.Arguments.Length != 1 || !types.IsMaybe(method.ContainingType)) return;
             var value = Written(invocation.Arguments[0].Value);
-            if (!types.MayBeDestroyed(value) || types.ChecksAlive(invocation)) return;
+            if (!types.MayBeDestroyed(value) || types.ChecksAlive(invocation) || types.Tests.Contains(context.ContainingSymbol)) return;
             var location = invocation.Syntax is InvocationExpressionSyntax call && call.Expression is MemberAccessExpressionSyntax member ? member.Name.GetLocation() : invocation.Syntax.GetLocation();
             var maybe = method.ContainingType.ToDisplayString(Short);
             context.ReportDiagnostic(Diagnostic.Create(Rules.MaybeOfUnityObject, location, "'" + maybe + ".From'", value.Type.ToDisplayString(Short), maybe));
@@ -72,7 +73,7 @@ namespace NOPE.Analyzers
             var method = conversion.OperatorMethod;
             if (method == null || method.MethodKind != MethodKind.Conversion || !types.IsMaybe(method.ContainingType)) return;
             var value = Written(conversion.Operand);
-            if (!types.MayBeDestroyed(value) || types.ChecksAlive(conversion)) return;
+            if (!types.MayBeDestroyed(value) || types.ChecksAlive(conversion) || types.Tests.Contains(context.ContainingSymbol)) return;
             var maybe = method.ContainingType.ToDisplayString(Short);
             context.ReportDiagnostic(Diagnostic.Create(Rules.MaybeOfUnityObject, value.Syntax.GetLocation(), "The conversion to '" + maybe + "'", value.Type.ToDisplayString(Short), maybe));
         }
@@ -90,12 +91,16 @@ namespace NOPE.Analyzers
             private readonly INamedTypeSymbol _unityObject;
             private readonly INamedTypeSymbol _aliveExtensions;
 
-            public Types(INamedTypeSymbol maybe, INamedTypeSymbol unityObject, INamedTypeSymbol aliveExtensions)
+            public Types(INamedTypeSymbol maybe, INamedTypeSymbol unityObject, INamedTypeSymbol aliveExtensions, TestCode tests)
             {
                 _maybe = maybe;
                 _unityObject = unityObject;
                 _aliveExtensions = aliveExtensions;
+                Tests = tests;
             }
+
+            /// <summary>The test classes of the compilation, which the rule leaves alone.</summary>
+            public TestCode Tests { get; }
 
             public bool IsMaybe(INamedTypeSymbol type) => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _maybe);
 

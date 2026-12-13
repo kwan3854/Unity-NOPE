@@ -158,18 +158,55 @@ public partial class Game
     }");
         }
 
+        /// <summary>
+        /// Test code is not analyzed (TestCode): a test class, its helpers, its fields and the classes derived from it.
+        /// Code that only sees NUnit is analyzed: in Unity every assembly does (com.unity.ext.nunit is auto-referenced).
+        /// </summary>
         [Test]
-        public void MaybeOfUnityObject_TestCode_IsNotAnalyzed()
+        public void MaybeOfUnityObject_TestClass_IsNotAnalyzed_CodeThatOnlySeesNUnit_Is()
         {
-            var outcome = AnalyzerCase.Of(World.With(Members + @"
+            AnalyzerCase.Of(World.With(Members + @"
+    void M()
+    {
+        Log(Maybe<Texture2D>.From(icon)); // expect NOPE005
+        Maybe<Texture2D> converted = icon; // expect NOPE005
+        Log(converted);
+    }") + @"
+public class Shots : Game
+{
+    private Maybe<Texture2D> cached = sharedIcon;
+
+    [NUnit.Framework.Test]
+    public void Destroyed()
+    {
+        Log(Maybe<Texture2D>.From(icon));
+        Maybe<Texture2D> converted = icon;
+        Log(converted);
+    }
+
+    private Maybe<Texture2D> Helper(Texture2D given) => given;
+}
+
+public class MoreShots : Shots
+{
+    private Maybe<Texture2D> Wrap(Texture2D given) => Maybe<Texture2D>.From(given);
+}
+").Referencing(UnityObjects.All.Add(References.NUnit)).Verify();
+        }
+
+        /// <summary>A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework: all of it is test code.</summary>
+        [Test]
+        public void MaybeOfUnityObject_TestAssemblyOfUnity_IsNotAnalyzed()
+        {
+            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(World.With(Members + @"
     void M()
     {
         Log(Maybe<Texture2D>.From(icon));
         Maybe<Texture2D> converted = icon;
         Log(converted);
-    }")).Referencing(UnityObjects.All.Add(References.NUnit)).Run();
-
-            CollectionAssert.IsEmpty(outcome.Findings);
+    }")).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Verify();
         }
 
         [Test]

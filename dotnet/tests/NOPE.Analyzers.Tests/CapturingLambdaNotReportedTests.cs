@@ -174,14 +174,43 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// Test code is not analyzed (TestCode): a test class, its helpers and the local functions in it. Code that only
+        /// sees NUnit is analyzed: in Unity every assembly does (com.unity.ext.nunit is auto-referenced).
+        /// </summary>
         [Test]
-        public void CapturingLambda_TestCode_IsNotAnalyzed()
+        public void CapturingLambda_TestClass_IsNotAnalyzed_CodeThatOnlySeesNUnit_Is()
         {
             AnalyzerCase.Of(World.With(@"
     void M(int bonus)
     {
+        Use(Save().Map(x => x + bonus)); // expect NOPE004
+    }") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.TestCase(1)]
+    public void Loads(int bonus)
+    {
         Use(Save().Map(x => x + bonus));
-    }")).Referencing(References.All.Add(References.NUnit)).Verify();
+        void Local() => Use(Save().Map(x => x * bonus));
+    }
+
+    private void Helper(int bonus) => Use(Save().Map(x => x - bonus));
+}
+").Referencing(References.All.Add(References.NUnit)).Verify();
+        }
+
+        /// <summary>A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework: all of it is test code.</summary>
+        [Test]
+        public void CapturingLambda_TestAssemblyOfUnity_IsNotAnalyzed()
+        {
+            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+
+            AnalyzerCase.Of(World.With(@"
+    void M(int bonus)
+    {
+        Use(Save().Map(x => x + bonus));
+    }")).Referencing(References.All.Add(References.NUnit).Add(runner)).Verify();
         }
 
         /// <summary>Reserved #105 overloads are marked [Obsolete(..., true)] (CS0619), so no usable state overload exists.</summary>
