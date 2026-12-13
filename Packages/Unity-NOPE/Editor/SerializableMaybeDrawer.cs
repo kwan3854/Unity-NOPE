@@ -1,3 +1,4 @@
+using System;
 using NOPE.Runtime.UnityKit;
 using UnityEditor;
 using UnityEditor.UIElements;
@@ -65,7 +66,7 @@ namespace NOPE.Editor
             field.SetEnabled(Enabled(hasValue));
             // Follow _hasValue directly instead of ChangeEvent<bool>: Unity suppresses ChangeEvent on mixed
             // multi-object syncs (AssignValueToFieldWithoutNotify) and skips it when target[0] is unchanged.
-            // TrackSerializedObjectValue catches mixed-state flips even when target[0] stays false (Unity 2022.3 + 6).
+            // TrackSerializedObjectValue catches mixed-state flips even when target[0] stays false (Unity 6).
             if (hasValue.serializedObject.isEditingMultipleObjects)
             {
                 var hasValuePath = hasValue.propertyPath;
@@ -77,6 +78,27 @@ namespace NOPE.Editor
                         Sync(toggle, field, prop);
                     }
                 });
+
+                // Unity 2022.3 does not bump the SerializedObject's version when only a secondary target changes (B
+                // turned off while target[0] stays off), so neither TrackSerializedObjectValue nor the toggle's binding
+                // runs, and the toggle would stay mixed. Poll _hasValue at every update of the panel, while several
+                // objects are edited: two property reads, and the UI is written only when they disagree with it. A
+                // longer interval would leave the drawer stale for that long after each such change. The element's
+                // scheduler pauses the poll while the row is detached from a panel and resumes it on attach.
+                IVisualElementScheduledItem poll = null;
+                poll = row.schedule.Execute(() =>
+                {
+                    try
+                    {
+                        Sync(toggle, field, hasValue);
+                    }
+                    catch (NullReferenceException)
+                    {
+                        // The SerializedObject was disposed ("SerializedObject of SerializedProperty has been
+                        // Disposed."), as Unity's own bindings expect too: it never comes back, so stop polling.
+                        poll.Pause();
+                    }
+                }).Every(0);
             }
             else
             {
@@ -135,21 +157,30 @@ namespace NOPE.Editor
         private static bool Enabled(SerializedProperty hasValue) => hasValue.boolValue || hasValue.hasMultipleDifferentValues;
 
         // The toggle's mixed state and the value's enabled state, from _hasValue. The toggle's binding shows the mixed
-        // state too, but Unity 2022.3 leaves it set when only a secondary target changes and target[0] does not; so the
-        // drawer sets it here, on every version. A toggle that stops being mixed also takes the value again: the binding
-        // does not write a value into a field that shows the mixed state, so the one it holds can be stale.
+        // state too, but not after every change (see the poll above); so the drawer sets it, on every version. A toggle
+        // that stops being mixed also takes the value again: the binding does not write a value into a field that shows
+        // the mixed state, so the one it holds can be stale. Nothing is written when the UI already agrees.
         // IMGUI needs none of this: EditorGUI.PropertyField sets EditorGUI.showMixedValue from the property on every
         // repaint.
         private static void Sync(Toggle toggle, PropertyField field, SerializedProperty hasValue)
         {
             var mixed = hasValue.hasMultipleDifferentValues;
-            if (!mixed)
+            var on = hasValue.boolValue;
+            if (!mixed && toggle.value != on)
             {
-                toggle.SetValueWithoutNotify(hasValue.boolValue);
+                toggle.SetValueWithoutNotify(on);
             }
 
-            toggle.showMixedValue = mixed;
-            field.SetEnabled(Enabled(hasValue));
+            if (toggle.showMixedValue != mixed)
+            {
+                toggle.showMixedValue = mixed;
+            }
+
+            var enabled = on || mixed;
+            if (field.enabledSelf != enabled)
+            {
+                field.SetEnabled(enabled);
+            }
         }
     }
 }
