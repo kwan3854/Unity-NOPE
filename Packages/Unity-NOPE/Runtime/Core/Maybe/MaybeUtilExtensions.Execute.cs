@@ -54,13 +54,11 @@ namespace NOPE.Runtime.Core.Maybe
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="actionAsync">The action to execute if the value is present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-        public static async UniTask<Maybe<T>> Execute<T>(
+        public static UniTask<Maybe<T>> Execute<T>(
             this Maybe<T> maybe,
             Func<T, UniTask> actionAsync)
         {
-            if (maybe._hasValue)
-                await actionAsync(maybe._value);
-            return maybe;
+            return MaybeUtilExtensions.Execute<T>(new UniTask<Maybe<T>>(maybe), actionAsync);
         }
 
         /// <summary>
@@ -70,13 +68,11 @@ namespace NOPE.Runtime.Core.Maybe
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="actionAsync">The action to execute if the value is not present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-        public static async UniTask<Maybe<T>> ExecuteNoValue<T>(
+        public static UniTask<Maybe<T>> ExecuteNoValue<T>(
             this Maybe<T> maybe,
             Func<UniTask> actionAsync)
         {
-            if (!maybe._hasValue)
-                await actionAsync();
-            return maybe;
+            return MaybeUtilExtensions.ExecuteNoValue<T>(new UniTask<Maybe<T>>(maybe), actionAsync);
         }
 
         /// <summary>

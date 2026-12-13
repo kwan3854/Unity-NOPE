@@ -112,8 +112,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)")
-                    .Zero("success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(248).AllocatesOnDebug()
-                    .Zero("failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(88).AllocatesOnDebug()
+                    .Zero("success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(248).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(88).AllocatesOnDebugWithPooling()
                     .NotMeasured("the selector throws", Throws),
                 Member("ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message)))).OnDouble(176).AllocatesOnDebug()
@@ -145,8 +145,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>)")
-                    .Zero("success", () => Keep(Done(Ok.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(176).AllocatesOnDebug()
-                    .Zero("failure", () => Keep(Done(Err.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(88).AllocatesOnDebug(),
+                    .Zero("success", () => Keep(Done(Ok.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Err.Bind(x => Completed(Result<int, string>.Success(x + 1)))))).OnDouble(88).AllocatesOnDebugWithPooling(),
                 Member("ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).Bind(x => Result<int, string>.Success(x + 1))))).OnDouble(176).AllocatesOnDebugWithPooling()
                     .Zero("failure", () => Keep(Done(Completed(Err).Bind(x => Result<int, string>.Success(x + 1))))).OnDouble(176).AllocatesOnDebugWithPooling(),
@@ -160,8 +160,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)")
-                    .Zero("success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(264).AllocatesOnDebug()
-                    .Zero("failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(88).AllocatesOnDebug()
+                    .Zero("success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(264).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(88).AllocatesOnDebugWithPooling()
                     .NotMeasured("the binder throws", Throws),
                 Member("ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))).OnDouble(176).AllocatesOnDebug()
@@ -387,9 +387,9 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.UniTask,
                 Member("ResultExtensions.Bind(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<Result<TNew, E>>>)")
-                    .Zero("success, a reference state", () => Keep(Done(Ok.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176).AllocatesOnDebug()
-                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Bind(TupleState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176).AllocatesOnDebug()
-                    .Zero("failure, a reference state", () => Keep(Done(Err.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(88).AllocatesOnDebug(),
+                    .Zero("success, a reference state", () => Keep(Done(Ok.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Bind(TupleState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(88).AllocatesOnDebugWithPooling(),
                 Member("ResultExtensions.Bind(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, Result<TNew, E>>)")
                     .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Bind(RefState, (x, s) => Result<int, string>.Success(x + s.Bonus))))).OnDouble(176).AllocatesOnDebugWithPooling()
                     .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Bind(TupleState, (x, s) => Result<int, string>.Success(x + s.Bonus))))).OnDouble(176).AllocatesOnDebugWithPooling()

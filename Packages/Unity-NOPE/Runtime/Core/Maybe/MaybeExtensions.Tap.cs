@@ -52,13 +52,11 @@ namespace NOPE.Runtime.Core.Maybe
         /// Executes the given action if there is a value; otherwise does nothing.
         /// Returns the original maybe unmodified.
         /// </summary>
-        public static async UniTask<Maybe<T>> Tap<T>(
+        public static UniTask<Maybe<T>> Tap<T>(
             this Maybe<T> maybe,
             Func<T, UniTask> asyncAction)
         {
-            if (maybe._hasValue)
-                await asyncAction(maybe._value);
-            return maybe;
+            return MaybeExtensions.Tap<T>(new UniTask<Maybe<T>>(maybe), asyncAction);
         }
 
         /// <summary>

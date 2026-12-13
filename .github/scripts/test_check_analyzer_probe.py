@@ -288,6 +288,36 @@ class CompilerProbeTests(ProbeCase):
         self.log(self.good() + COMPILER + setup(LOWERED, "error", 1) + "Temp/NopeCompilerProbe/2/Probe.cs(20,13): error NOPE001: message\n")
         self.assertEqual(0, self.run_check(compiler_probe="required")[0])
 
+    def test_crashed_attempt_logs_supply_compiler_warnings_but_not_the_compiler_probe(self):
+        # #320/#322: a PlayMode retry keeps the first Editor's compilation warnings in playmode.no-results-1.log,
+        # while the EditMode compiler probe must come from the final editmode.log (not an alphabetically later
+        # editmode.no-results-1.log from a crashed attempt).
+        self.log(self.good(), name="playmode.no-results-1.log")
+        self.log("nothing compiled on retry\n", name="playmode.log")
+        self.log(COMPILER + setup(LOWERED, "nothing", 0), name="editmode.log")
+        self.assertEqual(0, self.run_check(compiler_probe="required")[0])
+
+        # A load failure in the crashed attempt's log still fails the analyzer probe.
+        self.log(self.good() + "warning CS8032: An instance of analyzer NOPE.Analyzers.IgnoredResultAnalyzer cannot be created\n",
+                 name="playmode.no-results-1.log")
+        code, _out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("could not load or run the analyzer", err)
+
+        # A crashed EditMode log must not overwrite a broken or missing compiler probe in the final editmode.log.
+        self.log(self.good(), name="playmode.no-results-1.log")
+        self.log(COMPILER + setup(LOWERED, "nothing", 0), name="editmode.no-results-1.log")
+        self.log("[NOPE compiler probe] compiler | not found | broken\n", name="editmode.log")
+        code, _out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("found no compiler: not found | broken", err)
+        self.assertIn("the compiler was not run under any severity setup", err)
+
+        self.log("no compiler probe lines on retry\n", name="editmode.log")
+        code, _out, err = self.run_check(compiler_probe="required")
+        self.assertEqual(1, code)
+        self.assertIn("CompilerSeverityTests did not run", err)
+
 
 class ConstraintTests(ProbeCase):
     def setUp(self):

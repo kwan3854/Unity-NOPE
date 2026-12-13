@@ -64,13 +64,11 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this Result<T, E> result,
             Func<T, UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result._value);
-            return result;
+            return ResultExtensions.Tap<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
         }
 
         /// <summary>
@@ -135,13 +133,11 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this Result<T, E> result,
             Func<UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction();
-            return result;
+            return ResultExtensions.Tap<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
         }
 
         /// <summary>
@@ -207,14 +203,12 @@ namespace NOPE.Runtime.Core.Result
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E, TState>(
+        public static UniTask<Result<T, E>> Tap<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result._value, state);
-            return result;
+            return ResultExtensions.Tap<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncAction);
         }
 
         /// <summary>

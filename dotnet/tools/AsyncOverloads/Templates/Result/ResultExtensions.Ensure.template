@@ -5,9 +5,20 @@
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
-        public static async $Task<Result<T, E>> Ensure<T, E>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> Ensure<T, E>(
             this Result<T, E> result,
-            Func<T, $Task<bool>> asyncPredicate,
+            Func<T, UniTask<bool>> asyncPredicate,
+            E error)
+        {
+            return ResultExtensions.Ensure<T, E>(new UniTask<Result<T, E>>(result), asyncPredicate, error);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> Ensure<T, E>(
+            this Result<T, E> result,
+            Func<T, Awaitable<bool>> asyncPredicate,
             E error)
         {
             if (result.IsSuccess)
@@ -18,6 +29,7 @@
             }
             return result;
         }
+@end
 
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
@@ -61,10 +73,22 @@
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
-        public static async $Task<Result<T, E>> Ensure<T, E, TState>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> Ensure<T, E, TState>(
             this Result<T, E> result,
             TState state,
-            Func<T, TState, $Task<bool>> asyncPredicate,
+            Func<T, TState, UniTask<bool>> asyncPredicate,
+            E error)
+        {
+            return ResultExtensions.Ensure<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncPredicate, error);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> Ensure<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<bool>> asyncPredicate,
             E error)
         {
             if (result.IsSuccess)
@@ -75,6 +99,7 @@
             }
             return result;
         }
+@end
 
         /// <summary>
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.

@@ -4,15 +4,23 @@
 GitHub counts a skipped job as passed, so a job that may become a required check must never be skipped under its
 required name: its `name:` carries the condition of its `if:`, and a skipped job's check run is named after the
 text of that expression (#136, #138; .github/scripts/test_release.py checks the Package gate the same way).
+Also: the Mono jobs of unity-tests.yml run a test mode again only after a crash before results (#320,
+.github/scripts/unity_retry.py), and every other failure keeps the job red.
 Run: python3 .github/scripts/test_workflow_names.py"""
+import contextlib
+import io
 import itertools
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import unity_retry  # noqa: E402
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 RATCHET_YML = WORKFLOWS / "ratchet.yml"
@@ -575,6 +583,463 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
                     self.assertEqual(result.returncode, code, result.stdout)
                     self.assertEqual((self.root / "pulled").read_text().splitlines(),
                                      ["pull unityci/editor:x"] * tries)
+
+
+# #320: the Mono jobs run a test mode again only when the Editor crashed before writing its results.
+MONO_JOBS = {"mono-tests": "TestResults/ci-mono-${{ matrix.unityVersion }}",
+             "mono-debug-tests": "TestResults/ci-mono-debug-6000.0.85f2",
+             "mono-awaitable-tests": "TestResults/ci-mono-awaitable-6000.0.85f2"}
+GAME_CI = "game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2"
+GATE_CONDITION = "${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}"
+RETRY_IDS = ("tests", "missing1", "retry1", "missing2", "retry2")
+NO_JOB_COE_WORKFLOWS = ("unity-tests.yml", "unity-samples.yml", "dotnet-ci.yml", "package-gate.yml", "ratchet.yml")
+
+
+def workflow_jobs(text):
+    """Every job id defined under `jobs:` in a workflow file, in file order."""
+    body = text.split("\njobs:\n", 1)[1]
+    return re.findall(r"^  ([a-z0-9-]+):\s*$", body, re.M)
+
+
+def unity_continue_on_error_problems(text, filename="unity-tests.yml"):
+    """Fail closed if any job uses job-level continue-on-error or any continue-on-error runner step lacks a verdict."""
+    problems = []
+    body = text.split("\njobs:\n", 1)[1]
+    for job_text in re.split(r"^  (?=[A-Za-z0-9_-]+:\s*$)", body, flags=re.M)[1:]:
+        job_id = job_text.split(":", 1)[0]
+        header = job_text.split("\n    steps:\n", 1)[0]
+        if re.search(r"^    continue-on-error:", header, re.M):
+            problems.append("{}:{}: job-level continue-on-error is not allowed".format(filename, job_id))
+        steps = job_steps(text, job_id)
+        runners = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("game-ci/unity-test-runner@")]
+        if not runners:
+            continue
+        for idx, s in enumerate(steps):
+            if idx not in runners and s.get("continue-on-error"):
+                problems.append("{}:{}: non-runner step {!r} must not use continue-on-error".format(
+                    filename, job_id, s.get("name") or s.get("id")))
+        coe_runners = [i for i in runners if steps[i].get("continue-on-error")]
+        if coe_runners:
+            last = max(runners)
+            verdicts = [i for i in range(last + 1, len(steps)) if "unity_retry.py verdict" in (steps[i].get("run") or "")]
+            if len(verdicts) != 1:
+                problems.append("{}:{}: continue-on-error runner steps need one unity_retry.py verdict step after them"
+                                .format(filename, job_id))
+    return problems
+
+
+def step_mapping(text, job, step_id, key):
+    """{name: value} of a step's `with:` or `env:` mapping, as written (one line per entry)."""
+    lines = text.split("\n")
+    start = lines.index("  {}:".format(job))
+    at = lines.index("        id: {}".format(step_id), start)
+    begin = max(i for i in range(start, at + 1) if lines[i].startswith("      - "))
+    end = next(i for i in range(at + 1, len(lines)) if lines[i].startswith("      - ") or re.match(r"^  \S", lines[i]))
+    try:
+        k = lines.index("        {}:".format(key), begin, end)
+    except ValueError:
+        return None
+    out = {}
+    for line in lines[k + 1:end]:
+        if not line.startswith("          ") or line.startswith("           "):
+            break
+        name, value = line.strip().split(": ", 1)
+        out[name] = value
+    return out
+
+
+def nunit(failed, total=3, inconclusive=0, result=None):
+    cases = "".join('<test-case name="T{}" result="{}" />'.format(
+        i, "Failed" if i < failed else ("Inconclusive" if i < failed + inconclusive else "Passed"))
+        for i in range(total))
+    if result is None:
+        result = "Failed(Child)" if failed else ("Inconclusive" if inconclusive else "Passed")
+    return ('<?xml version="1.0" encoding="utf-8"?>\n<test-run id="2" testcasecount="{t}" result="{r}" total="{t}" '
+            'passed="{p}" failed="{f}" inconclusive="{inc}" skipped="0">{c}</test-run>\n').format(
+        t=total, r=result, p=total - failed - inconclusive, f=failed, inc=inconclusive, c=cases)
+
+
+class StepOutputs(dict):
+    """A step's outputs as an expression reads them: an output the step did not write is ''."""
+
+    def get(self, key, default=None):
+        return super().get(key, "")
+
+
+class UnityRetryScriptTests(unittest.TestCase):
+    """.github/scripts/unity_retry.py on its own."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def write(self, name, text):
+        (self.dir / name).write_text(text, encoding="utf-8")
+
+    def test_the_modes_without_results_and_the_test_mode_that_runs_them(self):
+        for present, missing, mode in (((), ["editmode", "playmode"], "all"), (("editmode",), ["playmode"], "playmode"),
+                                       (("playmode",), ["editmode"], "editmode"), (("editmode", "playmode"), [], "")):
+            with self.subTest(present=present):
+                for f in self.dir.iterdir():
+                    f.unlink()
+                for m in present:
+                    self.write(m + "-results.xml", nunit(0))
+                self.assertEqual(unity_retry.missing_modes(str(self.dir)), missing)
+                self.assertEqual(unity_retry.test_mode(missing), mode)
+
+    def test_an_empty_results_file_counts_as_missing(self):
+        self.write("editmode-results.xml", nunit(0))
+        self.write("playmode-results.xml", "")
+        self.assertEqual(unity_retry.missing_modes(str(self.dir)), ["playmode"])
+
+    def test_missing_keeps_the_log_of_the_editor_that_left_no_results_and_writes_the_output(self):
+        self.write("editmode-results.xml", nunit(0))
+        for name in ("editmode.log", "playmode.log", "COMBINE_RESULTS.log"):
+            self.write(name, name)
+        out = self.dir / "out"
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = unity_retry.main(["missing", "--results-dir", str(self.dir), "--attempt", "1", "--github-output", str(out)])
+        self.assertEqual(code, 0)
+        self.assertEqual(out.read_text(), "modes=playmode\n")
+        self.assertEqual(sorted(f.name for f in self.dir.iterdir() if f.suffix == ".log"),
+                         ["COMBINE_RESULTS.log", "editmode.log", "playmode.no-results-1.log"])
+        self.assertIn("::warning::run 1: no results for playmode", printed.getvalue())
+        # A second attempt keeps its own log; an existing name is never overwritten.
+        self.write("playmode.log", "second")
+        self.assertEqual(unity_retry.set_aside_logs(str(self.dir), ["playmode"], 2), ["playmode.no-results-2.log"])
+        self.write("playmode.log", "third")
+        with self.assertRaises(ValueError):
+            unity_retry.set_aside_logs(str(self.dir), ["playmode"], 2)
+
+    def test_missing_writes_an_empty_output_when_every_mode_has_results(self):
+        for m in ("editmode", "playmode"):
+            self.write(m + "-results.xml", nunit(1))
+            self.write(m + ".log", m)
+        out = self.dir / "out"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(unity_retry.main(["missing", "--results-dir", str(self.dir), "--attempt", "1",
+                                               "--github-output", str(out)]), 0)
+        self.assertEqual(out.read_text(), "modes=\n")
+        self.assertTrue((self.dir / "playmode.log").exists())
+
+    def verdict(self, editmode=0, playmode=0, **outcomes):
+        for mode, failed in (("editmode", editmode), ("playmode", playmode)):
+            path = self.dir / (mode + "-results.xml")
+            if failed is None:
+                if path.exists():
+                    path.unlink()
+            else:
+                path.write_text(failed if isinstance(failed, str) else nunit(failed), encoding="utf-8")
+        return unity_retry.verdict(str(self.dir), **outcomes)
+
+    def test_the_verdict(self):
+        cases = (
+            # (results: failed tests per mode, None = missing), step outcomes, passes, notes
+            ((0, 0), dict(first="success"), True, 0),
+            ((1, 0), dict(first="failure"), False, 0),           # a failed test: no run again, red
+            ((0, 0), dict(first="failure"), False, 0),           # another error with the results there: red
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="success"), True, 1),
+            ((1, 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),  # the crashed run's other mode
+            ((0, 1), dict(first="failure", missing1="playmode", retry1="failure"), False, 1),  # the run again failed a test
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure"), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="success"), True, 2),
+            ((0, None), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                             retry2="failure"), False, 2),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="failure"), False, 2),  # the second run again erred with clean results
+            ((0, 0), dict(first="failure", missing1="all", retry1="success"), True, 1),
+            ((0, None), dict(first="success"), False, 0),        # no results after a passed step: red too
+            ((0, 1), dict(first="success"), False, 0),
+            ((0, "<test-run"), dict(first="success"), False, 0),  # unreadable
+            ((0, "<other />"), dict(first="success"), False, 0),
+            # #322 review: fail closed on unexpected outcomes and non-failed-counter NUnit failures.
+            ((0, 0), dict(first="skipped"), False, 0),
+            ((0, 0), dict(first="cancelled"), False, 0),
+            ((0, 0), dict(first=""), False, 0),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="cancelled"), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="skipped"), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1=""), False, 1),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="cancelled"), False, 2),
+            ((0, 0), dict(first="failure", missing1="playmode", retry1="failure", missing2="playmode",
+                          retry2="skipped"), False, 2),
+            ((0, 0), dict(first="failure", missing1="bogus", retry1="success"), False, 0),
+            ((0, 0), dict(first="success", retry1="cancelled"), False, 0),
+            ((nunit(0, result="Failed(Child)"), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0, result="Failed:Error"), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0, inconclusive=1), 0), dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0).replace('result="Passed" />', 'result="Failed" />', 1), 0),
+             dict(first="failure", missing1="playmode", retry1="success"), False, 1),
+            ((nunit(0).replace('failed="0"', 'failed="-1"'), 0), dict(first="success"), False, 0),
+        )
+        for (editmode, playmode), outcomes, passes, notes in cases:
+            with self.subTest(results=(editmode, playmode), outcomes=outcomes):
+                problems, said = self.verdict(editmode, playmode, **outcomes)
+                self.assertEqual(not problems, passes, problems)
+                self.assertEqual(len(said), notes, said)
+
+    def test_a_truncated_or_whitespace_results_file_does_not_retry_and_fails_verdict(self):
+        for name, text in (("truncated", '<?xml version="1.0"?><test-run id="2"'), ("whitespace", "   \n")):
+            with self.subTest(name=name):
+                self.write("editmode-results.xml", nunit(0))
+                self.write("playmode-results.xml", text)
+                self.assertEqual(unity_retry.missing_modes(str(self.dir)), [])
+                problems, notes = unity_retry.verdict(str(self.dir), first="failure")
+                self.assertEqual(notes, [])
+                self.assertEqual(len(problems), 2, problems)
+                self.assertIn("not a readable NUnit XML file", problems[1])
+
+    def test_the_verdict_command_exits_with_the_verdict_and_writes_the_summary(self):
+        self.verdict(0, 0, first="success")
+        summary = self.dir / "summary.md"
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = unity_retry.main(["verdict", "--results-dir", str(self.dir), "--first", "failure", "--missing1",
+                                     "playmode", "--retry1", "success", "--missing2", "", "--retry2", "skipped",
+                                     "--summary", str(summary)])
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::the test step left no results for playmode", printed.getvalue())
+        self.assertIn("run again: success", summary.read_text())
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = unity_retry.main(["verdict", "--results-dir", str(self.dir), "--first", "failure", "--missing1", "",
+                                     "--retry1", "skipped", "--missing2", "", "--retry2", "skipped"])
+        self.assertEqual(code, 1)
+        self.assertIn("::error::the test step failed and every mode left its results", printed.getvalue())
+
+
+class UnityRetryWorkflowTests(unittest.TestCase):
+    """#320: how the Mono jobs wire unity_retry.py, and what a whole job concludes for crashes and failures. The
+    simulation walks each job's real steps from the test step to the verdict: `if:` evaluated as GitHub does, `run:`
+    under bash, game-ci replaced by a fake that writes results for the modes it is given."""
+
+    def setUp(self):
+        self.text = UNITY_YML.read_text(encoding="utf-8")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_only_the_test_step_and_its_runs_again_continue_on_error(self):
+        all_jobs = workflow_jobs(self.text)
+        self.assertTrue(set(MONO_JOBS).issubset(set(all_jobs)), all_jobs)
+        # No job-level continue-on-error in any gate or Unity test workflow.
+        for name in NO_JOB_COE_WORKFLOWS:
+            wf = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"^    continue-on-error:", wf, re.M), name)
+        # Raw non-comment continue-on-error count in unity-tests.yml must equal the 3 Mono jobs x 3 runner steps.
+        raw_coe = [line for line in self.text.splitlines()
+                   if not line.lstrip().startswith("#") and "continue-on-error:" in line]
+        self.assertEqual(len(raw_coe), 3 * len(MONO_JOBS), raw_coe)
+        for job in all_jobs:
+            with self.subTest(job=job):
+                steps = job_steps(self.text, job)
+                if job in MONO_JOBS:
+                    self.assertEqual([s.get("id") for s in steps if s.get("continue-on-error")], ["tests", "retry1", "retry2"])
+                    self.assertTrue(all(s["continue-on-error"] == "true" for s in steps if s.get("continue-on-error")))
+                    runners = [s for s in steps if s.get("uses", "").startswith("game-ci/unity-test-runner@")]
+                    self.assertEqual([s.get("id") for s in runners], ["tests", "retry1", "retry2"])
+                    self.assertTrue(all(s["uses"] == GAME_CI for s in runners))
+                else:
+                    self.assertFalse([s for s in steps if s.get("continue-on-error")], job)
+        # Across every workflow in the repository, any continue-on-error unity-test-runner step must be followed by a verdict.
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            wf = path.read_text(encoding="utf-8")
+            if "game-ci/unity-test-runner@" in wf:
+                self.assertEqual(unity_continue_on_error_problems(wf, path.name), [], path.name)
+
+    def test_continue_on_error_pin_catches_deleted_verdict_and_bypasses(self):
+        self.assertEqual(unity_continue_on_error_problems(self.text), [])
+        start_v = self.text.index("      - name: Test verdict")
+        end_v = self.text.index("      - name: Save the Unity Library", start_v)
+        mutants = {
+            "deleted verdict": self.text[:start_v] + self.text[end_v:],
+            "job-level continue-on-error": self.text.replace(
+                "    runs-on: ubuntu-latest\n    timeout-minutes: 30",
+                "    runs-on: ubuntu-latest\n    continue-on-error: true\n    timeout-minutes: 30", 1),
+            "continue-on-error on verdict": self.text.replace(
+                "      - name: Test verdict",
+                "      - name: Test verdict\n        continue-on-error: true", 1),
+            "continue-on-error on il2cpp without verdict": self.text.replace(
+                "        id: il2cpp\n        uses: game-ci/unity-test-runner@",
+                "        id: il2cpp\n        continue-on-error: true\n        uses: game-ci/unity-test-runner@", 1),
+        }
+        for name, text in mutants.items():
+            with self.subTest(name=name):
+                self.assertTrue(unity_continue_on_error_problems(text), name)
+
+    def test_a_run_again_is_the_test_step_for_the_modes_without_results(self):
+        for job, results in MONO_JOBS.items():
+            first = step_mapping(self.text, job, "tests", "with")
+            self.assertEqual(first["testMode"], "all")
+            self.assertEqual(first["artifactsPath"], results)
+            for n in ("1", "2"):
+                with self.subTest(job=job, run=n):
+                    again = step_mapping(self.text, job, "retry" + n, "with")
+                    self.assertEqual(again.pop("testMode"), "${{ steps.missing%s.outputs.modes }}" % n)
+                    self.assertEqual(again, {k: v for k, v in first.items() if k != "testMode"})
+                    self.assertEqual(step_mapping(self.text, job, "retry" + n, "env"),
+                                     step_mapping(self.text, job, "tests", "env"))
+
+    def test_the_steps_their_conditions_and_their_order(self):
+        for job, results in MONO_JOBS.items():
+            with self.subTest(job=job):
+                steps = job_steps(self.text, job)
+                ids = [s.get("id") or s["name"] for s in steps]
+                at = [ids.index(i) for i in RETRY_IDS]
+                verdict = ids.index(next(s["name"] for s in steps if s["name"].startswith("Test verdict")))
+                self.assertEqual(at + [verdict], list(range(at[0], at[0] + 6)), ids)
+                s = {i: step(steps, i) for i in RETRY_IDS}
+                self.assertEqual(s["missing1"]["if"], "${{ !cancelled() && steps.tests.outcome == 'failure' }}")
+                self.assertEqual(s["missing2"]["if"], "${{ !cancelled() && steps.retry1.outcome == 'failure' }}")
+                for n in ("1", "2"):
+                    self.assertEqual(s["retry" + n]["if"], "${{ !cancelled() && steps.missing%s.outputs.modes != '' }}" % n)
+                    self.assertEqual(s["missing" + n]["run"],
+                                     'python3 -B .github/scripts/unity_retry.py missing --attempt {} --results-dir {} '
+                                     '--github-output "$GITHUB_OUTPUT"'.format(n, results))
+                v = steps[verdict]
+                self.assertNotIn("continue-on-error", v)
+                self.assertEqual(v["if"], GATE_CONDITION)
+                self.assertEqual(v["env"], {"FIRST": "${{ steps.tests.outcome }}",
+                                            "MISSING1": "${{ steps.missing1.outputs.modes }}",
+                                            "RETRY1": "${{ steps.retry1.outcome }}",
+                                            "MISSING2": "${{ steps.missing2.outputs.modes }}",
+                                            "RETRY2": "${{ steps.retry2.outcome }}"})
+                self.assertEqual(
+                    v["run"],
+                    'python3 -B .github/scripts/unity_retry.py verdict --results-dir {} '
+                    '--first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" '
+                    '--missing2 "$MISSING2" --retry2 "$RETRY2" --summary "$GITHUB_STEP_SUMMARY"'.format(results),
+                )
+                # The folder exists before the container writes into it, so that a log can be renamed in it.
+                clean = next(x for x in steps if x["name"].startswith("Clean per-run"))
+                self.assertEqual(clean["run"], "rm -rf {0} && mkdir -p {0}".format(results))
+                self.assertLess(ids.index(clean["name"]), at[0])
+                # Everything that reads the results comes after the verdict, under its condition of before (#122).
+                readers = [i for i, x in enumerate(steps) if x["name"].startswith(("Executed-test gate", "Analyzer probe",
+                                                                                     "Fixture failures"))]
+                self.assertGreaterEqual(len(readers), 2)
+                for i in readers:
+                    self.assertGreater(i, verdict)
+                    self.assertEqual(steps[i]["if"], GATE_CONDITION)
+                    self.assertIn("--results-dir {}".format(results) if "probe" not in steps[i]["name"]
+                                  else "--logs {}".format(results), steps[i]["run"])
+
+    def fake_game_ci(self, results, run, plan, test_mode):
+        """What game-ci does for testMode: PlayMode, then EditMode, each in its own Editor that writes <mode>.log and,
+        unless it crashes, <mode>-results.xml. The step fails when a mode crashed, failed a test or erred."""
+        modes = {"all": ["playmode", "editmode"], "playmode": ["playmode"], "editmode": ["editmode"]}[test_mode]
+        self.assertEqual(sorted(plan), sorted(modes), "the run's plan names the modes it runs")
+        for mode in modes:
+            (results / (mode + ".log")).write_text("run {} {}\n".format(run, mode))
+            what = plan[mode]
+            if what == "crash":
+                continue
+            elif what == "empty":
+                xml = ""
+            elif what == "truncated":
+                xml = '<?xml version="1.0"?><test-run id="2"'
+            elif what == "teardown_fail":
+                xml = nunit(0, result="Failed(Child)")
+            elif what == "inconclusive":
+                xml = nunit(0, inconclusive=1)
+            else:
+                xml = nunit(1 if what == "fail" else 0)
+            (results / (mode + "-results.xml")).write_text(xml)
+        return "success" if all(plan[m] == "pass" for m in modes) else "failure"
+
+    def simulate(self, job, plans, version="2022.3.62f2"):
+        """(the job passed, the testMode of each run, the results folder) for runs that behave as `plans` say."""
+        text = self.text.replace("${{ matrix.unityVersion }}", version)
+        steps = job_steps(text, job)
+        root = Path(self.tmp.name) / job
+        scripts = root / ".github" / "scripts"
+        scripts.mkdir(parents=True)
+        shutil.copy(Path(__file__).resolve().parent / "unity_retry.py", scripts)
+        results = root / MONO_JOBS[job].replace("${{ matrix.unityVersion }}", version)
+        results.mkdir(parents=True)
+        ids = [s.get("id") or s["name"] for s in steps]
+        first, last = ids.index("tests"), next(i for i, s in enumerate(steps) if s["name"].startswith("Test verdict"))
+        ctx, passed, given, plans = {"steps": {}}, True, [], list(plans)
+        for s in steps[first:last + 1]:
+            sid = s.get("id") or s["name"]
+            if not (gate_eval(s["if"], ctx) if s.get("if") else passed):
+                ctx["steps"][sid] = {"outcome": "skipped", "conclusion": "skipped", "outputs": StepOutputs()}
+                continue
+            outputs = StepOutputs()
+            if s.get("uses") == GAME_CI:
+                mode = gh_render(step_mapping(text, job, sid, "with")["testMode"], ctx)
+                given.append(mode)
+                self.assertTrue(plans, "a run more than the plan has: {}".format(given))
+                outcome = self.fake_game_ci(results, len(given), plans.pop(0), mode)
+            else:
+                out, summary = root / "out", root / "summary"
+                out.write_text("")
+                env = {k: gh_render(v, ctx) for k, v in s["env"].items()}
+                env.update(GITHUB_OUTPUT=str(out), GITHUB_STEP_SUMMARY=str(summary))
+                r = run_bash(s["run"], env, root)
+                outcome = "success" if r.returncode == 0 else "failure"
+                outputs.update(line.split("=", 1) for line in out.read_text().splitlines() if "=" in line)
+            conclusion = "success" if s.get("continue-on-error") == "true" else outcome
+            passed = passed and conclusion == "success"
+            ctx["steps"][sid] = {"outcome": outcome, "conclusion": conclusion, "outputs": outputs}
+        self.assertFalse(plans, "runs planned but not made")
+        return passed, given, results
+
+    def test_only_a_crash_before_results_runs_again_and_every_failure_stays_red(self):
+        ok, fail, crash = "pass", "fail", "crash"
+        scenarios = (
+            # (runs: {mode: what its Editor does}, job passes, testMode of each run)
+            ([dict(playmode=ok, editmode=ok)], True, ["all"]),
+            ([dict(playmode=ok, editmode=fail)], False, ["all"]),
+            ([dict(playmode=fail, editmode=ok)], False, ["all"]),
+            ([dict(playmode="error", editmode=ok)], False, ["all"]),  # exit code 3, results there: no run again
+            ([dict(playmode=crash, editmode=ok), dict(playmode=ok)], True, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode=fail), dict(playmode=ok)], False, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode=fail)], False, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode=crash), dict(playmode=ok)], True,
+             ["all", "playmode", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode=crash), dict(playmode=fail)], False,
+             ["all", "playmode", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode=crash), dict(playmode=crash)], False,
+             ["all", "playmode", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode=crash), dict(playmode="error")], False,
+             ["all", "playmode", "playmode"]),
+            ([dict(playmode=crash, editmode=ok), dict(playmode="error")], False, ["all", "playmode"]),
+            ([dict(playmode=ok, editmode=crash), dict(editmode=ok)], True, ["all", "editmode"]),
+            ([dict(playmode=crash, editmode=crash), dict(playmode=ok, editmode=ok)], True, ["all", "all"]),
+            ([dict(playmode=crash, editmode=crash), dict(playmode=ok, editmode=crash), dict(editmode=ok)], True,
+             ["all", "all", "editmode"]),
+            # A project that does not compile writes no results at all: three runs, then red.
+            ([dict(playmode=crash, editmode=crash)] * 3, False, ["all", "all", "all"]),
+            # #322 review: symmetric PlayMode fail + EditMode crash, truncated/empty XML, fixture/inconclusive failures.
+            ([dict(playmode=fail, editmode=crash), dict(editmode=ok)], False, ["all", "editmode"]),
+            ([dict(playmode="truncated", editmode=ok)], False, ["all"]),
+            ([dict(playmode="empty", editmode=ok), dict(playmode=ok)], True, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode="teardown_fail"), dict(playmode=ok)], False, ["all", "playmode"]),
+            ([dict(playmode=crash, editmode="inconclusive"), dict(playmode=ok)], False, ["all", "playmode"]),
+        )
+        for job in MONO_JOBS:
+            for n, (plans, passes, modes) in enumerate(scenarios):
+                with self.subTest(job=job, scenario=n):
+                    self.tmp.cleanup()
+                    self.tmp = tempfile.TemporaryDirectory()
+                    self.addCleanup(self.tmp.cleanup)
+                    passed, given, results = self.simulate(job, plans)
+                    self.assertEqual((passed, given), (passes, modes))
+
+    def test_a_run_again_keeps_the_first_runs_results_and_the_crashed_editors_log(self):
+        for job in MONO_JOBS:
+            with self.subTest(job=job):
+                self.tmp.cleanup()
+                self.tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(self.tmp.cleanup)
+                passed, _, results = self.simulate(job, [dict(playmode="crash", editmode="pass"), dict(playmode="crash"),
+                                                         dict(playmode="pass")])
+                self.assertTrue(passed)
+                self.assertEqual({f.name: f.read_text().strip() for f in results.glob("*.log")},
+                                 {"editmode.log": "run 1 editmode", "playmode.no-results-1.log": "run 1 playmode",
+                                  "playmode.no-results-2.log": "run 2 playmode", "playmode.log": "run 3 playmode"})
+                self.assertEqual(sorted(f.name for f in results.glob("*-results.xml")),
+                                 ["editmode-results.xml", "playmode-results.xml"])
 
 
 def gate_eval(value, ctx):

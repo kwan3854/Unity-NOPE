@@ -162,7 +162,9 @@ jobs:
             unity-library-mono-${{ matrix.unityVersion }}-
 
       - name: Clean per-run Mono result directory
-        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }}
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }} && mkdir -p TestResults/ci-mono-${{ matrix.unityVersion }}
 
       - name: Stamp the analyzer probe sources
         # Library/ comes from a cache, and Unity does not compile an unchanged assembly again: without a
@@ -171,6 +173,9 @@ jobs:
 
       - name: Run Mono EditMode and PlayMode tests
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -183,6 +188,73 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
           customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-${{ matrix.unityVersion }} --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ matrix.unityVersion }}
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-${{ matrix.unityVersion }} --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ matrix.unityVersion }}
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Save the Unity Library (a push to develop)
         if: >-
@@ -279,10 +351,15 @@ jobs:
             unity-library-mono-6000.0.85f2-
 
       - name: Clean per-run Mono debug result directory
-        run: rm -rf TestResults/ci-mono-debug-6000.0.85f2
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-debug-6000.0.85f2 && mkdir -p TestResults/ci-mono-debug-6000.0.85f2
 
       - name: Run Mono EditMode and PlayMode tests on debug C#
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -295,6 +372,73 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
           customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-debug-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-debug-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-debug-6000.0.85f2
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         # Same gate as the Mono jobs (#122). Now that #162 runs the allocation cases on debug C#, the PlayMode floor
@@ -373,10 +517,15 @@ jobs:
             unity-library-mono-6000.0.85f2-
 
       - name: Clean per-run Mono result directory
-        run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2 && mkdir -p TestResults/ci-mono-awaitable-6000.0.85f2
 
       - name: Run Mono EditMode and PlayMode tests
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -389,6 +538,73 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
           customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-awaitable-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-awaitable-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-awaitable-6000.0.85f2
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
