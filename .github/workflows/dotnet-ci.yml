@@ -140,7 +140,7 @@ jobs:
   both-defines:
     # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
     # ambiguous call with both backends visible; user code needs an explicit return type on an async
-    # lambda where both flavours apply (README, "Using both defines"). Since #159 the job also compiles
+    # lambda where both flavours apply (Documentation~/async.md, "Using both defines"). Since #159 the job also compiles
     # what Unity compiles into its test assemblies with both defines, and the user-like call sites of
     # Assets/Tests/BothDefines, whose ambiguous calls must fail with CS0121 and nothing else.
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
@@ -314,6 +314,7 @@ jobs:
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
+          python3 -B ../.github/scripts/test_attempt_artifacts.py
           python3 -B ../.github/scripts/test_prepare_sample_project.py
       - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
         if: ${{ !cancelled() }}

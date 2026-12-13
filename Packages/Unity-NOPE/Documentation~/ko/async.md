@@ -1,0 +1,67 @@
+# 비동기 지원
+
+<sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../async.md) · **한국어** · [日本語](../ja/async.md) · [中文](../zh-CN/async.md)</sub>
+
+## NOPE_UNITASK 또는 NOPE_AWAITABLE
+
+**`NOPE_UNITASK`**를 정의하면 Map/Bind/등에 대한 `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` 오버로드가 추가됩니다.  
+**`NOPE_AWAITABLE`**(Unity6+)를 정의하면 `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` 오버로드가 추가됩니다.
+
+스크립팅 심볼은 빌드 타깃마다 따로 저장됩니다(Player Settings → *Other Settings* → *Scripting Define Symbols*). Standalone에 `NOPE_UNITASK`를 정의한 프로젝트는 Android로 전환하면 비동기 오버로드를 잃고, 빌드가 비동기 호출에서 컴파일 오류로 멈춥니다. 출시하는 모든 빌드 타깃에 심볼을 정의하세요([K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
+
+## 두 심볼을 함께 정의하기
+
+`NOPE_UNITASK`와 `NOPE_AWAITABLE`을 함께 정의할 수 있습니다. 이 경우 많은 비동기 오버로드가 `UniTask`용과 `Awaitable`용으로 두 번씩 존재하고, `async` 람다에는 자체 반환 타입이 없습니다. 호출의 다른 부분이 백엔드를 정해 주지 않으면 C#은 둘 중 하나를 고르지 못하고 CS0121("The call is ambiguous")을 보고합니다. `async` 람다를 다음에 전달할 때 이런 일이 생깁니다:
+
+- 태스크가 아닌 일반 `Result<T, E>` 또는 `Maybe<T>`의 메서드(`Map`, `Bind`, `Tap`, `Match`, ...),
+- 태스크가 아닌 일반 시퀀스의 메서드(비동기 조건자를 받는 `TryFirst` / `TryLast`, 비동기 선택자를 받는 `Choose`),
+- 정적 팩터리 메서드: `Result.Of`, `Result.SuccessIf`, `Result.FailureIf`.
+
+태스크(`UniTask` 또는 `Awaitable`)에 대해 호출하면 백엔드가 이미 정해져 있으므로 `async` 람다가 평소처럼 컴파일됩니다. `uniTaskResult.Map(async x => await LoadAsync(x))`는 `UniTask` 오버로드에 바인딩됩니다.
+
+두 심볼을 함께 정의했을 때 무엇이 어디에 바인딩되는지는 다음과 같습니다(#159). Unity 6000.0.85f2(Roslyn 4.3.1)와 C# 9의 .NET SDK 컴파일러로 측정했으며 두 컴파일러의 메시지는 같습니다. Unity 7 알파의 컴파일러(7000.0.0a23, Roslyn 5.6.0)도 C# 9와 기본값인 C# 14에서 같은 37곳을 보고했습니다(1.7.0에서 `TapError`와 `Check`가 추가되기 전이며, 추가된 2곳도 같은 형태입니다). [`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](../../../../Assets/Tests/BothDefines/BothDefinesCallSites.cs)에는 이 표의 행과 리시버에 대해 콜백을 받는 모든 비동기 연산자 계열의 호출 598개가 있습니다. 컴파일되는 559개는 각각 바인딩되는 오버로드가 고정되어 있고, 나머지 39개는 CS0121입니다. CI가 이 파일을 컴파일하고 둘 다 확인합니다:
+
+| 인수 | 일반 `Result<T, E>`, `Maybe<T>`, 시퀀스, 정적 팩터리 | `UniTask<Result<T, E>>`, `UniTask<Maybe<T>>`, ... | `Awaitable<Result<T, E>>`, `Awaitable<Maybe<T>>`, ... |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+| 메서드 그룹 `LoadAsync` | `LoadAsync`가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| `async` 없이 태스크를 반환하는 람다 `x => LoadAsync(x)` | 람다가 반환하는 쪽 | `UniTask` 오버로드 ¹ | `Awaitable` 오버로드 ¹ |
+| 동기 람다 `x => x + 1` | 동기 오버로드 | `UniTask` 오버로드 | `Awaitable` 오버로드 |
+
+¹ 리시버와 같은 쪽을 반환할 때입니다. 다른 쪽을 반환하는 콜백은 심볼을 하나만 정의하든 둘 다 정의하든 모호하지 않지만, 비동기 오버로드에 바인딩되지도 않습니다. `uniTaskResult.Map(x => LoadAwaitable(x))`는 동기 `Map`에 바인딩되어 `UniTask<Result<Awaitable<T>, E>>`를 반환하고, `uniTaskResult.Tap(x => SaveAwaitable(x))`는 `Tap(Action<T>)`에 바인딩되어 `Awaitable`을 기다리지 않으며, `Bind`는 컴파일되지 않습니다. 이 각주의 호출은 한 번 측정했을 뿐이며(56개는 동기 오버로드에 바인딩되고 84개는 컴파일되지 않음) 호출 파일에 없으므로, CI가 확인하지 않습니다.
+
+콜백이 두 개인 경우(`Match`, `SelectMany`)에는 다른 콜백이 동기이거나 역시 타입이 없는 `async` 람다라면 `async` 람다가 하나만 있어도 충분합니다. `result.Match(async x => await LoadAsync(x), e => "")`도 CS0121입니다. 다른 콜백이 이미 한쪽을 지정하면(메서드 그룹, 또는 `async` 없이 태스크를 반환하는 람다) 그쪽에 바인딩되어 컴파일됩니다. `UniTask<string> FallbackAsync(string error)`가 있으면 `result.Match(async x => await LoadAsync(x), FallbackAsync)`는 `UniTask`에 바인딩됩니다. CS0121은 두 후보를 모두 보여 줍니다. 예:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
+모호한 경우에는 다음 방법 중 하나로 컴파일러에 반환 타입을 알려 주세요:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 두 심볼을 함께 정의하면 CS0121
+
+result.Map(x => LoadAsync(x));                         // OK: 람다가 UniTask<T>(또는 Awaitable<T>)를 반환
+result.Map(LoadAsync);                                 // OK: 메서드 그룹
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 명시적 델리게이트 타입
+    await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: 타입을 지정한 지역 변수(또는 로컬 함수)
+```
+
+둘 중 하나만 정의하면 `async` 람다는 평소처럼 동작합니다. NOPE는 `NOPE_AWAITABLE`을 자동으로 정의하지 않습니다.
+
+## 동기 ↔ 비동기 브리징
+
+```csharp
+// syncResult + asyncBinder
+public static async UniTask<Result<TNew>> Bind<T,TNew>(
+   this Result<T> result,
+   Func<T, UniTask<Result<TNew>>> asyncBinder);
+
+public static async Awaitable<Result<TNew>> Bind<T,TNew>(
+   this Result<T> result,
+   Func<T, Awaitable<Result<TNew>>> asyncBinder);
+```
+
+따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
