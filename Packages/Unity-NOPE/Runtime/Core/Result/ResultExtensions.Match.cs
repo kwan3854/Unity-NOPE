@@ -155,9 +155,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, UniTask<TResult>> onFailureAsync)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? onSuccess(result._value)
-                : await onFailureAsync(result._error);
+            if (result.IsSuccess)
+                return onSuccess(result._value);
+            return await onFailureAsync(result._error);
         }
 
         /// <summary>
@@ -170,9 +170,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, TResult> onFailure)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : onFailure(result._error);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
+            return onFailure(result._error);
         }
 
         /// <summary>
@@ -185,9 +185,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, UniTask<TResult>> onFailureAsync)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : await onFailureAsync(result._error);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
+            return await onFailureAsync(result._error);
         }
 
         /// <summary>

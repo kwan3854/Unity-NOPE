@@ -45,12 +45,6 @@
             Func<$Task<Result<T, E>>> asyncFallbackFunc)
         {
             var result = await asyncResult;
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            return result.IsSuccess ? result : await asyncFallbackFunc();
-@end
-@awaitable
             if (result.IsSuccess) return result;
             return await asyncFallbackFunc();
-@end
         }

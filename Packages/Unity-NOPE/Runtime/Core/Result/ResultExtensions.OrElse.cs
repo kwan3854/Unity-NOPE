@@ -96,7 +96,8 @@ namespace NOPE.Runtime.Core.Result
             Func<UniTask<Result<T, E>>> asyncFallbackFunc)
         {
             var result = await asyncResult;
-            return result.IsSuccess ? result : await asyncFallbackFunc();
+            if (result.IsSuccess) return result;
+            return await asyncFallbackFunc();
         }
 #endif
 

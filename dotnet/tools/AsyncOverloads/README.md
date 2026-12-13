@@ -108,8 +108,9 @@ A token ends where an identifier would. Write `$Task<`, never `$TaskStatus`. An 
 Write a line in `@uniTask` / `@awaitable` only where the backends really differ, and put an `@//` line before the section that says why. The sections in the templates today, and their reasons:
 - **#99:** `MapSafe` and `BindSafe` (`FailedBeforeSuspension` against `AwaitWhereStarted`);
 - **#58:** the `OrElse` overloads that return the fallback's task without a state machine;
-- **public API:** the parameter of `Result.Of`;
-- **drift:** places where the hand-written copies had drifted apart. The first output keeps them byte for byte, and #203 unifies them.
+- **public API:** the parameter of `Result.Of`.
+
+The 16 sections that only kept drift from the hand-written copies are gone since #203 ([`docs/design/experiments/issue203`](../../../docs/design/experiments/issue203/README.md)).
 
 ## The fast path
 
