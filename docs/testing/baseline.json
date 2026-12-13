@@ -76,7 +76,7 @@
     {"file": "NOPE.Analyzers/StateFlow.cs", "region": "none", "mutants": 113, "killed": 113, "lines": 224, "linesCovered": 222, "branches": 192, "branchesCovered": 187, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/StateOverloads.cs", "region": "none", "mutants": 119, "killed": 119, "lines": 102, "linesCovered": 102, "branches": 110, "branchesCovered": 108, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/StateTypes.cs", "region": "none", "mutants": 27, "killed": 27, "lines": 54, "linesCovered": 53, "branches": 58, "branchesCovered": 56, "members": 0, "unreferenced": 0},
-    {"file": "NOPE.Analyzers/SwallowedCancellationAnalyzer.cs", "region": "none", "mutants": 131, "killed": 131, "lines": 165, "linesCovered": 165, "branches": 208, "branchesCovered": 208, "members": 0, "unreferenced": 0},
+    {"file": "NOPE.Analyzers/SwallowedCancellationAnalyzer.cs", "region": "none", "mutants": 203, "killed": 203, "lines": 221, "linesCovered": 221, "branches": 280, "branchesCovered": 280, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/TestCode.cs", "region": "none", "mutants": 37, "killed": 37, "lines": 28, "linesCovered": 28, "branches": 20, "branchesCovered": 20, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/UncheckedValueAnalyzer.cs", "region": "none", "mutants": 88, "killed": 87, "lines": 157, "linesCovered": 157, "branches": 116, "branchesCovered": 114, "members": 0, "unreferenced": 0},
     {"file": "Result/Result.Combine.Async.cs", "region": "NOPE_UNITASK", "mutants": 76, "killed": 76, "lines": 100, "linesCovered": 100, "branches": 124, "branchesCovered": 124, "members": 10, "unreferenced": 0},

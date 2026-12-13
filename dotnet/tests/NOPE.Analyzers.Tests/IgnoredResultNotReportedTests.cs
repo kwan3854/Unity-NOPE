@@ -317,6 +317,22 @@ namespace NUnit.Framework.Constraints
     }");
         }
 
+        /// <summary>
+        /// A known gap (#165): a call through a function pointer is not looked at. Roslyn 3.8, which the
+        /// analyzer is built against, has no operation for it, and later versions have one that the analyzer
+        /// cannot name. Reporting it would make a warning report more than before, which needs the
+        /// maintainer's approval (CONTRIBUTING.md); the fix waits on the branch kwan3854/nope001-fnptr.
+        /// </summary>
+        [Test]
+        public void IgnoredResult_CallThroughAFunctionPointer_IsNotLookedFor()
+        {
+            AnalyzerCase.Of(World.With(@"
+    unsafe void M(delegate*<Result<int, string>> save)
+    {
+        save();
+    }")).Options(options => options.WithAllowUnsafe(true)).Verify();
+        }
+
         [Test]
         public void IgnoredResult_TypeOfTheSameNameElsewhere_IsNotReported()
         {
