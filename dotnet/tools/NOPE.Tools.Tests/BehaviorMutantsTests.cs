@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -224,6 +225,36 @@ namespace NOPE.Tools.Tests
 
             var mutated = Patch.Apply(singleRealAnchor, "a(); a();", "x();", "z();");
             Assert.That(mutated, Does.Contain("a(); a();\n        z();"));
+        }
+
+        [Test]
+        public void Apply_WhenValidMatchOverlapsValidMatch_FailsWithoutOccurrence()
+        {
+            // #245 review item 2: resuming at match.Index + 1 after valid matches catches overlapping ambiguity
+            // for both old and anchor.
+            const string overlapping =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a(); a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousOld = Assert.Throws<PatchException>(() => Patch.Apply(overlapping, "void M()", "a(); a();", "c();"));
+            Assert.That(ambiguousOld.Message, Does.Contain("occurs 2 times inside the anchored member"));
+
+            var first = Patch.Apply(overlapping, "void M()", "a(); a();", "c();", out var firstPos, occurrence: 1);
+            Assert.That(firstPos, Is.EqualTo(overlapping.IndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(first, Does.Contain("        c(); a();\n"));
+
+            var second = Patch.Apply(overlapping, "void M()", "a(); a();", "c();", out var secondPos, occurrence: 2);
+            Assert.That(secondPos, Is.EqualTo(overlapping.IndexOf("a(); a();", firstPos + 1, StringComparison.Ordinal)));
+            Assert.That(second, Does.Contain("        a(); c();\n"));
+
+            var ambiguousAnchor = Assert.Throws<PatchException>(() => Patch.Apply(overlapping, "a(); a();", "x();", "z();"));
+            Assert.That(ambiguousAnchor.Message, Is.EqualTo("anchor occurs 2 times in the file (narrow it to one member): a(); a();"));
         }
 
         [Test]
@@ -544,6 +575,8 @@ namespace NOPE.Tools.Tests
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
+            // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
+            // that had no catalogued mutant).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -574,6 +607,8 @@ namespace NOPE.Tools.Tests
                     "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
+                    "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
+                    "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -856,6 +891,70 @@ namespace NOPE.Tools.Tests
             var problems = catalogue.Mutants.Select(mutant => Problem(catalogue, mutant)).Where(problem => problem != null).ToList();
 
             Assert.That(problems, Is.Empty);
+        }
+
+        [Test]
+        public void Catalogue_EveryFastPathMember_HasAMutant()
+        {
+            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 22
+            // public fast-path entries plus the 2 fast-path-only helpers AwaitSelected and AwaitBound; excluding the
+            // split-header ...Core bodies whose spans extend past #endif) must be mutated directly by a catalogued mutant.
+            var catalogue = LoadCatalogue();
+            var runtimeRoot = Path.Combine(Repository.Root, catalogue.Root);
+            var files = Directory.GetFiles(runtimeRoot, "*.cs", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+            var sources = files.ToDictionary(path => path, File.ReadAllText, StringComparer.Ordinal);
+            Patch.Preload(sources.Values);
+
+            var mutantPositionsByFile = catalogue.Mutants
+                .Where(mutant => mutant.Target == Catalogue.Runtime)
+                .GroupBy(mutant => Path.GetFullPath(Path.Combine(Repository.Root, catalogue.RootOf(mutant), mutant.File)), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(mutant =>
+                    {
+                        var source = sources[group.Key];
+                        Patch.Apply(source, mutant.Anchor, mutant.Old, mutant.New, out var position, mutant.Occurrence);
+                        return position;
+                    }).ToList(),
+                    StringComparer.Ordinal);
+
+            var fastPathMembers = 0;
+            var uncovered = new List<string>();
+            var ifDirective = new Regex(@"^[ \t]*#if ENABLE_MONO \|\| ENABLE_IL2CPP \|\| NOPE_SYNC_FAST_PATH\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            var endDirective = new Regex(@"^[ \t]*#(?:else|endif)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            foreach (var file in files)
+            {
+                var source = sources[file];
+                if (!source.Contains("NOPE_SYNC_FAST_PATH", StringComparison.Ordinal)) continue;
+                var analysis = CsSource.Analyze(source);
+                Assert.That(analysis.Error, Is.Null, file);
+
+                foreach (Match directive in ifDirective.Matches(source))
+                {
+                    var blockEndMatch = endDirective.Match(source, directive.Index + directive.Length);
+                    Assert.That(blockEndMatch.Success, Is.True, file);
+                    var blockEnd = blockEndMatch.Index;
+
+                    foreach (var span in analysis.MemberSpans)
+                    {
+                        if (span.Start <= directive.Index || span.End > blockEnd) continue;
+
+                        fastPathMembers++;
+                        var covered = mutantPositionsByFile.TryGetValue(Path.GetFullPath(file), out var positions)
+                            && positions.Any(position => position >= span.Start && position < span.End);
+                        if (!covered)
+                        {
+                            var line = source.Substring(0, span.Start).Count(character => character == '\n') + 1;
+                            uncovered.Add(Path.GetRelativePath(runtimeRoot, file).Replace('\\', '/') + ":" + line);
+                        }
+                    }
+                }
+            }
+
+            Assert.That(fastPathMembers, Is.EqualTo(24));
+            Assert.That(uncovered, Is.Empty, "fast-path members without a catalogued mutant");
         }
 
         private static string Problem(Catalogue catalogue, Mutant mutant)
