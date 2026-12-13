@@ -540,8 +540,8 @@ def smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases=None):
 
 def banned_sites(code, tokens, extra_typeof_types=(), smoke_derived_names=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
-    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations,
-    and every target-typed new(."""
+    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations
+    (`new X(...)` or `new X { ... }`, also through a file-local alias), and every target-typed new(."""
     aliases = using_aliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
@@ -994,8 +994,11 @@ def check_shape(root):
                             "gate 7 (#179); write the type's name where it is used (test-architecture.md section 3)"
                             .format(rel, line(tok.start), directive, " and ".join(names)))
         for tok, derived, base, root_banned in banned_base_sites(declarations, parser.tokens, banned_base_map):
-            notes = (["the alias `{}` stands for `{}`".format(tok.text, base)] if tok.text != base else []) + \
-                (["via `{}`".format(root_banned)] if base != root_banned else [])
+            notes = []
+            if tok.text != base:
+                notes.append("the alias `{}` stands for `{}`".format(tok.text, base))
+            if base != root_banned:
+                notes.append("via `{}`".format(root_banned))
             via = " ({})".format(", ".join(notes)) if notes else ""
             problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
