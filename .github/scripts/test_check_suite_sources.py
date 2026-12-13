@@ -358,7 +358,7 @@ class ThreadHopTests(Repo):
                  ("new System.Threading.Tasks.Task<(int, string)>(() => default).Start();",
                   "new System.Threading.Tasks.Task<(int,string)>("),
                  ("var s = $\"{new Task<int>(() => 1)}\";", "new Task<int>("),
-                 ("var o = TaskCreationOptions.LongRunning;", "LongRunning"),
+                 ("var o = LongRunning;", "LongRunning"),
                  ("new Thread(() => { }).Start();", "new Thread("),
                  ("new  global::System.Threading.Thread (Run).Start();", "new global::System.Threading.Thread("),
                  ("new @Thread(Run).Start();", "new Thread("),
@@ -551,10 +551,10 @@ class ThreadHopTests(Repo):
         body = ("[Test]\npublic void X() {\n"
                 "  using (var r = ProfilerRecorder.StartNew(ProfilerCategory.Memory, \"GC\")) { }\n"
                 "  TaskScheduler.UnobservedTaskException += OnTask; UniTaskScheduler.UnobservedTaskException += OnUniTask;\n"
-                "  var id = Thread.CurrentThread.ManagedThreadId; Volatile.Read(ref _stop); var t = Task.FromResult(1);\n"
+                "  var id = Environment.CurrentManagedThreadId; Volatile.Read(ref _stop); var t = Task.FromResult(1);\n"
                 "  TimerCallback callback = null; var Delay_Timer_X = 1; MyTaskFactory.Create(); var p = Parallelism;\n"
                 "  var Timer = 1; Timer = 2; ThreadStart body = Run; var u = Task<int>.FromResult(1); ValueTask<int> v = default;\n"
-                "  var l = new List<int>(); var c = new TaskCompletionSource<int>(); bool b = Task < x && y > z;\n"
+                "  var l = new List<int>(); var c = new ManualUniTask<int>(); bool b = Task < x && y > z;\n"
                 "  // Task.Run(() => { }); new Thread(Run); Parallel.For(0, 1, i => { }); Thread t = new(Run);\n"
                 "  var s = \"Task.Run ThreadPool.QueueUserWorkItem new Thread( Timer TaskScheduler.Default LongRunning\";\n}")
         self.assertEqual(self.shape(body), [])
@@ -588,7 +588,8 @@ class ThreadHopTests(Repo):
             ("var y = default(YieldAwaitable);", ["YieldAwaitable"]),
             ("var y = default(YieldAwaitable.YieldAwaiter);", ["YieldAwaitable", "YieldAwaiter"]),
             ("source.Task.ContinueWith(_ => { });", [".ContinueWith"]),
-            ("source.Task.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);", [".ContinueWith"]),
+            ("source.Task.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);",
+             ["TaskContinuationOptions", ".ContinueWith"]),
             ("cts.CancelAfter(10);", [".CancelAfter"]),
             ("cts.CancelAfter(TimeSpan.FromMilliseconds(1));", [".CancelAfter"]),
             ("var s = new CancellationTokenSource(10);", ["new CancellationTokenSource(1"]),
@@ -603,8 +604,10 @@ class ThreadHopTests(Repo):
             ("SynchronizationContext.Current.Post(_ => { }, null);", [".Post"]),
             ("var ctx = new SynchronizationContext();", ["new SynchronizationContext("]),
             ("var ctx = new System.Threading.SynchronizationContext();", ["new System.Threading.SynchronizationContext("]),
-            ("var o = TaskCreationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
-            ("var o = TaskContinuationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
+            ("var o = TaskCreationOptions.RunContinuationsAsynchronously;",
+             ["TaskCreationOptions", "RunContinuationsAsynchronously"]),
+            ("var o = TaskContinuationOptions.RunContinuationsAsynchronously;",
+             ["TaskContinuationOptions", "RunContinuationsAsynchronously"]),
             ("var ty = typeof(Thread);", ["typeof(Thread)"]),
             ("var ty = typeof(global::System.Threading.Thread);", ["typeof(global::System.Threading.Thread)"]),
             ("var ty = typeof(Timer);", ["typeof(Timer)", "Timer"]),
@@ -618,7 +621,7 @@ class ThreadHopTests(Repo):
                     self.setUp()
                     problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
                     self.assertEqual([re.match(r"^\S+:\d+: (.+?): ", p).group(1) for p in problems], expected, problems)
-                    self.assertTrue(any("(#181)" in p for p in problems), problems)
+                    self.assertTrue(any("#181" in p for p in problems), problems)
 
     def test_issue_181_non_false_positives_and_sync_context_subclass(self):
         # Property.ForAll, parameterless CancellationTokenSource() and QueueContext overriding Post without calling it pass.
@@ -689,7 +692,7 @@ class ThreadHopTests(Repo):
                 self.tearDown()
                 self.setUp()
                 problems = self.shape(body)
-                self.assertTrue(any("without overriding " + missing in p and "(#181)" in p for p in problems), problems)
+                self.assertTrue(any("without overriding " + missing in p and "#181" in p for p in problems), problems)
 
         # Unqualified Post inside a grandchild subclass is also flagged.
         self.tearDown()
@@ -720,23 +723,23 @@ class ThreadHopTests(Repo):
             ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((global::System.Threading.Tasks.ConfigureAwaitOptions)4); }",
              "ConfigureAwaitOptions"),
             ("[Test] public void X() { _ = new TaskCompletionSource<int>((TaskCreationOptions)64); }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
             ("[Test] public void X() { _ = new TaskCompletionSource<int>((System.Threading.Tasks.TaskCreationOptions)64); }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
             ("[Test] public void X() { _ = new TaskCompletionSource<int>((global::System.Threading.Tasks.TaskCreationOptions)64); }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
             ("[Test] public void X() { var o = (TaskContinuationOptions)64; }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
             ("[Test] public void X() { var o = (System.Threading.Tasks.TaskContinuationOptions)64; }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
             ("[Test] public void X() { var o = (global::System.Threading.Tasks.TaskContinuationOptions)64; }",
-             "casting to TaskCreationOptions or TaskContinuationOptions"),
+             "TaskCreationOptions and TaskContinuationOptions"),
         ):
             with self.subTest(body=body):
                 self.tearDown()
                 self.setUp()
                 problems = self.shape(body)
-                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+                self.assertTrue(any(needle in p and "#181" in p for p in problems), problems)
 
         # using static / alias directives for ConfigureAwaitOptions also fail.
         for directive in ("using static System.Threading.Tasks.ConfigureAwaitOptions;",
@@ -748,11 +751,214 @@ class ThreadHopTests(Repo):
                 problems = c.check_shape(self.root)
                 self.assertTrue(any("names ConfigureAwaitOptions" in p for p in problems), problems)
 
-        # Plain ConfigureAwait(false) and parameterless TaskCompletionSource still pass.
+        # Plain ConfigureAwait(false) and ManualUniTask still pass.
         self.tearDown()
         self.setUp()
         self.assertEqual(self.shape(
-            "[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(false); _ = new TaskCompletionSource<int>(); }"
+            "[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(false); _ = new ManualUniTask<int>(); }"
+        ), [])
+
+    def test_issue_283_indirect_option_flags_and_task_completion_source_fail(self):
+        # #283: indirect option-flag values (nullable cast, enum arithmetic, Enum.Parse/ToObject, is-pattern) and
+        # TaskCompletionSource fail gate 7 across Suite, TestKit and Unity-only regions.
+        for code, needle in (
+            ("_ = new TaskCompletionSource<int>(((TaskCreationOptions?)64).Value);", "TaskCreationOptions"),
+            ("_ = new TaskCompletionSource<int>(TaskCreationOptions.None + 64);", "TaskCreationOptions"),
+            ('_ = new TaskCompletionSource<int>(Enum.Parse<TaskCreationOptions>("RunContinuationsAsynchronously"));',
+             "TaskCreationOptions"),
+            ('_ = new TaskCompletionSource<int>((TaskCreationOptions)Enum.ToObject(typeof(TaskCreationOptions), 64));',
+             "TaskCreationOptions"),
+            ("_ = obj is TaskCreationOptions o ? new TaskCompletionSource<int>(o) : null;", "TaskCreationOptions"),
+            ("var o = ((TaskContinuationOptions?)64).Value;", "TaskContinuationOptions"),
+            ("var o = TaskContinuationOptions.None + 64;", "TaskContinuationOptions"),
+            ("var o = obj is TaskContinuationOptions c ? c : default;", "TaskContinuationOptions"),
+            ("_ = new TaskCompletionSource<int>();", "TaskCompletionSource"),
+            ("_ = new TaskCompletionSource();", "TaskCompletionSource"),
+        ):
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X(object obj) { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any(needle in p and "#283" in p for p in problems), problems)
+
+        # Aliases / derived types of TaskCompletionSource also fail.
+        for src, needle in (
+            ("using TCS = System.Threading.Tasks.TaskCompletionSource;\n" + SOURCE.format(body="[Test] public void X() { }"),
+             "names TaskCompletionSource"),
+            (SOURCE.format(body="private sealed class MyTcs : TaskCompletionSource { }"), "`MyTcs : TaskCompletionSource`"),
+        ):
+            with self.subTest(needle=needle):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), problems)
+
+        # Green: non-banned enums with Enum.Parse, nullable cast, arithmetic, and is-pattern still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "private enum LocalFlag { None = 0, A = 1 }\n"
+            "[Test] public void X(object obj) {\n"
+            "  var a = ((LocalFlag?)1).Value;\n"
+            "  var b = LocalFlag.None + 1;\n"
+            '  var c = Enum.Parse<LocalFlag>("A");\n'
+            "  var d = obj is LocalFlag f ? f : LocalFlag.None;\n"
+            "  _ = (a, b, c, d, Task.CompletedTask.ConfigureAwait(false), new ManualUniTask<int>());\n}"
+        ), [])
+
+    def test_issue_283_cross_file_and_unity_smoke_sync_context_subclasses(self):
+        # #283: deriving from a SynchronizationContext subclass declared in Suite/UnitySmoke (even in another
+        # namespace or through an alias) or in another Suite file still requires overriding Post, Send and CreateCopy.
+        smoke_ns = ("namespace NOPE.Tests.Suite.UnitySmoke.X { "
+                    "public class SmokeContext : System.Threading.SynchronizationContext { } }")
+        smoke_hidden_ns = ("namespace NOPE.Tests.Suite { "
+                           "public class HiddenSmokeContext : System.Threading.SynchronizationContext { } }")
+        smoke_aliased = ("using SC = System.Threading.SynchronizationContext;\n"
+                         "namespace NOPE.Tests.Suite { public class AliasedSmokeContext : SC { } }")
+        smoke_task = "namespace NOPE.Tests.Suite { public class SmokeTask : System.Threading.Tasks.Task { } }"
+        valid_base = ("namespace NOPE.Tests.Suite { public class GoodBaseContext : System.Threading.SynchronizationContext { "
+                      "public override void Post(System.Threading.SendOrPostCallback d, object s) { } "
+                      "public override void Send(System.Threading.SendOrPostCallback d, object s) { d(s); } "
+                      "public override System.Threading.SynchronizationContext CreateCopy() => this; } }")
+
+        for extra, suite_body, expected_needles in (
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_ns},
+             "private sealed class SmokeLeaf : NOPE.Tests.Suite.UnitySmoke.X.SmokeContext { }",
+             ["without overriding Post, Send, CreateCopy", "UnitySmoke"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns},
+             "private sealed class SmokeLeaf : HiddenSmokeContext { }",
+             ["without overriding Post, Send, CreateCopy"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_aliased},
+             "private sealed class SmokeLeaf : AliasedSmokeContext { }",
+             ["without overriding Post, Send, CreateCopy"]),
+            ({"Assets/Tests/Suite/Base.cs": valid_base},
+             "private sealed class BadLeaf : GoodBaseContext { }",
+             ["without overriding Post, Send, CreateCopy"]),
+            ({"Assets/Tests/Suite/Base.cs": valid_base},
+             "private sealed class PostingLeaf : GoodBaseContext { "
+             "public override void Post(SendOrPostCallback d, object s) { } "
+             "public override void Send(SendOrPostCallback d, object s) { d(s); } "
+             "public override SynchronizationContext CreateCopy() => this; "
+             "public void Go() => Post(_ => { }, null); }",
+             ["SynchronizationContext.Post on the base class queues to the thread pool"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_task},
+             "private sealed class BadTask : SmokeTask { }",
+             ["`BadTask : SmokeTask` (via `Task`)"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_ns},
+             "[Test] public void X() { _ = typeof(NOPE.Tests.Suite.UnitySmoke.X.SmokeContext); }",
+             ["UnitySmoke"]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns},
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new HiddenSmokeContext()); }",
+             ["new HiddenSmokeContext("]),
+            ({"Assets/Tests/Suite/UnitySmoke/X.cs": smoke_hidden_ns},
+             "[Test] public void X() { _ = Activator.CreateInstance(typeof(HiddenSmokeContext)); }",
+             ["typeof(HiddenSmokeContext)"]),
+        ):
+            with self.subTest(suite_body=suite_body):
+                self.tearDown()
+                self.setUp()
+                for rel, content in extra.items():
+                    self.add(rel, content)
+                problems = self.shape(suite_body)
+                for needle in expected_needles:
+                    self.assertTrue(any(needle in p for p in problems), problems)
+
+        # Green: UnitySmoke itself may declare an empty SynchronizationContext subclass; comments mentioning UnitySmoke
+        # pass; a cross-file subclass that overrides Post, Send and CreateCopy without calling Post/base.CreateCopy passes.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/X.cs", smoke_ns)
+        self.add("Assets/Tests/Suite/Base.cs", valid_base)
+        self.assertEqual(self.shape(
+            "// Real requests live in Suite/UnitySmoke.\n"
+            "private sealed class GoodLeaf : GoodBaseContext {\n"
+            "  public override void Post(SendOrPostCallback d, object s) { }\n"
+            "  public override void Send(SendOrPostCallback d, object s) { d(s); }\n"
+            "  public override SynchronizationContext CreateCopy() => this;\n"
+            "}\n"
+            '[Test] public void X() { _ = "UnitySmoke"; }'
+        ), [])
+
+    def test_issue_283_activator_timed_waits_and_indirect_reflection(self):
+        # #283: Activator generic/multi-arg/CreateInstanceFrom, timed/multi-handle waits, Thread.CurrentThread,
+        # Type.GetType / Assembly.GetType, and typeof(...) mentioning banned types (including arrays and generics).
+        red_cases = (
+            ("Activator.CreateInstance<SynchronizationContext>();", "Activator.CreateInstance<SynchronizationContext>"),
+            ("System.Activator.CreateInstance<Thread>();", "Activator.CreateInstance<Thread>"),
+            ('Activator.CreateInstance("mscorlib", "System.Threading.SynchronizationContext");',
+             "Activator.CreateInstance(...)"),
+            ("Activator.CreateInstance(fixture, true);", "Activator.CreateInstance(...)"),
+            ("Activator.CreateInstance(typeof(SynchronizationContext));", "typeof(SynchronizationContext)"),
+            ('Activator.CreateInstanceFrom("a", "b");', "Activator.CreateInstanceFrom"),
+            ("task.Wait();", ".Wait("),
+            ("task.Wait(10);", ".Wait("),
+            ("task.Wait(TimeSpan.FromMilliseconds(1));", ".Wait("),
+            ("task.Wait(10, ct);", ".Wait("),
+            ("task.Wait(ct);", ".Wait("),
+            ("sem.Wait();", ".Wait("),
+            ("sem.Wait(10);", ".Wait("),
+            ("sem.Wait(TimeSpan.FromSeconds(1));", ".Wait("),
+            ("mre.Wait();", ".Wait("),
+            ("mre.Wait(10);", ".Wait("),
+            ("mre.Wait(TimeSpan.FromSeconds(1));", ".Wait("),
+            ("handle.WaitOne(10);", ".WaitOne(1"),
+            ("handle.WaitOne(TimeSpan.FromMilliseconds(1));", ".WaitOne(T"),
+            ("Task.WaitAll(tasks, 10);", "Task.WaitAll"),
+            ("Task<int>.WaitAll(tasks);", "Task<int>.WaitAll"),
+            ("Task.WaitAny(tasks, 10);", "Task.WaitAny"),
+            ("Task<int>.WaitAny(tasks);", "Task<int>.WaitAny"),
+            ("WaitHandle.WaitAll(handles, 10);", "WaitHandle.WaitAll"),
+            ("WaitHandle.WaitAny(handles, 10);", "WaitHandle.WaitAny"),
+            ("_ = typeof(Thread[]).GetElementType();", "typeof(Thread[])"),
+            ("_ = typeof(Timer[,]).GetElementType();", "typeof(Timer[,])"),
+            ("_ = typeof(List<Thread>);", "typeof(List<Thread>)"),
+            ("_ = typeof(Action<Timer>);", "typeof(Action<Timer>)"),
+            ("_ = typeof(Task).GetMethod(\"Run\");", "typeof(Task)"),
+            ("_ = typeof(SynchronizationContext[]);", "typeof(SynchronizationContext[])"),
+            ("_ = Thread.CurrentThread.GetType();", "Thread.CurrentThread"),
+            ("var id = Thread.CurrentThread.ManagedThreadId;", "Thread.CurrentThread"),
+            ('_ = Type.GetType("System.Threading.Thread");', ".GetType("),
+            ('_ = typeof(int).Assembly.GetType("System.Threading.Thread");', ".GetType("),
+        )
+        for code, needle in red_cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any(needle in p and "#283" in p for p in problems), problems)
+
+        # Directives hiding Activator, WaitHandle, Type or Assembly fail too.
+        for directive, name in (
+            ("using static System.Activator;", "Activator"),
+            ("using Act = System.Activator;", "Activator"),
+            ("using static System.Threading.WaitHandle;", "WaitHandle"),
+            ("using static System.Type;", "Type"),
+            ("using Asm = System.Reflection.Assembly;", "Assembly"),
+        ):
+            with self.subTest(directive=directive):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test] public void X() { }"))
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("names " + name in p for p in problems), problems)
+
+        # Green: 1-arg Activator.CreateInstance(Type), 0-arg Mutex.WaitOne(), 0-arg object.GetType(),
+        # Assembly.GetTypes(), Environment.CurrentManagedThreadId, and typeof(UniTask/Awaitable/string[]) all pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X(Type fixture, Exception ex, Mutex gate) {\n"
+            "  var instance = Activator.CreateInstance(fixture);\n"
+            "  gate.WaitOne();\n"
+            "  var id = Environment.CurrentManagedThreadId;\n"
+            "  var name = ex.GetType().Name;\n"
+            "  var types = typeof(AllocationFixture).Assembly.GetTypes();\n"
+            "  _ = (instance, id, name, types, typeof(UniTask), typeof(Awaitable), typeof(string[]));\n}"
         ), [])
 
     def test_if_split_member_access_new_and_typeof_fail(self):
