@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Map.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Map
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,

@@ -85,7 +85,7 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template#Factories
         /// <summary>
         /// Returns Success(successValue) if conditionAsync is true; otherwise Failure(error).
         /// </summary>
@@ -133,7 +133,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template#Factories
         /// <summary>
         /// Returns Success(successValue) if conditionAwaitable is true; otherwise Failure(error).
         /// </summary>

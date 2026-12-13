@@ -1,38 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace NOPE.TestKit
 {
     /// <summary>
-    /// The exceptions and tokens of one role ("source", "callback", "input 2"). They are shared by the
-    /// synchronous reference and the asynchronous run, so that "the same exception came out" can be
-    /// checked by reference, and every role has a canceled token of its own.
+    /// The exceptions and tokens of one role ("source", "callback", "input 2"). Each role keeps one
+    /// canceled token for the run, while exceptions are created fresh per case and shared only
+    /// between that case's synchronous reference and asynchronous run. Reusing one exception across
+    /// cases accumulates captured stack frames on every <c>ExceptionDispatchInfo.Capture</c> and
+    /// exhausts memory on Unity 7 IL2CPP (#157).
     /// </summary>
     internal static class Roles
     {
-        private static readonly Dictionary<string, Exception> Faults = new Dictionary<string, Exception>();
-        private static readonly Dictionary<string, OperationCanceledException> Cancels = new Dictionary<string, OperationCanceledException>();
+        private static readonly Dictionary<string, CancellationToken> Tokens = new Dictionary<string, CancellationToken>();
 
-        public static Exception Fault(string role)
+        public static Exception NewFault(string role) => new InvalidOperationException(role + " fault");
+
+        public static OperationCanceledException NewCancel(string role) => new OperationCanceledException(Token(role));
+
+        private static CancellationToken Token(string role)
         {
-            if (!Faults.TryGetValue(role, out var fault))
+            if (!Tokens.TryGetValue(role, out var token))
             {
-                fault = new InvalidOperationException(role + " fault");
-                Faults.Add(role, fault);
+                token = CancelTokens.Create(role + " token");
+                Tokens.Add(role, token);
             }
 
-            return fault;
-        }
-
-        public static OperationCanceledException Cancel(string role)
-        {
-            if (!Cancels.TryGetValue(role, out var cancel))
-            {
-                cancel = new OperationCanceledException(CancelTokens.Create(role + " token"));
-                Cancels.Add(role, cancel);
-            }
-
-            return cancel;
+            return token;
         }
     }
 
@@ -70,12 +65,17 @@ namespace NOPE.TestKit
         private readonly List<Scripted> _tasks;
 
         internal Slot(SlotSpec spec, Trace trace, List<Scripted> tasks)
+            : this(spec, trace, tasks, Roles.NewFault(spec.Name), Roles.NewCancel(spec.Name))
+        {
+        }
+
+        internal Slot(SlotSpec spec, Trace trace, List<Scripted> tasks, Exception fault, OperationCanceledException cancel)
         {
             _spec = spec;
             _trace = trace;
             _tasks = tasks;
-            Fault = Roles.Fault(spec.Name);
-            Cancel = Roles.Cancel(spec.Name);
+            Fault = fault;
+            Cancel = cancel;
         }
 
         public string Name => _spec.Name;
@@ -217,7 +217,7 @@ namespace NOPE.TestKit
         public Scripted<T> Next<T>(T value)
         {
             var role = "input " + (_inputs.Count + 1);
-            var input = new Scripted<T>(role, _modes[_inputs.Count], value, Roles.Fault(role), Roles.Cancel(role));
+            var input = new Scripted<T>(role, _modes[_inputs.Count], value, Roles.NewFault(role), Roles.NewCancel(role));
             _inputs.Add(input);
             return input;
         }
@@ -401,7 +401,7 @@ namespace NOPE.TestKit
 
         private static Scripted<TSrc> Receiver<TSrc>(AsyncMode mode, TSrc source)
         {
-            return new Scripted<TSrc>("source", mode, source, Roles.Fault("source"), Roles.Cancel("source"));
+            return new Scripted<TSrc>("source", mode, source, Roles.NewFault("source"), Roles.NewCancel("source"));
         }
 
         /// <summary>How often the synchronous overload calls back when every callback returns a value.</summary>
@@ -506,7 +506,7 @@ namespace NOPE.TestKit
             // Actual: the asynchronous overload, driven step by step.
             var trace = new Trace();
             var tasks = new List<Scripted>();
-            var probe = invoke(Slots(specs, trace, tasks));
+            var probe = invoke(Slots(specs, trace, tasks, referenceSlots));
             if (receiver != null && receiver.IsPending)
             {
                 if (probe.IsCompleted) _failures.Add(caseName, "completed before its source completed: " + probe.Outcome);
@@ -626,6 +626,17 @@ namespace NOPE.TestKit
             for (var i = 0; i < specs.Length; i++)
             {
                 slots[i] = new Slot(specs[i], trace, tasks);
+            }
+
+            return slots;
+        }
+
+        private static Slot[] Slots(SlotSpec[] specs, Trace trace, List<Scripted> tasks, Slot[] shared)
+        {
+            var slots = new Slot[specs.Length];
+            for (var i = 0; i < specs.Length; i++)
+            {
+                slots[i] = new Slot(specs[i], trace, tasks, shared[i].Fault, shared[i].Cancel);
             }
 
             return slots;

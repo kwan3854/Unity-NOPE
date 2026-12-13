@@ -92,6 +92,8 @@ Import them from **Window › Package Manager › Unity NOPE › Samples** ([det
 |---|---|---|
 | Basics | `Result` pipelines, `Maybe`, deconstruction, state-passing overloads that allocate nothing | NOPE only |
 | Async with UniTask | an async pipeline on the fast path, a `CancellationToken` passed as state, cancellation kept apart from failure | UniTask and `NOPE_UNITASK` |
+| NOPE with VContainer | a service returning `Result<T, E>` and an `IStartable` presenter wired through `LifetimeScope` | VContainer |
+| NOPE with MessagePipe | an async request handler returning `UniTask<Result<T, E>>`, a `Match` subscriber, cancellation apart from failure | UniTask, `NOPE_UNITASK`, MessagePipe |
 | CSharpFunctionalExtensions interop | `ToNope()` and `ToCfe()` for a migration in steps | CSharpFunctionalExtensions |
 
 ## Performance

@@ -1,15 +1,29 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block WhereAlive
         /// <summary>
         /// Awaits an async Maybe and returns it if it has a live value (in Unity, not a destroyed
         /// <c>UnityEngine.Object</c>); otherwise returns <see cref="Maybe{T}.None"/>.
         /// Faults and <see cref="System.OperationCanceledException"/> propagate unchanged.
         /// </summary>
         /// <remarks>
+@// #160: UniTask resumes the code after an await on the thread that completes the task; Unity's Awaitable decides by
+@// the receiver (an AwaitableCompletionSource resumes on the completing thread, an async Awaitable method on the kind
+@// of thread that started it), so the Awaitable remark names both cases.
+@uniTask
         /// This method does not switch threads: it checks liveness on whichever thread completes
         /// <paramref name="asyncMaybe"/>. When holding a <c>UnityEngine.Object</c>, ensure the
         /// source completes on the Unity main thread (or switch back to the main thread before calling
+@end
+@awaitable
+        /// This method adds no thread switch: it checks liveness where Unity resumes the code after it awaits
+        /// <paramref name="asyncMaybe"/>, and Unity decides that by the receiver. An <c>Awaitable</c> of an
+        /// <c>AwaitableCompletionSource</c> resumes on the thread that completes it, or on the calling thread
+        /// if it has already completed. An <c>Awaitable</c> returned by an <c>async Awaitable</c> method resumes
+        /// on the kind of thread, main or background, that started that method, whichever thread it finished on:
+        /// on the main thread when it was started there. When holding a <c>UnityEngine.Object</c>, ensure the
+        /// check runs on the Unity main thread (or switch back to the main thread before calling
+@end
         /// <c>WhereAlive</c>), because Unity's <c>== null</c> check throws
         /// <see cref="System.InvalidOperationException"/> off the main thread in the Unity Editor
         /// (seen on 6000.0 and 6000.3) for destroyed non-script objects such as <c>GameObject</c>

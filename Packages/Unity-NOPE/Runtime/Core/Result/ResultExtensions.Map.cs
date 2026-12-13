@@ -20,7 +20,12 @@ namespace NOPE.Runtime.Core.Result
             this Result<TOriginal, E> result,
             Func<TOriginal, TNew> selector)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through an accessor that takes the result by value (#197, see Result.IsSuccessOf).
+            if (Result<TOriginal, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 TOriginal value = result._value;
@@ -40,7 +45,12 @@ namespace NOPE.Runtime.Core.Result
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through IsSuccessOf, as in the overload above (#197).
+            if (Result<TOriginal, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
                 TOriginal value = result._value;
@@ -50,7 +60,7 @@ namespace NOPE.Runtime.Core.Result
             return new Result<TNew, E>(default, false, error);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template#Map
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
@@ -109,7 +119,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapCore(asyncResult, selector);
+            if (!completed) return MapCore<TOriginal, TNew, E>(asyncResult, selector);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -184,7 +194,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapCore(asyncResult, state, selector);
+            if (!completed) return MapCore<TOriginal, TNew, E, TState>(asyncResult, state, selector);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -224,7 +234,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template#Map
         /// <summary>Maps the value of a successful Result into a new form.</summary>
         public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
