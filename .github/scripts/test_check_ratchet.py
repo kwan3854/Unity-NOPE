@@ -53,7 +53,10 @@ REGRESSION_PATH = "dotnet/benchmarks/Regression/baseline.json"
 # The players' noise floor (#97 phase 2): one blocking, one advisory, one informational configuration.
 PLAYER_FLOOR = {
     "il2cpp-release": {"runs": [{}, {}, {}], "mixed_range": [0.99, 1.04], "mixed_p90_deviation": 0.016,
-                       "time_gate": ["blocking", "why"]},
+                       "time_gate": ["blocking", "why"],
+                       # #188: the floor of the statistic the gate compares, of pairs of runs confirmed by a second run.
+                       "gate": {"statistic": "fastest", "confirmed": True, "samples": 3, "cpus": ["A", "B"],
+                                "range": [0.99, 1.02], "p90_deviation": 0.006, "marked_slower": [], "text": "t"}},
     "mono": {"runs": [{}, {}, {}], "mixed_range": [0.97, 1.12], "mixed_p90_deviation": 0.03,
              "time_gate": ["advisory", "why"]},
     "il2cpp-smaller": {"runs": [{}], "mixed_range": [0.99, 1.15], "mixed_p90_deviation": 0.02,
@@ -676,9 +679,36 @@ class PlayerFloorTests(Repo):
         self.write(PLAYER_FLOOR_PATH, PLAYER_FLOOR)
         self.assertEqual(self.flags(), [])
 
+    def test_the_gate_floor_loosened(self):
+        # #188: the floor of the statistic the gate compares is under the Ratchet like B-4's.
+        def gate(**change):
+            def apply(f):
+                f["il2cpp-release"]["gate"].update(change)
+            return apply
+        name = "players/noise-floor.json: the gate floor of il2cpp-release"
+        self.assertEqual(self.flags_after(gate(range=[0.98, 1.02])), [name + " widened: 0.98 to 1.02, was 0.99 to 1.02"])
+        self.assertEqual(self.flags_after(gate(range=[0.99, 1.03], p90_deviation=0.01)), [
+            name + " widened: 0.99 to 1.03, was 0.99 to 1.02", name + ": its 90% deviation rose to 0.01 from 0.006"])
+        self.assertEqual(self.flags_after(gate(confirmed=False)), [name + " is no longer of runs confirmed by a second run"])
+        self.assertEqual(self.flags_after(gate(statistic="slowest")),
+                         [name + " is of another statistic: 'slowest', was 'fastest'"])
+        self.assertEqual(self.flags_after(gate(range=None, p90_deviation=None)), [name + " lost its figures"])
+        self.assertEqual(self.flags_after(lambda f: f["il2cpp-release"].pop("gate")), [name + " was removed"])
+        # Tighter, or a gate floor where the base had none (as #188 added them), is not a loosening.
+        self.assertEqual(self.flags_after(gate(range=[0.995, 1.01], p90_deviation=0.004)), [])
+
+        def new(f):
+            f["mono"]["gate"] = dict(f["il2cpp-release"]["gate"], confirmed=False, range=[0.9, 1.2], p90_deviation=0.1)
+        self.assertEqual(self.flags_after(new), [])
+
     def test_a_floor_that_cannot_be_read_fails_closed(self):
+        gate = PLAYER_FLOOR["il2cpp-release"]["gate"]
         for content in ("{ not json", '{"mono": {"mixed_range": [1, NaN], "mixed_p90_deviation": 0, '
                                       '"time_gate": ["advisory", "x"]}}',
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], gate=[])),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], gate=dict(gate, range=[1.1, 0.9]))),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], gate=dict(gate, p90_deviation=None))),
+                        dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], gate=dict(gate, confirmed="yes"))),
                         dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=[1.1, 0.9])),
                         dict(PLAYER_FLOOR, mono=dict(PLAYER_FLOOR["mono"], mixed_range=["0.9", 1.1])),
                         dict(PLAYER_FLOOR, mono={"time_gate": ["advisory", "x"]}),

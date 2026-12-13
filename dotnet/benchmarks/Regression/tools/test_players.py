@@ -10,6 +10,7 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -159,9 +160,16 @@ def reference(test):
     return P.read_reference(run.write())
 
 
-def floor_entry(low, high, p90, runs=3):
+def gate_entry(config, low, high, p90, cpus=("CPU A", "CPU B"), samples=3):
+    """The `gate` of a floor entry (#188): of pairs of runs for a configuration whose failures are confirmed."""
+    return {"statistic": P.GATE_STATISTIC, "confirmed": P.CONFIGS[config]["confirm"], "samples": samples,
+            "cpus": list(cpus), "range": [low, high], "p90_deviation": p90, "marked_slower": [], "text": "test"}
+
+
+def floor_entry(low, high, p90, runs=3, gate=None):
+    """A floor entry; its gate's floor is the same figures unless given (floor() fills it in per configuration)."""
     return {"runs": [{}] * runs, "mixed_range": [low, high], "mixed_p90_deviation": p90, "mixed": "test",
-            "measured": "test"}
+            "measured": "test", "gate": gate}
 
 
 def floor(**entries):
@@ -169,6 +177,8 @@ def floor(**entries):
     f = {c: floor_entry(0.9, 1.12, 0.06) for c, v in P.CONFIGS.items() if v["ci"]}
     f.update(entries)
     for c in f:
+        if f[c]["gate"] is None:
+            f[c]["gate"] = gate_entry(c, *f[c]["mixed_range"], f[c]["mixed_p90_deviation"])
         f[c]["time_gate"] = list(P.time_gate(c, f))
     return f
 
@@ -177,8 +187,13 @@ FLOOR_NOISY = floor()
 FLOOR_QUIET = floor(**{"il2cpp-release": floor_entry(0.98, 1.02, 0.015)})
 
 
-def analyse(test, run, config=None, floor=FLOOR_NOISY, event=None):
-    return P.analyse(run.write(), config or T.cfg(), reference(test), event=event, floor=floor)
+def analyse(test, run, config=None, floor=FLOOR_NOISY, event=None, first=None):
+    return P.analyse(run.write(), config or T.cfg(), reference(test), event=event, floor=floor, first=first)
+
+
+def table(a):
+    """An analysis as its table: what report --tables writes and --confirm-of reads (#188)."""
+    return json.loads(json.dumps(a))
 
 
 class SetupTests(unittest.TestCase):
@@ -425,17 +440,24 @@ class PlayerGateTests(unittest.TestCase):
         self.assertEqual(P.time_gate("unity7-coreclr", FLOOR_QUIET)[0], "advisory")
         self.assertIn("workstation", P.time_gate("unity7-coreclr", FLOOR_QUIET)[1])
 
-    def test_the_committed_floor_only_warns_on_a_slower_il2cpp_release_and_still_blocks_a_checksum(self):
-        # The maintainer's decision on #184: the floor's two EPYC 7763 runs (L1 0.837, S3 1.097) make IL2CPP Release's
-        # time gate advisory by the floor's rule; a sturdier statistic is #188. The checksums still block.
+    def test_the_committed_floor_makes_il2cpp_release_block_on_what_a_second_run_confirms(self):
+        # #184 made IL2CPP Release's gate advisory (B-4's floor: L1 0.837, S3 1.097); #188 gates the fastest processes
+        # and confirms a failure with an independent build, whose floor allows a blocking gate. The first run warns.
         run = PlayerRun(self)
         run.time("S4", "candidate", 20.0)
-        a = analyse(self, run, floor=P.read_floor())
-        self.assertEqual(a["thresholds"]["timing"], "advisory")
-        self.assertIn("16.3%", a["thresholds"]["timing_why"])
-        self.assertEqual(a["blocking"], [])
-        self.assertTrue(any(w.startswith("time (advisory") and "S4" in w for w in a["warnings"]), a["warnings"])
-        self.assertTrue(T.by_id(a)["S4"]["mixed"]["slower"])
+        first = analyse(self, run, floor=P.read_floor())
+        self.assertEqual(first["thresholds"]["timing"], "blocking")
+        self.assertIn("21 pairs of 7 runs on 4 CPU models", first["thresholds"]["timing_why"])
+        self.assertEqual(first["blocking"], [])
+        self.assertEqual([t["key"] for t in first["to_confirm"]], ["S4"])
+        self.assertTrue(any(w.startswith("time, to be confirmed") and "S4: 2.000" in w for w in first["warnings"]),
+                        first["warnings"])
+        self.assertTrue(T.by_id(first)["S4"]["mixed"]["slower"])
+        again = PlayerRun(self)
+        again.time("S4", "candidate", 20.0)
+        a = analyse(self, again, floor=P.read_floor(), first=table(first))
+        self.assertTrue(any(b.startswith("S4: 2.000 in the il2cpp-release player") and "confirmed" in b
+                            for b in a["blocking"]), a["blocking"])
         run = PlayerRun(self)
         run.time("S4", "candidate", 20.0)
         for role in R.ROLES:
@@ -446,22 +468,29 @@ class PlayerGateTests(unittest.TestCase):
                         a["blocking"])
         self.assertFalse(any(b.startswith("S4: 2.000") for b in a["blocking"]), a["blocking"])
 
-    def test_a_slower_scenario_blocks_on_a_quiet_floor(self):
+    def test_a_slower_scenario_blocks_on_a_quiet_floor_when_a_second_run_confirms_it(self):
         run = PlayerRun(self)
         run.time("S4", "candidate", 11.5)
-        a = analyse(self, run, floor=FLOOR_QUIET)
-        self.assertEqual(a["thresholds"]["timing"], "blocking")
+        first = analyse(self, run, floor=FLOOR_QUIET)
+        self.assertEqual(first["thresholds"]["timing"], "blocking")
+        self.assertEqual(first["blocking"], [])
+        self.assertEqual([t["key"] for t in first["to_confirm"]], ["S4"])
+        a = analyse(self, run, floor=FLOOR_QUIET, first=table(first))
         self.assertTrue(any(b.startswith("S4: 1.150 in the il2cpp-release player") for b in a["blocking"]), a["blocking"])
 
     def test_ten_percent_is_the_bound_and_a_declared_player_bound_tightens_it(self):
         run = PlayerRun(self)
         run.time("S4", "candidate", 10.9)
-        self.assertEqual(analyse(self, run, floor=FLOOR_QUIET)["blocking"], [])
+        self.assertEqual(analyse(self, run, floor=FLOOR_QUIET)["to_confirm"], [])
         declared = [{"kind": "worst-case", "scenario": "S4", "issue": 1, "player_bound": 0.05, "targets": []}]
         with mock.patch.object(R, "validate_baseline", return_value=[]):
-            a = analyse(self, run, config=T.cfg(declared=declared), floor=FLOOR_QUIET)
-        self.assertEqual(T.by_id(a)["S4"]["mixed"]["bound"], 1.05)
+            first = analyse(self, run, config=T.cfg(declared=declared), floor=FLOOR_QUIET)
+            self.assertEqual(T.by_id(first)["S4"]["mixed"]["bound"], 1.05)
+            self.assertEqual([t["key"] for t in first["to_confirm"]], ["S4", "worst-case S4: il2cpp-release"])
+            a = analyse(self, run, config=T.cfg(declared=declared), floor=FLOOR_QUIET, first=table(first))
         self.assertTrue(any(b.startswith("S4: 1.090") for b in a["blocking"]), a["blocking"])
+        self.assertTrue(any(b.startswith("worst-case S4 on il2cpp-release: 1.090 <= 1.050") for b in a["blocking"]),
+                        a["blocking"])
 
     def test_the_smaller_builds_configuration_is_informational(self):
         run = PlayerRun(self, config="il2cpp-smaller")
@@ -520,6 +549,195 @@ class PlayerGateTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(tables)), ["players-il2cpp-release.json", "players-il2cpp-release.md",
                                                       "players-mono.json", "players-mono.md"])
         self.assertIn("Checksums and allocation", read(os.path.join(tables, "players-mono.md")))
+
+
+class GateStatisticTests(unittest.TestCase):
+    """#188: the gate compares the fastest process of each role per scenario order (the worse order decides); B-4's
+    statistic is reported next to it."""
+
+    def test_slow_processes_move_b4_s_statistic_and_not_the_gate_s(self):
+        # On the hosted runners whole processes ran 20% to 100% slower (S6.params cells of 60 against 82 to 101 ns):
+        # two slow passes of one cell of three were enough to move B-4's median.
+        run = PlayerRun(self)
+        for p in (1, 2):
+            run.time("S4", "candidate", 15.0, order="catalogue", vorder="baseline-first", passno=p)
+        a = analyse(self, run, floor=FLOOR_QUIET)
+        m = T.by_id(a)["S4"]["mixed"]
+        self.assertAlmostEqual(m["statistic"], math.sqrt(1.5))
+        self.assertAlmostEqual(m["gate"]["statistic"], 1.0)
+        self.assertFalse(m["slower"])
+        self.assertEqual((a["to_confirm"], a["blocking"]), ([], []))
+
+    def test_a_slowdown_of_every_process_moves_both(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 11.5)
+        m = T.by_id(analyse(self, run, floor=FLOOR_QUIET))["S4"]["mixed"]
+        self.assertAlmostEqual(m["statistic"], 1.15)
+        self.assertAlmostEqual(m["gate"]["statistic"], 1.15)
+        self.assertTrue(m["slower"])
+
+    def test_the_worse_scenario_order_decides(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 12.0, order="reversed")
+        g = T.by_id(analyse(self, run, floor=FLOOR_QUIET))["S4"]["mixed"]["gate"]
+        self.assertEqual(g["worse_order"], "reversed")
+        self.assertAlmostEqual(g["statistic"], 1.2)
+        self.assertAlmostEqual(g["orders"]["catalogue"]["ratio"], 1.0)
+        self.assertAlmostEqual(g["delta_ns"], 2.0)
+
+    def test_the_fastest_process_of_each_role_over_every_pass_and_variant_order(self):
+        samples = {(o, v, r): [10.0, 11.0] for o in R.SCENARIO_ORDERS for v in R.VARIANT_ORDERS for r in R.ROLES}
+        samples[("catalogue", "candidate-first", "candidate")] = [12.0, 9.0]
+        samples[("reversed", "baseline-first", "baseline")] = [8.0]
+        g = P.gate_statistic(samples)
+        self.assertAlmostEqual(g["orders"]["catalogue"]["ratio"], 0.9)
+        self.assertAlmostEqual(g["orders"]["reversed"]["ratio"], 10.0 / 8.0)
+        self.assertEqual((g["worse_order"], g["baseline_ns"], g["candidate_ns"]), ("reversed", 8.0, 10.0))
+        samples[("reversed", "candidate-first", "baseline")] = []
+        self.assertIsNone(P.gate_statistic(samples))
+
+    def test_the_table_shows_both_statistics(self):
+        run = PlayerRun(self)
+        run.time("S4", "candidate", 11.5)
+        text = P.markdown(analyse(self, run, floor=FLOOR_QUIET))
+        self.assertIn("| Statistic | Fastest processes | Bound |", text)
+        self.assertIn("| 1.150 | **1.150** | 1.10 |", text)
+        self.assertIn("The gate compares the fastest process of each role per scenario order", text)
+
+
+class ConfirmationTests(unittest.TestCase):
+    """#188: on IL2CPP Release a time failure blocks only when an independent build on another runner, the confirmation
+    job's, shows it too. Runner noise and a build's own bias do not repeat in an independent build; a slowdown does."""
+
+    def run_(self, slow, ns=11.5, **kw):
+        run = PlayerRun(self, **kw)
+        for sid in slow:
+            run.time(sid, "candidate", ns)
+        return run
+
+    def first(self, slow=("S4",), **kw):
+        return table(analyse(self, self.run_(slow, **kw), floor=FLOOR_QUIET))
+
+    def confirm(self, first, slow=("S4",), github=None, **kw):
+        run = self.run_(slow, **kw)
+        if github:
+            run.env["github"] = github
+        return analyse(self, run, floor=FLOOR_QUIET, first=first)
+
+    def test_the_first_run_warns_and_lists_what_to_confirm(self):
+        f = self.first(slow=("S4", "A4"))
+        self.assertEqual(f["blocking"], [])
+        self.assertEqual([t["key"] for t in f["to_confirm"]], ["S4", "A4"])
+        self.assertTrue(f["to_confirm"][0]["text"].startswith("S4: 1.150 in the il2cpp-release player, above its bound"))
+        self.assertIsNone(f["confirmation"])
+        self.assertIn("To be confirmed (#188): S4, A4.", P.markdown(f))
+
+    def test_a_failure_both_runs_show_blocks(self):
+        a = self.confirm(self.first())
+        k = a["confirmation"]
+        self.assertEqual((k["confirmed"], k["cleared"], k["this_run_only"]), (["S4"], [], []))
+        self.assertEqual(len(a["blocking"]), 1, a["blocking"])
+        self.assertTrue(a["blocking"][0].startswith("S4: 1.150 in the il2cpp-release player"), a["blocking"])
+        self.assertIn("; confirmed: the first run showed it too (S4: 1.150", a["blocking"][0])
+        self.assertEqual(a["to_confirm"], [])
+        text = P.markdown(a)
+        self.assertIn("— confirmation run", text.splitlines()[0])
+        self.assertIn("confirmed S4; not confirmed none; this run only none.", text)
+
+    def test_a_failure_the_independent_build_does_not_show_is_cleared(self):
+        a = self.confirm(self.first(), slow=())
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(a["confirmation"]["cleared"], ["S4"])
+        self.assertTrue(any(n.startswith("not confirmed: S4: 1.150") for n in a["notes"]), a["notes"])
+
+    def test_a_failure_of_the_confirmation_run_only_warns(self):
+        a = self.confirm(self.first(slow=()), slow=("A4",))
+        self.assertEqual(a["blocking"], [])
+        self.assertEqual(a["confirmation"]["this_run_only"], ["A4"])
+        self.assertTrue(any(w.startswith("time, this run only") and "A4: 1.150" in w for w in a["warnings"]),
+                        a["warnings"])
+
+    def test_the_first_run_must_be_a_first_run_of_the_same_tree(self):
+        first = self.first()
+        env = first["environment"]
+        cases = [
+            ("not a table", "is not a player table"),
+            (dict(first, config="mono"), "of another config: mono there, il2cpp-release here"),
+            (dict(first, aa=True), "of another A/A"),
+            (dict(first, environment=dict(env, candidate_commit="d" * 40)), "of another candidate commit"),
+            (dict(first, release="v0.1.0"), "of another release"),
+            (dict(first, confirmation={"first": {}}), "is a confirmation run itself"),
+            (dict(first, to_confirm=[{"key": "S4"}]), "to_confirm must be a list of {key, text}"),
+            (dict(first, to_confirm=None), "to_confirm must be a list of {key, text}"),
+        ]
+        for data, text in cases:
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(R.GateError, re.escape(text)):
+                    self.confirm(data)
+        with self.assertRaisesRegex(R.GateError, "is of workflow run 1, this run is 2"):
+            self.confirm(dict(first, environment=dict(env, github={"run_id": "1"})), github={"run_id": "2"})
+        self.assertEqual(self.confirm(dict(first, environment=dict(env, github={"run_id": "2"})),
+                                      github={"run_id": "2"})["confirmation"]["confirmed"], ["S4"])
+        mono = self.first(config="mono")
+        with self.assertRaisesRegex(R.GateError, "mono has no confirmation run"):
+            self.confirm(mono, config="mono")
+
+    def test_the_report_confirms_and_writes_a_table_of_its_own(self):
+        coreclr = T.Run(self, passes=0).write()
+        tables = tempfile.mkdtemp(prefix="players-confirm-")
+        self.addCleanup(shutil.rmtree, tables)
+        first_table = os.path.join(tables, "players-il2cpp-release.json")
+        confirm = ["report", coreclr, "--tables", tables, "--confirm-of", first_table, "--player"]
+        with mock.patch.object(R, "load_baseline", return_value=T.cfg()), \
+                mock.patch.object(P, "read_floor", return_value=FLOOR_QUIET):
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--tables", tables, "--player",
+                                              self.run_(["S4"]).write()]), 0)
+            self.assertEqual([t["key"] for t in R.load(first_table)["to_confirm"]], ["S4"])
+            self.assertEqual(T.quiet(R.main, confirm + [self.run_([]).write()]), 0)
+            self.assertEqual(T.quiet(R.main, confirm + [self.run_(["S4"]).write()]), 1)
+            self.assertEqual(T.quiet(R.main, confirm + [self.run_([]).write(), "--player", self.run_([]).write()]), 1)
+            self.assertEqual(T.quiet(R.main, ["report", coreclr, "--confirm-of", first_table]), 1)
+        self.assertEqual(sorted(os.listdir(tables)), ["players-il2cpp-release-confirmation.json",
+                                                      "players-il2cpp-release-confirmation.md",
+                                                      "players-il2cpp-release.json", "players-il2cpp-release.md"])
+        confirmed = R.load(os.path.join(tables, "players-il2cpp-release-confirmation.json"))
+        self.assertEqual(confirmed["confirmation"]["confirmed"], ["S4"])
+
+    def test_confirm_needed(self):
+        d = tempfile.mkdtemp(prefix="players-confirm-needed-")
+        self.addCleanup(shutil.rmtree, d)
+
+        def needed(data, configs='["il2cpp-release"]', aa="false", name="players-il2cpp-release.json"):
+            tables = os.path.join(d, "tables")
+            shutil.rmtree(tables, ignore_errors=True)
+            os.makedirs(os.path.join(tables, "benchmark-players-il2cpp-release-attempt2", "tables"))
+            out, summary = (os.path.join(d, n) for n in ("out", "summary"))
+            for p in (out, summary):
+                if os.path.exists(p):
+                    os.remove(p)
+            if data is not None:
+                with open(os.path.join(tables, "benchmark-players-il2cpp-release-attempt2", "tables", name), "w",
+                          encoding="utf-8") as fh:
+                    json.dump(data, fh)
+            code = T.quiet(P.main, ["confirm-needed", "--tables", tables, "--configs", configs, "--aa", aa,
+                                    "--github-output", out, "--summary", summary])
+            return code, read(out) if os.path.exists(out) else None, read(summary) if os.path.exists(summary) else ""
+
+        first = self.first()
+        code, out, summary = needed(first)
+        self.assertEqual((code, out), (0, 'configs=["il2cpp-release"]\n'))
+        self.assertIn("the first run of il2cpp-release shows S4: an independent build", summary)
+        self.assertEqual(needed(self.first(slow=()))[:2], (0, "configs=[]\n"))
+        self.assertEqual(needed(None, configs="[]")[:2], (0, "configs=[]\n"))  # nothing of this run is confirmed
+        self.assertEqual(needed(dict(first, aa=True), aa="true", name="players-il2cpp-release-aa.json")[:2],
+                         (0, 'configs=["il2cpp-release"]\n'))
+        # A run that failed already stays failed: no confirmation.
+        self.assertEqual(needed(dict(first, blocking=["S4: checksum mismatch"]))[:2], (0, "configs=[]\n"))
+        for data, kw in ((None, {}), (dict(first, to_confirm=None), {}), (dict(first, confirmation={"first": {}}), {}),
+                         (dict(first, aa=True), {}), ([first], {}), (first, {"configs": '["mono"]'}),
+                         (first, {"configs": "il2cpp-release"}), (first, {"aa": "yes"})):
+            with self.subTest(data=str(data)[:40], **kw):
+                self.assertEqual(needed(data, **kw)[:2], (1, None))
 
 
 class SinceTests(unittest.TestCase):
@@ -989,14 +1207,23 @@ class FloorTests(unittest.TestCase):
             fh.write(data if isinstance(data, str) else json.dumps(data))
         return path
 
-    def test_the_committed_floor_reads_and_no_player_time_gate_blocks(self):
-        # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184; #188 for a sturdier statistic).
+    def test_the_committed_floor_reads_and_only_il2cpp_release_s_time_gate_blocks(self):
+        # IL2CPP Release went advisory with runs 48434852762 and 48440449303 (#184): B-4's floor, which stays as it was.
+        # #188: the gate's statistic, confirmed by a second run, has a floor well inside the gate on four CPU models.
         f = P.read_floor()
         self.assertEqual({c: e["time_gate"][0] for c, e in f.items()},
-                         {"il2cpp-master": "advisory", "il2cpp-release": "advisory", "il2cpp-smaller": "informational",
+                         {"il2cpp-master": "advisory", "il2cpp-release": "blocking", "il2cpp-smaller": "informational",
                           "mono": "advisory"})
         self.assertEqual(f["il2cpp-release"]["mixed_range"], [0.8371, 1.0965])
+        self.assertEqual(f["il2cpp-release"]["mixed_p90_deviation"], 0.0166)
         self.assertTrue({"48434852762", "48440449303"} <= {r["github_run"] for r in f["il2cpp-release"]["runs"]})
+        g = f["il2cpp-release"]["gate"]
+        self.assertEqual((g["confirmed"], g["samples"], len(g["cpus"]), g["range"], g["p90_deviation"]),
+                         (True, 21, 4, [0.9928, 1.025], 0.0064))
+        self.assertLess(max(g["range"][1] - 1, 1 - g["range"][0]), P.GATE_SHARE * R.PLAYER_CEILING)
+        for config in ("mono", "il2cpp-master"):
+            self.assertFalse(f[config]["gate"]["confirmed"])
+            self.assertIn("has no confirmation run", f[config]["time_gate"][1])
 
     def test_a_missing_empty_or_malformed_floor_cannot_be_read(self):
         quiet = FLOOR_QUIET["il2cpp-release"]
@@ -1016,6 +1243,14 @@ class FloorTests(unittest.TestCase):
             (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, time_gate=["advisory", "x"])}),
              "recorded as advisory, but its figures make it blocking"),
             (dict(FLOOR_QUIET, **{"mono-fast": quiet}), "mono-fast is not a player configuration"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {k: v for k, v in quiet.items() if k != "gate"}}),
+             "il2cpp-release.gate must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, gate=dict(quiet["gate"], range=[1.02, 0.98]))}),
+             "il2cpp-release.gate must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, gate=dict(quiet["gate"], cpus=[]))}),
+             "il2cpp-release.gate must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, gate=dict(quiet["gate"], confirmed=False))}),
+             "the gate floor of il2cpp-release is of single runs, but the failures of il2cpp-release are confirmed"),
         ]
         for data, text in cases:
             with self.subTest(text=text):
@@ -1026,36 +1261,73 @@ class FloorTests(unittest.TestCase):
 
 class NoiseTests(unittest.TestCase):
 
-    def sample(self, config, stats, aa=True, run="1"):
+    def sample(self, config, stats, aa=True, run="1", gate=None, cpu="x"):
         return {"config": config, "aa": aa, "same_code": "A/A: the baseline in both roles", "github_run": run,
                 "github_attempt": "1", "candidate_commit": "c" * 40, "baseline_commit": "b" * 40,
-                "runner": "GitHub-hosted ubuntu24", "cpu": "x", "unity": "6000.0.85f2",
+                "runner": "GitHub-hosted ubuntu24", "cpu": cpu, "unity": "6000.0.85f2",
                 "checksums": {"ok": 20, "scenarios": 20}, "blocking": [],
-                "statistics": {"S{}".format(i): v for i, v in enumerate(stats)}}
+                "statistics": {"S{}".format(i): v for i, v in enumerate(stats)},
+                "gate_statistics": {"S{}".format(i): v for i, v in enumerate(gate or stats)}, "confirmation": False}
 
-    def table(self, aa, base="b" * 40, cand="c" * 40):
+    def table(self, aa, base="b" * 40, cand="c" * 40, gate=1.0):
         return {"config": "mono", "aa": aa, "blocking": [],
                 "environment": {"candidate_commit": cand, "baseline_commit": base,
                                 "machine": {"host": "GitHub-hosted ubuntu24", "cpu": "x"},
                                 "runtime": {"unity_version": "6000.0.85f2"}, "github": {"run_id": "7", "run_attempt": "1"}},
-                "scenarios": [{"id": "S4", "checksum": {"ok": True}, "mixed": {"statistic": 1.01}}]}
+                "scenarios": [{"id": "S4", "checksum": {"ok": True},
+                               "mixed": {"statistic": 1.01, "gate": {"statistic": gate} if gate else None}}]}
+
+    def runs(self, stats, cpus=("A", "B", "A"), config="il2cpp-release"):
+        return [self.sample(config, s, run=str(k), cpu=cpu) for k, (s, cpu) in enumerate(zip(stats, cpus))]
 
     def test_the_floor_and_its_gate(self):
-        quiet = [self.sample("mono", [1.0, 1.01, 0.99, 1.02, 0.985] * 4, run=str(k)) for k in range(3)]
-        floor = P.noise_floor(quiet)
-        self.assertEqual(floor["mono"]["mixed_range"], [0.985, 1.02])
-        self.assertEqual(floor["mono"]["time_gate"][0], "blocking")
-        noisy = quiet[:2] + [self.sample("mono", [1.0, 1.15])]
-        floor = P.noise_floor(noisy)
-        self.assertEqual(floor["mono"]["time_gate"][0], "advisory")
-        self.assertEqual(floor["mono"]["marked_slower"], ["S1"])
-        self.assertEqual(P.noise_floor(quiet[:2])["mono"]["time_gate"][0], "advisory")  # fewer than three runs
-
-    def test_three_times_the_p90_must_fit_under_the_gate(self):
-        floor = P.noise_floor([self.sample("mono", [1.04, 0.96, 1.05, 0.95, 1.0], run=str(k)) for k in range(3)])
+        quiet = [1.0, 1.01, 0.99, 1.02, 0.985] * 4
+        floor = P.noise_floor(self.runs([quiet] * 3))
+        e = floor["il2cpp-release"]
+        self.assertEqual(e["mixed_range"], [0.985, 1.02])
+        self.assertEqual((e["gate"]["range"], e["gate"]["samples"], e["gate"]["confirmed"]), ([0.985, 1.02], 3, True))
+        self.assertEqual(e["time_gate"][0], "blocking")
+        # One run's noise is not what two runs show: a single 1.15 leaves the confirmed floor where it was (#188).
+        floor = P.noise_floor(self.runs([quiet, quiet, [1.15] + quiet[1:]]))
+        self.assertEqual(floor["il2cpp-release"]["mixed_range"], [0.985, 1.15])
+        self.assertEqual(floor["il2cpp-release"]["gate"]["range"], [0.985, 1.02])
+        self.assertEqual(floor["il2cpp-release"]["time_gate"][0], "blocking")
+        # Two runs that both show 6% are not well inside the gate (half of it).
+        floor = P.noise_floor(self.runs([quiet, [1.06] + quiet[1:], [1.07] + quiet[1:]]))
+        self.assertEqual(floor["il2cpp-release"]["gate"]["range"], [0.985, 1.06])
+        gate, why = floor["il2cpp-release"]["time_gate"]
+        self.assertEqual(gate, "advisory")
+        self.assertIn("6.0% in pairs of runs of the same code on il2cpp-release, not well inside", why)
+        # One CPU model, fewer than three runs: advisory.
+        gate, why = P.noise_floor(self.runs([quiet] * 3, cpus="AAA"))["il2cpp-release"]["time_gate"]
+        self.assertEqual((gate, why), ("advisory", "the noise floor of il2cpp-release was measured on 1 CPU model(s), "
+                                                   "fewer than 2"))
+        self.assertEqual(P.noise_floor(self.runs([quiet] * 2))["il2cpp-release"]["time_gate"][0], "advisory")
+        # A configuration without a confirmation run never blocks: one build would decide.
+        floor = P.noise_floor(self.runs([quiet] * 3, config="mono"))
+        self.assertEqual((floor["mono"]["gate"]["confirmed"], floor["mono"]["gate"]["samples"]), (False, 3))
         gate, why = floor["mono"]["time_gate"]
         self.assertEqual(gate, "advisory")
+        self.assertIn("mono has no confirmation run", why)
+
+    def test_what_two_runs_both_show(self):
+        self.assertEqual(P.confirmed_value(1.2, 1.12), 1.12)
+        self.assertEqual(P.confirmed_value(0.8, 0.9), 0.9)
+        self.assertEqual(P.confirmed_value(1.2, 0.95), 1.0)
+        self.assertEqual(P.confirmed_value(1.0, 1.3), 1.0)
+
+    def test_three_times_the_p90_must_fit_under_the_gate(self):
+        floor = P.noise_floor(self.runs([[1.04, 0.96, 1.04, 0.96, 1.0]] * 3))
+        gate, why = floor["il2cpp-release"]["time_gate"]
+        self.assertEqual(gate, "advisory")
         self.assertIn("three times", why)
+
+    def test_a_table_reported_before_the_gate_s_statistic_is_not_a_sample(self):
+        with self.assertRaisesRegex(R.GateError, "reported before the gate's statistic"):
+            P.sample(self.table(True, gate=None), "t")
+        self.assertEqual(P.sample(self.table(True, gate=1.02), "t")["gate_statistics"], {"S4": 1.02})
+        self.assertFalse(P.sample(self.table(True), "t")["confirmation"])
+        self.assertTrue(P.sample(dict(self.table(True), confirmation={"first": {}}), "t")["confirmation"])
 
     def test_only_runs_of_the_same_code_are_samples(self):
         # The review of #184: a run that measured a change is not noise. A/A, or a git diff of the two commits'
@@ -1102,6 +1374,8 @@ class CommittedResultsTests(unittest.TestCase):
             self.assertEqual(s["checksums"], {"ok": 20, "scenarios": 20}, s["github_run"])
             # the same scenarios in every run: all but the exceptional ones, which have no mixed mode
             self.assertEqual(sorted(s["statistics"]), scenarios, s["github_run"])
+            self.assertEqual(sorted(s["gate_statistics"]), scenarios, s["github_run"])
+            self.assertFalse(s["confirmation"])
             self.assertTrue(s["aa"] or "have the same Packages/Unity-NOPE/Runtime" in s["same_code"], s)
 
 
@@ -1572,7 +1846,9 @@ class PlanTests(unittest.TestCase):
 
     def test_the_mode_of_a_run(self):
         self.assertEqual(self.plan("--suite", "nightly"),
-                         {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full"})
+                         {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full",
+                          "confirm": '["il2cpp-release"]'})
+        self.assertEqual(self.plan("--suite", "pre-release")["confirm"], "[]")
         self.assertEqual(self.plan("--suite", "nightly", "--aa", "true")["mode"], "A/A")
         self.assertEqual(self.plan("--suite", "pre-release", "--passes", "1")["mode"], "1 passes")
         self.assertIsNone(self.plan("--suite", "nightly", "--configs", "unity7-coreclr"))
@@ -1604,7 +1880,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_every_job_measures_the_commit_the_plan_resolved(self):
         self.assertEqual(re.findall(r"ref: (.+)", self.jobs["plan"]), ["${{ env.MEASURED_REF }}"])
-        for job in ("coreclr", "players"):
+        for job in ("coreclr", "players", "confirm-needed", "confirmation"):
             self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]), ["${{ needs.plan.outputs.sha }}"], job)
         for job in ("tracking-issue", "tracking-issue-dry-run"):  # they also run when the plan failed
             self.assertEqual(re.findall(r"ref: (.+)", self.jobs[job]),
@@ -1657,7 +1933,7 @@ class WorkflowTests(unittest.TestCase):
         top = self.text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(top.strip(), "contents: read")
         # The jobs that read another job's artifacts list the run's artifacts through the API (#193): actions: read.
-        for job in ("players", "tracking-issue", "tracking-issue-dry-run"):
+        for job in ("players", "confirm-needed", "confirmation", "tracking-issue", "tracking-issue-dry-run"):
             block = self.jobs[job].split("\n    permissions:\n", 1)[1].split("\n    steps:", 1)[0]
             self.assertIn("      actions: read", block, job)
             self.assertNotIn("write", block.replace("issues: write", "") if job == "tracking-issue" else block, job)
@@ -1669,7 +1945,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse("uses: actions/download-artifact@" in self.text)
         script = ("python3 -B .github/scripts/attempt_artifacts.py --repo \"$GITHUB_REPOSITORY\" --run-id "
                   "\"$GITHUB_RUN_ID\" --attempt \"$GITHUB_RUN_ATTEMPT\" --head-sha \"$GITHUB_SHA\" ")
-        folded = {job: re.sub(r"\s*\n\s+", " ", text) for job, text in self.jobs.items()}
+        folded = {job: re.sub(r"\s*(\\\s*)?\n\s+", " ", text) for job, text in self.jobs.items()}
         self.assertIn(script + "--slot benchmark-players-coreclr --flat --out artifacts/players/coreclr ",
                       folded["players"])
         self.assertIn("regression.py\" report artifacts/players/coreclr --player", folded["players"])
@@ -1680,9 +1956,58 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(re.findall(r"name: (benchmark-players-.*)$", self.text, re.M), [
             "benchmark-players-coreclr-attempt${{ github.run_attempt }}",
             "benchmark-players-${{ matrix.config }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-attempt"
+            "${{ github.run_attempt }}",
+            "benchmark-players-${{ matrix.config }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-confirmation-attempt"
             "${{ github.run_attempt }}"])
-        for job in ("players", "tracking-issue", "tracking-issue-dry-run"):
+        for job in ("players", "confirm-needed", "confirmation", "tracking-issue", "tracking-issue-dry-run"):
             self.assertIn("GH_TOKEN: ${{ github.token }}", self.jobs[job], job)
+        # #188: the confirmation reads the first run's table, of the attempt that ran it, and the CoreCLR reference.
+        self.assertIn(script + '"${slots[@]}" --out artifacts/players/first', folded["confirm-needed"])
+        self.assertIn(script + '--slot "benchmark-players-$CONFIG$([ "$REGRESSION_AA" = true ] && echo -aa || true)" '
+                      '--flat --out artifacts/players/first ', folded["confirmation"])
+        self.assertIn(script + "--slot benchmark-players-coreclr --flat --out artifacts/players/coreclr ",
+                      folded["confirmation"])
+
+    def test_the_confirmation_job_builds_and_runs_as_the_player_job_and_confirms_the_first_run(self):
+        """#188: a time failure of the player job blocks when an independent build on another runner shows it too."""
+        def steps(job):
+            return re.split(r"\n      - ", self.jobs[job].split("\n    steps:\n", 1)[1])
+        players, confirmation = steps("players"), steps("confirmation")
+        first = [st for st in confirmation if st.startswith("name: The first run's table")]
+        self.assertEqual(len(first), 1)
+        expected = []
+        for st in players:
+            if st.endswith("--tables artifacts/players/tables"):
+                st += '\n          --confirm-of "artifacts/players/first/tables/players-$CONFIG$AA_SUFFIX.json"'
+                expected.append("report")
+            st = st.replace("-attempt${{ github.run_attempt }}", "-confirmation-attempt${{ github.run_attempt }}")
+            expected.append(st)
+        self.assertEqual(expected.count("report"), 1)
+        expected.remove("report")
+        expected.insert(1, first[0])
+        self.assertEqual(confirmation, expected)
+        self.assertIn("--confirm-of", self.jobs["confirmation"])
+        # Its name is not a player job's: the release check reads what a run measured from those (PLAYER_JOB).
+        name = re.search(r"\n    name: (.+)\n", self.jobs["confirmation"]).group(1)
+        self.assertTrue(name.startswith("Confirmation (${{ matrix.config }}), "))
+        self.assertIsNone(P.PLAYER_JOB.match(name.replace("${{ matrix.config }}", "il2cpp-release")
+                                             .replace("${{ needs.plan.outputs.mode }}", "full")
+                                             .replace("${{ needs.plan.outputs.sha }}", SHA)))
+        # It runs the configurations confirm-needed names, which reads the plan's `confirm`.
+        self.assertIn("config: ${{ fromJSON(needs.confirm-needed.outputs.configs) }}", self.jobs["confirmation"])
+        self.assertIn("needs: [plan, coreclr, players, confirm-needed]", self.jobs["confirmation"])
+        self.assertIn("confirm: ${{ steps.plan.outputs.confirm }}", self.jobs["plan"])
+        folded = re.sub(r"\s*(\\\s*)?\n\s+", " ", self.jobs["confirm-needed"])
+        self.assertIn('players.py" confirm-needed --tables artifacts/players/first --configs "$CONFIRM" --aa '
+                      '"$REGRESSION_AA"', folded)
+        self.assertIn("CONFIRM: ${{ needs.plan.outputs.confirm }}", self.jobs["confirm-needed"])
+        self.assertIn("configs: ${{ steps.needed.outputs.configs }}", self.jobs["confirm-needed"])
+        # The tracking issue counts them: a confirmed failure is a failed nightly.
+        for job in ("tracking-issue", "tracking-issue-dry-run"):
+            self.assertIn("needs: [plan, coreclr, players, confirm-needed, confirmation]", self.jobs[job], job)
+            for need in ("confirm-needed", "confirmation"):
+                self.assertIn("contains(fromJSON('[\"success\", \"skipped\"]'), needs.{}.result)".format(need),
+                              self.jobs[job], job)
 
     def test_third_party_actions_are_pinned_to_a_commit(self):
         for use in re.findall(r"uses: (\S+)", self.text):
@@ -1913,9 +2238,9 @@ class FrameSlicedReportTests(unittest.TestCase):
                 run.time("S4", "candidate", 11.5)
                 a = self.analyse(run, T.cfg(), frames, frames, floor=FLOOR_QUIET)
                 self.assertEqual(a["thresholds"]["timing"], timing)
-                slower = [b for b in a["blocking"] if b.startswith("S4: 1.150 in the il2cpp-release player")]
+                slower = [t for t in a["to_confirm"] if t["text"].startswith("S4: 1.150 in the il2cpp-release player")]
                 if frames is None:
-                    self.assertEqual(len(slower), 1, a["blocking"])
+                    self.assertEqual(len(slower), 1, a["to_confirm"])
                     self.assertNotIn("frame-sliced", a["thresholds"]["timing_why"])
                     continue
                 self.assertEqual(slower, [])

@@ -32,17 +32,23 @@
       and the workflow file) passed, and no tracking issue is open. An old run only warns. The Release rules check of
       a release PR into main runs it (release.py gate), and so does release.py prepare.
   players.py plan --suite nightly|pre-release [--configs a,b] [--aa true|false] [--passes 3]
-      The configurations of a workflow run (a job matrix) and the mode its job names carry.
+      The configurations of a workflow run (a job matrix), those whose time failures a second run confirms, and the
+      mode its job names carry.
+  players.py confirm-needed --tables DIR --configs JSON [--aa true|false] [--summary FILE] [--github-output FILE]
+      The configurations whose players the confirmation job builds and runs again (#188): those whose first run's
+      table, under DIR, lists time failures to confirm.
 
-The report is regression.py's: `regression.py report CORECLR_RUN --player PLAYER_RUN [--player ...]` calls report()
-below. Checksums must equal the CoreCLR run's (blocking); the time gate is the 10% of 07-benchmark-methodology.md 7.3,
-with the bounds of baseline.json's declarations, and blocks only where the measured noise floor allows it;
-allocation is advisory (B-6). Standard library only.
+The report is regression.py's: `regression.py report CORECLR_RUN --player PLAYER_RUN [--player ...] [--confirm-of
+FIRST.json]` calls report() below. Checksums must equal the CoreCLR run's (blocking); the time gate is the 10% of
+07-benchmark-methodology.md 7.3 on the fastest processes (GATE_STATISTIC, #188), with the bounds of baseline.json's
+declarations, and blocks only where the measured noise floor allows it; on IL2CPP Release only what an independent
+build on another runner confirms (--confirm-of) blocks. Allocation is advisory (B-6). Standard library only.
 """
 import argparse
 import datetime
 import glob
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -81,23 +87,40 @@ TRACKING_AUTHOR = "github-actions[bot]"
 # (regression.PLAYERS); `gated` says whether the 10% time gate applies (IL2CPP Faster (smaller) builds is informational);
 # `ci` says whether CI measures it, and so whether results/players/noise-floor.json must hold its floor (the Unity 7
 # CoreCLR player runs on a workstation, where its gate is advisory: no committed floor describes that machine).
+# `confirm` says whether a time failure of a CI run is confirmed by an independent build on another runner before it
+# blocks (#188, README "The time gate"): the confirmation job of benchmark-players.yml runs for these configurations.
 CONFIGS = {
     "mono": {"backend": "Mono", "configuration": "Release", "il2cpp": None, "codegen": None,
-             "player": "mono", "gated": True, "ci": True, "label": "Mono"},
+             "player": "mono", "gated": True, "ci": True, "confirm": False, "label": "Mono"},
     "il2cpp-release": {"backend": "IL2CPP", "configuration": "Release", "il2cpp": "Release", "codegen": "OptimizeSpeed",
-                       "player": "il2cpp-release", "gated": True, "ci": True, "label": "IL2CPP Faster runtime, Release"},
+                       "player": "il2cpp-release", "gated": True, "ci": True, "confirm": True,
+                       "label": "IL2CPP Faster runtime, Release"},
     "il2cpp-master": {"backend": "IL2CPP", "configuration": "Master", "il2cpp": "Master", "codegen": "OptimizeSpeed",
-                      "player": "il2cpp-master", "gated": True, "ci": True, "label": "IL2CPP Faster runtime, Master"},
+                      "player": "il2cpp-master", "gated": True, "ci": True, "confirm": False,
+                      "label": "IL2CPP Faster runtime, Master"},
     "il2cpp-smaller": {"backend": "IL2CPP", "configuration": "Release", "il2cpp": "Release", "codegen": "OptimizeSize",
-                       "player": None, "gated": False, "ci": True, "label": "IL2CPP Faster (smaller) builds, Release"},
+                       "player": None, "gated": False, "ci": True, "confirm": False,
+                       "label": "IL2CPP Faster (smaller) builds, Release"},
     "unity7-coreclr": {"backend": "CoreCLR", "configuration": "Release", "il2cpp": None, "codegen": None,
-                       "player": "unity7-coreclr", "gated": True, "ci": False, "label": "Unity 7 CoreCLR"},
+                       "player": "unity7-coreclr", "gated": True, "ci": False, "confirm": False,
+                       "label": "Unity 7 CoreCLR"},
 }
 SUITES = {"nightly": ["mono", "il2cpp-release"], "pre-release": ["il2cpp-master", "il2cpp-smaller"]}
 
 # The Mono / IL2CPP time gate (7.3): slower by more than 10% in any scenario. A worst case declared in baseline.json may
 # set a tighter player_bound for its scenario (regression.PLAYER_CEILING is the ceiling of any bound).
 PLAYER_TIME_RATIO = 1.0 + rg.PLAYER_CEILING
+# What the time gate compares (#188, README "The time gate"): per scenario order, the fastest process of each role
+# (every pass, both variant orders), candidate over baseline; the worse order decides. B-4's statistic is reported
+# next to it. On the hosted runners whole processes run 20% to 100% slower now and then (two of three passes of one
+# cell were enough to move B-4's median); nothing makes a process faster than its code, so the fastest process of a
+# role is the figure such noise leaves alone.
+GATE_STATISTIC = ("the fastest process of each role per scenario order (every pass, both variant orders), "
+                  "candidate over baseline; the worse order")
+# A blocking gate wants its floor well inside it (#188): the largest deviation of the gate's statistic in runs of the
+# same code below half the gate, measured on two CPU models at least.
+GATE_SHARE = 0.5
+GATE_CPUS = 2
 # Heap growth comes in blocks: 4 KB of the Boehm heap (Mono, IL2CPP), an 8 KB allocation context on CoreCLR (Unity 7).
 # Up to one of them over 256,000 operations (0.03 B/op) is the runtime, not the scenario.
 HEAP_BLOCK = 8192
@@ -915,7 +938,14 @@ def time_gate(config, floor):
     """('blocking' | 'advisory' | 'informational', why) for a configuration's 10% time gate (7.3: a gate blocks only on
     a runner whose measured noise floor is below it; the threshold wants about three times the floor). floor is
     read_floor()'s: a configuration CI measures must have an entry (GateError otherwise: a missing floor never turns a
-    blocking gate advisory); the Unity 7 CoreCLR player, measured on a workstation, is advisory without one."""
+    blocking gate advisory); the Unity 7 CoreCLR player, measured on a workstation, is advisory without one.
+
+    The gate compares GATE_STATISTIC (#188), so its floor is the entry's `gate`: of single runs, or for a configuration
+    whose failures are confirmed by an independent build (CONFIGS confirm), of pairs of runs, what both runs show. It
+    blocks only with a confirmation run, three runs or more on GATE_CPUS CPU models, a largest deviation within
+    GATE_SHARE of the gate and three times the 90% deviation within it. Without a confirmation run one build decides,
+    and a build can differ from another build of the same code by more than the gate (B-4's floor shows how much). So a
+    blocking gate always has a confirmation run, and analyse() blocks only on what it confirms."""
     if not CONFIGS[config]["gated"]:
         return "informational", "{} is informational (B-5)".format(CONFIGS[config]["label"])
     if not isinstance(floor, dict):
@@ -929,20 +959,63 @@ def time_gate(config, floor):
         raise GateError("{} has no floor for {}: its time gate cannot be set, and a missing floor never makes it "
                         "advisory (measure it: README, 'The players' noise floor')".format(
                             os.path.relpath(PLAYER_NOISE_JSON, rg.REPO), config))
-    low, high = f["mixed_range"]
-    worst = max(high - 1, 1 - low)
     runs = len(f.get("runs", []))
     if runs < 3:
         return "advisory", "the noise floor of {} rests on {} run(s), fewer than three".format(config, runs)
-    if worst >= rg.PLAYER_CEILING:
-        return "advisory", ("the noise floor of {} reaches {:.1%} in runs of the same code, at or above the {:.0%} "
-                            "gate".format(config, worst, rg.PLAYER_CEILING))
-    if 3 * f["mixed_p90_deviation"] > rg.PLAYER_CEILING:
+    g = f["gate"]
+    if g["range"] is None:
+        return "advisory", "the noise floor of {} has no figure of the gate's statistic yet ({})".format(config, g["text"])
+    if not CONFIGS[config]["confirm"]:
+        low, high = f["mixed_range"]
+        glow, ghigh = g["range"]
+        return "advisory", ("{} has no confirmation run, so one run would decide, and single runs of the same code "
+                            "deviate by up to {:.1%} in the gate's statistic and {:.1%} in B-4's: one build can be "
+                            "slower than another build of the same code (#188)".format(
+                                config, max(ghigh - 1, 1 - glow), max(high - 1, 1 - low)))
+    cpus = len(g["cpus"])
+    if cpus < GATE_CPUS:
+        return "advisory", "the noise floor of {} was measured on {} CPU model(s), fewer than {}".format(
+            config, cpus, GATE_CPUS)
+    low, high = g["range"]
+    worst = max(high - 1, 1 - low)
+    if worst >= GATE_SHARE * rg.PLAYER_CEILING:
+        return "advisory", ("the gate's statistic reaches {:.1%} in pairs of runs of the same code on {}, not well "
+                            "inside the {:.0%} gate (below {:.0%}; #188)".format(
+                                worst, config, rg.PLAYER_CEILING, GATE_SHARE * rg.PLAYER_CEILING))
+    if 3 * g["p90_deviation"] > rg.PLAYER_CEILING:
         return "advisory", ("three times the noise floor of {} (90% of rows within ±{:.1%}) is above the {:.0%} gate "
-                            "(7.3)".format(config, f["mixed_p90_deviation"], rg.PLAYER_CEILING))
-    return "blocking", ("the noise floor of {} (largest deviation in runs of the same code {:.1%}, 90% of rows within "
-                        "±{:.1%}) allows it: three times the 90% figure is within the gate".format(
-                            config, worst, f["mixed_p90_deviation"]))
+                            "(7.3)".format(config, g["p90_deviation"], rg.PLAYER_CEILING))
+    return "blocking", ("the noise floor of {} allows it: what two independent runs of the same code both show deviates "
+                        "by {:.1%} at most ({} pairs of {} runs on {} CPU models), within half the gate, and 90% of rows "
+                        "by ±{:.1%}".format(config, worst, g["samples"], runs, cpus, g["p90_deviation"]))
+
+
+def gate_statistic(samples):
+    """GATE_STATISTIC of one scenario, in the shape of regression.b4's: per scenario order the fastest process of each
+    role and their ratio; the statistic is the worse (larger) order's ratio. samples: {(scenario_order, variant_order,
+    role): [each process's median_ns]}; None unless every cell has a process."""
+    per_order = {}
+    for order in rg.SCENARIO_ORDERS:
+        if any(not samples.get((order, v, role)) for v in rg.VARIANT_ORDERS for role in rg.ROLES):
+            return None
+        fastest = {role: min(t for v in rg.VARIANT_ORDERS for t in samples[(order, v, role)]) for role in rg.ROLES}
+        per_order[order] = {"ratio": fastest["candidate"] / fastest["baseline"], "baseline_ns": fastest["baseline"],
+                            "candidate_ns": fastest["candidate"]}
+    worse = max(rg.SCENARIO_ORDERS, key=lambda o: per_order[o]["ratio"])
+    w = per_order[worse]
+    return {"orders": per_order, "statistic": w["ratio"], "worse_order": worse, "baseline_ns": w["baseline_ns"],
+            "candidate_ns": w["candidate_ns"], "delta_ns": w["candidate_ns"] - w["baseline_ns"]}
+
+
+def confirmed_value(a, b):
+    """What two runs' statistics of one scenario both show (#188): the smaller when both are slower than 1, the larger
+    when both are faster, 1 when they disagree. A confirmed failure is one whose both runs exceed the bound, that is
+    whose confirmed value does."""
+    if a > 1 and b > 1:
+        return min(a, b)
+    if a < 1 and b < 1:
+        return max(a, b)
+    return 1.0
 
 
 def bounds(cfg, config):
@@ -954,9 +1027,13 @@ def bounds(cfg, config):
     return out
 
 
-def analyse(run_dir, cfg, reference, event=None, floor=None):
+def analyse(run_dir, cfg, reference, event=None, floor=None, first=None):
     """Everything the players' report shows, as one JSON-able dict (also the table #86 and the README reuse).
-    GateError when the run cannot be judged; every other failure is a line of `blocking`."""
+    GateError when the run cannot be judged; every other failure is a line of `blocking`.
+
+    first: the table of the run this one confirms (report --confirm-of, #188), for a configuration whose time failures
+    an independent build confirms (CONFIGS confirm). Without it such a configuration's time failures are `to_confirm`
+    (warnings); with it, a failure blocks when both runs show it."""
     problems = rg.validate_baseline(cfg)
     expected = cfg["catalogue"]
     env = read_player_environment(run_dir)
@@ -1074,26 +1151,48 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
                                                       alloc["baseline"]["collections"], cfg.get("release"), config))
 
         if sid in cells:
-            stat = rg.b4(cells[sid])
-            if stat:
+            stat, fastest = rg.b4(cells[sid]), gate_statistic(samples[sid])
+            if stat and fastest:
                 limit = 1 + bound.get(sid, rg.PLAYER_CEILING)
                 stat["bound"] = round(limit, 4)
-                stat["slower"] = stat["statistic"] > limit
+                # The gate compares the fastest processes (GATE_STATISTIC, #188); B-4's statistic is reported with it.
+                stat["gate"] = fastest
+                stat["slower"] = fastest["statistic"] > limit
                 s["mixed"] = stat
         scenarios.append(s)
 
     by_id = {s["id"]: s for s in scenarios}
     slow = [s for s in scenarios if s.get("mixed", {}).get("slower")]
     declared = [] if problems else [evaluate_declared(e, by_id, config) for e in cfg.get("declared", [])]
-    failed_declared = ["{} {} on {}: {}".format(d["kind"], d["scenario"], config, what)
-                       for d in declared for name, what, ok in d["checks"] if ok is False]
-    time_failures = ["{}: {:.3f} in the {} player, above its bound {:.2f} (worse scenario order: {}, {:+.2f} ns)".format(
-        s["id"], s["mixed"]["statistic"], config, s["mixed"]["bound"], s["mixed"]["worse_order"], s["mixed"]["delta_ns"])
-        for s in slow] + failed_declared
-    if gate == "blocking":
-        blocking += time_failures
-    elif time_failures:
-        warnings += ["time ({} on {}: {}): {}".format(gate, config, gate_why, t) for t in time_failures]
+    # Each failure has a key, so that a confirmation run can tell the same failure in the first run (#188).
+    time_failures = [(s["id"], "{}: {:.3f} in the {} player, above its bound {:.2f} (the fastest processes, worse scenario "
+                               "order: {}, {:+.2f} ns; B-4's statistic {:.3f})".format(
+        s["id"], s["mixed"]["gate"]["statistic"], config, s["mixed"]["bound"], s["mixed"]["gate"]["worse_order"],
+        s["mixed"]["gate"]["delta_ns"], s["mixed"]["statistic"])) for s in slow]
+    time_failures += [("{} {}: {}".format(d["kind"], d["scenario"], name),
+                       "{} {} on {}: {}".format(d["kind"], d["scenario"], config, what))
+                      for d in declared for name, what, ok in d["checks"] if ok is False]
+    confirmation = confirmation_of(first, config, env, cfg) if first is not None else None
+    to_confirm = []
+    if gate != "blocking":
+        warnings += ["time ({} on {}: {}): {}".format(gate, config, gate_why, t) for _, t in time_failures]
+    elif confirmation is None:
+        # A gate blocks only where a second run confirms (time_gate). The first run: the confirmation job builds both
+        # players again and runs them on another runner (benchmark-players.yml), and only what both runs show blocks.
+        to_confirm = [{"key": k, "text": t} for k, t in time_failures]
+        warnings += ["time, to be confirmed by an independent build on another runner (#188): " + t
+                     for _, t in time_failures]
+    else:
+        earlier, now = confirmation["first"]["to_confirm"], dict(time_failures)
+        confirmation["confirmed"] = [k for k in now if k in earlier]
+        confirmation["cleared"] = [k for k in earlier if k not in now]
+        confirmation["this_run_only"] = [k for k in now if k not in earlier]
+        blocking += ["{}; confirmed: the first run showed it too ({})".format(now[k], earlier[k])
+                     for k in confirmation["confirmed"]]
+        notes += ["not confirmed: {} (the first run) is not what this independent build shows on another runner: "
+                  "runner or build noise (#188)".format(earlier[k]) for k in confirmation["cleared"]]
+        warnings += ["time, this run only (the first run did not show it, so it is not confirmed; #188): " + now[k]
+                     for k in confirmation["this_run_only"]]
     crashes = shutdown_crashes(env)
     if crashes and crashes["crashes"]:
         warnings.append("{} of {} player processes crashed while they shut down (#192; their files were complete and are "
@@ -1117,15 +1216,47 @@ def analyse(run_dir, cfg, reference, event=None, floor=None):
         "environment": player_environment(env, verify, cfg, reference),
         "aa": env["aa"],
         "release": cfg.get("release"),
-        "thresholds": {"ratio": PLAYER_TIME_RATIO, "bounds": bound, "timing": gate, "timing_why": gate_why},
+        "thresholds": {"ratio": PLAYER_TIME_RATIO, "bounds": bound, "timing": gate, "timing_why": gate_why,
+                       "statistic": GATE_STATISTIC, "confirm": CONFIGS[config]["confirm"]},
         "scenarios": scenarios,
         "calibration": calibration,
         "declared": declared,
+        "to_confirm": to_confirm,
+        "confirmation": confirmation,
         "shutdown_crashes": crashes,
         "blocking": blocking,
         "warnings": warnings,
         "notes": notes,
     }
+
+
+def confirmation_of(first, config, env, cfg):
+    """What a confirmation run keeps of the first run's table (#188): {first: {run, runner, cpu, to_confirm: {key:
+    text}}}. GateError unless the table is a first run of this configuration, of the same commit, mode and release, and
+    of the same workflow run when both say which."""
+    what = "the first run's table (--confirm-of)"
+    if not isinstance(first, dict) or not isinstance(first.get("environment"), dict):
+        raise GateError("{} is not a player table".format(what))
+    if not CONFIGS[config]["confirm"]:
+        raise GateError("{}: {} has no confirmation run (CONFIGS confirm)".format(what, config))
+    fenv = first["environment"]
+    for key, mine, theirs in (("config", config, first.get("config")), ("A/A", env["aa"], first.get("aa")),
+                              ("candidate commit", env["candidate_commit"], fenv.get("candidate_commit")),
+                              ("release", cfg.get("release"), first.get("release"))):
+        if mine != theirs:
+            raise GateError("{} is of another {}: {} there, {} here".format(what, key, theirs, mine))
+    run, frun = (env.get("github") or {}).get("run_id"), (fenv.get("github") or {}).get("run_id")
+    if run and frun and str(run) != str(frun):
+        raise GateError("{} is of workflow run {}, this run is {}".format(what, frun, run))
+    if first.get("confirmation") is not None:
+        raise GateError("{} is a confirmation run itself".format(what))
+    items = first.get("to_confirm")
+    if not (isinstance(items, list) and all(isinstance(i, dict) and rg.is_text(i.get("key")) and rg.is_text(i.get("text"))
+                                            for i in items)):
+        raise GateError("{}: to_confirm must be a list of {{key, text}}, not {!r}".format(what, items))
+    return {"first": {"run": frun, "attempt": (fenv.get("github") or {}).get("run_attempt"),
+                      "runner": (fenv.get("machine") or {}).get("host"), "cpu": (fenv.get("machine") or {}).get("cpu"),
+                      "to_confirm": {i["key"]: i["text"] for i in items}}}
 
 
 def shutdown_crashes(env):
@@ -1176,14 +1307,19 @@ def player_environment(env, verify, cfg, reference):
     return out
 
 
+def gate_value(scenario):
+    """The gate's statistic of a scenario (GATE_STATISTIC), or None when it has none."""
+    return (((scenario or {}).get("mixed") or {}).get("gate") or {}).get("statistic")
+
+
 def evaluate_declared(e, scenarios, config):
     """A declared worst case or trade on this player (7.3): the worst case within its player bound and every target
     faster by more than it loses; a trade faster on Mono and IL2CPP Release. The recorded ratio is shown next to the
-    measured one."""
+    measured one, the gate's statistic (#188)."""
     out = {"kind": e["kind"], "scenario": e["scenario"], "issue": e.get("issue"), "checks": []}
     player = CONFIGS[config]["player"]
     recorded = (e.get("players") or {}).get(player) or {}
-    r = scenarios.get(e["scenario"], {}).get("mixed", {}).get("statistic")
+    r = gate_value(scenarios.get(e["scenario"]))
     note = " (recorded {})".format(recorded["ratio"]) if "ratio" in recorded else ""
     if r is None:
         out["checks"].append((config, "not measured", None))
@@ -1193,7 +1329,7 @@ def evaluate_declared(e, scenarios, config):
         out["checks"].append((config, "{:.3f} <= {:.3f}{}".format(r, limit, note), r <= limit))
         loss = max(0.0, r - 1)
         for t in e.get("targets", []):
-            rt = scenarios.get(t, {}).get("mixed", {}).get("statistic")
+            rt = gate_value(scenarios.get(t))
             if rt is not None:
                 out["checks"].append(("target " + t, "faster by {:.1%}, the worst case loses {:.1%}".format(1 - rt, loss),
                                       rt < 1.0 and (1 - rt) > loss))
@@ -1210,9 +1346,9 @@ def markdown(a, floor_entry=None):
     lines = []
     w = lines.append
     env = a["environment"]
-    w("## Benchmark regression, Unity {} {} player ({}){}".format(env["runtime"]["unity_version"],
-                                                                 env["runtime"]["scripting_backend"], a["config"],
-                                                                 " — A/A run" if a["aa"] else ""))
+    w("## Benchmark regression, Unity {} {} player ({}){}{}".format(
+        env["runtime"]["unity_version"], env["runtime"]["scripting_backend"], a["config"], " — A/A run" if a["aa"] else "",
+        " — confirmation run" if a.get("confirmation") else ""))
     w("")
     w("`" + env["line"] + "`")
     w("")
@@ -1264,28 +1400,45 @@ def markdown(a, floor_entry=None):
     if floor_entry:
         floor = " The noise floor (results/players/noise-floor.json, {}): {}.".format(
             floor_entry.get("measured", "?"), floor_entry.get("mixed", "?"))
-    w("Candidate/baseline time per pipeline, B-4's statistic: each ratio is the geometric mean over the two variant orders; "
-      "the statistic is the worse of the two scenario orders. A row is marked when it is slower than its bound ({:.0%}, "
-      "or a declared worst case's player_bound). The gate is {}: {}.{}".format(
-          rg.PLAYER_CEILING, gate["timing"], gate["timing_why"], floor))
+    w("Candidate/baseline time per pipeline. B-4's statistic: each ratio is the geometric mean over the two variant orders "
+      "of the medians over the passes; the statistic is the worse of the two scenario orders. The gate compares {} "
+      "(#188): whole processes run slower now and then on the hosted runners, and none runs faster than its code. A row "
+      "is marked when the gate's statistic is above its bound ({:.0%}, or a declared worst case's player_bound). The gate "
+      "is {}: {}.{}".format(gate.get("statistic", GATE_STATISTIC), rg.PLAYER_CEILING, gate["timing"], gate["timing_why"],
+                            floor))
     w("")
-    w("| Scenario | Baseline ns | Candidate ns | Catalogue order | Reversed order | Statistic | Bound | Δ ns |")
-    w("|---|---:|---:|---:|---:|---:|---:|---:|")
+    w("| Scenario | Baseline ns | Candidate ns | Catalogue order | Reversed order | Statistic | Fastest processes | Bound "
+      "| Δ ns |")
+    w("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for s in a["scenarios"]:
         m = s.get("mixed")
         if s["kind"] == "exceptional":
             continue
-        w("| {} | {} | {} | {} | {} | {} | {} | {} |".format(
+        g = m and m.get("gate")
+        w("| {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             s["id"], rg.fmt(m and m["baseline_ns"]), rg.fmt(m and m["candidate_ns"]),
             rg.fmt(m and m["orders"]["catalogue"]["ratio"], "{:.3f}"), rg.fmt(m and m["orders"]["reversed"]["ratio"], "{:.3f}"),
-            (("**{:.3f}**" if m["slower"] else "{:.3f}").format(m["statistic"])) if m else "—",
+            rg.fmt(m and m["statistic"], "{:.3f}"),
+            (("**{:.3f}**" if m["slower"] else "{:.3f}").format(g["statistic"])) if g else "—",
             rg.fmt(m and m["bound"], "{:.2f}"), rg.fmt(m and m["delta_ns"], "{:+.2f}")))
     c = a.get("calibration")
     if c:
-        w("| calibration (no library code) | {} | {} | {} | {} | {} | | {} |".format(
+        w("| calibration (no library code) | {} | {} | {} | {} | {} | | | {} |".format(
             rg.fmt(c["baseline_ns"]), rg.fmt(c["candidate_ns"]), rg.fmt(c["orders"]["catalogue"]["ratio"], "{:.3f}"),
             rg.fmt(c["orders"]["reversed"]["ratio"], "{:.3f}"), rg.fmt(c["statistic"], "{:.3f}"), rg.fmt(c["delta_ns"], "{:+.2f}")))
     w("")
+    if a.get("to_confirm"):
+        w("To be confirmed (#188): {}. The confirmation job builds both players again and runs them on another runner; "
+          "only a failure both runs show blocks.".format(", ".join(t["key"] for t in a["to_confirm"])))
+        w("")
+    k = a.get("confirmation")
+    if k:
+        f = k["first"]
+        w("Confirmation of run {} attempt {} ({}, {}) (#188): confirmed {}; not confirmed {}; this run only {}.".format(
+            f.get("run") or "?", f.get("attempt") or "?", f.get("runner") or "?", f.get("cpu") or "?",
+            ", ".join(k.get("confirmed") or []) or "none", ", ".join(k.get("cleared") or []) or "none",
+            ", ".join(k.get("this_run_only") or []) or "none"))
+        w("")
     marked = [s["id"] for s in a["scenarios"] if s.get("mixed", {}).get("slower")]
     w("Marked slower: " + (", ".join(marked) if marked else "none") + ". X1 (exceptional) has a checksum and no time in "
       "the players: its cost is the exception's (B-1).")
@@ -1309,7 +1462,31 @@ FLOOR_ENTRY = (
     ("mixed_p90_deviation", lambda v: rg.is_number(v) and v >= 0, "a number, 0 or more"),
     ("time_gate", lambda v: isinstance(v, list) and len(v) == 2 and v[0] in ("blocking", "advisory", "informational")
      and isinstance(v[1], str), "[blocking | advisory | informational, why]"),
+    ("gate", lambda v: gate_floor_problem(v) is None, "the floor of the gate's statistic, as players.py noise writes it "
+     "(#188)"),
 )
+
+
+def gate_floor_problem(g):
+    """Why `gate` of a floor entry is not what gate_floor() writes, or None."""
+    if not isinstance(g, dict):
+        return "not an object"
+    if not rg.is_text(g.get("statistic")) or not rg.is_text(g.get("text")):
+        return "statistic and text are words"
+    if not isinstance(g.get("confirmed"), bool) or not rg.is_int(g.get("samples")) or g["samples"] < 0:
+        return "confirmed is true or false, samples a whole number"
+    if not (isinstance(g.get("cpus"), list) and g["cpus"] and all(rg.is_text(c) for c in g["cpus"])):
+        return "cpus is the list of CPU models"
+    if not (isinstance(g.get("marked_slower"), list) and all(rg.is_text(c) for c in g["marked_slower"])):
+        return "marked_slower is a list of scenarios"
+    rng, p90 = g.get("range"), g.get("p90_deviation")
+    if g["samples"] == 0:
+        return None if rng is None and p90 is None else "range and p90_deviation are null without samples"
+    if not (isinstance(rng, list) and len(rng) == 2 and all(rg.is_number(x) and x > 0 for x in rng) and rng[0] <= rng[1]):
+        return "range is [lowest, highest]: two positive numbers, the lowest first"
+    if not (rg.is_number(p90) and p90 >= 0):
+        return "p90_deviation is a number, 0 or more"
+    return None
 
 
 def read_floor(path=None):
@@ -1337,6 +1514,11 @@ def read_floor(path=None):
         raise GateError("{}: no floor for {}: the time gate of a configuration CI measures cannot be set without one"
                         .format(what, ", ".join(missing)))
     for config, entry in floor.items():
+        if entry["gate"]["confirmed"] != CONFIGS[config]["confirm"]:
+            raise GateError("{}: the gate floor of {} is of {}, but the failures of {} are {} (CONFIGS confirm): "
+                            "players.py noise --write computes it again".format(
+                                what, config, "pairs of runs" if entry["gate"]["confirmed"] else "single runs", config,
+                                "confirmed by a second run" if CONFIGS[config]["confirm"] else "not confirmed"))
         gate = time_gate(config, floor)[0]
         if gate != entry["time_gate"][0]:
             raise GateError("{}: the time gate of {} is recorded as {}, but its figures make it {}".format(
@@ -1345,20 +1527,26 @@ def read_floor(path=None):
 
 
 def report(args):
-    """regression.py report RUN --player DIR...: one report per player run, RUN being the CoreCLR checksum reference."""
+    """regression.py report RUN --player DIR...: one report per player run, RUN being the CoreCLR checksum reference.
+    --confirm-of TABLE: the runs confirm the first run whose table this is (#188; one --player)."""
     cfg = rg.load_baseline()
     event = os.environ.get("GITHUB_EVENT_NAME") or None
     code = 0
+    first = None
     try:
         reference = read_reference(args.run)
         floor = read_floor()
+        if getattr(args, "confirm_of", None):
+            if len(args.player) != 1:
+                raise GateError("--confirm-of confirms one player run, not {}".format(len(args.player)))
+            first = rg.load(args.confirm_of, "the first run's table (--confirm-of)")
     except GateError as e:
         write_summary(args.summary, "## Benchmark regression, players\n\n### Blocking gates: **failed**\n\nThe run cannot "
                                     "be judged: {}\n\n".format(e))
         raise
     for d in args.player:
         try:
-            a = analyse(d, cfg, reference, event=event, floor=floor)
+            a = analyse(d, cfg, reference, event=event, floor=floor, first=first)
         except GateError as e:
             write_summary(args.summary, "## Benchmark regression, players ({})\n\n### Blocking gates: **failed**\n\nThe run "
                                         "cannot be judged: {}\n\n".format(os.path.basename(os.path.normpath(d)), e))
@@ -1371,7 +1559,7 @@ def report(args):
         write_summary(args.summary, text)
         if args.tables:
             os.makedirs(args.tables, exist_ok=True)
-            stem = "players-{}{}".format(a["config"], "-aa" if a["aa"] else "")
+            stem = "players-{}{}{}".format(a["config"], "-aa" if a["aa"] else "", "-confirmation" if first else "")
             with open(os.path.join(args.tables, stem + ".json"), "w", encoding="utf-8") as fh:
                 rg.dump(a, fh)
             with open(os.path.join(args.tables, stem + ".md"), "w", encoding="utf-8") as fh:
@@ -1409,6 +1597,9 @@ SAMPLE = (
     ("blocking", lambda v: isinstance(v, list) and all(isinstance(b, str) for b in v), "the report's blocking lines"),
     ("statistics", lambda v: isinstance(v, dict) and len(v) > 0 and all(rg.is_number(x) and x > 0 for x in v.values()),
      "the mixed statistic of each scenario"),
+    ("gate_statistics", lambda v: isinstance(v, dict) and len(v) > 0
+     and all(rg.is_number(x) and x > 0 for x in v.values()), "the gate's statistic of each scenario (#188)"),
+    ("confirmation", lambda v: isinstance(v, bool), "whether the table is a confirmation run's (#188)"),
 )
 
 
@@ -1449,7 +1640,12 @@ def sample(table, where):
            "checksums": {"ok": sum(1 for s in table["scenarios"] if s["checksum"]["ok"]),
                          "scenarios": len(table["scenarios"])},
            "blocking": list(table.get("blocking") or []),
-           "statistics": {s["id"]: s["mixed"]["statistic"] for s in table["scenarios"] if s.get("mixed")}}
+           "statistics": {s["id"]: s["mixed"]["statistic"] for s in table["scenarios"] if s.get("mixed")},
+           "gate_statistics": {s["id"]: gate_value(s) for s in table["scenarios"] if s.get("mixed")},
+           "confirmation": table.get("confirmation") is not None}
+    if any(v is None for v in out["gate_statistics"].values()):
+        raise GateError("{} was reported before the gate's statistic (#188): report the run again with this players.py"
+                        .format(where))
     check_sample(out, where)
     return out
 
@@ -1472,8 +1668,39 @@ def read_samples(path=None):
     return [check_sample(s, "{} run {}".format(what, k)) for k, s in enumerate(data["runs"])]
 
 
+def p90_deviation(values):
+    devs = sorted(abs(v - 1) for v in values)
+    return devs[min(len(devs) - 1, int(math.ceil(0.9 * len(devs))) - 1)]
+
+
+def gate_floor(config, runs):
+    """The floor of the gate's statistic (#188) of one configuration's samples: of single runs, or, for a configuration
+    whose failures a second run confirms (CONFIGS confirm), of every pair of runs, what both show (confirmed_value)."""
+    confirmed = CONFIGS[config]["confirm"]
+    if confirmed:
+        values = [(confirmed_value(a["gate_statistics"][sid], b["gate_statistics"][sid]), sid)
+                  for a, b in itertools.combinations(runs, 2)
+                  for sid in sorted(set(a["gate_statistics"]) & set(b["gate_statistics"]))]
+        samples, what = len(runs) * (len(runs) - 1) // 2, "pair(s) of runs, what both show"
+    else:
+        values = [(v, sid) for t in runs for sid, v in sorted(t["gate_statistics"].items())]
+        samples, what = len(runs), "single run(s)"
+    out = {"statistic": GATE_STATISTIC, "confirmed": confirmed, "samples": samples if values else 0,
+           "cpus": sorted({t["cpu"] for t in runs}), "range": None, "p90_deviation": None, "marked_slower": [],
+           "text": "no pair of runs yet"}
+    if values:
+        values.sort()
+        p90 = p90_deviation(v for v, _ in values)
+        out.update(range=[round(values[0][0], 4), round(values[-1][0], 4)], p90_deviation=round(p90, 4),
+                   marked_slower=sorted({sid for v, sid in values if v > PLAYER_TIME_RATIO}),
+                   text="{:.3f} to {:.3f} (largest {}), 90% of rows within ±{:.1%}; {} {}".format(
+                       values[0][0], values[-1][0], values[-1][1], p90, samples, what))
+    return out
+
+
 def noise_floor(samples):
-    """The players' noise floor, per configuration, from the samples of runs whose roles ran the same code."""
+    """The players' noise floor, per configuration, from the samples of runs whose roles ran the same code: B-4's
+    statistic of single runs (mixed_*), and the gate's (gate, #188)."""
     out = {}
     for t in samples:
         f = out.setdefault(t["config"], {"runs": [], "mixed": [], "marked": set()})
@@ -1488,8 +1715,7 @@ def noise_floor(samples):
         values = sorted(f["mixed"])
         if not values:
             continue
-        devs = sorted(abs(v - 1) for v, _ in values)
-        p90 = devs[min(len(devs) - 1, int(math.ceil(0.9 * len(devs))) - 1)]
+        p90 = p90_deviation(v for v, _ in values)
         result[config] = {
             "runs": f["runs"],
             "marked_slower": sorted(f["marked"]),
@@ -1501,6 +1727,7 @@ def noise_floor(samples):
                 len(f["runs"]), ", ".join(sorted({r["runner"] for r in f["runs"]})),
                 ", ".join(sorted({r["cpu"] for r in f["runs"]}))),
         }
+        result[config]["gate"] = gate_floor(config, [t for t in samples if t["config"] == config])
         result[config]["time_gate"] = list(time_gate(config, result))
     return result
 
@@ -1508,19 +1735,21 @@ def noise_floor(samples):
 def noise(args):
     """Adds the tables of runs of the same code to the samples, and writes the floor computed from all of them."""
     samples = read_samples(args.samples) if os.path.exists(args.samples) else []
-    seen = {(s["github_run"], s["github_attempt"], s["config"]) for s in samples}
+    seen = {(s["github_run"], s["github_attempt"], s["config"], s["confirmation"]) for s in samples}
     for path in args.tables:
         s = sample(rg.load(path), path)
-        key = (s["github_run"], s["github_attempt"], s["config"])
+        key = (s["github_run"], s["github_attempt"], s["config"], s["confirmation"])
         if key in seen:
-            print("{}: run {} attempt {} of {} is already a sample".format(path, *key))
+            print("{}: run {} attempt {} of {}{} is already a sample".format(
+                path, *key[:3], " (confirmation)" if key[3] else ""))
             continue
         seen.add(key)
         samples.append(s)
     result = noise_floor(samples)
     for config, e in result.items():
-        print("{}: {}; mixed {}; marked slower: {}; time gate {}".format(
-            config, e["measured"], e["mixed"], ", ".join(e["marked_slower"]) or "none", e["time_gate"][0]))
+        print("{}: {}; mixed {}; marked slower: {}; the gate's statistic {}; time gate {}".format(
+            config, e["measured"], e["mixed"], ", ".join(e["marked_slower"]) or "none", e["gate"]["text"],
+            e["time_gate"][0]))
     if args.write:
         for path, data in ((args.samples, {"schema": 1, "runs": samples}), (args.write, result)):
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -1945,12 +2174,69 @@ def plan(args):
         raise GateError("--aa is true or false and --passes at least 1 (got {!r}, {})".format(args.aa, args.passes))
     # The job names carry these (release_check reads what a run measured from them).
     outputs = {"configs": json.dumps(configs), "configs_text": ",".join(configs),
-               "mode": run_mode(args.aa == "true", args.passes)}
+               "mode": run_mode(args.aa == "true", args.passes),
+               # The configurations whose time failures the confirmation job confirms (#188).
+               "confirm": json.dumps([c for c in configs if CONFIGS[c]["confirm"]])}
     for key, value in outputs.items():
         print("{}={}".format(key, value))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as fh:
             fh.write("".join("{}={}\n".format(k, v) for k, v in outputs.items()))
+    return 0
+
+
+def first_needs_confirmation(t, config, aa, what):
+    """(needed, why) of one configuration's first run (#188): needed when its table lists time failures to confirm and
+    no blocking line (a run that failed already stays failed). GateError when it is not that table."""
+    if not isinstance(t, dict) or t.get("config") != config or t.get("aa") is not aa:
+        raise GateError("{} is not the table of {}{}".format(what, config, " (A/A)" if aa else ""))
+    if t.get("confirmation") is not None:
+        raise GateError("{} is a confirmation run's".format(what))
+    items, blocking = t.get("to_confirm"), t.get("blocking")
+    if not (isinstance(items, list) and all(isinstance(i, dict) and rg.is_text(i.get("key")) for i in items)
+            and isinstance(blocking, list)):
+        raise GateError("{} has no to_confirm list (made before #188?)".format(what))
+    keys = [i["key"] for i in items]
+    if not keys:
+        return False, "the first run of {} has no time failure to confirm".format(config)
+    if blocking:
+        return False, "the first run of {} failed its blocking gates already; a confirmation would not change it".format(
+            config)
+    return True, "the first run of {} shows {}: an independent build on another runner confirms or clears them".format(
+        config, ", ".join(keys))
+
+
+def confirm_needed(args):
+    """The configurations whose players the confirmation job of benchmark-players.yml builds and runs again (#188):
+    configs=[...] of --configs (the plan's `confirm`), each whose first run's table, found once under --tables, lists
+    time failures to confirm. GateError when a table is missing or is not a first run's: the job then fails, and a time
+    failure never passes unconfirmed."""
+    try:
+        configs = json.loads(args.configs)
+    except ValueError:
+        configs = None
+    if not (isinstance(configs, list) and all(c in CONFIGS and CONFIGS[c]["confirm"] for c in configs)):
+        raise GateError("--configs must be a JSON list of configurations whose failures are confirmed, not {!r}".format(
+            args.configs))
+    if args.aa not in ("true", "false"):
+        raise GateError("--aa is true or false, not {!r}".format(args.aa))
+    aa, needed, lines = args.aa == "true", [], []
+    for config in configs:
+        name = "players-{}{}.json".format(config, "-aa" if aa else "")
+        found = sorted(glob.glob(os.path.join(args.tables, "**", name), recursive=True))
+        if len(found) != 1:
+            raise GateError("{} {} under {}: the first run's table of {} must be there once (did its player job "
+                            "fail before its report?)".format(len(found), name, args.tables, config))
+        yes, why = first_needs_confirmation(rg.load(found[0], found[0]), config, aa, found[0])
+        if yes:
+            needed.append(config)
+        lines.append(why)
+    text = "; ".join(lines) or "no configuration of this run has its time failures confirmed"
+    print(text)
+    write_summary(args.summary, "## Confirmation of the players' time gate (#188)\n\n{}.\n\n".format(text))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as fh:
+            fh.write("configs={}\n".format(json.dumps(needed)))
     return 0
 
 
@@ -2001,6 +2287,12 @@ def main(argv=None):
     pl.add_argument("--aa", default="false", help="true for an A/A run")
     pl.add_argument("--passes", type=int, default=3)
     pl.add_argument("--github-output")
+    cn = sub.add_parser("confirm-needed", help="the configurations the confirmation job runs again (#188)")
+    cn.add_argument("--tables", required=True, help="the first runs' artifacts (each players-<config>[-aa].json once)")
+    cn.add_argument("--configs", required=True, help="the plan's `confirm`: a JSON list of configurations")
+    cn.add_argument("--aa", default="false", help="true for an A/A run")
+    cn.add_argument("--summary")
+    cn.add_argument("--github-output")
     c = sub.add_parser("release-check")
     c.add_argument("--repo")
     c.add_argument("--against", default="HEAD", help="the release's head: its files must be the ones the runs measured")
@@ -2010,7 +2302,7 @@ def main(argv=None):
     try:
         return {"setup": setup, "build": build, "run": lambda a: run(a, frames=a.frames), "noise": noise,
                 "tracking-issue": tracking_issue,
-                "release-check": release_check, "plan": plan}[args.command](args)
+                "release-check": release_check, "plan": plan, "confirm-needed": confirm_needed}[args.command](args)
     except GateError as e:
         print("::error title=Benchmark players::" + str(e).splitlines()[0])
         print(str(e), file=sys.stderr)

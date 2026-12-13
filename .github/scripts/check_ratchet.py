@@ -46,8 +46,10 @@ A loosening is:
   - dotnet/benchmarks/Regression/results/players/noise-floor.json (the players' time gates, #97 phase 2): a player
     configuration's entry removed, its recorded time gate moved down (blocking to advisory or informational, advisory
     to informational), its floor widened (a lower low or a higher high of `mixed_range`, a higher
-    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). Read strictly, as above; an
-    entry without those three fields, or with a range that is not two finite numbers, the lower first, cannot be read;
+    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). The floor of the statistic the
+    gate compares (`gate`, #188) likewise: removed, of another statistic, no longer confirmed by a second run, its
+    `range` widened or its `p90_deviation` higher. Read strictly, as above; an entry without those three fields, or with
+    a range that is not two finite numbers, the lower first, cannot be read;
   - docs/testing/code-size-budget.json (the code-size gate, #83; dotnet/benchmarks/HeadToHead/README.md, "The code-size
     gate"): a reference raised or removed (what nope or both adds over base, per level and measure), threshold_percent
     or stale_percent raised or removed, the file deleted (a new file is compared with none). A higher reference is the
@@ -602,6 +604,28 @@ def regression_loosened(before, after):
     return flags
 
 
+def player_gate_floor(e, config, where):
+    """The `gate` of a floor entry (#188: the floor of the statistic the time gate compares, players.py gate_floor) as
+    {statistic, confirmed, range, p90}; None when the entry has none (a floor from before #188)."""
+    g = e.get("gate")
+    if g is None:
+        return None
+    what = "{}: the gate floor of {}".format(where, config)
+    if not isinstance(g, dict):
+        raise CannotRead("{} is not an object: {!r}".format(what, g))
+    rng, p90 = g.get("range"), g.get("p90_deviation")
+    if not (isinstance(g.get("statistic"), str) and g["statistic"].strip() and isinstance(g.get("confirmed"), bool)):
+        raise CannotRead("{} has no statistic (words) or confirmed (true or false)".format(what))
+    if rng is not None and not (isinstance(rng, list) and len(rng) == 2 and all(finite(v) for v in rng)
+                                and rng[0] <= rng[1]):
+        raise CannotRead("{}: range is not two finite numbers, the lower first: {!r}".format(what, rng))
+    if p90 is not None and not (finite(p90) and p90 >= 0):
+        raise CannotRead("{}: p90_deviation is not a finite number, 0 or more: {!r}".format(what, p90))
+    if (rng is None) != (p90 is None):
+        raise CannotRead("{}: range and p90_deviation are both numbers or both null".format(what))
+    return {"statistic": g["statistic"], "confirmed": g["confirmed"], "range": rng, "p90": p90}
+
+
 def player_floor(floor, config, where):
     """(low, high, p90, gate) of a configuration's entry in the players' noise floor; CannotRead for another shape."""
     e = floor[config]
@@ -630,6 +654,7 @@ def player_floor_loosened(before, after):
             raise CannotRead("{} is not a JSON object".format(where))
     for config in after:
         player_floor(after, config, new_where)
+        player_gate_floor(after[config], config, new_where)
     flags = []
     for config in sorted(before):
         low, high, p90, gate = player_floor(before, config, old_where)
@@ -644,6 +669,33 @@ def player_floor_loosened(before, after):
                 PLAYER_FLOOR_NAME, config, new_low, new_high, low, high))
         if new_p90 > p90:
             flags.append("{}: the 90% deviation of {} rose to {:g} from {:g}".format(PLAYER_FLOOR_NAME, config, new_p90, p90))
+        flags += gate_floor_loosened(config, player_gate_floor(before[config], config, old_where),
+                                     player_gate_floor(after[config], config, new_where))
+    return flags
+
+
+def gate_floor_loosened(config, old, new):
+    """The floor of the statistic the players' time gate compares (#188): removed, its statistic changed (another
+    statistic is the maintainer's call), no longer confirmed by a second run, widened, or a higher 90% deviation."""
+    if old is None:
+        return []
+    name = "{}: the gate floor of {}".format(PLAYER_FLOOR_NAME, config)
+    if new is None:
+        return [name + " was removed"]
+    flags = []
+    if new["statistic"] != old["statistic"]:
+        flags.append("{} is of another statistic: {!r}, was {!r}".format(name, new["statistic"], old["statistic"]))
+    if old["confirmed"] and not new["confirmed"]:
+        flags.append(name + " is no longer of runs confirmed by a second run")
+    if old["range"] is not None:
+        if new["range"] is None:
+            flags.append(name + " lost its figures")
+            return flags
+        if new["range"][0] < old["range"][0] or new["range"][1] > old["range"][1]:
+            flags.append("{} widened: {:g} to {:g}, was {:g} to {:g}".format(name, new["range"][0], new["range"][1],
+                                                                             old["range"][0], old["range"][1]))
+        if new["p90"] > old["p90"]:
+            flags.append("{}: its 90% deviation rose to {:g} from {:g}".format(name, new["p90"], old["p90"]))
     return flags
 
 
