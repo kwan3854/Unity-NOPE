@@ -200,12 +200,14 @@ jobs:
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
+        # No --launcher: players.py run starts each player under xvfb-run itself on Linux without DISPLAY (#298). The
+        # scheduled nightly runs this step as the default branch has it, so a dispatch takes the same path.
         run: |
           aa=()
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
-            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" "${aa[@]}"
+            --passes "$REGRESSION_PASSES" "${aa[@]}"
       - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         env:
@@ -351,12 +353,14 @@ jobs:
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
+        # No --launcher: players.py run starts each player under xvfb-run itself on Linux without DISPLAY (#298). The
+        # scheduled nightly runs this step as the default branch has it, so a dispatch takes the same path.
         run: |
           aa=()
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
-            --passes "$REGRESSION_PASSES" --launcher "xvfb-run --auto-servernum" "${aa[@]}"
+            --passes "$REGRESSION_PASSES" "${aa[@]}"
       - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         env:

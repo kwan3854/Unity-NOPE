@@ -68,8 +68,10 @@ import calendar
 import collections
 import contextlib
 import csv
+import functools
 import glob
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -84,6 +86,7 @@ import sys
 import threading
 import time
 import http.client
+import urllib.parse
 import urllib.request
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -1221,7 +1224,10 @@ PLAYER_SAME = (("Unity runtime", lambda t: {k: v for k, v in t["environment"]["r
                ("rows left out", lambda t: [t["environment"].get("left_out"), t["environment"].get("not_built")]),
                # #219 review (N5): the series' name holds both, but a name is text: compare them as such.
                ("build target", lambda t: t["environment"].get("target")),
-               ("kind of run", lambda t: "workstation" if workstation(t) else "CI"))
+               ("kind of run", lambda t: "workstation" if workstation(t) else "CI"),
+               # #214: a WebGL series' two runs ran in one browser, with the same flags.
+               ("browser", lambda t: {k: (t["environment"].get("browser") or {}).get(k)
+                                      for k in ("name", "version", "headless", "puppeteer", "flags")}))
 
 
 def experiment_differences(a, b):
@@ -1360,11 +1366,17 @@ def report(args):
 PLAYER_DATA = re.compile(r"^(player-[a-z0-9.]+-[a-z0-9-]+-[a-z0-9]+)-(?:run1|run2|runs)\.json$")
 
 
+def player_order(names):
+    """Player series in the page's order: by name, the desktop players before the WebGL players (#214), so that a WebGL
+    section follows every desktop section and leaves their anchors, which the READMEs link, where they were."""
+    return sorted(names, key=lambda n: (WEB_TARGET.lower() in n.split("-")[2:], n))
+
+
 def data_runs(data_dir=DATA):
     """{series: (run1, run2)} of the committed tables: each CoreCLR framework's, and each player series' (#86 phase 3),
     the players after the frameworks. Each file must hold a run of the series its name gives. A player series is named
     by any of its three files, so that one left without its runs is refused, not dropped (#215 review, Neon N1)."""
-    names = list(FRAMEWORKS) + sorted({m.group(1) for m in (PLAYER_DATA.match(n) for n in (
+    names = list(FRAMEWORKS) + player_order({m.group(1) for m in (PLAYER_DATA.match(n) for n in (
         os.listdir(data_dir) if os.path.isdir(data_dir) else [])) if m})
     out = {}
     for name in names:
@@ -1462,7 +1474,8 @@ def player_unpublishable(t):
         return []
     out = []
     probes = (t.get("probes") or {}).get("state")
-    if probes != "done":
+    if probes != "done" and not (probes == "skipped" and web_target(t)):
+        # A WebGL player has no threads to probe (#214): its run skips them, and the page says so.
         out.append("a player run whose thread-affinity probes {} is not published (#86 phase 2b)".format(
             "did not run" if probes is None else "ended " + probes))
     gc_off = t.get("gc_off")
@@ -1711,6 +1724,9 @@ def series_place(t):
 
 def platform_label(t):
     e = t["environment"]
+    if web_target(t):
+        # #214: WebGL's platform is the browser; the CPU is the runner's (the header's "Machines").
+        return "WebGL in {}".format(browser_label(t))
     return "{} {}".format(PLATFORMS.get(e.get("target"), e.get("target")), (e["runtime"].get("arch") or "?").lower())
 
 
@@ -1937,6 +1953,53 @@ def by_kind(runs, kind):
     return {k: v for k, v in runs.items() if run_kind(v[0]) == kind}
 
 
+def commit_package_version(commit, repo=REPO):
+    """NOPE's package version from Packages/Unity-NOPE/package.json at commit, or None when git does not have it."""
+    if not is_text(commit):
+        return None
+    rel = os.path.relpath(PACKAGE_JSON, REPO).replace(os.sep, "/")
+    r = subprocess.run(["git", "-C", repo, "show", "{}:{}".format(commit, rel)], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        version = json.loads(r.stdout).get("version")
+    except ValueError:
+        return None
+    return version if is_text(version) else None
+
+
+def nope_commits_text(runs, sizes):
+    """Each measured commit with its package version (read from that commit's Packages/Unity-NOPE/package.json when git
+    has it, else from the run's recorded nope_version, which came from the same file) and, when more than one commit is
+    published, which series measured each."""
+    groups = collections.OrderedDict()
+    for name in runs:
+        t = runs[name][0]
+        full = measured_commit(t)
+        entry = groups.setdefault(full[:12], {"full": full, "recorded": None, "labels": []})
+        if entry["recorded"] is None and is_text(t["environment"].get("nope_version")):
+            entry["recorded"] = t["environment"]["nope_version"]
+        entry["labels"].append(runtime_label(t))
+    for s in sizes:
+        full = sizes_commit(s[0])
+        entry = groups.setdefault(full[:12], {"full": full, "recorded": None, "labels": []})
+        if entry["recorded"] is None and is_text(s[0]["environment"].get("nope_version")):
+            entry["recorded"] = s[0]["environment"]["nope_version"]
+        entry["labels"].append("code size" if len(sizes) == 1 else "code size ({})".format(size_place(s[0])))
+    parts = []
+    for short, entry in groups.items():
+        version = commit_package_version(entry["full"]) or entry["recorded"]
+        if len(groups) == 1:
+            parts.append("commit {} (package version {})".format(short, version) if version else "commit " + short)
+        else:
+            who = "; ".join(entry["labels"])
+            parts.append("commit {} (package version {}: {})".format(short, version, who) if version
+                         else "commit {} ({})".format(short, who))
+    if len(parts) <= 1:
+        return parts[0] if parts else ""
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 def header(runs, cfg, records=None, sizes=None):
     """The page's header. With no player series and no sizes it is the CoreCLR edition's header, unchanged; the players
     and the sizes (#86 phase 3) add what they measured, where, and their runs."""
@@ -1946,7 +2009,6 @@ def header(runs, cfg, records=None, sizes=None):
     sizes = sizes or []
     dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair}
                    | {t["environment"]["date"] for s in sizes for t in s[:2]})
-    commits = {measured_commit(runs[name][0])[:12] for name in runs} | {sizes_commit(s[0])[:12] for s in sizes}
     lines = [
         "# NOPE and CSharpFunctionalExtensions, head to head",
         "",
@@ -1957,8 +2019,8 @@ def header(runs, cfg, records=None, sizes=None):
         "([dotnet/benchmarks/HeadToHead](../../dotnet/benchmarks/HeadToHead/README.md)) in runs of {}.".format(
             " and ".join(dates)),
         "",
-        "- NOPE: the sources ({}) of commit {} (package version {}), which also holds the suite.".format(
-            first["nope_source"], ", ".join(sorted(commits)), first["nope_version"]),
+        "- NOPE: the sources ({}) of {}, which also holds the suite.".format(
+            first["nope_source"], nope_commits_text(runs, sizes)),
         "- CSharpFunctionalExtensions (CFE) {} by {}, {} license, <{}>; the {} asset of the NuGet package (content hash "
         "`{}`; `CSharpFunctionalExtensions.dll` SHA-256 `{}`){}.".format(
             cfe["version"], cfe["author"], cfe["license"], cfe["url"], first["cfe"]["asset"], cfe["content_hash"],
@@ -1996,6 +2058,7 @@ def header(runs, cfg, records=None, sizes=None):
                 "size\")".format(" and of ".join(size_place(s[0]) for s in sizes)) if sizes else "",
                 page_scope(players, sizes)))
     lines.append("- Machines: {}.".format("; ".join(
+        "{}: {}".format(runtime_label(runs[name][0]), web_machine(runs[name][0])) if web_target(runs[name][0]) else
         "{}: {} {}, {} cores, {}, {}".format(runtime_label(runs[name][0]), runs[name][0]["environment"]["machine"]["cpu"],
                                              runs[name][0]["environment"]["runtime"]["arch"],
                                              runs[name][0]["environment"]["machine"]["cores"],
@@ -2026,19 +2089,33 @@ def header(runs, cfg, records=None, sizes=None):
                 "every size run dispatched on the commit, in dispatch order",
                 " (a size is not a timing, so the machine's load is no part of this rule)" if workstation(s[0]) else "",
                 size_run_list(s)))
-    # #215 review (Neon N5): the size builds are desktop builds too.
-    built = [x for x in ("Unity players on " + ", ".join(sorted({platform_label(t) for t, _ in players.values()}))
-                         if players else None,
+    # #215 review (Neon N5): the size builds are desktop builds too. #214: a WebGL series says what it measured.
+    web = {name: pair for name, pair in players.items() if web_target(pair[0])}
+    desktop = {name: pair for name, pair in players.items() if name not in web}
+    built = [x for x in ("Unity players on " + ", ".join(sorted({platform_label(t) for t, _ in desktop.values()}))
+                         if desktop else None,
                          "IL2CPP code size builds for " + ", ".join(sorted({
                              PLATFORMS.get(s[0]["environment"]["target"], s[0]["environment"]["target"])
                              for s in sizes})) if sizes else None) if x]
     lines += [
         "- Desktop CoreCLR only: nothing here is a claim about Android, iOS or WebGL." if not players and not sizes else
         "- Desktop only (CoreCLR{}): nothing here is a claim about Android, iOS or WebGL (#214).".format(
-            "".join(", " + x for x in built[:-1]) + (", and " + built[-1] if built else "")),
+            "".join(", " + x for x in built[:-1]) + (", and " + built[-1] if built else "")) if not web else
+        "- Desktop (CoreCLR{}) and WebGL: {}. Nothing here is a claim about Android, iOS, another browser or a "
+        "browser on another machine (#214).".format(
+            "".join(", " + x for x in built[:-1]) + (", and " + built[-1] if built else ""),
+            "; ".join(web_scope(t) for t, _ in web.values())),
         "",
     ]
     return lines
+
+
+def web_scope(t):
+    """What a WebGL series measured, as the header's limit says it (#214)."""
+    rt = t["environment"]["runtime"]
+    return ("the {} {} player's WebAssembly in {} on a CI runner's {} (Linux x64), software WebGL, one thread"
+            .format(unity_label(rt["unity_version"]), rt["scripting_backend"], browser_label(t),
+                    short_cpu(t["environment"]["machine"]["cpu"])))
 
 
 WORKSTATION_RUNS = (
@@ -2193,6 +2270,21 @@ PLAYER_RULES = """- **Unity players** (#86 phase 3) run every row of one library
 """
 
 
+# #214: what a WebGL series is, in the rules of the players.
+WEB_RULE = (" A WebGL series ran its players' WebAssembly in headless Chrome on a CI runner, served from the runner, one "
+            "browser per launch, the frames uncapped (setImmediate, not the screen's refresh): its own series, whose "
+            "ratios are never set against a desktop series'. A browser gives a player no threads, so a WebGL series has "
+            "no thread-affinity probes.")
+WEB_GC_RULE = (" Nor can a WebGL player turn automatic collection off (setting `GarbageCollector.GCMode` throws), so a WebGL "
+               "series' \"Heap B/op, GC off\" column is withheld.")
+
+
+def gc_off_never_applied(tables):
+    """Whether a player run's processes could not turn automatic collection off in any measurement (#214: WebGL)."""
+    gc = tables.get("gc_off") or {}
+    return bool(gc) and not all((gc.get(role) or {}).get("mode_applied", True) for role in ROLES)
+
+
 def page_text(runs, cfg, not_measured, records=None, sizes=None):
     coreclr, players = by_kind(runs, "coreclr"), by_kind(runs, "player")
     if not coreclr:
@@ -2206,7 +2298,9 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
             frames=PLAYER_FRAMES,
             workstation=(" A workstation's series ran on one machine by hand, and its two runs measured one build an "
                          "hour or more apart (header, \"Workstation runs\")." if any(
-                             workstation(t) for t, _ in players.values()) else "") + (
+                             workstation(t) for t, _ in players.values()) else "") + (WEB_RULE if any(
+                                 web_target(t) for t, _ in players.values()) else "") + (WEB_GC_RULE if any(
+                                     web_target(t) and gc_off_never_applied(t) for t, _ in players.values()) else "") + (
                 " Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
                 "throws), so its \"Heap B/op, GC off\" column is withheld." if any(
                     t["config"] == "unity7-coreclr" for t, _ in players.values()) else "")))
@@ -2261,7 +2355,7 @@ def page_text(runs, cfg, not_measured, records=None, sizes=None):
         a, b = runs[fw]
         lines.append(markdown(a, reproduction(a, b), record=(records or {}).get(fw)))
     for name, (a, b) in players.items():
-        lines.append(player_markdown(a, "##", reproduction(a, b), (records or {}).get(name)))
+        lines.append(player_markdown(a, "##", reproduction(a, b), (records or {}).get(name), run2=b))
     for s in sizes:
         lines.append(size_markdown(s[0], "##", s))
     lines += ["## Data", "",
@@ -2373,7 +2467,7 @@ def publish(args, data_dir=DATA, page_path=PAGE):
     runs = data_runs(data_dir)
     records = data_records(runs, data_dir)
     runs[name], records[name] = (a, b), record
-    order = [n for n in FRAMEWORKS if n in runs] + sorted(n for n in runs if n.startswith("player-"))
+    order = [n for n in FRAMEWORKS if n in runs] + player_order(n for n in runs if n.startswith("player-"))
     runs = {n: runs[n] for n in order}
     want = {}
     for part, data in (("run1", a), ("run2", b), ("runs", record)):
@@ -2491,7 +2585,7 @@ PLAYER_KIND = "head-to-head player"
 # main thread. players-setup copies the folder into the players' project beside the regression suite's player.
 PLAYER_H2H_SRC = os.path.join(SUITE, "Player")
 PLAYER_H2H_FOLDER = "HeadToHeadPlayer"
-PROBE_STATES = ("pending", "done", "failed", "refused")
+PROBE_STATES = ("pending", "done", "failed", "refused", "skipped")
 # The SynchronizationContext Unity installs on a player's main thread, and on no other thread: the probes' continuations
 # must have had it to resume on (HeadToHeadPlayer.cs records SynchronizationContext.Current where the probes start).
 PROBE_CONTEXT = "UnityEngine.UnitySynchronizationContext"
@@ -2522,9 +2616,11 @@ def phase_2b_note(tables):
     if tables["environment"]["cfe"].get("asset") == PLAYER_CFE_ASSET:
         nor.append("CFE's ValueTask rows (its netstandard2.0 asset has none)")
     head = PHASE_2B.split(" Nor do the players measure yet: ")[0]
-    return "{} Nor do the players measure yet: {}.".format(head, ", ".join(nor[:-1]) + ", and " + nor[-1]
-                                                            if len(nor) > 2 else " or ".join(nor) if len(nor) == 2
-                                                            else nor[0])
+    return "{} Nor do the players measure yet: {}.{}".format(head, ", ".join(nor[:-1]) + ", and " + nor[-1]
+                                                              if len(nor) > 2 else " or ".join(nor) if len(nor) == 2
+                                                              else nor[0],
+                                                              " These WebGL players do not probe: {}.".format(
+                                                                  WEB_NO_PROBES) if web_target(tables) else "")
 
 
 # Every player ratio comes from one run: players-report applies the rules of a run (spread, orders, twins), not
@@ -2893,6 +2989,283 @@ class LoadSampler:
             return {"interval_s": self.interval, "samples": [list(x) for x in self.samples]}
 
 
+# The WebGL players (#214): the il2cpp-release players built for WebGL (RegressionPlayerBuild.cs, -regressionTarget
+# webgl), which players-run serves on this machine and runs in headless Chrome, one browser per launch
+# (tools/web/run-page.mjs, with Puppeteer and the Chrome for Testing it pins: tools/web/package-lock.json). A browser
+# gives a player no threads, so their run leaves the thread-affinity probes out (WEB_NO_PROBES).
+WEB_TARGET = "WebGL"
+WEB_DIR = os.path.join(TOOLS, "web")
+WEB_RUNNER = os.path.join(WEB_DIR, "run-page.mjs")
+WEB_PAGE = "nope-run.html"
+WEB_PAGE_FILE = os.path.join(WEB_DIR, "run.html")
+WEB_NO_PROBES = ("a WebGL player has no threads: the thread-affinity probes (Task.Run, a completion on a pool thread, "
+                 "SwitchToThreadPool) are left out (#214)")
+# Emscripten's main-loop timings (emscripten_set_main_loop_timing): the player asks for setImmediate, the counterpart of a
+# desktop player's uncapped frames (Regression/Player/Runtime/WebGLHost.cs).
+WEB_TIMINGS = {0: "setTimeout", 1: "requestAnimationFrame", 2: "setImmediate"}
+
+
+class WebServer:
+    """The WebGL players' folder and the page of one launch (WEB_PAGE), on 127.0.0.1 at a free port, while the run lasts.
+    Every answer is cross-origin isolated (Cross-Origin-Opener-Policy and -Embedder-Policy), so that Chrome gives the
+    page's clock (performance.now(), which the player's Stopwatch reads) its finer resolution, and none is cached."""
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        extensions_map = dict(http.server.SimpleHTTPRequestHandler.extensions_map, **{
+            ".wasm": "application/wasm", ".js": "application/javascript", ".data": "application/octet-stream",
+            ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json"})
+
+        def translate_path(self, path):
+            if urllib.parse.urlsplit(path).path == "/" + WEB_PAGE:
+                return WEB_PAGE_FILE
+            return super().translate_path(path)
+
+        def end_headers(self):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    def __init__(self, root):
+        self.root = root
+        self.server = None
+
+    def __enter__(self):
+        handler = functools.partial(WebServer.Handler, directory=self.root)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.server.serve_forever, name="web-players", daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+        return False
+
+    def url(self, player, options):
+        """The page of one launch: the player's folder (relative to the root) and its options."""
+        return "http://127.0.0.1:{}/{}?{}".format(self.server.server_address[1], WEB_PAGE, urllib.parse.urlencode(
+            {"player": player, "args": json.dumps(options)}))
+
+
+class WebPlayers:
+    """Launches of WebGL players in headless Chrome, with players.py player_process's contract: the seconds a launch
+    took; P.Refused when the player refused to report (exit 3, with its reasons); GateError when it exited otherwise,
+    wrote no file, or did not exit within the timeout. Each launch's console goes to logs/<name>.log; what the browser
+    says of itself goes to browser(), which players-run records in environment.json."""
+
+    def __init__(self, server, logs, chrome=None, timeout=P.PROCESS_TIMEOUT_S):
+        self.server, self.logs, self.chrome, self.timeout = server, logs, chrome, timeout
+        self.facts, self.launches = {}, []
+
+    def launch(self, player, name, options, log, out_file):
+        start = time.time()
+        result_file = os.path.join(self.logs, name[:-5] + ".browser.json")
+        cmd = ["node", WEB_RUNNER, "--url", self.server.url(player, options), "--out", result_file,
+               "--timeout", str(self.timeout)] + (["--chrome", self.chrome] if self.chrome else [])
+        shown = "node {} {} {}".format(os.path.basename(WEB_RUNNER), player, " ".join(options))
+        print("$ " + shown, flush=True)
+        if os.path.exists(result_file):
+            os.remove(result_file)
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("$ " + shown + "\n")
+            fh.flush()
+            try:
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=self.timeout + 120)
+            except subprocess.TimeoutExpired:
+                raise GateError("{}: the browser did not end within {} s".format(name, self.timeout + 120))
+        if r.returncode != 0 or not os.path.exists(result_file):
+            with open(log, encoding="utf-8") as fh:
+                tail = fh.read()[-3000:]
+            raise GateError("{}: the browser could not run the player (exit {}):\n{}".format(name, r.returncode, tail))
+        got = load(result_file)
+        with open(os.path.join(self.logs, name[:-5] + ".log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(got.get("console") or []) + "\n")
+            for e in (got.get("pageErrors") or []) + (got.get("errors") or []):
+                fh.write("[page error] {}\n".format(e))
+        self.record(name, got)
+        files = got.get("files") if isinstance(got.get("files"), dict) else {}
+        expected = options[options.index("-regressionOut") + 1]
+        if set(files) - {expected}:
+            raise GateError("{}: the player saved {}, not only {}".format(name, sorted(files), expected))
+        if expected in files:
+            with open(out_file, "w", encoding="utf-8") as fh:
+                fh.write(files[expected])
+        if got.get("timedOut"):
+            raise GateError("{} did not finish within {} s (see logs/{}.log)".format(name, self.timeout, name[:-5]))
+        code = got.get("code")
+        if code == P.EXIT_REFUSED and os.path.exists(out_file):
+            data = load(out_file)
+            reasons = data.get("reasons") if isinstance(data, dict) else None
+            raise P.Refused("; ".join(reasons) if isinstance(reasons, list) and reasons else "no reason given")
+        if code != 0:
+            errors = (got.get("errors") or []) + (got.get("pageErrors") or [])
+            raise GateError("the player exited with {} writing {}: {}".format(
+                code, name, "; ".join(map(str, errors))[-2000:] or "see logs/{}.log".format(name[:-5])))
+        if not os.path.exists(out_file):
+            raise GateError("the player exited with 0 but saved no {} (see logs/{}.log)".format(name, name[:-5]))
+        return time.time() - start
+
+    def record(self, name, got):
+        """The browser's facts, which every launch of a run must share, and each launch's own: its main loop's timing,
+        the page's clock resolution and its seconds."""
+        loop = got.get("mainLoop") or {}
+        facts = {"browser": got.get("browser"), "user_agent": got.get("userAgent"), "puppeteer": got.get("puppeteer"),
+                 "chrome": got.get("chrome"), "flags": got.get("flags"), "headless": True,
+                 "cross_origin_isolated": got.get("crossOriginIsolated"),
+                 "hardware_concurrency": got.get("hardwareConcurrency"), "webgl_renderer": got.get("webglRenderer")}
+        if not self.facts:
+            self.facts = facts
+        elif facts != self.facts:
+            raise GateError("{}: the browser differs from the run's first launch: {} against {}".format(
+                name, json.dumps(facts, sort_keys=True), json.dumps(self.facts, sort_keys=True)))
+        self.launches.append({"name": name, "main_loop": WEB_TIMINGS.get(loop.get("timingMode"), loop.get("timingMode")),
+                              "main_loop_value": loop.get("timingValue"),
+                              "timer_resolution_us": got.get("timerResolutionUs"), "seconds": got.get("seconds")})
+
+    def browser(self):
+        return dict(self.facts, launches=list(self.launches)) if self.facts else None
+
+
+def web_target(tables):
+    """Whether a player run's tables (analyse_player's) are of WebGL players (#214)."""
+    return run_kind(tables) == "player" and tables["environment"].get("target") == WEB_TARGET
+
+
+def browser_problems(env):
+    """Why the browser record of a WebGL run (players-run's environment.json) does not show the run the page describes:
+    every launch in the Chrome for Testing that tools/web pins, cross-origin isolated (the clock at its fine
+    resolution), its frames uncapped (setImmediate). [] when it does."""
+    b = env.get("browser")
+    if not (isinstance(b, dict) and is_text(b.get("browser")) and isinstance(b.get("launches"), list)
+            and all(isinstance(x, dict) for x in b["launches"])):
+        return ["a WebGL run without the record of the browser that ran it (players-run writes it, #214)"]
+    out = []
+    want = len(ROLES) + len(list(mixed_plan(env["passes"])))
+    if len(b["launches"]) != want:
+        out.append("the browser record lists {} launches, but verify and {} pass(es) of mixed mode are {}".format(
+            len(b["launches"]), env["passes"], want))
+    if b.get("chrome") != "pinned":
+        out.append("the players ran in a Chrome given with --chrome, not the Chrome for Testing that tools/web pins: "
+                   "a run for trying the pipeline, not for numbers")
+    if b.get("cross_origin_isolated") is not True:
+        out.append("the page was not cross-origin isolated, so the players' clock (performance.now()) ran at its "
+                   "coarse resolution")
+    sizes = env.get("web_sizes")
+    if not (isinstance(sizes, dict) and set(sizes) == set(ROLES) and all(
+            isinstance(x, dict) and isinstance(x.get("sections"), list) and is_int(x.get("code")) and x["code"] > 0
+            for x in sizes.values())):
+        out.append("a WebGL run without its players' WebAssembly sections (players-run reads them, #214)")
+    loops = sorted({str(x.get("main_loop")) for x in b["launches"] if x.get("main_loop") != WEB_TIMINGS[2]})
+    if loops:
+        out.append("launches ran their frames by {}, not uncapped ({}): a player that waits for the screen's refresh "
+                   "measures the refresh".format(", ".join(loops), WEB_TIMINGS[2]))
+    return out
+
+
+def browser_summary(env):
+    """What the tables keep of a WebGL run's browser (#214): its name and version, headless, Puppeteer's version, the
+    flags, what the page saw (user agent, logical processors, WebGL renderer, cross-origin isolation) and, over every
+    launch, the main loop's timing and the coarsest clock resolution."""
+    b = env["browser"]
+    version = re.search(r"\d+(?:\.\d+){3}", b["browser"])
+    loops = sorted({str(x.get("main_loop")) for x in b["launches"]})
+    res = [x["timer_resolution_us"] for x in b["launches"] if is_number(x.get("timer_resolution_us"))]
+    return {"name": "Chrome for Testing" if b.get("chrome") == "pinned" else "Chrome", "product": b["browser"],
+            "version": version.group(0) if version else None, "headless": b.get("headless") is True,
+            "puppeteer": b.get("puppeteer"), "flags": b.get("flags"), "user_agent": b.get("user_agent"),
+            "hardware_concurrency": b.get("hardware_concurrency"), "webgl_renderer": b.get("webgl_renderer"),
+            "cross_origin_isolated": b.get("cross_origin_isolated"), "main_loop": ", ".join(loops),
+            "timer_resolution_us": max(res) if res else None}
+
+
+def browser_label(tables):
+    """A WebGL run's browser as the page names it: "headless Chrome for Testing 159.0.8154.59"."""
+    b = tables["environment"].get("browser") or {}
+    return "{}{} {}".format("headless " if b.get("headless") else "", b.get("name") or "a browser",
+                            b.get("version") or "?").strip()
+
+
+def web_machine(tables):
+    """Where a WebGL run's players ran, as the page names it: the runner's CPU and system, and what the page saw."""
+    e = tables["environment"]
+    b = e.get("browser") or {}
+    renderer = b.get("webgl_renderer") or "?"
+    return "{}, {} cores, {}, {}; the page saw {} logical processors and {} WebGL, clock resolution {} µs".format(
+        e["machine"]["cpu"], e["machine"]["cores"], e["machine"].get("os"), e["machine"]["host"],
+        b.get("hardware_concurrency"), "software (SwiftShader)" if "SwiftShader" in renderer else renderer,
+        "{:g}".format(b["timer_resolution_us"]) if is_number(b.get("timer_resolution_us")) else "?")
+
+
+# The sections of a WebAssembly module (the WebAssembly core specification, "Binary format", 5.5.2) by id.
+WASM_SECTIONS = {0: "custom", 1: "type", 2: "import", 3: "function", 4: "table", 5: "memory", 6: "global", 7: "export",
+                 8: "start", 9: "element", 10: "code", 11: "data", 12: "data count", 13: "tag"}
+# A WebGL player's files (RegressionPlayerBuild.cs: uncompressed, its build named "web"): the module, its JavaScript and
+# the player's data.
+WEB_FILES = ("web.wasm", "web.framework.js", "web.loader.js", "web.data")
+
+
+def leb128(data, pos):
+    """An unsigned LEB128 number at pos: (value, the position after it). GateError when it runs past the data."""
+    value = shift = 0
+    while True:
+        if pos >= len(data) or shift > 63:
+            raise GateError("a LEB128 number runs past the end of the module")
+        byte = data[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, pos
+
+
+def wasm_sections(path):
+    """A WebAssembly module's sections, exact to the byte (#214): [[name, payload bytes, header bytes]], in file order;
+    a custom section is named by its own name. The header is the section's id and its LEB128 size. The module's 8 bytes
+    of magic and version plus every section's header and payload are the whole file, or GateError."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:4] != b"\0asm" or len(data) < 8:
+        raise GateError("{}: not a WebAssembly module".format(path))
+    version = int.from_bytes(data[4:8], "little")
+    if version != 1:
+        raise GateError("{}: WebAssembly binary version {}, not 1".format(path, version))
+    out, pos = [], 8
+    while pos < len(data):
+        start, sid = pos, data[pos]
+        size, pos = leb128(data, pos + 1)
+        if pos + size > len(data):
+            raise GateError("{}: section {} at byte {} runs past the end of the file".format(path, sid, start))
+        name = WASM_SECTIONS.get(sid)
+        if name is None:
+            raise GateError("{}: unknown section id {} at byte {}".format(path, sid, start))
+        if sid == 0:
+            length, at = leb128(data, pos)
+            name = "custom: " + data[at:at + length].decode("utf-8", "replace")
+        out.append([name, size, pos - start])
+        pos += size
+    if 8 + sum(size + head for _, size, head in out) != len(data):
+        raise GateError("{}: its sections do not add up to the file".format(path))
+    return out
+
+
+def web_build_sizes(variant_dir, executable):
+    """A WebGL player's sizes, exact to the byte (#214): every file of its build (WEB_FILES) and its module's sections."""
+    build = os.path.join(variant_dir, executable, "Build")
+    files = {}
+    for name in WEB_FILES:
+        path = os.path.join(build, name)
+        if not os.path.exists(path):
+            raise GateError("{} is missing: a WebGL player's build holds {}".format(path, ", ".join(WEB_FILES)))
+        files[name] = os.path.getsize(path)
+    sections = wasm_sections(os.path.join(build, "web.wasm"))
+    return {"files": files, "sections": sections,
+            "code": sum(size for name, size, _ in sections if name == "code"),
+            "data": sum(size for name, size, _ in sections if name == "data")}
+
+
 def players_run(args):
     cfg = load_catalogue()
     if args.config not in PLAYER_CONFIGS:
@@ -2922,6 +3295,15 @@ def players_run(args):
     if len(versions) != 1:
         raise GateError("the two players were built by Unity {}: one Editor builds both".format(
             " and ".join(sorted(map(str, versions)))))
+    targets = {f.get("target") for f in facts.values()}
+    if len(targets) != 1:
+        raise GateError("the two players were built for {}: one build target holds both".format(
+            " and ".join(sorted(map(str, targets)))))
+    web = targets.pop() == WEB_TARGET
+    if web and args.launcher:
+        raise GateError("--launcher prefixes a desktop player's command; a WebGL player runs in headless Chrome")
+    if args.chrome and not web:
+        raise GateError("--chrome runs WebGL players; these players were built for a desktop")
     manifest = player_manifest(cfg, args.config, project, dirs, player_cfe_asset(versions.pop()))
     out = os.path.abspath(args.out)
     logs = os.path.join(out, "logs")
@@ -2958,6 +3340,10 @@ def players_run(args):
         "builds": facts,
         "refused": None,
         "probe": "pending",
+        # #214: the browser that ran a WebGL player's launches, and each launch's main-loop timing; None for a desktop.
+        "browser": None,
+        # #214: each WebGL player's files and its module's sections, exact to the byte; None for a desktop.
+        "web_sizes": {role: web_build_sizes(dirs[role], facts[role]["executable"]) for role in ROLES} if web else None,
         "durations_s": {},
         "github": {k: os.environ.get(v) for k, v in (("server_url", "GITHUB_SERVER_URL"), ("repository", "GITHUB_REPOSITORY"),
                                                        ("run_id", "GITHUB_RUN_ID"), ("run_attempt", "GITHUB_RUN_ATTEMPT"),
@@ -2968,14 +3354,22 @@ def players_run(args):
         "load": None,
     }
     sampler = LoadSampler()
+    server = WebServer(builds) if web else contextlib.nullcontext()
+    browser = None
 
     def save():
         env["load"] = sampler.record()
+        if browser is not None:
+            env["browser"] = browser.browser()
         with open(os.path.join(out, "environment.json"), "w", encoding="utf-8") as fh:
             dump(env, fh)
 
     def launch(role, name, extra):
         out_file = os.path.join(out, name)
+        if web:
+            options = ["-regressionRole", role, "-regressionOut", name, "-regressionFrames", str(args.frames)] + extra
+            player = "{}/{}".format(cfg["variants"][role], facts[role]["executable"])
+            return browser.launch(player, name, options, log, out_file)
         cmd = launcher + [exes[role], "-batchmode", "-nographics", "-logFile", os.path.join(logs, name[:-5] + ".log"),
                           "-regressionRole", role, "-regressionOut", out_file,
                           "-regressionFrames", str(args.frames)] + extra
@@ -3005,7 +3399,9 @@ def players_run(args):
 
     quick = ["-regressionQuick"] if args.quick else []
     try:
-        with sampler:
+        with sampler, server:
+            if web:
+                browser = WebPlayers(server, logs, chrome=args.chrome)
             save()
             phase("verify", lambda: sum(launch(role, "verify-{}.json".format(role), ["-regressionMode", "verify"])
                                         for role in ROLES))
@@ -3015,21 +3411,26 @@ def players_run(args):
                         "-regressionPass", str(p)] + quick)
                 for p, order, vorder, role in mixed_plan(args.passes)))
             # The thread-affinity probes on the players' main thread (#86 phase 2b), last: a probe that fails leaves
-            # the timings of verify and mixed mode whole, and the report says the probe failed.
-            try:
-                env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
-                env["probe"] = "done"
-            except P.Refused as e:
-                env["probe"] = "refused"
-                env["probe_error"] = str(e)
-            except GateError as e:
-                env["probe"] = "failed"
-                env["probe_error"] = str(e)
+            # the timings of verify and mixed mode whole, and the report says the probe failed. A WebGL player has no
+            # threads to probe (#214).
+            if web:
+                env["probe"] = "skipped"
+                env["probe_error"] = WEB_NO_PROBES
+            else:
+                try:
+                    env["durations_s"]["probe"] = round(sum(probe(role) for role in ROLES), 1)
+                    env["probe"] = "done"
+                except P.Refused as e:
+                    env["probe"] = "refused"
+                    env["probe_error"] = str(e)
+                except GateError as e:
+                    env["probe"] = "failed"
+                    env["probe_error"] = str(e)
     finally:
         env["finished"] = utc_now()
         save()
     print("durations (s): " + ", ".join("{} {:.0f}".format(k, v) for k, v in env["durations_s"].items()))
-    if env["probe"] != "done":
+    if env["probe"] not in ("done", "skipped"):
         raise GateError("the probe of the {} players {}: {}".format(args.config, env["probe"], env["probe_error"]))
     return 0
 
@@ -3193,7 +3594,10 @@ def player_probes(run_dir, env, unity_version):
     if state is None:
         return {"state": "not run", "rows": [], "context": {}, "problems": []}
     if state != "done":
-        return {"state": state, "error": env.get("probe_error"), "rows": [], "context": {}, "problems": []}
+        web = (env["builds"].get("nope") or {}).get("target") == WEB_TARGET
+        problems = ["the probes were skipped, but only a WebGL player, which has no threads, skips them (#214)"] if (
+            state == "skipped" and not web) else []
+        return {"state": state, "error": env.get("probe_error"), "rows": [], "context": {}, "problems": problems}
     config = P.CONFIGS[env["config"]]
     rows, context, problems = [], {}, []
     for role in ROLES:
@@ -3227,7 +3631,7 @@ def player_probes(run_dir, env, unity_version):
 def probe_unfinished(tables):
     """Why players-report fails a run whose probes did not finish (players-run failed the job already), or None."""
     probes = tables.get("probes") or {}
-    if probes.get("state") in (None, "not run", "done"):
+    if probes.get("state") in (None, "not run", "done", "skipped"):
         return None
     return "the probes of the {} players {}: {}".format(tables["config"], probes["state"],
                                                         (probes.get("error") or "no reason given").splitlines()[0])
@@ -3253,7 +3657,9 @@ def player_gc_off(verify):
     """Heap bytes per operation with automatic collection off (#86 phase 2b; Regression/Player/Runtime/FrameSliced.cs,
     GcOff), per role: {calibration: [{id, name, expected, b_op, ops}], calibrated, rows: {id: {b_op, ops, ...}}}.
     calibrated: each allocation of GC_OFF_CALIBRATION read within GC_OFF_TOLERANCE B/op of its size; when it did not,
-    every row's b_op is None (withheld). None for a run from before the measurement. GateError for a run in which one
+    every row's b_op is None (withheld). mode_applied: whether GarbageCollector.GCMode = Manual applied in any of the
+    process's measurements (#214: setting it throws in a WebGL player, so nothing is measured there). None for a run
+    from before the measurement. GateError for a run in which one
     process measured and the other did not, or a calibration that is not GC_OFF_CALIBRATION's."""
     measured = [role for role in ROLES if "gc_off_rows" in verify[role] or "gc_off_calibration" in verify[role]]
     if not measured:
@@ -3290,7 +3696,8 @@ def player_gc_off(verify):
         calibrated = all(c["b_op"] is not None and abs(c["b_op"] - c["expected"]) < GC_OFF_TOLERANCE for c in cal)
         if not calibrated:
             rows = {i: dict(m, b_op=None) for i, m in rows.items()}
-        out[role] = {"calibration": cal, "calibrated": calibrated, "rows": rows}
+        applied = any(r["gc_off_mode"] for r in v["gc_off_rows"] + v["gc_off_calibration"])
+        out[role] = {"calibration": cal, "calibrated": calibrated, "mode_applied": applied, "rows": rows}
     return out
 
 
@@ -3338,7 +3745,10 @@ def gc_off_warnings(gc):
     """A process whose calibration missed: its column is withheld, and the job summary says so."""
     out = []
     for role in ROLES if gc else ():
-        if not gc[role]["calibrated"]:
+        if not gc[role].get("mode_applied", True):
+            out.append("the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed "
+                       "in every measurement): its Heap B/op column is not measured".format(role))
+        elif not gc[role]["calibrated"]:
             out.append("the {} process's GC-off calibration missed ({}): its Heap B/op column is withheld".format(
                 role, "; ".join("{} read {}, known {}".format(c["id"], "not valid" if c["b_op"] is None else
                                                               "{:g} B/op".format(c["b_op"]), c["expected"])
@@ -3370,6 +3780,9 @@ def analyse_player(run_dir, cfg):
         problems.append("the run used --quick settings, which are for trying the pipeline, not for numbers")
     if env.get("event") == WORKSTATION_EVENT:
         problems += workstation_problems(env)
+    web = env["builds"]["nope"].get("target") == WEB_TARGET
+    if web:
+        problems += browser_problems(env)
     head = {"schema": 1, "suite": "head-to-head", "runtime": "player", "config": env["config"]}
     if problems:
         return dict(head, problems=problems, warnings=[], environment=env)
@@ -3414,6 +3827,8 @@ def analyse_player(run_dir, cfg):
                                            "il2cpp_compiler_configuration", "il2cpp_code_generation",
                                            "managed_stripping")},
         "target": b.get("target"),
+        # #214: the browser that ran a WebGL run's players; a desktop run has none.
+        **({"browser": browser_summary(env), "web_sizes": env.get("web_sizes")} if web else {}),
         "frame_slice_ops": env["frame_slice_ops"],
         "commit": env["commit"],
         "head": env.get("head"),
@@ -3437,7 +3852,7 @@ def analyse_player(run_dir, cfg):
     }, families=families, calibration={role: mixed_stats(mixed, role, CALIBRATION) for role in ROLES},
         # #86 phase 2b; a run from before it has neither key.
         **({"probes": {k: v for k, v in probes.items() if k != "problems"}} if probes["state"] != "not run" else {}),
-        **({"gc_off": {role: {k: gc_off[role][k] for k in ("calibration", "calibrated")} for role in ROLES}}
+        **({"gc_off": {role: {k: gc_off[role][k] for k in ("calibration", "calibrated", "mode_applied")} for role in ROLES}}
            if gc_off else {}))
 
 
@@ -3450,7 +3865,7 @@ def player_backend(rt):
     return backend
 
 
-def player_markdown(tables, heading="##", rep=None, record=None):
+def player_markdown(tables, heading="##", rep=None, record=None, run2=None):
     """One player run's tables: NOPE's time over CFE's, then every family's rows with their heap growth. With rep (the
     page, #86 phase 3), the run is run 1 of its series, and every published ratio says whether run 2 reproduced it, as
     the CoreCLR tables do; the heading names the platform, and the scope of phase 2b is the page header's."""
@@ -3474,9 +3889,12 @@ def player_markdown(tables, heading="##", rep=None, record=None):
         return fmt_ratio(entry, rep[key], other_cpus(record, key, entry))
     for w in tables.get("warnings") or []:
         lines += ["> " + w, ""]
-    lines.append("{}; {} {}, {}; {}. Frame-sliced: at most {} operations per frame, the player loop running between "
+    where = ("{} {}, {}; {}".format(rt["cpu"], rt["arch"], e["machine"]["host"], rt["os"]) if not web_target(tables)
+             else "{}; one {} per launch, the frames uncapped ({})".format(
+                 web_machine(tables), browser_label(tables), e["browser"].get("main_loop")))
+    lines.append("{}; {}. Frame-sliced: at most {} operations per frame, the player loop running between "
                  "slices. CFE {}, its {} asset (SHA-256 {}, as catalogue.json pins); {}. {} pass(es), {} mixed processes."
-                 .format(run_link(tables), rt["cpu"], rt["arch"], e["machine"]["host"], rt["os"], e["frame_slice_ops"],
+                 .format(run_link(tables), where, e["frame_slice_ops"],
                          e["cfe"]["version"], e["cfe"]["asset"], e["cfe"]["dll_sha256"][:12],
                          ", ".join("{} {}".format(k, v) for k, v in e["unity_packages"].items()), e["passes"],
                          8 * e["passes"]))
@@ -3554,17 +3972,60 @@ def player_markdown(tables, heading="##", rep=None, record=None):
     lines += ["Calibration (the harness's xorshift loop, no library code, in every mixed process): {} ns per step in "
               "the nope processes, {} ns in the cfe processes.".format(
                   fmt_ns(cal["nope"]["median_ns"]), fmt_ns(cal["cfe"]["median_ns"])), ""]
+    if tables["environment"].get("web_sizes"):
+        lines += web_size_lines(tables, heading, run2) + [""]
     if "probes" in tables:
         lines += player_probe_lines(tables["probes"], heading) + [""]
     return "\n".join(lines)
 
 
+def web_size_lines(tables, heading="##", run2=None):
+    """The WebGL players' sizes (#214), exact to the byte: each module's sections and each build's files; on the page,
+    whether run 2's builds hold the same bytes."""
+    sizes = tables["environment"]["web_sizes"]
+    names = []
+    for role in ROLES:
+        names += [n for n, _, _ in sizes[role]["sections"] if n not in names]
+
+    def section(role, name, of=None):
+        return sum(size for n, size, _ in (of or sizes)[role]["sections"] if n == name)
+
+    def row(label, n, k):
+        return "| {} | {} | {} | {} |".format(label, fmt_size(n), fmt_size(k), fmt_size(k - n, sign=True))
+
+    lines = ["{}# WebAssembly sections of the two players".format(heading), "",
+             "Each WebGL player's module (`Build/web.wasm`, uncompressed) read section by section: a section's payload, "
+             "without its id and size; the module's 8-byte preamble, every header and every payload add up to the "
+             "file, exact to the byte. Each player holds its library with its own rows, the harness and the player, "
+             "so cfe − nope is the two libraries with their rows, not what either adds to a game: that is the page's "
+             "code size, measured on desktop IL2CPP over a build without a library, which no WebGL build has here.",
+             "", "| Section | nope player | cfe player | cfe − nope |", "|---|---|---|---|"]
+    lines += [row(n, section("nope", n), section("cfe", n)) for n in names]
+    lines += [row("`{}` (file)".format(f), sizes["nope"]["files"][f], sizes["cfe"]["files"][f]) for f in WEB_FILES]
+    if run2 is not None:
+        other = run2["environment"].get("web_sizes")
+        if other == sizes:
+            lines += ["", "Run 2's builds hold the same bytes in every section and file."]
+        elif not isinstance(other, dict) or set(other) != set(ROLES):
+            lines += ["", "Run 2 has no sizes of its builds."]
+        else:
+            # The sections in run 2's order, the files, and what differs: listed, both runs' values.
+            diffs = ["{} player's {}: {} in run 2".format(role, n, fmt_size(section(role, n, other)))
+                     for role in ROLES for n in names + [x for x, _, _ in other[role]["sections"] if x not in names]
+                     if section(role, n) != section(role, n, other)]
+            diffs += ["{} player's `{}`: {} in run 2".format(role, f, fmt_size(other[role]["files"].get(f, 0)))
+                      for role in ROLES for f in WEB_FILES if other[role]["files"].get(f) != sizes[role]["files"][f]]
+            lines += ["", "Run 2's builds differ from these: {}.".format("; ".join(diffs) or "in the order of their "
+                                                                                          "sections")]
+    return lines
+
+
 def gc_off_text(m, calibrated):
     """A row's heap B/op with automatic collection off, or why there is none."""
-    if not calibrated:
-        return "withheld (calibration)"
     if not m["mode"]:
         return "not measured (the GC mode did not apply)"
+    if not calibrated:
+        return "withheld (calibration)"
     if m["collections"]:
         return "not valid ({} collection(s) ran)".format(m["collections"])
     if m.get("growth", 0) < 0:
@@ -3586,6 +4047,10 @@ def gc_off_lines(gc):
              "comparable with CoreCLR's B/op. A process's column is published only when all of its calibration "
              "allocations, of known size, read within {:g} B/op of it:".format(GC_OFF_TOLERANCE), ""]
     for role in ROLES:
+        if not gc[role].get("mode_applied", True):
+            lines.append("- {}: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).".format(
+                role))
+            continue
         cells = []
         for c in gc[role]["calibration"]:
             got = "not valid" if c["b_op"] is None else "{:g}".format(c["b_op"])
@@ -3598,6 +4063,8 @@ def gc_off_lines(gc):
 def player_probe_lines(probes, heading="##"):
     """The thread-affinity probes on the players' main thread (#86 phase 2b)."""
     lines = ["{}# Thread affinity on the player's main thread".format(heading), ""]
+    if probes["state"] == "skipped":
+        return lines + ["Not measured: {}.".format((probes.get("error") or "no reason given").splitlines()[0])]
     if probes["state"] != "done":
         return lines + ["The probes {}: {}".format(probes["state"], (probes.get("error") or "no reason given")
                                                     .splitlines()[0])]
@@ -4270,8 +4737,9 @@ def size_expected_ids(cfg, config):
             if role in r["variants"] and (config != "base" or r["library"] == "hand")]
 
 
-# What a player prints when it crashes, exit code 0 or not (#192): IL2CPP's signal handler, and Mono's.
-PLAYER_CRASH = re.compile(r"Received signal SIG[A-Z]+|Got a SIG[A-Z]+ while executing native code")
+# What a player prints when it crashes, exit code 0 or not (#192, #298): players.py's pattern, IL2CPP's signal handler,
+# Mono's, and the line of a Mono player that crashed without an X display.
+PLAYER_CRASH = P.SHUTDOWN_CRASH
 
 
 def size_runtime_problems(data, facts, build_config, backend, level):
@@ -6337,6 +6805,7 @@ def main(argv=None):
     pr.add_argument("--frames", type=int, default=PLAYER_FRAMES, help="operations per frame (frame-sliced mode)")
     pr.add_argument("--quick", action="store_true", help="short settings for trying the pipeline; not for numbers")
     pr.add_argument("--launcher", help="a command prefix that runs each player")
+    pr.add_argument("--chrome", help="WebGL players: this Chrome instead of the one tools/web pins (not for the page)")
     pp = sub.add_parser("players-report")
     pp.add_argument("run")
     pp.add_argument("--tables")

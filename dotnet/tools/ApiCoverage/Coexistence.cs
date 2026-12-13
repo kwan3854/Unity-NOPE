@@ -35,8 +35,8 @@ namespace NOPE.Tools.ApiCoverage
         public const string ExtensionKind = "extension";
         public const string StaticKind = "static";
 
-        /// <summary>The libraries of the smoke test: UniTask, MessagePipe, R3 and VContainer.</summary>
-        public static readonly IReadOnlyList<string> ForeignNamespaces = new[] { "Cysharp.Threading.Tasks", "MessagePipe", "R3", "VContainer" };
+        /// <summary>The libraries of the smoke test: UniTask, MessagePipe, R3, VContainer and MemoryPack.</summary>
+        public static readonly IReadOnlyList<string> ForeignNamespaces = new[] { "Cysharp.Threading.Tasks", "MemoryPack", "MessagePipe", "R3", "VContainer" };
 
         /// <summary>
         /// What the surface must use: "type T", "extension T.Name(this Receiver)" and "static T.Name", T in full (as in

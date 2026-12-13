@@ -166,7 +166,8 @@ NOPE 在 Minimal（Unity 的默认值）下更小，在 High 下更大（[详情
 <td valign="top"><b>没有隐藏的行为</b><br>没有全局设置，也不会自行切换线程；<code>default(Result&lt;T, E&gt;)</code> 是失败。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你依赖于回到主线程">详情</a></td>
 </tr>
 <tr>
-<td colspan="2" valign="top"><b>R3 适配器</b><br>面向 <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> 与 <code>Maybe&lt;T&gt;</code> 流的可选程序集 <code>NOPE.R3</code>（每元素 0 B，仅在安装了 R3 时编译）。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/r3.md">指南</a></td>
+<td valign="top"><b>R3 适配器</b><br>面向 <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> 与 <code>Maybe&lt;T&gt;</code> 流的可选程序集 <code>NOPE.R3</code>（每元素 0 B，仅在安装了 R3 时编译）。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/r3.md">指南</a></td>
+<td valign="top"><b>MemoryPack 适配器</b><br>为 <code>Result&lt;T, E&gt;</code> 和 <code>Maybe&lt;T&gt;</code> 提供 IL2CPP 安全格式化器的可选 <code>NOPE.MemoryPack</code> 程序集（仅在安装 MemoryPack 时编译，未安装时开销为 0 B）。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/memorypack.md">指南</a></td>
 </tr>
 </table>
 

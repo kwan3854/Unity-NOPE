@@ -730,7 +730,7 @@ Which sentences are true when:
 | "no thread hops, no global static configuration; continues where its source completes" | Yes (section 4.5). Must **not** say "continues on the main thread": a worker-completed `UniTaskCompletionSource` stays off the main thread in 20 of 20 runs | Keep wording exact; document in migration guide (#87) |
 | "works without a `link.xml` in stripped players" | Yes for the tested configurations: Unity 6 IL2CPP Minimal and High (round 1 `04779a1`; Minimal rerun at `022f845`), Unity 6 Mono Disabled/Minimal/High (Minimal/High checked at `04779a1`), and Unity 7 CoreCLR and IL2CPP at **Minimal only** (Unity 7 High was not measured; section 4.6). Scope the CFE failure explicitly to Unity 6 Mono with non-default stripping | The gate of #83 keeps it true and adds Unity 7 High |
 | "zero dependencies, no scoped registry or repackaging needed" | Yes: `dependencies` is empty. Do **not** claim no UPM package can depend on CFE (section 2.3) | The gate of #83 keeps `dependencies` empty |
-| The number pairs | Yes on the measured machine (macOS arm64) for the named Unity version. Not yet measured on Android, iOS or WebGL | The benchmark suite (#86) on a mobile target |
+| The number pairs | Yes on the measured machine (macOS arm64) for the named Unity version. Not yet measured on Android or iOS; WebGL only as the Unity 6 IL2CPP player in headless Chrome on a CI runner (#214) | The benchmark suite (#86) on a mobile target |
 | "the benchmark page shows every scenario" | **No**: the README has two charts from January 2025 without runtime, version or method | The benchmark suite (#86) and the README issue (#92) |
 
 Sentences the README must **not** use, because the measurements contradict them: "faster than
@@ -1003,7 +1003,7 @@ catalogue); the player part builds on the runners of #43 and #75.
 |---|---|
 | Libraries | NOPE at the commit under test; CFE pinned by version (3.7.0 today), in the asset each runtime would really load (`netstandard2.0` on Unity 6, `net8.0` on CoreCLR and Unity 7 IL2CPP); a hand-written baseline for every scenario |
 | Runtimes | .NET CoreCLR (console, BenchmarkDotNet); Unity 6 LTS Mono player; Unity 6 LTS IL2CPP player; Unity 7 CoreCLR player; Unity 7 IL2CPP player (already running in `run-all.sh`) |
-| Platforms | Desktop arm64 and x64 for every runtime. One mobile IL2CPP target (Android arm64) and WebGL before any claim is made about them; neither has been measured yet |
+| Platforms | Desktop arm64 and x64 for every runtime. WebGL: the Unity 6 IL2CPP player in headless Chrome on a CI runner, a series of its own (#214). One mobile IL2CPP target (Android arm64) before any claim is made about it; not measured yet |
 | Scenarios | The six of the experiment (sync with four error payloads and three success mixes, `Maybe`, async completed synchronously, async with real suspensions, thread affinity across `Task.Run`, completion sources and `SwitchToThreadPool`), including the `Awaitable` backend in all Unity players |
 | Metrics | Time per operation (median and minimum), managed bytes per operation, IL2CPP section and code sizes (`size -m`) per stripping level, and a pass/fail smoke run per stripping level |
 

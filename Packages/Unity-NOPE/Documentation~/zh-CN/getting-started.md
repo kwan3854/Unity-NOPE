@@ -89,3 +89,7 @@ using Unit = NOPE.Runtime.Core.Unit;
 ```
 
 当项目安装了 `com.cysharp.r3`（1.0.4 及以上）时，包含 `Observable<Result<T, E>>` 与 `Maybe<T>` 流运算符的可选程序集 `NOPE.R3` 会自动编译（[R3 适配器指南](r3.md)）。
+
+## 与 MemoryPack 一起使用
+
+同时安装 MemoryPack 的 NuGet 程序集与 `com.cysharp.memorypack`（1.21.0+）时，可选程序集 `NOPE.MemoryPack` 会自动编译，为 `Result<T, E>` 和 `Maybe<T>` 提供 IL2CPP 安全的格式化器。在启动时为每个需要序列化的封闭类型调用一次 `NopeMemoryPack.RegisterResult<T, TError>()` 和 `NopeMemoryPack.RegisterMaybe<T>()`，并在 `[MemoryPackable]` 类型中含引用的直接 `Result`/`Maybe` 字段上添加 `[MemoryPackAllowSerialize]`（[MemoryPack 适配器指南](memorypack.md)）。

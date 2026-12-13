@@ -80,6 +80,13 @@
         "net9.0"
       ],
       "minPassed": 29
+    },
+    "NOPE.MemoryPack.Tests": {
+      "frameworks": [
+        "net8.0",
+        "net9.0"
+      ],
+      "minPassed": 17
     }
   },
   "unity": {
@@ -110,10 +117,12 @@
       "standalone": 1132
     },
     "ci-coexistence-unitask-6000.0.85f2": {
-      "editmode": 31
+      "editmode": 31,
+      "playmode": 17
     },
     "ci-coexistence-awaitable-6000.0.85f2": {
-      "editmode": 31
+      "editmode": 31,
+      "playmode": 17
     },
     "ci-samples-unitask-6000.0.85f2": {
       "editmode": 17
@@ -126,6 +135,9 @@
     },
     "ci-samples-floors-6000.0.85f2": {
       "editmode": 15
+    },
+    "ci-memorypack-il2cpp-6000.0.85f2": {
+      "standalone": 17
     }
   },
   "unitySkipped": {

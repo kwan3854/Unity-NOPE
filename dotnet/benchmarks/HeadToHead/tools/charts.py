@@ -12,8 +12,9 @@ because they read the same tables through headtohead.py's own functions:
 - Allocation: CoreCLR's exact B/op; a player's heap B/op with collection off only when both processes are calibrated
   (as the page's "Where CFE is as good or better" reads it); else "withheld (calibration)".
 - Code size: run 1 of the size series, which sizes-publish only commits when run 2 built the same bytes.
-- Every series the page publishes is a group of the time chart, in the page's order; no time is compared across
-  series (each group has its own scale).
+- Every desktop series the page publishes is a group of the time chart, in the page's order; no time is compared
+  across series (each group has its own scale). A WebGL series (#214) is on the page only, in its own section: the
+  charts are of the desktop runs the README's text describes.
 
 Standard library only. Run it after `headtohead.py page` whenever the page's tables change (CONTRIBUTING.md).
 """
@@ -110,13 +111,15 @@ def sentence(s):
 # ---------------------------------------------------------------------------------------------------- the data
 
 def published(data_dir=H.DATA):
-    """The page's series and size series, refused as the page refuses them (headtohead.page_files)."""
+    """The page's desktop series and size series, refused as the page refuses them (headtohead.page_files). A WebGL
+    series is checked too, and left out of the charts (#214)."""
     cfg = H.load_catalogue()
     runs = H.data_runs(data_dir)
     records = H.data_records(runs, data_dir)
     for name, (a, b) in runs.items():
         H.check_publishable(a, b, cfg)
         H.check_selection(a, b, records[name])
+    runs = {name: pair for name, pair in runs.items() if not H.web_target(pair[0])}
     sizes = H.data_sizes(data_dir)
     for s in sizes:
         H.check_sizes_publishable(s[0], s[1], cfg)
