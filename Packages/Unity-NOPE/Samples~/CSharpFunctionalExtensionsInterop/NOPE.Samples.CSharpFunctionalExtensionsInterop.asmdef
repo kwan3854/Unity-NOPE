@@ -10,7 +10,7 @@
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
-        "CSharpFunctionalExtensions.dll"
+        "CSharpFunctionalExtension.dll"
     ],
     "autoReferenced": true,
     "defineConstraints": [],
