@@ -1830,5 +1830,216 @@ class JudgeHeadTests(Repo):
                     self.assertIn("allowed: #42 carries the label ratchet-loosening", out)
 
 
+
+# #279: the MSBuild indirections and the lock file that #255's reviews left open. The base is the fixture plus what the
+# repository has: path properties, the suite's compile item, a UnityTestFolder, the lock properties, a solution and a
+# packages.lock.json that pins the analyzer.
+LOCK = {"version": 1, "dependencies": {
+    fw: {"Microsoft.CodeAnalysis.BannedApiAnalyzers": {"type": "Direct", "requested": "[3.3.4, )", "resolved": "3.3.4",
+                                                         "contentHash": "abc"},
+         "NUnit": {"type": "Direct", "requested": "[4.2.2, )", "resolved": "4.2.2", "contentHash": "def"}}
+    for fw in ("net8.0", "net9.0")}}
+DIR_PROPS_279 = (
+    "<Project>\n  <PropertyGroup>\n    <EnableNETAnalyzers>true</EnableNETAnalyzers>\n"
+    "    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n"
+    "    <RepoRoot>$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory), '..'))</RepoRoot>\n"
+    "    <NopeTestsDir>$(RepoRoot)Assets/Tests/</NopeTestsDir>\n"
+    "    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n"
+    "    <RestoreLockedMode Condition=\"'$(CI)' == 'true'\">true</RestoreLockedMode>\n"
+    "  </PropertyGroup>\n</Project>\n")
+SUITE_279 = (
+    '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n'
+    "  <PropertyGroup>\n    <NopeSuiteDir Condition=\"'$(NopeSuiteDir)' == ''\">Suite/</NopeSuiteDir>\n  </PropertyGroup>\n"
+    '  <ItemGroup>\n    <Compile Include="$(NopeTestsDir)$(NopeSuiteDir)**/*.cs" />\n  </ItemGroup>\n</Project>\n')
+CSPROJ_279 = (
+    '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n'
+    '  <ItemGroup>\n    <UnityTestFolder Include="Regression" />\n'
+    '    <PackageReference Include="NUnit" />\n  </ItemGroup>\n</Project>\n')
+MULTILINE_BANNED = (
+    "<Project>\n  <ItemGroup>\n"
+    '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers"\n'
+    '                      PrivateAssets="all"\n'
+    '                      IncludeAssets="runtime; build; analyzers" />\n'
+    '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+    "  </ItemGroup>\n</Project>\n")
+
+
+class MsBuildIndirectionTests(Repo):
+    def setUp(self):
+        super().setUp()
+        self.write("dotnet/Directory.Build.props", DIR_PROPS_279)
+        self.write("dotnet/build/NOPE.Suite.targets", SUITE_279)
+        self.write("dotnet/build/NOPE.BannedApis.targets", MULTILINE_BANNED)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj", CSPROJ_279)
+        self.write("dotnet/tests/NOPE.Tests/packages.lock.json", json.dumps(LOCK, indent=2))
+        self.write("dotnet/NOPE.sln", "Microsoft Visual Studio Solution File, Format Version 12.00\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "the repository's build files")
+
+    def reset(self):
+        git(self.root, "reset", "-q", "--hard")
+        git(self.root, "clean", "-fdxq")
+
+    def add_to(self, path, text_, before="</Project>"):
+        content = Path(self.root, path).read_text(encoding="utf-8")
+        self.assertIn(before, content)
+        self.write(path, content.replace(before, text_ + before, 1))
+
+    def test_the_base_is_clean(self):
+        self.assertEqual(self.flags(), [])
+
+    def test_each_vector_is_flagged(self):
+        lock_without = copy.deepcopy(LOCK)
+        del lock_without["dependencies"]["net9.0"]["Microsoft.CodeAnalysis.BannedApiAnalyzers"]
+        lock_bumped = copy.deepcopy(LOCK)
+        lock_bumped["dependencies"]["net8.0"]["Microsoft.CodeAnalysis.BannedApiAnalyzers"]["contentHash"] = "zzz"
+        lock_moved = {"version": 1, "dependencies": {"net10.0": LOCK["dependencies"]["net9.0"]}}
+        del lock_moved["dependencies"]["net10.0"]  # rebuilt below without the analyzer
+        lock_moved["dependencies"]["net10.0"] = {"NUnit": LOCK["dependencies"]["net9.0"]["NUnit"]}
+        csproj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
+        props = "dotnet/Directory.Build.props"
+        vectors = (
+            # 1. Package items that drop the analyzer without naming it.
+            ("Remove through an item transform", props,
+             '  <ItemGroup><PackageReference Remove="@(PackageReference->WithMetadataValue(\'PrivateAssets\', \'all\'))" /></ItemGroup>\n',
+             "PackageReference"),
+            ("Remove by a wildcard", csproj, '  <ItemGroup><PackageReference Remove="Microsoft.*" /></ItemGroup>\n',
+             "packagereference"),
+            ("Update of every package", csproj,
+             '  <ItemGroup><PackageReference Update="@(PackageReference)" ExcludeAssets="analyzers" /></ItemGroup>\n',
+             "packagereference"),
+            ("Update by a wildcard", props, '  <ItemGroup><PackageReference Update="*" ExcludeAssets="analyzers" /></ItemGroup>\n',
+             "packagereference"),
+            ("ItemDefinitionGroup metadata", props,
+             "  <ItemDefinitionGroup>\n    <PackageReference>\n      <ExcludeAssets>analyzers</ExcludeAssets>\n"
+             "    </PackageReference>\n  </ItemDefinitionGroup>\n", "itemdefinitiongroup"),
+            # 3. The lock properties, and the analyzer's attributes on a line that does not name it.
+            ("RestoreLockedMode removed", props, None, "RestoreLockedMode"),
+            ("RestoreLockedMode false", props, "  <PropertyGroup><RestoreLockedMode>false</RestoreLockedMode></PropertyGroup>\n",
+             "RestoreLockedMode"),
+            ("RestorePackagesWithLockFile false", props,
+             "  <PropertyGroup>\n    <RestorePackagesWithLockFile>\n      false\n    </RestorePackagesWithLockFile>\n  </PropertyGroup>\n",
+             "RestorePackagesWithLockFile"),
+            ("NuGetLockFilePath", csproj, "  <PropertyGroup><NuGetLockFilePath>other.lock.json</NuGetLockFilePath></PropertyGroup>\n",
+             "NuGetLockFilePath"),
+            ("analyzer assets on their own line", "dotnet/build/NOPE.BannedApis.targets", None, "bannedapianalyzers"),
+            # 4. Path properties and UnityTestFolder that take the suite's compile items outside the scope.
+            ("NopeSuiteDir with a docs/ part", props,
+             "  <PropertyGroup><NopeSuiteDir>Suite/**/*.cs;$(RepoRoot)docs/kit/</NopeSuiteDir></PropertyGroup>\n",
+             "docs/kit/**/*.cs"),
+            ("NopeSuiteDir climbing out", csproj, "  <PropertyGroup><NopeSuiteDir>Suite/../../../docs/kit/</NopeSuiteDir></PropertyGroup>\n",
+             "docs/kit/**/*.cs"),
+            ("NopeSuiteDir through another property", props,
+             "  <PropertyGroup><KitDir>$(RepoRoot)docs/</KitDir><NopeSuiteDir>../../$(KitDir)</NopeSuiteDir></PropertyGroup>\n",
+             "outside the suite scope or unresolved"),
+            ("NopeSuiteDir referring to itself", csproj, "  <PropertyGroup><NopeSuiteDir>$(NopeSuiteDir)Kit/</NopeSuiteDir></PropertyGroup>\n",
+             "outside the suite scope or unresolved"),
+            ("NopeTestsDir moved", props, "  <PropertyGroup><NopeTestsDir>$(RepoRoot)docs/</NopeTestsDir></PropertyGroup>\n",
+             "NopeTestsDir"),
+            ("UnityTestFolder outside the scope", csproj, '  <ItemGroup><UnityTestFolder Include="../../docs/kit" /></ItemGroup>\n',
+             "outside the suite scope"),
+            ("UnityTestFolder of an unscoped folder", csproj, '  <ItemGroup><UnityTestFolder Include="Runner" /></ItemGroup>\n',
+             "outside the suite scope"),
+        )
+        for name, path, addition, needle in vectors:
+            with self.subTest(vector=name):
+                self.reset()
+                if name == "RestoreLockedMode removed":
+                    self.write(path, DIR_PROPS_279.replace(
+                        "    <RestoreLockedMode Condition=\"'$(CI)' == 'true'\">true</RestoreLockedMode>\n", ""))
+                elif name == "analyzer assets on their own line":
+                    self.write(path, MULTILINE_BANNED.replace('IncludeAssets="runtime; build; analyzers"',
+                                                              'IncludeAssets="runtime; build"'))
+                else:
+                    self.add_to(path, addition)
+                flags = self.flags()
+                self.assertTrue(any(needle.lower() in f.lower() for f in flags), (name, flags))
+
+        files = (
+            ("obj/ project extension", "dotnet/tests/NOPE.Tests/obj/NOPE.Tests.csproj.local.props",
+             "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n"),
+            ("obj/ in another case", "dotnet/tests/NOPE.Tests/OBJ/NOPE.Tests.csproj.nuget.g.targets", "<Project />\n"),
+            (".user file", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj.user",
+             "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n"),
+            ("Directory.Solution.targets", "dotnet/Directory.Solution.targets", "<Project />\n"),
+            ("Directory.Solution.props above the solution", "Directory.Solution.props", "<Project />\n"),
+            ("after.<solution>.targets", "dotnet/after.NOPE.sln.targets", "<Project />\n"),
+        )
+        for name, path, content in files:
+            with self.subTest(vector=name):
+                self.reset()
+                self.write(path, content)
+                git(self.root, "add", "-f", path)
+                flags = self.flags()
+                self.assertTrue(any(f.startswith(path + ": was added") for f in flags), (name, flags))
+
+        lock = "dotnet/tests/NOPE.Tests/packages.lock.json"
+        for name, content, needle in (
+            ("analyzer unlocked for one framework", lock_without, "no longer locked for net9.0"),
+            ("analyzer entry changed", lock_bumped, "changed for net8.0"),
+            ("analyzer gone from every framework", lock_moved, "no longer locked for net8.0"),
+            ("lock file deleted", None, "was deleted"),
+        ):
+            with self.subTest(vector=name):
+                self.reset()
+                if content is None:
+                    self.remove(lock)
+                else:
+                    self.write(lock, json.dumps(content, indent=2))
+                flags = self.flags()
+                self.assertTrue(any(f.startswith(lock) and needle in f for f in flags), (name, flags))
+
+    def test_legitimate_edits_pass(self):
+        csproj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
+        props = "dotnet/Directory.Build.props"
+        lock = "dotnet/tests/NOPE.Tests/packages.lock.json"
+        grown = copy.deepcopy(LOCK)
+        for fw in grown["dependencies"].values():
+            fw["UniTask"] = {"type": "Direct", "requested": "[2.5.10, )", "resolved": "2.5.10", "contentHash": "ghi"}
+        single = {"version": 1, "dependencies": {"net9.0": LOCK["dependencies"]["net9.0"]}}
+        for name, change in (
+            ("a package added", lambda: self.add_to(csproj, '  <ItemGroup><PackageReference Include="UniTask" /></ItemGroup>\n')),
+            ("a package removed by name", lambda: self.write(csproj, CSPROJ_279.replace('    <PackageReference Include="NUnit" />\n', ""))),
+            ("locked mode everywhere", lambda: self.add_to(props, "  <PropertyGroup><RestoreLockedMode>true</RestoreLockedMode></PropertyGroup>\n")),
+            ("the suite folder of a project", lambda: self.add_to(csproj, "  <PropertyGroup><NopeSuiteDir>Suite/Kit/</NopeSuiteDir></PropertyGroup>\n")),
+            ("another suite folder", lambda: self.add_to(csproj, '  <ItemGroup><UnityTestFolder Include="TestKit" /></ItemGroup>\n')),
+            ("a property no compile item uses", lambda: self.add_to(props, "  <PropertyGroup><NopeKitName>Kit</NopeKitName></PropertyGroup>\n")),
+            ("a package in the lock file", lambda: self.write(lock, json.dumps(grown, indent=2))),
+            ("a framework dropped from the lock file", lambda: self.write(lock, json.dumps(single, indent=2))),
+            ("an ignored obj/ file", lambda: self.write("dotnet/tests/NOPE.Tests/obj/project.assets.json", "{}")),
+        ):
+            with self.subTest(edit=name):
+                self.reset()
+                Path(self.root, ".gitignore").write_text("obj/\n", encoding="utf-8")
+                change()
+                self.assertEqual(self.flags(), [], name)
+
+    def test_a_file_that_only_becomes_watched_is_compared_with_itself(self):
+        # The merge of #133 brought the analyzer in: Directory.Build.props, unchanged, became watched. Its path
+        # properties are not new for that (a replay of develop's merges found this).
+        csproj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
+        unwatched = CSPROJ_279.replace('  <Import Project="../../build/NOPE.Suite.targets" />\n', "")
+        self.write(csproj, unwatched)
+        self.write("dotnet/build/NOPE.Suite.targets", SUITE_279.replace('  <Import Project="NOPE.BannedApis.targets" />\n', ""))
+        self.remove("dotnet/build/NOPE.BannedApis.targets")
+        self.remove("dotnet/build/BannedSymbols.txt")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "no analyzer yet")
+        self.write(csproj, CSPROJ_279)
+        self.write("dotnet/build/NOPE.Suite.targets", SUITE_279)
+        self.write("dotnet/build/NOPE.BannedApis.targets", MULTILINE_BANNED)
+        self.write("dotnet/build/BannedSymbols.txt", FILES["dotnet/build/BannedSymbols.txt"])
+        flags = self.flags()
+        self.assertTrue(flags)  # the analyzer's own lines
+        self.assertEqual([f for f in flags if "path property" in f], [], flags)
+
+    def test_a_lock_file_that_cannot_be_read_fails_closed(self):
+        for content in ("{ not json", json.dumps(["not", "a", "lock"]), json.dumps({"dependencies": {"net9.0": []}})):
+            with self.subTest(content=content):
+                self.write("dotnet/tests/NOPE.Tests/packages.lock.json", content)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+
 if __name__ == "__main__":
     unittest.main()

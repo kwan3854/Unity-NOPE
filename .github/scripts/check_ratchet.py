@@ -65,15 +65,27 @@ A loosening is:
     ancestor Directory.Build.{props,targets} and Directory.Packages.props; failing closed if BannedSymbols.txt exists
     and no analyzed *.csproj is found), with XML comments stripped left-to-right outside <![CDATA[...]]> / <?...?> and
     non-CDATA XML character entities decoded: a line removed that names BannedApi, BannedSymbols,
-    NOPE.BannedApis.targets, NOPE.Suite.targets, NOPE.SuiteTests.props, TreatWarningsAsErrors, EnableNETAnalyzers or
-    RunAnalyzers; a line added that names RS0030, BannedApi, BannedSymbols, RunAnalyzers, RunAnalyzersDuringBuild,
-    EnableNETAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors, NoWarn, WarningLevel, AnalysisLevel, AnalysisMode,
-    CodeAnalysisRuleSet, CompilerResponseFile, AdditionalFiles, <Analyzer, AnalyzerConfigFiles, EditorConfigFiles,
-    NOPE.BannedApis.targets, NOPE.Suite.targets, Condition=, <Import or <![CDATA[; a <Compile Include=...> added whose
-    path is outside the suite suppression scope (Assets/Tests/{Suite,TestKit,Regression}/, dotnet/tests/); a new
-    auto-imported Directory.Build.{props,targets} or Directory.Packages.props on an analyzed project's path; and any
-    line added to a watched *.ruleset or *.rsp file (every *.ruleset / *.rsp outside Assets/Tests/AnalyzerProbe/ and
-    docs/, plus any on an analyzed project's path or imported by a watched build file);
+    NOPE.BannedApis.targets, NOPE.Suite.targets, NOPE.SuiteTests.props, TreatWarningsAsErrors, EnableNETAnalyzers,
+    RunAnalyzers, RestoreLockedMode or RestorePackagesWithLockFile; a line added that names RS0030, BannedApi,
+    BannedSymbols, RunAnalyzers, RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors,
+    WarningsNotAsErrors, NoWarn, WarningLevel, AnalysisLevel, AnalysisMode, CodeAnalysisRuleSet, CompilerResponseFile,
+    AdditionalFiles, <Analyzer, AnalyzerConfigFiles, EditorConfigFiles, NOPE.BannedApis.targets, NOPE.Suite.targets,
+    NuGetLockFilePath, Condition=, <Import or <![CDATA[; a Target, Choose/When/Otherwise, UsingTask, Task,
+    ProjectExtensions or ItemDefinitionGroup element added or changed; a package item (PackageReference,
+    PackageVersion, GlobalPackageReference, PackageDownload) added or changed with Remove=, or with an Include/Update
+    that holds a wildcard or an @(), %(), $() or -> expression, and one that names the analyzer changed or removed
+    (#279); a RestoreLockedMode or RestorePackagesWithLockFile added with anything but a plain `true`; a
+    <Compile Include=...> or <UnityTestFolder Include=...> added whose path is outside the suite suppression scope
+    (Assets/Tests/{Suite,TestKit,Regression}/, dotnet/tests/); an added or changed definition of RepoRoot,
+    NopeTestsDir or NopeRuntimeDir (taken as known), or of another property a watched compile item is built from
+    that takes one outside that scope (#279); a new auto-imported Directory.Build.{props,targets} or
+    Directory.Packages.props on an analyzed project's path; and any line added to a watched *.ruleset or *.rsp file
+    (every *.ruleset / *.rsp outside Assets/Tests/AnalyzerProbe/ and docs/, plus any on an analyzed project's path or
+    imported by a watched build file). For each analyzed project (#279): a file under its obj/ or its .user file
+    added, changed or deleted (MSBuild imports them without an <Import>), and so for Directory.Solution.* and
+    before./after.<solution>.targets of every solution; and its packages.lock.json deleted, or the analyzer's entry
+    removed from a framework that stays (or from all) or changed. A lock file that is not JSON fails closed. Not
+    covered: properties a workflow sets through the environment or `-p:` (the workflows are reviewed as code);
   - dotnet/tools/ApiCoverage/BuildRegions.cs (gates 2 to 4, #150/#161): a file added to UnityRegionAllowedFiles (code
     inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4), the file deleted, or its allowlist, exact-path
     IsUnityRegionAllowed guard, or PublicModifier (\bpublic\b) guard removed, weakened or unreadable.
@@ -136,7 +148,7 @@ BASE_BRANCH = "develop"
 CONFIG_SWITCH = re.compile(r"RS0030|dotnet_analyzer_diagnostic|^\s*(?:root|is_global|generated_code)\s*=", re.IGNORECASE)
 MSBUILD_REMOVED = re.compile(
     r"BannedApi|BannedSymbols|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|NOPE\.SuiteTests\.props|"
-    r"TreatWarningsAsErrors|EnableNETAnalyzers|RunAnalyzers",
+    r"TreatWarningsAsErrors|EnableNETAnalyzers|RunAnalyzers|RestoreLockedMode|RestorePackagesWithLockFile",
     re.IGNORECASE,
 )
 # MSBuild properties that load extra files without an <Import> element, redirect implicit imports
@@ -195,6 +207,8 @@ MSBUILD_STRUCTURAL_ELEMENTS = (
     "Otherwise",
     "UsingTask",
     "Task",
+    # Sets metadata (ExcludeAssets="analyzers", PrivateAssets) on every item of a type without naming one (#279).
+    "ItemDefinitionGroup",
 )
 MSBUILD_STRUCTURAL_RE = re.compile(
     r"<\s*/?\s*(?:" + "|".join(MSBUILD_STRUCTURAL_ELEMENTS) + r")\b",
@@ -206,10 +220,26 @@ MSBUILD_ADDED = re.compile(
     r"TreatWarningsAsErrors|WarningsNotAsErrors|NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|"
     r"CodeAnalysisRuleSet|CompilerResponseFile|AdditionalFiles|<\s*Analyzer\b|AnalyzerConfigFiles|"
     r"EditorConfigFiles|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|\bCondition\s*=|"
-    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b",
+    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b|NuGetLockFilePath",
     re.IGNORECASE,
 )
 SUITE_COMPILE_SCOPE = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/", "Assets/Tests/Regression/", "dotnet/tests/")
+# Package items (#279): one that removes, or that selects by a wildcard or an item, property or metadata expression,
+# can drop or re-shape Microsoft.CodeAnalysis.BannedApiAnalyzers without naming it.
+PACKAGE_ITEMS = ("packagereference", "packageversion", "globalpackagereference", "packagedownload")
+ITEM_EXPRESSION_RE = re.compile(r"[*?]|[@%$]\(|->")
+BANNED_PACKAGE = "microsoft.codeanalysis.bannedapianalyzers"
+# Lock-file properties (#279): CI restores in locked mode, so packages.lock.json pins the analyzer. Adding one is
+# allowed only as a plain `true` (a tightening); anything else is flagged, and so is removing one (MSBUILD_REMOVED).
+LOCK_PROPERTIES_RE = re.compile(r"RestoreLockedMode|RestorePackagesWithLockFile", re.IGNORECASE)
+LOCK_FILE = "packages.lock.json"
+# The path properties resolve_msbuild_path() takes as known (#279): their definitions are not evaluated, so any added
+# or changed one is flagged. Every other $(Property) of a watched compile item is expanded from its definitions.
+ASSUMED_PATH_PROPERTIES = ("RepoRoot", "NopeTestsDir", "NopeRuntimeDir")
+BUILTIN_PATH_PROPERTIES = ("MSBuildThisFileDirectory", "MSBuildProjectDirectory")
+PROPERTY_REF = re.compile(r"\$\(\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\)")
+EXPANSION_DEPTH = 6
+EXPANSION_LIMIT = 256
 RULESET_RSP_EXEMPT_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
 AUTO_IMPORT_BUILD_FILES = ("directory.build.props", "directory.build.targets", "directory.packages.props")
 AUTO_IMPORT_RSP_FILES = ("directory.build.rsp", "csc.rsp", "mcs.rsp")
@@ -731,20 +761,210 @@ def resolve_msbuild_path(owner_path, raw_expr, paths=None):
 
 
 def compile_includes(code):
-    """Set of individual Include paths from all <Compile Include=...> elements in comment-stripped XML."""
+    """Set of individual Include paths from all <Compile Include=...> elements in comment-stripped XML, and of the
+    sources a <UnityTestFolder Include=...> adds (build/UnityTestSources.targets compiles copies of
+    $(NopeTestsDir)<folder>/**/*.cs, #279)."""
     out = set()
     for tag, attrs in xml_start_tags(code):
-        if tag == "compile" and "include" in attrs:
+        if tag in ("compile", "unitytestfolder") and "include" in attrs:
             for item in attrs["include"].split(";"):
                 s = item.strip()
                 if s:
-                    out.add(s)
+                    out.add(s if tag == "compile" else "$(NopeTestsDir)" + s.rstrip("/\\") + "/**/*.cs")
     return out
 
 
 def is_in_suite_compile_scope(owner_path, raw_entry):
     resolved = resolve_msbuild_path(owner_path, raw_entry)
     return resolved is not None and any(resolved.startswith(prefix) for prefix in SUITE_COMPILE_SCOPE)
+
+
+def _property_names(text_):
+    return {m.group(1).lower() for m in PROPERTY_REF.finditer(text_)}
+
+
+def path_property_definitions(files, reader, where):
+    """{file: {(name_lower, attrs, value)}} of the definitions, in files, of every property that a compile item of
+    files is built from, transitively (#279): `<NopeSuiteDir>Suite/</NopeSuiteDir>` for
+    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs`. Also returns {file: compile_includes} and {name_lower: {values}}."""
+    codes, includes = {}, {}
+    for f in sorted(files):
+        txt = reader(f)
+        if txt is None or not is_msbuild(f):
+            continue
+        codes[f] = strip_xml_comments(txt, "{}:{}".format(where, f))
+        includes[f] = compile_includes(codes[f])
+    builtin = {name.lower() for name in BUILTIN_PATH_PROPERTIES}
+    names = set()
+    for entries in includes.values():
+        for entry in entries:
+            names |= _property_names(entry)
+    names -= builtin
+    definitions, values = {}, {}
+    while True:
+        if not names:
+            break
+        name_re = re.compile("|".join(re.escape(n) for n in sorted(names)), re.IGNORECASE)
+        found = set()
+        definitions = {}
+        for f, code in codes.items():
+            for tag, attrs, inner in xml_property_elements(code, name_re):
+                definitions.setdefault(f, set()).add((tag, attrs, inner))
+                values.setdefault(tag, set()).add(inner)
+                found |= _property_names(inner)
+        grown = names | (found - builtin)
+        if grown == names:
+            break
+        names = grown
+    return definitions, includes, values
+
+
+def expand_path_properties(entry, values, depth=0):
+    """Every expansion of entry with the defined values of its properties (the assumed and built-in ones stay for
+    resolve_msbuild_path). A property with no definition, or one that refers to itself, stays unexpanded, so the
+    result does not resolve (fail closed)."""
+    assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES + BUILTIN_PATH_PROPERTIES}
+    for m in PROPERTY_REF.finditer(entry):
+        name = m.group(1).lower()
+        if name in assumed or name not in values or depth >= EXPANSION_DEPTH:
+            continue
+        out = set()
+        for value in sorted(values[name]):
+            replaced = re.sub(r"\$\(\s*" + re.escape(name) + r"\s*\)", lambda _, v=value: v, entry, flags=re.IGNORECASE)
+            out |= expand_path_properties(replaced, values, depth + 1)
+            if len(out) > EXPANSION_LIMIT:
+                return {entry}
+        return out
+    return {entry}
+
+
+def compile_scope_problems(includes, values):
+    """{(owner, entry): {parts}} of the compile items whose expansion has a part outside the suite scope, or a part
+    that does not resolve."""
+    problems = {}
+    for owner, entries in includes.items():
+        for entry in entries:
+            for expanded in expand_path_properties(entry, values):
+                for part in expanded.split(";"):
+                    part = part.strip()
+                    if part and not is_in_suite_compile_scope(owner, part):
+                        problems.setdefault((owner, entry), set()).add(part)
+    return problems
+
+
+def path_properties_loosened(files, read_base, read_tree):
+    """The path properties of the watched compile items (#279): an added or changed definition of an assumed one
+    (RepoRoot, NopeTestsDir, NopeRuntimeDir), and a changed definition that makes a compile item the base already had
+    reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`). Both sides read the
+    same files (watched in the base or in the tree), so a file that only becomes watched is compared with itself."""
+    base_defs, base_includes, base_values = path_property_definitions(files, read_base, "the base")
+    tree_defs, tree_includes, tree_values = path_property_definitions(files, read_tree, "the working tree")
+    flags = []
+    assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES}
+    changed = []
+    for f in sorted(tree_defs):
+        for tag, attrs, inner in sorted(tree_defs[f] - base_defs.get(f, set())):
+            changed.append((f, tag, inner))
+            if tag in assumed:
+                flags.append("{}: `<{}>` was added or changed to `{}` (Ratchet takes this path property as known when it "
+                             "checks the suite scope of compile items)".format(f, tag, inner))
+    if not changed:
+        return flags
+    base_problems = compile_scope_problems(base_includes, base_values)
+    tree_problems = compile_scope_problems(tree_includes, tree_values)
+    names = ", ".join("{} in {}".format(tag, f) for f, tag, _ in changed)
+    for (owner, entry), parts in sorted(tree_problems.items()):
+        if entry not in base_includes.get(owner, set()):
+            continue  # a new compile item is analyzer_loosened()'s to flag
+        for part in sorted(parts - base_problems.get((owner, entry), set())):
+            flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property "
+                         "changed ({}); it can compile code outside Gate 7's suppression scope".format(
+                             owner, entry, part, names))
+    return flags
+
+
+def package_items(code):
+    """(risky, banned): the start tags of package items that remove or select by an expression, and of those that
+    name the banned-API analyzer; each a set of (tag, attrs_tuple) (#279)."""
+    risky, banned = set(), set()
+    for tag, attrs in xml_start_tags(code):
+        if tag not in PACKAGE_ITEMS:
+            continue
+        key = (tag, tuple(sorted(attrs.items())))
+        if "remove" in attrs or any(ITEM_EXPRESSION_RE.search(attrs.get(a) or "") for a in ("include", "update")):
+            risky.add(key)
+        if any(BANNED_PACKAGE in (attrs.get(a) or "").lower() for a in ("include", "update", "remove")):
+            banned.add(key)
+    return risky, banned
+
+
+def lock_entries(text_, where):
+    """({framework: entry_json}, frameworks) of the banned-API analyzer in a packages.lock.json; fails closed."""
+    data = parse_json(text_, where, strict=True)
+    deps = data.get("dependencies") if isinstance(data, dict) else None
+    if not isinstance(deps, dict):
+        raise CannotRead("{} has no \"dependencies\" object (not a NuGet lock file)".format(where))
+    out = {}
+    for framework, packages in deps.items():
+        if not isinstance(packages, dict):
+            raise CannotRead("{}: dependencies.{} is not an object".format(where, framework))
+        for name, entry in packages.items():
+            if name.lower() == BANNED_PACKAGE:
+                out[framework] = json.dumps(entry, sort_keys=True)
+    return out, set(deps)
+
+
+def lock_loosened(path, old, new):
+    """An analyzed project's packages.lock.json (#279): CI restores in locked mode, so a route that drops the banned-API
+    analyzer has to drop it here too. Flags the file deleted, and the analyzer's entry removed from a framework that
+    stays (or from every framework) or changed."""
+    if old is None:
+        return []
+    old_entries, _ = lock_entries(old, "the base's " + path)
+    if not old_entries:
+        return []
+    if new is None:
+        return ["{}: was deleted (it pins Microsoft.CodeAnalysis.BannedApiAnalyzers for the locked restore)".format(path)]
+    new_entries, new_frameworks = lock_entries(new, path)
+    flags = []
+    for framework, entry in sorted(old_entries.items()):
+        if framework not in new_entries:
+            if framework in new_frameworks or not new_entries:
+                flags.append("{}: Microsoft.CodeAnalysis.BannedApiAnalyzers is no longer locked for {}".format(
+                    path, framework))
+        elif new_entries[framework] != entry:
+            flags.append("{}: the lock entry of Microsoft.CodeAnalysis.BannedApiAnalyzers changed for {}: {} before, {} "
+                         "now".format(path, framework, entry, new_entries[framework]))
+    return flags
+
+
+def implicit_import_files(paths, projects):
+    """Files MSBuild imports without an <Import> that the watched set does not cover (#279), for the analyzed projects:
+    anything under the project's obj/ ($(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).*.props/.targets and
+    NuGet's generated imports), the project's .user file ($(MSBuildProjectFullPath).user), and for every solution
+    (*.sln, *.slnx) its Directory.Solution.{props,targets} up the tree and before./after.<solution>.targets."""
+    lowered = {p.lower(): p for p in paths}
+    out = set()
+    for proj in projects:
+        d = posixpath.dirname(proj)
+        obj = (posixpath.join(d, "obj") + "/").lower() if d else "obj/"
+        out |= {p for low, p in lowered.items() if low.startswith(obj)}
+        user = lowered.get((proj + ".user").lower())
+        if user:
+            out.add(user)
+    for sln in (p for p in paths if p.lower().endswith((".sln", ".slnx"))):
+        d = posixpath.dirname(sln)
+        name = posixpath.basename(sln)
+        for low in ("before.{}.targets".format(name), "after.{}.targets".format(name)):
+            hit = lowered.get(posixpath.join(d, low).lower() if d else low.lower())
+            if hit:
+                out.add(hit)
+        for anc in _ancestor_dirs(sln):
+            for low in ("directory.solution.props", "directory.solution.targets"):
+                hit = lowered.get((posixpath.join(anc, low) if anc else low).lower())
+                if hit:
+                    out.add(hit)
+    return out
 
 
 def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(), extra_roots=()):
@@ -1030,6 +1250,23 @@ def analyzer_loosened(path, old, new):
         if not is_in_suite_compile_scope(path, entry):
             flags.append("{}: `<Compile Include=\"{}\">` was added outside the suite scope "
                          "(it can compile code outside Gate 7's suppression scope)".format(path, entry))
+    old_risky, old_banned = package_items(old_code)
+    new_risky, new_banned = package_items(new_code)
+    for tag, attrs_key in sorted(new_risky - old_risky):
+        flags.append("{}: `<{} {}>` was added or changed (a package item that removes, or selects by a wildcard or an "
+                     "item, property or metadata expression, can drop the banned-API analyzer without naming it)".format(
+                         path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets) leaves the line that names
+    # the analyzer as it was; a removed or rewritten line that names it is flagged above already.
+    if not any(BANNED_PACKAGE in line.lower() for line in then - now):
+        for tag, attrs_key in sorted(old_banned - new_banned):
+            flags.append("{}: `<{} {}>` was changed or removed (the banned-API analyzer's package item)".format(
+                path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+    old_lock = set(xml_property_elements(old_code, LOCK_PROPERTIES_RE))
+    for tag, attrs_key, inner in sorted(set(xml_property_elements(new_code, LOCK_PROPERTIES_RE)) - old_lock):
+        if attrs_key or inner.strip().lower() != "true":
+            flags.append("{}: `<{}>` was added or changed to `{}`{} (the locked restore pins the banned-API analyzer)"
+                         .format(path, tag, inner, " with a condition" if attrs_key else ""))
     if not flags and old is None and new is not None and os.path.basename(path).lower() in AUTO_IMPORT_BUILD_FILES:
         flags.append("{}: new auto-imported build file on an analyzed project's path can shadow parent "
                      "analyzer settings".format(path))
@@ -1641,7 +1878,7 @@ def loosened(root, sha):
 
     base_msbuild, base_ruleset_rsp, base_projects = watched_build_files(
         base_paths, read_base, "the base", require_non_empty=(BANNED in base_paths))
-    tree_msbuild, tree_ruleset_rsp, _ = watched_build_files(
+    tree_msbuild, tree_ruleset_rsp, tree_projects = watched_build_files(
         tree_paths, read_tree, "the working tree",
         require_non_empty=(BANNED in tree_paths and BANNED not in base_paths),
         seed_projects=base_projects, extra_roots=base_msbuild)
@@ -1650,6 +1887,17 @@ def loosened(root, sha):
                               | base_msbuild | tree_msbuild | base_ruleset_rsp | tree_ruleset_rsp)
     for path in sorted(watched_analyzer_paths):
         flags += analyzer_loosened(path, read_base(path), read_tree(path))
+
+    projects = base_projects | tree_projects
+    for path in sorted(implicit_import_files(base_paths | tree_paths, projects)):
+        if read_base(path) != read_tree(path):
+            flags.append("{}: was {} (MSBuild imports it into an analyzed project without an <Import>, outside the "
+                         "watched build files)".format(path, "added" if read_base(path) is None else
+                                                       "deleted" if read_tree(path) is None else "changed"))
+    for proj in sorted(projects):
+        lock = posixpath.join(posixpath.dirname(proj), LOCK_FILE)
+        flags += lock_loosened(lock, read_base(lock), read_tree(lock))
+    flags += path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree)
     return flags
 
 

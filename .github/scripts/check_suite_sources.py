@@ -580,11 +580,14 @@ PRAGMA_WARNING = re.compile(r"#[ \t]*pragma[ \t]+warning[ \t]+(disable|restore)"
 SUPPRESSION_SCOPE = SUITE_DIRS + ("Assets/Tests/Regression/", "dotnet/tests/")
 ALLOWED_GLOBALCONFIG = "dotnet/build/NOPE.Runtime.globalconfig"
 ALLOWED_PROBE_OR_DOC_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
-# Explicit allowlist of paths excluded from Gate 7's repo-wide SuppressMessage scan (#161 / #255 delta 4):
-# docs/ holds documentation and audit templates (e.g. docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs
-# with $Sites placeholders) that no project compiles. Every other tracked *.cs file in the repository is scanned so
-# Gate 7 fails closed without depending on MSBuild path resolution.
-SUPPRESS_SCAN_EXEMPT_PREFIXES = ("docs/",)
+# Gate 7's SuppressMessage scan reads every tracked *.cs file of the repository, so it fails closed without depending on
+# MSBuild path resolution (#161 / #255 delta 4). docs/ holds documentation and audit templates that no project compiles,
+# some of them not C# (docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs has $Sites placeholders).
+# A docs/ file the lexer reads is scanned like any other; one it cannot read is not a problem as such, but is read as
+# plain text and fails on any RS0030 or SuppressMessage in it (#279): a build file that compiled a docs/ file into the
+# suite would bring its attributes along.
+SUPPRESS_SCAN_TEXT_ONLY_PREFIXES = ("docs/",)
+TEXT_ONLY_SWITCH = re.compile(r"RS0030|SuppressMessage", re.IGNORECASE)
 
 
 def pragma_warning(line):
@@ -659,14 +662,22 @@ def check_analyzer_switches(root, suite_sources, pragmas=None):
     suite_set = set(suite_sources)
     problems = []
     suppression_set = set(f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs"))
-    all_cs = [f for f in git_files(root, ["."])
-              if f.endswith(".cs") and not f.startswith(SUPPRESS_SCAN_EXEMPT_PREFIXES)]
+    all_cs = [f for f in git_files(root, ["."]) if f.endswith(".cs")]
     for rel in all_cs:
         text = read(root, rel)
         try:
             p_sites = pragma_sites(text) if rel in suppression_set else []
             s_sites = suppress_message_sites(text)
         except cs_source.CsSyntaxError as e:
+            if rel.startswith(SUPPRESS_SCAN_TEXT_ONLY_PREFIXES):
+                for number, line in enumerate(text.splitlines(), 1):
+                    m = TEXT_ONLY_SWITCH.search(line)
+                    if m:
+                        problems.append("{}:{}: `{}` in a file the gate cannot read as C# ({}); a build file that compiled "
+                                        "it could turn off {}, the banned-API analyzer of gate 7. Keep {} and "
+                                        "SuppressMessage out of docs/ templates (test-architecture.md section 3)".format(
+                                            rel, number, m.group(0), e, RS0030, RS0030))
+                continue
             if rel not in suite_set:
                 problems.append(unreadable(rel, e))
             continue
