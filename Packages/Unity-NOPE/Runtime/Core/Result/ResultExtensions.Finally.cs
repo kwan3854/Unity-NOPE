@@ -47,6 +47,7 @@ namespace NOPE.Runtime.Core.Result
         {
             return await finalFunc(result);
         }
+
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.

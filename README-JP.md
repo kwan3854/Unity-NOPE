@@ -84,7 +84,17 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 | `NOPE_UNITASK` | `UniTask` の非同期オーバーロード | [UniTask](https://github.com/Cysharp/UniTask) |
 | `NOPE_AWAITABLE` | `Awaitable` の非同期オーバーロード | Unity 6 以降 |
 
-どちらもなければ同期 API を使います。バージョン、両方を定義する場合、ストリッピングされたプレイヤー、サンプルプロジェクトは[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md)にあります。
+どちらもなければ同期 API を使います。バージョン、両方を定義する場合、ストリッピングされたプレイヤー、サンプルは[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md)にあります。
+
+## サンプル
+
+**Window › Package Manager › Unity NOPE › Samples** からインポートします（[詳細](Packages/Unity-NOPE/Documentation~/ja/getting-started.md#サンプル)）。
+
+| サンプル | 内容 | 必要なもの |
+|---|---|---|
+| Basics | `Result` パイプライン、`Maybe`、分解、アロケーションのない状態渡しオーバーロード | NOPE のみ |
+| Async with UniTask | 高速パスを通る非同期パイプライン、状態として渡す `CancellationToken`、失敗と区別されるキャンセル | UniTask と `NOPE_UNITASK` |
+| CSharpFunctionalExtensions interop | 段階的な移行のための `ToNope()` と `ToCfe()` | CSharpFunctionalExtensions |
 
 ## パフォーマンス
 
@@ -195,7 +205,7 @@ _ = Save(data);   // OK: 明示的に捨てている
 
 | ガイド | 内容 |
 |---|---|
-| <a id="サンプルプロジェクト"></a><a id="csharpfunctionalextensions-からの移行"></a>[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md) | 詳しいインストール、シンボル、ストリッピングされたプレイヤー、サンプルプロジェクト、同じファイルでの R3 |
+| <a id="サンプルプロジェクト"></a><a id="csharpfunctionalextensions-からの移行"></a>[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md) | 詳しいインストール、シンボル、ストリッピングされたプレイヤー、サンプル、同じファイルでの R3 |
 | <a id="resultteの使い方"></a><a id="1-resultの作成"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-表示と分解"></a><a id="6-コンテキストが必要なパイプライン"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ja/result.md) | Result の作成、結合、連結、表示と分解、状態渡しのオーバーロード |
 | <a id="maybetの使い方"></a><a id="1-maybeの作成"></a><a id="2-主要なmaybeメソッド"></a><a id="3-コレクションヘルパー"></a><a id="4-linq連携"></a><a id="5-unityオブジェクトの生存確認破棄されたオブジェクト"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ja/maybe.md) | Maybe の作成、メソッド、コレクションヘルパー、LINQ、Unity オブジェクトの生存確認 |
 | <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |

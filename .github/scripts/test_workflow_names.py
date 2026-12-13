@@ -160,13 +160,13 @@ def condition(value):
     return value[3:-2] if value.startswith("${{") else value
 
 
-def pr_event(action, state="open", label=None, prs=None):
-    """A pull_request event; prs is (result of the job prs, count it found)."""
+def pr_event(action, state="open", label=None, prs=None, event_name="pull_request"):
+    """A pull_request or pull_request_review event; prs is (result of the job prs, count it found)."""
     event = {"action": action, "pull_request": {"state": state, "number": 42, "head": {"sha": "h" * 40}}}
     if label:
         event["label"] = {"name": label}
     result, count = prs or ("success", "1")
-    return {"github": {"event_name": "pull_request", "event": event, "ref": "refs/pull/42/merge", "run_id": 99,
+    return {"github": {"event_name": event_name, "event": event, "ref": "refs/pull/42/merge", "run_id": 99,
                        "sha": "m" * 40},
             "needs": {"prs": {"result": result, "outputs": {"count": count}}}}
 
@@ -174,6 +174,7 @@ def pr_event(action, state="open", label=None, prs=None):
 class RatchetWorkflowTests(unittest.TestCase):
     LABELS = ("ratchet-loosening", "needs-approval", "fallback-review", "documentation")
     TYPES = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "closed")
+    REVIEW_TYPES = ("submitted", "edited", "dismissed")
 
     def setUp(self):
         self.text = RATCHET_YML.read_text(encoding="utf-8")
@@ -190,8 +191,14 @@ class RatchetWorkflowTests(unittest.TestCase):
                 for state in ("open", "closed"):
                     for prs, runs in ((("success", "1"), True), (("success", "2"), True), (("success", "0"), False),
                                       (("failure", None), False), (("cancelled", None), False)):
-                        what = "{} {} on a {} PR, prs {}".format(action, label or "", state, prs)
+                        what = "pull_request {} {} on a {} PR, prs {}".format(action, label or "", state, prs)
                         yield what, pr_event(action, state, label, prs), runs
+        for action in self.REVIEW_TYPES:
+            for state in ("open", "closed"):
+                for prs, runs in ((("success", "1"), True), (("success", "2"), True), (("success", "0"), False),
+                                  (("failure", None), False), (("cancelled", None), False)):
+                    what = "pull_request_review {} on a {} PR, prs {}".format(action, state, prs)
+                    yield what, pr_event(action, state, None, prs, event_name="pull_request_review"), runs
 
     def test_the_job_runs_exactly_when_it_carries_its_name(self):
         for event, ctx, runs in self.events():
@@ -200,24 +207,30 @@ class RatchetWorkflowTests(unittest.TestCase):
                 name = gh_render(self.values[("ratchet", "name")], ctx)
                 self.assertEqual(name == RATCHET["ratchet"], runs, name)
                 lists = bool(gh_eval(condition(self.values[("prs", "if")]), ctx))
-                self.assertEqual(lists, ctx["github"]["event_name"] == "pull_request")
+                self.assertEqual(lists, ctx["github"]["event_name"] in ("pull_request", "pull_request_review"))
 
     def test_runs_on_one_commit_replace_each_other(self):
         for event, ctx, _ in self.events():
             with self.subTest(event=event):
                 group = gh_render(self.values[("concurrency", "group")], ctx)
-                sha = ("h" if ctx["github"]["event_name"] == "pull_request" else "p") * 40
-                self.assertEqual(group, "ratchet-{}-{}".format(ctx["github"]["event_name"], sha))
+                is_push = ctx["github"]["event_name"] == "push"
+                sha = ("p" if is_push else "h") * 40
+                self.assertEqual(group, "ratchet-{}-{}".format("push" if is_push else "pr", sha))
 
     # #152's pattern (Fable, PR #133 delta review, finding 4): the labels come from the API when the run starts, never
     # from the event; a base changed to develop (edited) runs the check; a fresh merge into develop's tip.
     def test_the_labels_come_from_the_api_and_every_event_runs_it(self):
         self.assertIn("types: [{}]".format(", ".join(self.TYPES)), self.text)
+        self.assertIn("pull_request_review:", self.text)
+        self.assertIn("types: [{}]".format(", ".join(self.REVIEW_TYPES)), self.text)
         self.assertNotIn("github.event.pull_request.labels", self.text)
         self.assertIn('--list-prs "$HEAD_SHA" --pulls "$pulls" --github-output "$GITHUB_OUTPUT"', self.text)
         self.assertIn('--judge-head "$HEAD_SHA" --prs "$PRS"', self.text)
         self.assertIn('--allow-if-merged-pr-labelled "$GITHUB_SHA"', self.text)
+        self.assertIn('if [ "$EVENT" = pull_request ] || [ "$EVENT" = pull_request_review ]; then', self.text)
         self.assertEqual(self.text.count("pull-requests: read"), 2)
+        self.assertNotIn("issues: read", self.text)
+        self.assertNotIn("actions: read", self.text)
 
     def test_a_skipped_job_is_not_named_after_its_check(self):
         raw = self.values[("ratchet", "name")].strip()
@@ -237,7 +250,21 @@ class RatchetWorkflowTests(unittest.TestCase):
                 ctx = pr_event("closed", "closed", prs=prs)
                 self.assertEqual(bool(gh_eval(condition(self.values[("ratchet", "if")]), ctx)), runs)
                 self.assertEqual(gh_render(self.values[("ratchet", "name")], ctx) == RATCHET["ratchet"], runs)
-                self.assertEqual(gh_render(self.values[("concurrency", "group")], ctx), "ratchet-pull_request-" + "h" * 40)
+                self.assertEqual(gh_render(self.values[("concurrency", "group")], ctx), "ratchet-pr-" + "h" * 40)
+
+    def test_pull_request_review_reports_the_same_required_check_and_shares_concurrency(self):
+        # #161: submitting or dismissing a review re-runs Ratchet on the head commit under its exact required name,
+        # shares the PR concurrency group with pull_request events so label+review never race, and skips under the
+        # non-required name when no open PR into develop has that head (e.g. a review on a PR into main).
+        for action in self.REVIEW_TYPES:
+            for prs, runs in ((("success", "1"), True), (("success", "2"), True), (("success", "0"), False),
+                              (("failure", None), False)):
+                with self.subTest(action=action, prs=prs):
+                    ctx = pr_event(action, "open", prs=prs, event_name="pull_request_review")
+                    self.assertEqual(bool(gh_eval(condition(self.values[("prs", "if")]), ctx)), True)
+                    self.assertEqual(bool(gh_eval(condition(self.values[("ratchet", "if")]), ctx)), runs)
+                    self.assertEqual(gh_render(self.values[("ratchet", "name")], ctx) == RATCHET["ratchet"], runs)
+                    self.assertEqual(gh_render(self.values[("concurrency", "group")], ctx), "ratchet-pr-" + "h" * 40)
 
 
 class UnityAwaitableJobTests(unittest.TestCase):

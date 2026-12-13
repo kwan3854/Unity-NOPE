@@ -82,7 +82,17 @@ Append a tag to pin a version, for example `#v1.7.0`. The package depends on no 
 | `NOPE_UNITASK` | the async overloads on `UniTask` | [UniTask](https://github.com/Cysharp/UniTask) |
 | `NOPE_AWAITABLE` | the async overloads on `Awaitable` | Unity 6 or later |
 
-Without either, you get the synchronous API. [Getting started](Packages/Unity-NOPE/Documentation~/getting-started.md) has the details: versions, both defines at once, stripped players and the example project.
+Without either, you get the synchronous API. [Getting started](Packages/Unity-NOPE/Documentation~/getting-started.md) has the details: versions, both defines at once, stripped players and the samples.
+
+## Samples
+
+Import them from **Window › Package Manager › Unity NOPE › Samples** ([details](Packages/Unity-NOPE/Documentation~/getting-started.md#samples)).
+
+| Sample | Shows | Needs |
+|---|---|---|
+| Basics | `Result` pipelines, `Maybe`, deconstruction, state-passing overloads that allocate nothing | NOPE only |
+| Async with UniTask | an async pipeline on the fast path, a `CancellationToken` passed as state, cancellation kept apart from failure | UniTask and `NOPE_UNITASK` |
+| CSharpFunctionalExtensions interop | `ToNope()` and `ToCfe()` for a migration in steps | CSharpFunctionalExtensions |
 
 ## Performance
 
@@ -193,7 +203,7 @@ _ = Save(data);   // fine: the discard is explicit
 
 | Guide | What it covers |
 |---|---|
-| <a id="example-project"></a><a id="migrating-from-csharpfunctionalextensions"></a>[Getting started](Packages/Unity-NOPE/Documentation~/getting-started.md) | Installation in detail, defines, stripped players, the example project, R3 in the same file |
+| <a id="example-project"></a><a id="migrating-from-csharpfunctionalextensions"></a>[Getting started](Packages/Unity-NOPE/Documentation~/getting-started.md) | Installation in detail, defines, stripped players, the samples, R3 in the same file |
 | <a id="resultte-usage"></a><a id="1-creating-a-result"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-printing-and-deconstructing"></a><a id="6-pipelines-that-need-context"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/result.md) | Creating, combining and chaining results; printing and deconstructing; state-passing overloads |
 | <a id="maybet-usage"></a><a id="1-creating-a-maybe"></a><a id="2-key-maybe-methods"></a><a id="3-collection-helpers"></a><a id="4-linq-integration"></a><a id="5-unity-object-liveness-destroyed-objects"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/maybe.md) | Creating a maybe, its methods, collection helpers, LINQ, Unity object liveness |
 | <a id="async-support"></a><a id="nope_unitask-or-nope_awaitable"></a><a id="using-both-defines"></a><a id="sync--async-bridging"></a>[Async](Packages/Unity-NOPE/Documentation~/async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |

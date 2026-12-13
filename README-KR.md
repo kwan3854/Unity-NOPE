@@ -84,7 +84,17 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 | `NOPE_UNITASK` | `UniTask` 비동기 오버로드 | [UniTask](https://github.com/Cysharp/UniTask) |
 | `NOPE_AWAITABLE` | `Awaitable` 비동기 오버로드 | Unity 6 이상 |
 
-둘 다 없으면 동기 API를 씁니다. 버전, 두 심볼을 함께 정의하기, 스트리핑된 플레이어, 예제 프로젝트는 [시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md)에 있습니다.
+둘 다 없으면 동기 API를 씁니다. 버전, 두 심볼을 함께 정의하기, 스트리핑된 플레이어, 샘플은 [시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md)에 있습니다.
+
+## 샘플
+
+**Window › Package Manager › Unity NOPE › Samples**에서 가져옵니다([자세히](Packages/Unity-NOPE/Documentation~/ko/getting-started.md#샘플)).
+
+| 샘플 | 보여 주는 것 | 필요한 것 |
+|---|---|---|
+| Basics | `Result` 파이프라인, `Maybe`, 분해, 할당 없는 상태 전달 오버로드 | NOPE만 |
+| Async with UniTask | 빠른 경로를 타는 비동기 파이프라인, 상태로 넘기는 `CancellationToken`, 실패와 구분되는 취소 | UniTask와 `NOPE_UNITASK` |
+| CSharpFunctionalExtensions interop | 단계적인 마이그레이션을 위한 `ToNope()`와 `ToCfe()` | CSharpFunctionalExtensions |
 
 ## 성능
 
@@ -195,7 +205,7 @@ _ = Save(data);   // 괜찮음: 명시적으로 버림
 
 | 가이드 | 다루는 내용 |
 |---|---|
-| <a id="예제-프로젝트"></a><a id="csharpfunctionalextensions에서-옮겨-오기"></a>[시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md) | 자세한 설치, 심볼, 스트리핑된 플레이어, 예제 프로젝트, 같은 파일의 R3 |
+| <a id="예제-프로젝트"></a><a id="csharpfunctionalextensions에서-옮겨-오기"></a>[시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md) | 자세한 설치, 심볼, 스트리핑된 플레이어, 샘플, 같은 파일의 R3 |
 | <a id="resultte-사용법"></a><a id="1-result-생성하기"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-출력과-분해"></a><a id="6-컨텍스트가-필요한-파이프라인"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ko/result.md) | Result 생성, 결합, 연결; 출력과 분해; 상태 전달 오버로드 |
 | <a id="maybet-사용법"></a><a id="1-maybe-생성하기"></a><a id="2-주요-maybe-메서드"></a><a id="3-컬렉션-헬퍼"></a><a id="4-linq-통합"></a><a id="5-unity-오브젝트-생존-확인-파괴된-오브젝트"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ko/maybe.md) | Maybe 생성, 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | <a id="비동기-지원"></a><a id="nope_unitask-또는-nope_awaitable"></a><a id="두-심볼을-함께-정의하기"></a><a id="동기--비동기-브리징"></a>[비동기](Packages/Unity-NOPE/Documentation~/ko/async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
