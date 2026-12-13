@@ -108,7 +108,7 @@ jobs:
         run: python3 -B .github/scripts/prepare_sample_project.py --config ${{ matrix.config }} --packages "$RUNNER_TEMP/nuget"
 
       - name: Clean per-run sample result directory
-        run: rm -rf TestResults/ci-sample-cfe-${{ matrix.config }}-6000.0.85f2
+        run: rm -rf TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
 
       - name: Compile the project and run its EditMode checks
         id: tests
@@ -123,21 +123,21 @@ jobs:
           containerRegistryImageVersion: '4'
           projectPath: dotnet/migration/Unity
           testMode: editmode
-          artifactsPath: TestResults/ci-sample-cfe-${{ matrix.config }}-6000.0.85f2
+          artifactsPath: TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
 
       - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
-          --unity-job ci-sample-cfe-${{ matrix.config }}-6000.0.85f2
-          --results-dir TestResults/ci-sample-cfe-${{ matrix.config }}-6000.0.85f2
+          --unity-job ci-samples-${{ matrix.config }}-6000.0.85f2
+          --results-dir TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
 
       - name: No compiler error in the Editor log, and the sample's assembly built
         # The test step fails on a compiler error too; this names the errors, and fails even if a future runner or
         # Unity version stopped doing so. Warnings in the sample's files are reported, not failed.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: |
-          log="TestResults/ci-sample-cfe-${{ matrix.config }}-6000.0.85f2/editmode.log"
+          log="TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2/editmode.log"
           dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.CSharpFunctionalExtensionsInterop.dll"
           status=0
           if [ ! -s "$log" ]; then
@@ -165,7 +165,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unity-sample-cfe-results-${{ matrix.config }}-6000.0.85f2
-          path: TestResults/ci-sample-cfe-${{ matrix.config }}-6000.0.85f2
+          name: unity-samples-results-${{ matrix.config }}-6000.0.85f2
+          path: TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
           if-no-files-found: warn
           retention-days: 14
