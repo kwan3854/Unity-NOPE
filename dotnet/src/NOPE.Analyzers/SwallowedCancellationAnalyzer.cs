@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -11,33 +12,40 @@ namespace NOPE.Analyzers
     /// NOPE002: a <c>catch</c> of everything follows a <c>try</c> block that awaits, and nothing lets
     /// cancellation pass. The rule is off until a project asks for it (<see cref="Rules"/>).
     ///
-    /// Reported: <c>catch</c>, <c>catch (Exception)</c> and <c>catch (Exception e)</c> without a filter, when
-    /// the try block contains an <c>await</c> of its own (also <c>await foreach</c> and <c>await using</c>).
-    /// An <c>await</c> of UniTask's <c>SuppressCancellationThrow()</c> is not one: it hands a cancellation
-    /// back as a value.
+    /// Reported: <c>catch</c>, <c>catch (Exception)</c>, <c>catch (SystemException)</c> and the same with a
+    /// name, without a filter, when the try block contains an <c>await</c> of its own (also
+    /// <c>await foreach</c> and <c>await using</c>). An <c>await</c> of UniTask's
+    /// <c>SuppressCancellationThrow()</c> is not one: it hands a cancellation back as a value. Neither is an
+    /// <c>await</c> in the try block of a nested try statement that keeps the cancellation: one of its
+    /// clauses takes it and neither that clause nor one before it rethrows or looks at cancellation.
     ///
     /// Not reported, because somebody decided what happens to cancellation or the exception goes on:
     /// <list type="bullet">
     /// <item>a catch with a <c>when</c> filter, of any shape: the rule cannot tell what a filter lets through;</item>
-    /// <item>an earlier clause of the same try that takes every <c>OperationCanceledException</c>: it
-    /// catches that type or a base type of it without a filter, or its filter is a test of the caught
-    /// exception for that type: <c>e is OperationCanceledException</c> (also as a pattern, and as one
-    /// side of an <c>||</c> or of an <c>or</c> pattern) or UniTask's <c>e.IsOperationCanceledException()</c>;</item>
-    /// <item>an earlier clause for <c>OperationCanceledException</c> itself whose filter consults a
-    /// <c>CancellationToken</c> or its source (<c>when (token.IsCancellationRequested)</c>,
-    /// <c>when (e.CancellationToken == token)</c>): that is how code tells its own cancellation from a
-    /// timeout or from somebody else's, so what reaches the catch of everything was left to it on purpose;</item>
+    /// <item>an earlier clause of the same try that takes the caller's own cancellations: its type takes
+    /// every <c>OperationCanceledException</c> (no type, that type, <c>SystemException</c> or
+    /// <c>Exception</c>), and it has no filter or a filter that is true for them. Such a filter tests the
+    /// caught exception for that type (<c>e is OperationCanceledException</c>, also as a pattern, or
+    /// UniTask's <c>e.IsOperationCanceledException()</c>), reads <c>IsCancellationRequested</c> of a
+    /// token or its source (<c>when (token.IsCancellationRequested)</c>, also of <c>GetToken()</c>), or
+    /// compares the exception's token with a token (<c>when (e.CancellationToken == token)</c>); an
+    /// <c>||</c> needs one such side, an <c>&amp;&amp;</c> two. That is how code tells its own
+    /// cancellation from a timeout or from somebody else's, so what reaches the catch of everything was
+    /// left to it on purpose;</item>
     /// <item>a catch block that rethrows: <c>throw;</c>, <c>throw e;</c>, a throw of an
     /// <c>OperationCanceledException</c>, or <c>ExceptionDispatchInfo.Capture(e).Throw()</c>, also inside
     /// a <c>try</c>/<c>finally</c> of the block. Throwing another exception does not count: it turns the
     /// cancellation into a failure;</item>
     /// <item>a catch block that looks at cancellation: it names <c>OperationCanceledException</c> itself,
     /// reads <c>IsCancellationRequested</c> or calls <c>ThrowIfCancellationRequested</c> on a
-    /// <c>CancellationToken</c> or its source, or calls UniTask's <c>IsOperationCanceledException()</c>.</item>
+    /// <c>CancellationToken</c> or its source, calls UniTask's <c>IsOperationCanceledException()</c>, or
+    /// asks a task whether it was cancelled (<c>task.IsCanceled</c>, <c>TaskStatus.Canceled</c>,
+    /// <c>UniTaskStatus.Canceled</c>, UniTask's <c>status.IsCanceled()</c>).</item>
     /// </list>
     /// Any other earlier clause leaves the cancellations to the catch of everything: a derived type
-    /// (<c>TaskCanceledException</c>), a narrower type, a clause for <c>Exception</c> with a filter on a
-    /// token, any other filter.
+    /// (<c>TaskCanceledException</c>), a narrower type, a filter that may be false for the caller's own
+    /// cancellation (<c>when (!token.IsCancellationRequested)</c>) or that the rule cannot read
+    /// (<c>when (IsMine(e))</c>).
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class SwallowedCancellationAnalyzer : DiagnosticAnalyzer
@@ -63,13 +71,13 @@ namespace NOPE.Analyzers
 
             var model = context.SemanticModel;
             var cancellation = context.CancellationToken;
-            if (clause.Declaration != null && !IsSystemException(model.GetTypeInfo(clause.Declaration.Type, cancellation).Type)) return;
+            if (clause.Declaration != null && !IsBaseOfCancellation(model.GetTypeInfo(clause.Declaration.Type, cancellation).Type)) return;
             if (!Awaits(statement.Block, model, cancellation)) return;
 
             foreach (var earlier in statement.Catches)
             {
                 if (earlier == clause) break;
-                if (TakesCancellation(earlier, model, cancellation) || DecidesByAToken(earlier, model, cancellation)) return;
+                if (TakesCancellation(earlier, model, cancellation)) return;
             }
 
             if (Rethrows(clause, model, cancellation) || LooksAtCancellation(clause.Block, model, cancellation)) return;
@@ -78,13 +86,16 @@ namespace NOPE.Analyzers
         }
 
         /// <summary>
-        /// True when the block awaits in the function it belongs to: an await in a lambda or a local
-        /// function is not the block's own, and an await of UniTask's <c>SuppressCancellationThrow()</c>
-        /// throws no cancellation.
+        /// True when the block awaits in the function it belongs to, and a cancellation of that await can
+        /// leave the block: an await in a lambda or a local function is not the block's own, an await of
+        /// UniTask's <c>SuppressCancellationThrow()</c> throws no cancellation, and the cancellations of the
+        /// try block of a nested try statement that keeps them (<see cref="KeepsCancellation"/>) stay
+        /// there. The catch blocks and the finally block of a nested try statement are looked at as any
+        /// other block.
         /// </summary>
         private static bool Awaits(BlockSyntax block, SemanticModel model, CancellationToken cancellation)
         {
-            foreach (var node in block.DescendantNodes(IsSameFunction))
+            foreach (var node in block.DescendantNodes(IsSameFunctionAndNotATry))
             {
                 switch (node)
                 {
@@ -92,8 +103,41 @@ namespace NOPE.Analyzers
                     case CommonForEachStatementSyntax loop when loop.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword):
                     case UsingStatementSyntax usingStatement when usingStatement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword):
                     case LocalDeclarationStatementSyntax declaration when declaration.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword):
+                    case TryStatementSyntax nested when AwaitsPastIt(nested, model, cancellation):
                         return true;
                 }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// True when a cancellation of an await inside the nested try statement can leave it: from its try
+        /// block unless the statement keeps it, from its catch blocks and its finally block always.
+        /// </summary>
+        private static bool AwaitsPastIt(TryStatementSyntax nested, SemanticModel model, CancellationToken cancellation)
+        {
+            if (Awaits(nested.Block, model, cancellation) && !KeepsCancellation(nested, model, cancellation)) return true;
+            foreach (var clause in nested.Catches)
+            {
+                if (Awaits(clause.Block, model, cancellation)) return true;
+            }
+
+            return nested.Finally != null && Awaits(nested.Finally.Block, model, cancellation);
+        }
+
+        /// <summary>
+        /// True when the try statement keeps the caller's own cancellations of its try block: one of its
+        /// clauses takes them (<see cref="TakesCancellation"/>), and neither that clause nor one before it
+        /// rethrows or looks at cancellation. A clause before it may take some cancellations (a
+        /// <c>catch (TaskCanceledException) { throw; }</c>) and pass them on.
+        /// </summary>
+        private static bool KeepsCancellation(TryStatementSyntax nested, SemanticModel model, CancellationToken cancellation)
+        {
+            foreach (var clause in nested.Catches)
+            {
+                if (Rethrows(clause, model, cancellation) || LooksAtCancellation(clause.Block, model, cancellation)) return false;
+                if (TakesCancellation(clause, model, cancellation)) return true;
             }
 
             return false;
@@ -110,59 +154,75 @@ namespace NOPE.Analyzers
         }
 
         /// <summary>
-        /// True for an earlier clause that takes every OperationCanceledException, so that none reaches the
-        /// clauses after it. A clause that takes only some of them (a derived type, a narrower type, any
-        /// other filter) leaves the rest to the catch-all.
+        /// True for a clause that takes the caller's own cancellations, so that none reaches the clauses
+        /// after it: its type takes every OperationCanceledException (no type, the exception itself,
+        /// SystemException or Exception), and it has no filter or one that is true for those cancellations
+        /// (<see cref="HoldsForOwnCancellation"/>). A clause for a derived type (TaskCanceledException) or a
+        /// narrower type takes only some of them, whatever its filter asks.
         /// </summary>
         private static bool TakesCancellation(CatchClauseSyntax earlier, SemanticModel model, CancellationToken cancellation)
         {
-            if (earlier.Declaration == null) return false;
-            if (!IsCancellationOrItsBase(model.GetTypeInfo(earlier.Declaration.Type, cancellation).Type)) return false;
-            return earlier.Filter == null || IsTestForCancellation(earlier.Filter.FilterExpression, earlier.Declaration.Identifier.ValueText, model, cancellation);
+            if (earlier.Declaration != null && !IsCancellationOrItsBase(model.GetTypeInfo(earlier.Declaration.Type, cancellation).Type)) return false;
+            return earlier.Filter == null || HoldsForOwnCancellation(earlier.Filter.FilterExpression, earlier.Declaration?.Identifier.ValueText, model, cancellation);
         }
 
         /// <summary>
-        /// True for an earlier clause that names OperationCanceledException itself and whose filter consults
-        /// a CancellationToken or its source. Such a clause takes only some cancellations, and it is the
-        /// usual way to tell the caller's own cancellation from a timeout or from another source's: the
-        /// author decided what the catch of everything gets. A clause for another type does not count,
-        /// whatever its filter consults: a narrower type never sees a cancellation, and a clause for
-        /// Exception with a filter on a token is not about cancellations.
+        /// True for a filter that is true for the caller's own cancellation:
+        /// <list type="bullet">
+        /// <item>a test of the caught exception <c>e</c> that every OperationCanceledException passes:
+        /// <c>e is OperationCanceledException</c> (also as a pattern) or UniTask's
+        /// <c>e.IsOperationCanceledException()</c>;</item>
+        /// <item>a read of <c>IsCancellationRequested</c> on a CancellationToken or its source, wherever the
+        /// token comes from (<c>token</c>, <c>source.Token</c>, <c>GetToken()</c>): the caller's own
+        /// cancellation comes with its token cancelled;</item>
+        /// <item>a comparison of the exception's token with a token, with <c>==</c> or <c>Equals</c>
+        /// (<c>e.CancellationToken == token</c>): the caller's own cancellation carries its token;</item>
+        /// <item>an <c>||</c> with such a test on one side, and an <c>&amp;&amp;</c> with one on both sides.</item>
+        /// </list>
+        /// Any other filter, a negation among them (<c>!token.IsCancellationRequested</c>), may be false for
+        /// that cancellation, and the rule cannot tell: the catch of everything after it is reported. Which
+        /// token is the caller's is not known either: a filter on any token counts.
         /// </summary>
-        private static bool DecidesByAToken(CatchClauseSyntax earlier, SemanticModel model, CancellationToken cancellation)
-        {
-            if (earlier.Declaration == null || earlier.Filter == null) return false;
-            if (!IsCancellationItself(model.GetTypeInfo(earlier.Declaration.Type, cancellation).Type)) return false;
-            foreach (var node in earlier.Filter.FilterExpression.DescendantNodesAndSelf(IsSameFunction))
-            {
-                if (node is IdentifierNameSyntax name && IsTokenOrSource(model.GetTypeInfo(name, cancellation).Type as INamedTypeSymbol)) return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// True for a test of the caught exception <c>e</c> that every OperationCanceledException passes:
-        /// <c>e is OperationCanceledException</c> (also as a pattern), UniTask's
-        /// <c>e.IsOperationCanceledException()</c>, and an <c>||</c> with such a test on one side, which
-        /// lets in more than the cancellations, and every one of them.
-        /// </summary>
-        private static bool IsTestForCancellation(ExpressionSyntax filter, string caught, SemanticModel model, CancellationToken cancellation)
+        private static bool HoldsForOwnCancellation(ExpressionSyntax filter, string caught, SemanticModel model, CancellationToken cancellation)
         {
             while (filter is ParenthesizedExpressionSyntax parenthesized) filter = parenthesized.Expression;
             switch (filter)
             {
                 case BinaryExpressionSyntax either when either.IsKind(SyntaxKind.LogicalOrExpression):
-                    return IsTestForCancellation(either.Left, caught, model, cancellation) || IsTestForCancellation(either.Right, caught, model, cancellation);
+                    return HoldsForOwnCancellation(either.Left, caught, model, cancellation) || HoldsForOwnCancellation(either.Right, caught, model, cancellation);
+                case BinaryExpressionSyntax both when both.IsKind(SyntaxKind.LogicalAndExpression):
+                    return HoldsForOwnCancellation(both.Left, caught, model, cancellation) && HoldsForOwnCancellation(both.Right, caught, model, cancellation);
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression):
                     return IsCaught(binary.Left, caught) && IsCancellationItself(TypeNamedBy(binary.Right, model, cancellation));
+                case BinaryExpressionSyntax equal when equal.IsKind(SyntaxKind.EqualsExpression):
+                    return IsTokenOfACancellation(equal.Left, model, cancellation) || IsTokenOfACancellation(equal.Right, model, cancellation);
                 case IsPatternExpressionSyntax pattern:
                     return IsCaught(pattern.Expression, caught) && MatchesEveryCancellation(pattern.Pattern, model, cancellation);
                 case InvocationExpressionSyntax invocation:
-                    return IsUniTaskTestForCancellation(invocation, caught, model, cancellation);
+                    return IsUniTaskTestForCancellation(invocation, caught, model, cancellation) || IsEqualsOfATokenOfACancellation(invocation, model, cancellation);
                 default:
-                    return false;
+                    return model.GetSymbolInfo(filter, cancellation).Symbol is IPropertySymbol property
+                        && property.Name == "IsCancellationRequested"
+                        && IsTokenOrSource(property.ContainingType);
             }
+        }
+
+        /// <summary>The token an OperationCanceledException carries (<c>e.CancellationToken</c>): the token of the source that cancelled.</summary>
+        private static bool IsTokenOfACancellation(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellation)
+        {
+            return model.GetSymbolInfo(expression, cancellation).Symbol is IPropertySymbol property
+                && property.Name == "CancellationToken"
+                && IsCancellationItself(property.ContainingType);
+        }
+
+        /// <summary><c>a.Equals(b)</c> of a CancellationToken, where <c>a</c> or <c>b</c> is the token of an OperationCanceledException.</summary>
+        private static bool IsEqualsOfATokenOfACancellation(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken cancellation)
+        {
+            return invocation.Expression is MemberAccessExpressionSyntax access
+                && model.GetSymbolInfo(invocation, cancellation).Symbol is IMethodSymbol method
+                && method.Name == "Equals"
+                && IsNamed(method.ContainingType, "CancellationToken", "System", "Threading")
+                && (IsTokenOfACancellation(access.Expression, model, cancellation) || IsTokenOfACancellation(invocation.ArgumentList.Arguments[0].Expression, model, cancellation));
         }
 
         /// <summary>
@@ -207,11 +267,11 @@ namespace NOPE.Analyzers
             return arguments.Count == 0 && invocation.Expression is MemberAccessExpressionSyntax access && IsCaught(access.Expression, caught);
         }
 
-        /// <summary>True when the expression is the caught exception's own name. A clause without a name has none.</summary>
+        /// <summary>True when the expression is the caught exception's own name. A clause without a name has none (null or empty).</summary>
         private static bool IsCaught(ExpressionSyntax expression, string caught)
         {
             while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
-            return caught.Length != 0 && expression is IdentifierNameSyntax name && name.Identifier.ValueText == caught;
+            return !string.IsNullOrEmpty(caught) && expression is IdentifierNameSyntax name && name.Identifier.ValueText == caught;
         }
 
         /// <summary>The type an expression names, where the compiler reads the expression as a type.</summary>
@@ -264,27 +324,53 @@ namespace NOPE.Analyzers
                 && IsNamed(method.ContainingType, "ExceptionDispatchInfo", "System", "Runtime", "ExceptionServices");
         }
 
+        /// <summary>True when the block looks at cancellation: it names a symbol of <see cref="IsAboutCancellation"/>.</summary>
         private static bool LooksAtCancellation(SyntaxNode scope, SemanticModel model, CancellationToken cancellation)
         {
-            foreach (var node in scope.DescendantNodes(IsSameFunctionAndNotAName))
+            foreach (var name in scope.DescendantNodes(IsSameFunctionAndNotAName).OfType<IdentifierNameSyntax>())
             {
-                if (!(node is IdentifierNameSyntax name)) continue;
-                switch (model.GetSymbolInfo(name, cancellation).Symbol)
-                {
-                    case INamedTypeSymbol type when IsNamed(type, "OperationCanceledException", "System"):
-                    case IPropertySymbol property when property.Name == "IsCancellationRequested" && IsTokenOrSource(property.ContainingType):
-                    case IMethodSymbol method when method.Name == "ThrowIfCancellationRequested" && IsTokenOrSource(method.ContainingType):
-                    case IMethodSymbol extension when extension.Name == "IsOperationCanceledException" && NopeRuntime.IsInNamespace(extension.ContainingType, "Cysharp", "Threading", "Tasks"):
-                        return true;
-                }
+                if (IsAboutCancellation(model.GetSymbolInfo(name, cancellation).Symbol)) return true;
             }
 
             return false;
         }
 
+        /// <summary>
+        /// True for OperationCanceledException itself; for what a token or its source says
+        /// (<c>IsCancellationRequested</c>, <c>ThrowIfCancellationRequested</c>); for UniTask's test
+        /// (<c>IsOperationCanceledException()</c>); and for what a task says about its cancellation: Task's
+        /// and ValueTask's <c>IsCanceled</c>, <c>TaskStatus.Canceled</c>, <c>UniTaskStatus.Canceled</c> and
+        /// UniTask's <c>IsCanceled()</c> of a status. One case per kind of symbol: a case with a
+        /// <c>when</c> clause makes the compiler test the other kinds too, in branches no symbol takes.
+        /// </summary>
+        private static bool IsAboutCancellation(ISymbol symbol)
+        {
+            switch (symbol)
+            {
+                case INamedTypeSymbol type:
+                    return IsNamed(type, "OperationCanceledException", "System");
+                case IPropertySymbol property:
+                    return property.Name == "IsCancellationRequested" && IsTokenOrSource(property.ContainingType)
+                        || property.Name == "IsCanceled" && (IsNamed(property.ContainingType, "Task", "System", "Threading", "Tasks") || IsNamed(property.ContainingType, "ValueTask", "System", "Threading", "Tasks"));
+                case IMethodSymbol method:
+                    return method.Name == "ThrowIfCancellationRequested" && IsTokenOrSource(method.ContainingType)
+                        || (method.Name == "IsOperationCanceledException" || method.Name == "IsCanceled") && NopeRuntime.IsInNamespace(method.ContainingType, "Cysharp", "Threading", "Tasks");
+                case IFieldSymbol field:
+                    return field.Name == "Canceled" && (IsNamed(field.ContainingType, "TaskStatus", "System", "Threading", "Tasks") || IsNamed(field.ContainingType, "UniTaskStatus", "Cysharp", "Threading", "Tasks"));
+                default:
+                    return false;
+            }
+        }
+
         private static bool IsSameFunction(SyntaxNode node)
         {
             return !(node is AnonymousFunctionExpressionSyntax) && !(node is LocalFunctionStatementSyntax);
+        }
+
+        /// <summary>A nested try statement is looked at on its own (<see cref="AwaitsPastIt"/>).</summary>
+        private static bool IsSameFunctionAndNotATry(SyntaxNode node)
+        {
+            return IsSameFunction(node) && !(node is TryStatementSyntax);
         }
 
         /// <summary>
@@ -304,7 +390,11 @@ namespace NOPE.Analyzers
                 && !(node is InvocationExpressionSyntax invocation && invocation.Expression is IdentifierNameSyntax callee && callee.Identifier.ValueText == "nameof");
         }
 
-        private static bool IsSystemException(ITypeSymbol type) => IsNamed(type, "Exception", "System");
+        /// <summary>Exception and SystemException: a catch of either takes every OperationCanceledException, and other exceptions.</summary>
+        private static bool IsBaseOfCancellation(ITypeSymbol type)
+        {
+            return IsNamed(type, "Exception", "System") || IsNamed(type, "SystemException", "System");
+        }
 
         /// <summary>OperationCanceledException or a type derived from it.</summary>
         private static bool IsCancellationException(ITypeSymbol type)
@@ -322,7 +412,7 @@ namespace NOPE.Analyzers
         /// <summary>The types whose catch clause takes every OperationCanceledException: itself, SystemException and Exception.</summary>
         private static bool IsCancellationOrItsBase(ITypeSymbol type)
         {
-            return IsCancellationItself(type) || IsNamed(type, "SystemException", "System") || IsSystemException(type);
+            return IsCancellationItself(type) || IsBaseOfCancellation(type);
         }
 
         private static bool IsTokenOrSource(INamedTypeSymbol type)
