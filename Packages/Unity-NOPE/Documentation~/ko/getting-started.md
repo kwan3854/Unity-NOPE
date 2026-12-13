@@ -43,15 +43,17 @@ NOPE는 패키지 의존성이 없고, `link.xml`이나 `[Preserve]`가 필요�
 
 ## 샘플
 
-<a id="예제-프로젝트"></a>패키지에는 샘플 세 개가 들어 있습니다. 가져오려면 **Window › Package Manager › Unity NOPE › Samples**를 열고 **Import**를 누르세요. Unity는 샘플을 `Assets/Samples/Unity NOPE/<버전>/<샘플>`에 복사하고, 그때부터 샘플은 여러분의 코드입니다.
+<a id="예제-프로젝트"></a>패키지에는 샘플 다섯 개가 들어 있습니다. 가져오려면 **Window › Package Manager › Unity NOPE › Samples**를 열고 **Import**를 누르세요. Unity는 샘플을 `Assets/Samples/Unity NOPE/<버전>/<샘플>`에 복사하고, 그때부터 샘플은 여러분의 코드입니다.
 
 | 샘플 | 보여 주는 것 | 컴파일되는 조건 |
 |---|---|---|
 | **Basics** | `Result` 파이프라인, `Maybe`, 분해(deconstruction), 그리고 `static` 람다와 실패할 때만 실행되는 에러 팩토리를 쓰는 상태 전달 오버로드 | NOPE 1.7.0 이상이 설치되어 있을 때 |
 | **Async with UniTask** | 태스크가 이미 끝났으면 빠른 경로로 지나가는 비동기 파이프라인, 상태로 넘기는 `CancellationToken`, 실패로 바뀌지 않는 취소 | UniTask가 설치되어 있고 `NOPE_UNITASK`가 정의되어 있을 때 |
+| **NOPE with VContainer** | `Result<T, E>`를 반환하는 서비스와 `LifetimeScope`로 연결한 `IStartable` 프레젠터, DI 경계를 값으로 건너는 오류 | NOPE 1.7.0 이상과 VContainer 1.7.0 이상(`jp.hadashikick.vcontainer`)이 설치되어 있을 때 |
+| **NOPE with MessagePipe** | `UniTask<Result<T, E>>`를 반환하는 비동기 요청 핸들러, `Match`로 발행된 결과를 소비하는 구독자, 실패와 구분되는 취소 | UniTask, `NOPE_UNITASK`와 MessagePipe 1.3.0 이상(`com.cysharp.messagepipe`)이 있을 때 |
 | **CSharpFunctionalExtensions interop** | 단계적인 마이그레이션을 위한 `ToNope()`와 `ToCfe()`([아래](#csharpfunctionalextensions에서-옮겨-오기)) | 항상: CSharpFunctionalExtensions가 있는 프로젝트에만 가져오세요. 없으면 프로젝트가 CS0246으로 컴파일되지 않습니다 |
 
-Basics와 Async with UniTask에는 define constraint가 있어서, 필요한 것 없이 가져오면 프로젝트를 깨뜨리는 대신 아무것도 컴파일하지 않습니다. 샘플마다 README가 있습니다. Basics와 Async with UniTask에는 GameObject에 붙이는 컴포넌트도 있어서, Play Mode에서 하는 일을 로그로 남깁니다.
+CSharpFunctionalExtensions interop을 제외한 모든 샘플에는 define constraint가 있어서, 필요한 것 없이 가져오면 프로젝트를 깨뜨리는 대신 아무것도 컴파일하지 않습니다. 샘플마다 README가 있으며, 실행 가능한 샘플에는 Play Mode에서 동작을 로그로 남기는 컴포넌트가 들어 있습니다.
 
 직접 작성한 코드가 어셈블리 정의(asmdef)에 있고 `NOPE_UNITASK`를 정의했다면, 샘플처럼 `NOPE.Runtime` 옆에 `UniTask`도 참조하세요. 이때 NOPE의 일부 오버로드가 UniTask 타입을 쓰므로, 참조가 없으면 `Map`이나 `TryFind` 같은 호출에서 컴파일러가 CS0012를 보고합니다.
 

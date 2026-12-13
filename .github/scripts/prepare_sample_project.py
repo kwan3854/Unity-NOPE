@@ -18,9 +18,11 @@ sample in dotnet/migration. Before Unity opens that project, this script sets it
     the file nuget.org serves, so this script does not download the package itself.) When
     dotnet/benchmarks/HeadToHead/catalogue.json pins the same version, the DLL's SHA-256 must equal its
     dll_sha256 of netstandard2.0 (and the content hashes must agree); a catalogue at another version is reported.
-  - The project's UniTask must be the version of the main project (Packages/manifest.json).
-  - --config unitask keeps the project as committed: UniTask in its manifest and NOPE_UNITASK in its scripting
-    defines, both checked. --config plain removes both and checks that they are gone.
+  - The project's UniTask and VContainer versions must match the main project (Packages/manifest.json), and its
+    MessagePipe version must match the coexistence project (dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json).
+  - --config unitask keeps the project as committed: UniTask, VContainer and MessagePipe in its manifest and
+    NOPE_UNITASK in its scripting defines, all checked. --config plain removes all three packages and NOPE_UNITASK
+    and checks that they are gone (proving every define-constrained sample skips compilation without errors).
 
 Usage: prepare_sample_project.py --config unitask|plain --packages NUGET_PACKAGES [--root REPO]
        [--project dotnet/migration/Unity]
@@ -44,9 +46,13 @@ MIGRATION_PROPS = "dotnet/migration/Directory.Packages.props"
 MIGRATION_LOCKS = "dotnet/migration/*/packages.lock.json"
 CATALOGUE = "dotnet/benchmarks/HeadToHead/catalogue.json"
 MAIN_MANIFEST = "Packages/manifest.json"
+COEXISTENCE_MANIFEST = "dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json"
 CFE = "CSharpFunctionalExtensions"
 CFE_ASSET = "lib/netstandard2.0/" + CFE + ".dll"
 UNITASK = "com.cysharp.unitask"
+VCONTAINER = "jp.hadashikick.vcontainer"
+MESSAGEPIPE = "com.cysharp.messagepipe"
+OPTIONAL_PACKAGES = (UNITASK, VCONTAINER, MESSAGEPIPE)
 DEFINE = "NOPE_UNITASK"
 DEFINES_RE = re.compile(r"^  scriptingDefineSymbols:(?: \{\})?\n((?:    [^\s:]+:.*\n)*)", re.M)
 
@@ -187,11 +193,20 @@ def prepare(root, project_rel, config, packages):
     manifest_path = os.path.join(project, "Packages", "manifest.json")
     settings_path = os.path.join(project, "ProjectSettings", "ProjectSettings.asset")
     manifest = read_json(root, os.path.join(project_rel, "Packages", "manifest.json"))
-    main_unitask = read_json(root, MAIN_MANIFEST).get("dependencies", {}).get(UNITASK)
-    unitask = manifest.get("dependencies", {}).get(UNITASK)
-    if unitask != main_unitask:
-        raise Problem("{}/Packages/manifest.json has {} {}, the main project ({}) {}".format(
-            project_rel, UNITASK, unitask, MAIN_MANIFEST, main_unitask))
+    main_deps = read_json(root, MAIN_MANIFEST).get("dependencies", {})
+    coexistence_deps = read_json(root, COEXISTENCE_MANIFEST).get("dependencies", {})
+    project_deps = manifest.get("dependencies", {})
+    expected_versions = (
+        (UNITASK, main_deps.get(UNITASK), MAIN_MANIFEST),
+        (VCONTAINER, main_deps.get(VCONTAINER), MAIN_MANIFEST),
+        (MESSAGEPIPE, coexistence_deps.get(MESSAGEPIPE), COEXISTENCE_MANIFEST),
+    )
+    for pkg, expected, source_manifest in expected_versions:
+        actual = project_deps.get(pkg)
+        if not expected or actual != expected:
+            raise Problem("{}/Packages/manifest.json has {} {}, {} has {}".format(
+                project_rel, pkg, actual, source_manifest, expected))
+    unitask = project_deps[UNITASK]
     with open(settings_path, encoding="utf-8") as f:
         settings = f.read()
     new_settings = set_defines(settings, config)
@@ -212,15 +227,18 @@ def prepare(root, project_rel, config, packages):
         notes.append("{}/{} -> {}".format(PACKAGE, path, os.path.relpath(destination, root).replace(os.sep, "/")))
 
     if config == "plain":
-        del manifest["dependencies"][UNITASK]
+        for pkg in OPTIONAL_PACKAGES:
+            del manifest["dependencies"][pkg]
         with open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
             f.write("\n")
         with open(settings_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_settings)
-        notes.append("plain: {} removed from the manifest, {} from the scripting defines".format(UNITASK, DEFINE))
+        notes.append("plain: {} removed from the manifest, {} from the scripting defines".format(
+            ", ".join(OPTIONAL_PACKAGES), DEFINE))
     else:
-        notes.append("unitask: {} {} and {} as committed".format(UNITASK, unitask, DEFINE))
+        notes.append("unitask: {} {}, {} {}, {} {} and {} as committed".format(
+            UNITASK, unitask, VCONTAINER, project_deps[VCONTAINER], MESSAGEPIPE, project_deps[MESSAGEPIPE], DEFINE))
     return notes
 
 

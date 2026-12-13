@@ -43,15 +43,17 @@ NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要あ
 
 ## サンプル
 
-<a id="サンプルプロジェクト"></a>パッケージにはサンプルが3つ含まれています。インポートするには、**Window › Package Manager › Unity NOPE › Samples** を開いて **Import** を押します。Unity はサンプルを `Assets/Samples/Unity NOPE/<バージョン>/<サンプル>` にコピーし、それ以降はあなたのコードになります。
+<a id="サンプルプロジェクト"></a>パッケージにはサンプルが5つ含まれています。インポートするには、**Window › Package Manager › Unity NOPE › Samples** を開いて **Import** を押します。Unity はサンプルを `Assets/Samples/Unity NOPE/<バージョン>/<サンプル>` にコピーし、それ以降はあなたのコードになります。
 
 | サンプル | 内容 | コンパイルされる条件 |
 |---|---|---|
 | **Basics** | `Result` パイプライン、`Maybe`、分解（deconstruction）、そして `static` ラムダと失敗時にだけ実行されるエラーファクトリーを使う状態渡しオーバーロード | NOPE 1.7.0 以降がインストールされているとき |
 | **Async with UniTask** | タスクが完了済みなら高速パスを通る非同期パイプライン、状態として渡す `CancellationToken`、失敗にならないキャンセル | UniTask がインストールされ、`NOPE_UNITASK` が定義されているとき |
+| **NOPE with VContainer** | `Result<T, E>` を返すサービスと `LifetimeScope` で配線する `IStartable` プレゼンター、DI 境界を値として越えるエラー | NOPE 1.7.0 以降と VContainer 1.7.0 以降（`jp.hadashikick.vcontainer`）がインストールされているとき |
+| **NOPE with MessagePipe** | `UniTask<Result<T, E>>` を返す非同期リクエストハンドラー、配信された結果を `Match` で処理する購読者、失敗と区別されるキャンセル | UniTask、`NOPE_UNITASK`、MessagePipe 1.3.0 以降（`com.cysharp.messagepipe`）がそろっているとき |
 | **CSharpFunctionalExtensions interop** | 段階的な移行のための `ToNope()` と `ToCfe()`（[下記](#csharpfunctionalextensions-からの移行)） | 常に：CSharpFunctionalExtensions のあるプロジェクトにだけインポートしてください。ないとプロジェクトが CS0246 でコンパイルできなくなります |
 
-Basics と Async with UniTask には define constraint があり、必要なものがない状態でインポートすると、プロジェクトを壊す代わりに何もコンパイルしません。各サンプルには README があります。Basics と Async with UniTask には GameObject に追加するコンポーネントもあり、Play Mode で何をしたかをログに出します。
+CSharpFunctionalExtensions interop 以外のすべてのサンプルには define constraint があり、必要なものがない状態でインポートすると、プロジェクトを壊す代わりに何もコンパイルしません。各サンプルには README があり、実行可能なサンプルには GameObject に追加して Play Mode で結果をログに出すコンポーネントも含まれています。
 
 自分のコードがアセンブリ定義（asmdef）にあり、`NOPE_UNITASK` を定義している場合は、サンプルと同じく `NOPE.Runtime` に加えて `UniTask` も参照してください。このとき NOPE の一部のオーバーロードが UniTask の型を使うため、参照がないと `Map` や `TryFind` などの呼び出しでコンパイラーが CS0012 を報告します。
 
