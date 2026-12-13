@@ -305,8 +305,11 @@ def unity_jobs_from_workflow(workflow):
     Every step that uses game-ci/unity-test-runner gives one job per matrix version (and per value of any other
     matrix key its artifactsPath names, such as the flavor of the coexistence job, #109), named by its
     artifactsPath (TestResults/<job>), with the platforms its testMode writes. It needs a step before it that
-    empties that folder (so old results cannot stand in) and a gate step after it that runs
-    check_test_counts.py with the same --unity-job and --results-dir.
+    empties that folder (so old results cannot stand in; `rm -rf <folder>`, optionally `&& mkdir -p <folder>`)
+    and a gate step after it that runs check_test_counts.py with the same --unity-job and --results-dir.
+    A later unity-test-runner step of the same job with the same artifactsPath runs modes again into that
+    folder (#320, a crash before results): the first step's clean step and gate cover it, so the gate must
+    come after the last such step.
     """
     jobs, problems = {}, []
     body = workflow.split("\njobs:\n", 1)[1]
@@ -314,10 +317,16 @@ def unity_jobs_from_workflow(workflow):
         job_id = job_text.split(":", 1)[0]
         versions = re.findall(r"^\s+- (" + VERSION_RE + r")\b", job_text, re.M)
         steps = re.split(r"^      - ", job_text, flags=re.M)[1:]
+        runners = [(i, re.search(r"^\s+artifactsPath: (.+?)\s*$", s, re.M)) for i, s in enumerate(steps)
+                   if re.search(r"^\s*uses: game-ci/unity-test-runner@", s, re.M)]
+        runners = [(i, m.group(1) if m else None) for i, m in runners]
         for i, step in enumerate(steps):
             if not re.search(r"^\s*uses: game-ci/unity-test-runner@", step, re.M):
                 continue
             path = re.search(r"^\s+artifactsPath: (.+?)\s*$", step, re.M)
+            if path and any(j < i and p == path.group(1) for j, p in runners):
+                continue  # runs modes again into an earlier step's folder (#320); that step's checks cover it
+            last = max([j for j, p in runners if path and p == path.group(1)] + [i])
             mode = re.search(r"^\s+testMode: (\S+)\s*$", step, re.M)
             step_id = re.search(r"^\s+id: (\S+)\s*$", step, re.M)
             mode = mode.group(1).strip("'\"") if mode else "all"  # game-ci's default
@@ -332,11 +341,12 @@ def unity_jobs_from_workflow(workflow):
                 if not values:
                     problems.append("{}: {} uses matrix.{}, but no values were found".format(job_id, path, key))
                 expanded_paths = [p.replace("${{ matrix." + key + " }}", v) for p in expanded_paths for v in values]
-            clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"\s*$", s, re.M)]
+            clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"(?: && mkdir -p "
+                                                       + re.escape(path) + r")?\s*$", s, re.M)]
             if not clean:
                 problems.append("{}: no step before the tests empties {}".format(job_id, path))
-            gates = [s for s in steps[i + 1:] if "check_test_counts.py" in s]
-            gate = " ".join(gates[0].split()) if len(gates) == 1 else ""
+            gates = [j for j in range(i + 1, len(steps)) if "check_test_counts.py" in steps[j]]
+            gate = " ".join(steps[gates[0]].split()) if len(gates) == 1 and gates[0] > last else ""
             expected_args = "--unity-job {} --results-dir {}".format(path[len("TestResults/"):], path)
             if expected_args not in gate:
                 problems.append("{}: the tests writing {} need one executed-test gate step after them with {}".format(
@@ -608,9 +618,27 @@ class UnityTests(unittest.TestCase):
           --unity-job ci-webgl-${{ matrix.unityVersion }} --results-dir TestResults/ci-webgl-${{ matrix.unityVersion }}
 """
         self.assertEqual(unity_jobs_from_workflow(workflow + third + gate)[1], [])
+        # #320: a later runner step into the same folder runs modes again; the first step's clean step and
+        # gate cover it, and the clean step may create the folder as the runner user.
+        rerun = """      - name: Run the modes without results again
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        with:
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-webgl-${{ matrix.unityVersion }}
+"""
+        mkdir = "rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }} && mkdir -p TestResults/ci-webgl-${{ matrix.unityVersion }}"
+        self.assertEqual(unity_jobs_from_workflow(workflow + third + rerun + gate)[1], [])
+        self.assertEqual(unity_jobs_from_workflow(
+            workflow + third.replace("rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }}", mkdir) + rerun + gate)[1], [])
         mutants = {
             "no clean step": (third.replace("rm -rf TestResults/ci-webgl", "rm -rf TestResults/other") + gate,
                               "no step before the tests empties"),
+            "clean step creates another folder": (
+                third.replace("rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }}", mkdir + "/x") + gate,
+                "no step before the tests empties"),
+            "gate before a run again": (third + gate + rerun, "need one executed-test gate step"),
             "gate for another folder": (third + gate.replace("--results-dir TestResults/ci-webgl", "--results-dir x"),
                                         "need one executed-test gate step"),
             "gate before the tests": (third.replace("      - name: Run WebGL", gate + "      - name: Run WebGL"),
@@ -625,6 +653,11 @@ class UnityTests(unittest.TestCase):
                 problems = unity_jobs_from_workflow(workflow + text)[1]
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(message, problems[0])
+        # A runner step into another folder is not a run again: it needs its own clean step and gate.
+        problems = unity_jobs_from_workflow(workflow + third + rerun.replace("ci-webgl", "ci-other") + gate)[1]
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("webgl-tests: no step before the tests empties TestResults/ci-other", problems[0])
+        self.assertIn("webgl-tests: the tests writing TestResults/ci-other", problems[1])
         # And the real floors file no longer covers the workflow with a third (gated) job.
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
         jobs = unity_jobs_from_workflow(workflow + third + gate)[0]
