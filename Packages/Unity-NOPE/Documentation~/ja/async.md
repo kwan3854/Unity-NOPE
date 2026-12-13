@@ -1,0 +1,67 @@
+# 非同期サポート
+
+<sub>[← ガイド](README.md) · [README](../../../../README-JP.md) · [English](../async.md) · [한국어](../ko/async.md) · **日本語** · [中文](../zh-CN/async.md)</sub>
+
+## NOPE_UNITASK または NOPE_AWAITABLE
+
+**`NOPE_UNITASK`**を定義すると、Map/Bindなどに`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`オーバーロードが追加されます。  
+**`NOPE_AWAITABLE`**（Unity6+）を定義すると、`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`オーバーロードが追加されます。
+
+スクリプトシンボルはビルドターゲットごとに保存されます（Player Settings → *Other Settings* → *Scripting Define Symbols*）。Standaloneで`NOPE_UNITASK`を定義したプロジェクトは、Androidに切り替えると非同期オーバーロードを失い、ビルドが非同期呼び出しのコンパイルエラーで止まります。リリースするすべてのビルドターゲットでシンボルを定義してください（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。
+
+## 両方を定義する場合
+
+`NOPE_UNITASK`と`NOPE_AWAITABLE`を同時に定義することもできます。その場合、多くの非同期オーバーロードが`UniTask`用と`Awaitable`用の2つずつ存在し、`async`ラムダはそれ自体の戻り値の型を持ちません。呼び出しのほかの部分がバックエンドを決めない場合、C#はどちらも選べず、CS0121（"The call is ambiguous"）を報告します。これは`async`ラムダを次のものに渡したときに起こります:
+
+- タスクではない通常の`Result<T, E>`または`Maybe<T>`のメソッド（`Map`、`Bind`、`Tap`、`Match`など）
+- タスクではない通常のシーケンスのメソッド（非同期の述語を取る`TryFirst` / `TryLast`、非同期のセレクターを取る`Choose`）
+- 静的ファクトリーメソッド: `Result.Of`、`Result.SuccessIf`、`Result.FailureIf`
+
+タスク（`UniTask`または`Awaitable`）に対して呼び出す場合はバックエンドがすでに決まっているため、`async`ラムダは通常どおりコンパイルされます。`uniTaskResult.Map(async x => await LoadAsync(x))`は`UniTask`のオーバーロードにバインドされます。
+
+両方を定義したときに何がどこにバインドされるかは次のとおりです（#159）。Unity 6000.0.85f2（Roslyn 4.3.1）とC# 9の.NET SDKのコンパイラーで計測し、両者のメッセージは同じです。Unity 7アルファのコンパイラー（7000.0.0a23、Roslyn 5.6.0）も、C# 9と既定のC# 14で同じ37か所を報告しました（1.7.0で`TapError`と`Check`が加わる前の計測で、加わった2か所も同じ形です）。[`Assets/Tests/BothDefines/BothDefinesCallSites.cs`](../../../../Assets/Tests/BothDefines/BothDefinesCallSites.cs)には、この表の行とレシーバーについて、コールバックを受け取るすべての非同期演算子ファミリーの呼び出しが598個あります。コンパイルされる559個はそれぞれバインド先のオーバーロードを固定し、残りの39個はCS0121です。CIがこのファイルをコンパイルし、両方を確認します:
+
+| 引数 | 通常の`Result<T, E>`、`Maybe<T>`、シーケンス、静的ファクトリー | `UniTask<Result<T, E>>`、`UniTask<Maybe<T>>`など | `Awaitable<Result<T, E>>`、`Awaitable<Maybe<T>>`など |
+|---|---|---|---|
+| `async x => ...` | **CS0121** | `UniTask`のオーバーロード | `Awaitable`のオーバーロード |
+| メソッドグループ`LoadAsync` | `LoadAsync`が返す側 | `UniTask`のオーバーロード ¹ | `Awaitable`のオーバーロード ¹ |
+| `async`なしでタスクを返すラムダ`x => LoadAsync(x)` | ラムダが返す側 | `UniTask`のオーバーロード ¹ | `Awaitable`のオーバーロード ¹ |
+| 同期ラムダ`x => x + 1` | 同期のオーバーロード | `UniTask`のオーバーロード | `Awaitable`のオーバーロード |
+
+¹ レシーバーと同じ側を返す場合です。もう一方の側を返すコールバックは、defineが1つでも2つでもあいまいにはなりませんが、非同期オーバーロードにもバインドされません。`uniTaskResult.Map(x => LoadAwaitable(x))`は同期の`Map`にバインドされて`UniTask<Result<Awaitable<T>, E>>`を返し、`uniTaskResult.Tap(x => SaveAwaitable(x))`は`Tap(Action<T>)`にバインドされて`Awaitable`をawaitせず、`Bind`はコンパイルされません。この脚注の呼び出しは一度計測しただけで（56個は同期オーバーロードにバインドされ、84個はコンパイルされません）、呼び出しファイルには含まれないため、CIは確認しません。
+
+コールバックが2つある場合（`Match`、`SelectMany`）は、もう一方のコールバックが同期であるか、同じく型のない`async`ラムダであれば、`async`ラムダが1つあるだけで十分です。`result.Match(async x => await LoadAsync(x), e => "")`もCS0121になります。もう一方のコールバックがすでに一方の側を示している場合（メソッドグループ、または`async`なしでタスクを返すラムダ）は、その側にバインドされてコンパイルされます。`UniTask<string> FallbackAsync(string error)`があれば、`result.Match(async x => await LoadAsync(x), FallbackAsync)`は`UniTask`にバインドされます。CS0121は両方の候補を示します。例:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)' and 'ResultExtensions.Map<TOriginal, TNew, E>(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>)'
+```
+
+あいまいになる場合は、次のいずれかの方法でコンパイラーに戻り値の型を伝えてください:
+
+```csharp
+result.Map(async x => await LoadAsync(x));             // 両方を定義するとCS0121
+
+result.Map(x => LoadAsync(x));                         // OK: ラムダがUniTask<T>（またはAwaitable<T>）を返す
+result.Map(LoadAsync);                                 // OK: メソッドグループ
+result.Map((Func<int, UniTask<string>>)(async x =>     // OK: 明示的なデリゲート型
+    await LoadAsync(x)));
+Func<int, UniTask<string>> load = async x => await LoadAsync(x);
+result.Map(load);                                      // OK: 型を指定したローカル変数（またはローカル関数）
+```
+
+どちらか一方だけを定義した場合、`async`ラムダは通常どおり動作します。NOPEが`NOPE_AWAITABLE`を自動で定義することはありません。
+
+## 同期 ↔ 非同期ブリッジング
+
+```csharp
+// syncResult + asyncBinder
+public static async UniTask<Result<TNew>> Bind<T,TNew>(
+   this Result<T> result,
+   Func<T, UniTask<Result<TNew>>> asyncBinder);
+
+public static async Awaitable<Result<TNew>> Bind<T,TNew>(
+   this Result<T> result,
+   Func<T, Awaitable<Result<TNew>>> asyncBinder);
+```
+
+これにより、同期ステップを非同期ステップにシームレスにチェーンできます。同様に、**asyncResult + sync transform**オーバーロードもあります。

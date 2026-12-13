@@ -140,7 +140,7 @@ jobs:
   both-defines:
     # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
     # ambiguous call with both backends visible; user code needs an explicit return type on an async
-    # lambda where both flavours apply (README, "Using both defines"). Since #159 the job also compiles
+    # lambda where both flavours apply (Documentation~/async.md, "Using both defines"). Since #159 the job also compiles
     # what Unity compiles into its test assemblies with both defines, and the user-like call sites of
     # Assets/Tests/BothDefines, whose ambiguous calls must fail with CS0121 and nothing else.
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
@@ -206,6 +206,74 @@ jobs:
             exit 1
           fi
 
+  coexistence:
+    # NOPE next to UniTask, R3 and MessagePipe (#109, dotnet/tests/NOPE.Coexistence/README.md), against their NuGet
+    # packages, in the UniTask and the Awaitable flavor. build-test compiles both projects already (they are in NOPE.sln),
+    # so an ambiguous foreign call (CS0121) fails that job; this one checks what compiling cannot show. The Unity half
+    # (VContainer, the Unity layers of the libraries, a scenario that runs them together) is the coexistence job of
+    # unity-tests.yml.
+    name: Coexistence (UniTask, R3, MessagePipe; both flavors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Only the documented aliases, every NOPE namespace, pinned library versions
+        run: |
+          python3 -B ../.github/scripts/test_check_coexistence.py
+          python3 -B ../.github/scripts/check_coexistence.py
+      - name: Build the checker and restore
+        id: checker
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet restore NOPE.sln --locked-mode
+          dotnet build tools/ApiCoverage/ApiCoverage.csproj -c Release --no-restore
+      - name: Build the UniTask flavor (tests/NOPE.Coexistence)
+        id: unitask
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore
+      - name: Build the Awaitable flavor (tests/NOPE.Coexistence.Awaitable)
+        id: awaitable
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence.Awaitable/NOPE.Coexistence.Awaitable.csproj -c Release --no-restore
+      - name: UniTask flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        # tools/ApiCoverage --coexistence (Coexistence.cs): NopeSurface must use every public type, extension family and
+        # static method name of the runtime it compiled against (so new API fails here until AllNamespaces.cs calls it),
+        # and each method of ForeignCalls must call the same methods as its twin in ForeignCallsWithoutNope.
+        if: ${{ !cancelled() && steps.unitask.outcome == 'success' }}
+        run: >-
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
+          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Runtime.dll
+          tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+      - name: Awaitable flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        if: ${{ !cancelled() && steps.awaitable.outcome == 'success' }}
+        run: >-
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence
+          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Runtime.dll
+          tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+      - name: The known collisions fail as pinned (CS0104 without the aliases, CS0234 in a namespace named Result)
+        # NOPE_COEXISTENCE_PROBE compiles KnownCollisions*.cs, whose lines marked "// expect CSxxxx" must fail with exactly
+        # those errors and no other line may fail: R3's Unit and Result against NOPE's (docs/design/04-ecosystem-coexistence.md,
+        # E-1 and E-2). When R3 or NOPE renames a type, an error disappears and the pin fails until the files are updated.
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          status=0
+          dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore -tl:off \
+            -p:NopeCoexistenceProbe=true > coexistence-probe.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log coexistence-probe.log --build-exit-code "$status" \
+              tests/NOPE.Coexistence/KnownCollisions.cs tests/NOPE.Coexistence/KnownCollisionsWithAliases.cs; then
+            echo "::group::coexistence-probe.log (dotnet build exited with $status)"
+            cat coexistence-probe.log
+            echo "::endgroup::"
+            exit 1
+          fi
+
   suite-gates:
     # Gates 2 to 9 and 14 of docs/testing/test-architecture.md, section 10 (#73); docs/testing/README.md, "Gates".
     # Gate 1 (the tests of the three builds) runs in build-test, and so does the analyzer half of gate 7
@@ -246,6 +314,7 @@ jobs:
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
+          python3 -B ../.github/scripts/test_attempt_artifacts.py
       - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py shape --root ..
