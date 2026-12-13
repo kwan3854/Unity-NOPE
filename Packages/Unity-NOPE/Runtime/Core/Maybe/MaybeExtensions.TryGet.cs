@@ -1,3 +1,6 @@
+#nullable enable
+
+using System.Diagnostics.CodeAnalysis;
 
 namespace NOPE.Runtime.Core.Maybe
 {
@@ -7,7 +10,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// Tries to get the value from a <see cref="Maybe{T}"/>.
         /// </summary>
         /// <returns>True if the Maybe has a value, false otherwise.</returns>
-        public static bool TryGetValue<T>(this Maybe<T> maybe, out T value)
+        public static bool TryGetValue<T>(this Maybe<T> maybe, [MaybeNullWhen(false)] out T value)
         {
             value = default;
             if (!maybe._hasValue) return false;

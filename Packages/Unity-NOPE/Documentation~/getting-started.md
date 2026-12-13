@@ -41,6 +41,22 @@ The Editor checks this setup for you. When scripts load, and again after you swi
 
 NOPE has no package dependencies and needs no `link.xml` or `[Preserve]`. CI ([Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)) builds Unity 6000.0.85f2 players that hold NOPE as a game installs it, and runs every head-to-head scenario in each, through NOPE's synchronous and UniTask APIs: Mono at managed stripping level Disabled, Minimal and High, and IL2CPP at Minimal and High. The same job keeps a budget on the code NOPE adds to an IL2CPP player. CSharpFunctionalExtensions 3.7.0 fails only on Unity 6 Mono with non-default stripping (Minimal or High), where its first `Result` extension call throws `TypeInitializationException`; it runs on IL2CPP at both levels. That failure was measured outside this job, on Unity 6000.0.85f2 ([`mono-stripping-6000.0.85f2.txt`](../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)). Mono is removed in Unity 7. Unity 7 (7000.0.0a23, CoreCLR and IL2CPP players) was tested by hand at Minimal only, with NOPE 1.4.1 ([positioning, 4.6](../../../docs/design/positioning.md#46-code-size-and-stripping)).
 
+### Nullable reference types
+
+NOPE's public API carries nullable annotations. They matter only in code that enables nullable reference types (`#nullable enable` in a file, or `-nullable:enable` in a `csc.rsp`); without that, the compiler ignores them. Either way they change nothing at run time, and no call binds to a different overload.
+
+| API | Annotation | In code with nullable enabled |
+|---|---|---|
+| `Maybe<T>.From`, the conversion from `T`, `Or(fallbackValue)`, `Maybe.FromAlive` | take a `T?` | null is accepted and gives `None`; `Value` is a `T`, not null after `HasValue` |
+| `TryGetValue`, `TryGetError`, `TryGetAlive` | `[MaybeNullWhen(false)] out T` | the out value is not null where the call returned `true` |
+| `GetValueOrDefault(defaultValue = default)` | returns `T?`, `[NotNullIfNotNull]` | not null when you pass a non-null default; possibly null without one (CS8602 on use) |
+| `GetValueOrDefault(defaultValue)` on a `UniTask<Maybe<T>>` or `Awaitable<Maybe<T>>` | returns `UniTask<T?>` or `Awaitable<T?>` | possibly null even with a non-null default (CS8602 on use): the attribute cannot reach a task's type argument. `await` the `Maybe` first, then call the synchronous `GetValueOrDefault(defaultValue)` |
+| `Deconstruct` | `out T? value`, `out E? error` | the side that is absent is `default`: check `isSuccess` or `hasValue`, then use `!` or `Value` |
+| `Success(value)`, `Failure(error)`, the conversions to `Result<T, E>`, `Ensure(…, error)` and the other operators | `T` and `E` as given | null for a non-null `T` or `E` warns (CS8625, CS8604); write `Result<string?, E>` when null is a valid value |
+| `Value`, `Error` | `T`, `E` | not null for non-null type arguments, with no check needed after `IsSuccess` |
+
+What the compiler does not see: `default(Result<T, E>)` is a failure whose `Error` is `default(E)`, null for a reference type ([U-2](../../../docs/design/05-unity-semantics.md)); and a `Result<string?, E>` that holds a null success value returns null from `GetValueOrDefault("x")`. Where `E` is inferred from a null argument (`result.Ensure(check, null)`), Roslyn 4.3 and later report the receiver (CS8620) rather than the null (CS8625).
+
 ## Samples
 
 <a id="example-project"></a>The package comes with five samples. To import one, open **Window › Package Manager › Unity NOPE › Samples** and press **Import**. Unity copies it to `Assets/Samples/Unity NOPE/<version>/<sample>`, and from then on it is your code.

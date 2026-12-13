@@ -41,6 +41,22 @@
 
 NOPE没有任何包依赖，也不需要`link.xml`或`[Preserve]`。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）按照游戏安装NOPE的方式构建包含NOPE的Unity 6000.0.85f2播放器，并在每个播放器中通过NOPE的同步API和UniTask API运行head-to-head套件的全部场景：Mono在Managed Stripping Level为Disabled、Minimal和High时运行，IL2CPP在Minimal和High时运行。同一个作业还为NOPE给IL2CPP播放器增加的代码大小设定预算。CSharpFunctionalExtensions 3.7.0只在使用非默认裁剪级别（Minimal或High）的Unity 6 Mono上失败：它的第一次`Result`扩展方法调用会抛出`TypeInitializationException`。在IL2CPP上，两个级别都能运行。这一失败不是由该作业测得的，而是在Unity 6000.0.85f2上另行测量的（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7已移除Mono。Unity 7（7000.0.0a23，CoreCLR和IL2CPP播放器）仅在Minimal级别下用NOPE 1.4.1手动测试过（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
+### 可为 null 的引用类型
+
+NOPE 的公共 API 带有 nullable 注解。只有启用了可为 null 引用类型的代码（文件中的`#nullable enable`，或`csc.rsp`中的`-nullable:enable`）才会用到这些注解；未启用时编译器会忽略它们。无论哪种情况，运行时行为都不变，也没有任何调用会绑定到另一个重载。
+
+| API | 注解 | 在启用 nullable 的代码中 |
+|---|---|---|
+| `Maybe<T>.From`、从`T`的转换、`Or(fallbackValue)`、`Maybe.FromAlive` | 接受`T?` | 传入 null 得到`None`；`Value`是`T`，在检查`HasValue`之后不为 null |
+| `TryGetValue`、`TryGetError`、`TryGetAlive` | `[MaybeNullWhen(false)] out T` | 在调用返回`true`的分支中，out 值不为 null |
+| `GetValueOrDefault(defaultValue = default)` | 返回`T?`，`[NotNullIfNotNull]` | 传入非 null 的默认值时不为 null；不传时可能为 null（使用时 CS8602） |
+| `UniTask<Maybe<T>>`或`Awaitable<Maybe<T>>`上的`GetValueOrDefault(defaultValue)` | 返回`UniTask<T?>`或`Awaitable<T?>` | 即使传入非 null 的默认值也可能为 null（使用时 CS8602）：该特性无法作用于任务的类型实参。请先`await`得到`Maybe`，再调用同步的`GetValueOrDefault(defaultValue)` |
+| `Deconstruct` | `out T? value`、`out E? error` | 不存在的一侧是`default`：先检查`isSuccess`或`hasValue`，再使用`!`或`Value` |
+| `Success(value)`、`Failure(error)`、到`Result<T, E>`的转换、`Ensure(…, error)`及其他运算符 | 原样的`T`和`E` | 向非 null 的`T`或`E`传入 null 会警告（CS8625、CS8604）；若 null 是有效值，请写`Result<string?, E>` |
+| `Value`、`Error` | `T`、`E` | 对非 null 的类型实参不为 null，在`IsSuccess`之后无需再检查 |
+
+编译器看不到的情况：`default(Result<T, E>)`是一个失败，其`Error`为`default(E)`，对引用类型而言为 null（[U-2](../../../../docs/design/05-unity-semantics.md)）；持有 null 成功值的`Result<string?, E>`在`GetValueOrDefault("x")`中返回 null。当`E`由 null 实参推断时（`result.Ensure(check, null)`），Roslyn 4.3 及以后报告接收者（CS8620）而不是 null（CS8625）。
+
 ## 示例（Samples）
 
 <a id="示例项目"></a>本包附带五个示例。导入方法：打开 **Window › Package Manager › Unity NOPE › Samples**，然后点击 **Import**。Unity 会把示例复制到 `Assets/Samples/Unity NOPE/<版本>/<示例>`，此后它就是你自己的代码。
