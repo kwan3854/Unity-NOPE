@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepares the Unity project that compiles the package's samples (#216, #108).
+"""Prepares the Unity project that compiles the package's samples (#216, #108, #88, #295).
 
 The jobs of .github/workflows/unity-samples.yml compile every sample of the package (Packages/Unity-NOPE/Samples~)
 from its asmdef in the project dotnet/migration/Unity; .NET CI also compiles the CSharpFunctionalExtensions interop
@@ -20,12 +20,22 @@ sample in dotnet/migration. Before Unity opens that project, this script sets it
     dll_sha256 of netstandard2.0 (and the content hashes must agree); a catalogue at another version is reported.
   - The project's UniTask and VContainer versions must match the main project (Packages/manifest.json), and its
     MessagePipe version must match the coexistence project (dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json).
-  - --config unitask keeps the project as committed: UniTask, VContainer and MessagePipe in its manifest and
-    NOPE_UNITASK in its scripting defines, all checked. --config plain removes all three packages and NOPE_UNITASK
-    and checks that they are gone (proving every define-constrained sample skips compilation without errors).
+  - The samples' floors: every version define that a sample's asmdef sets from VContainer or MessagePipe needs a
+    minimum version as its expression (an empty one accepts versions the sample does not compile with, #290), one
+    per package across the samples, and the asmdefs of the project's checks (Assets/SampleChecks) must name the
+    same one, so that SampleAssemblyTests expects what the samples promise.
+  - --config picks the packages and defines (CONFIGS below). unitask keeps the project as committed: UniTask,
+    VContainer and MessagePipe in its manifest and NOPE_UNITASK in its scripting defines, all checked. The others
+    rewrite the manifest (a package they do not name is removed) and set NOPE_UNITASK or NOPE_AWAITABLE as they
+    say, on the Standalone target, and check it: plain installs nothing optional (every define-constrained sample
+    compiles to nothing), awaitable installs VContainer at its floor without UniTask and defines NOPE_AWAITABLE,
+    floors installs MessagePipe at its floor and VContainer below its floor, with UniTask and NOPE_UNITASK.
+  - --resolved, after Unity opened the project, checks that Packages/packages-lock.json resolved each optional
+    package at the version of the manifest, or not at all, so that a configuration cannot pass on other versions.
 
-Usage: prepare_sample_project.py --config unitask|plain --packages NUGET_PACKAGES [--root REPO]
+Usage: prepare_sample_project.py --config unitask|plain|awaitable|floors --packages NUGET_PACKAGES [--root REPO]
        [--project dotnet/migration/Unity]
+       prepare_sample_project.py --resolved [--root REPO] [--project dotnet/migration/Unity]
 Exit code 0 when the project is ready, 1 otherwise (each problem printed as a GitHub annotation on CI).
 Standard library only.
 """
@@ -53,7 +63,26 @@ UNITASK = "com.cysharp.unitask"
 VCONTAINER = "jp.hadashikick.vcontainer"
 MESSAGEPIPE = "com.cysharp.messagepipe"
 OPTIONAL_PACKAGES = (UNITASK, VCONTAINER, MESSAGEPIPE)
+FLOORED_PACKAGES = (VCONTAINER, MESSAGEPIPE)  # the samples need a minimum version of these (#290)
 DEFINE = "NOPE_UNITASK"
+AWAITABLE = "NOPE_AWAITABLE"
+MANAGED_DEFINES = (DEFINE, AWAITABLE)
+VERSION_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
+
+# --config: {package: version} and the Standalone defines. A version is COMMITTED (the project's manifest, which must
+# match the reference manifests), FLOOR (the minimum the samples' version defines accept) or a version below that
+# floor, checked to be below it. A package a configuration does not name is removed from the manifest.
+COMMITTED, FLOOR = "committed", "floor"
+CONFIGS = {
+    # As committed: every sample compiles and runs.
+    "unitask": ({UNITASK: COMMITTED, VCONTAINER: COMMITTED, MESSAGEPIPE: COMMITTED}, (DEFINE,)),
+    # Nothing optional: only Basics and the interop sample compile.
+    "plain": ({}, ()),
+    # The VContainer sample at its floor, its UniTask reference dropped, next to NOPE's Awaitable overloads (#295).
+    "awaitable": ({VCONTAINER: FLOOR}, (AWAITABLE,)),
+    # The MessagePipe sample at its floor; the VContainer sample below its floor compiles to nothing (#295).
+    "floors": ({UNITASK: COMMITTED, MESSAGEPIPE: FLOOR, VCONTAINER: "1.6.0"}, (DEFINE,)),
+}
 DEFINES_RE = re.compile(r"^  scriptingDefineSymbols:(?: \{\})?\n((?:    [^\s:]+:.*\n)*)", re.M)
 
 
@@ -161,6 +190,62 @@ def sample_destinations(root, project):
     return result
 
 
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def asmdef_floors(root, pattern):
+    """{package: {expression: [asmdef]}} of the version defines on FLOORED_PACKAGES in the asmdefs under pattern."""
+    found = {}
+    for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True)):
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        for entry in read_json(root, rel).get("versionDefines", []):
+            if entry.get("name") in FLOORED_PACKAGES:
+                found.setdefault(entry["name"], {}).setdefault(entry.get("expression", ""), []).append(rel)
+    return found
+
+
+def sample_floors(root, project_rel):
+    """{package: minimum version} that the samples' version defines accept, checked against the project's checks."""
+    floors = {}
+    for package, expressions in asmdef_floors(root, os.path.join(PACKAGE, SAMPLES, "*", "*.asmdef")).items():
+        bad = [e for e in expressions if not VERSION_RE.match(e)]
+        if bad:
+            raise Problem("{} in {}: a sample's version define on {} needs a minimum version as its expression (an empty "
+                          "one accepts versions the sample does not compile with)".format(
+                              json.dumps(bad[0]), ", ".join(expressions[bad[0]]), package))
+        if len(expressions) > 1:
+            raise Problem("the samples disagree on the minimum {}: {}".format(package, "; ".join(
+                "{} in {}".format(e, ", ".join(files)) for e, files in sorted(expressions.items()))))
+        floors[package] = next(iter(expressions))
+    checks = asmdef_floors(root, os.path.join(project_rel, "Assets", "SampleChecks", "**", "*.asmdef"))
+    for package, expressions in sorted(checks.items()):
+        for expression, files in sorted(expressions.items()):
+            if expression != floors.get(package):
+                raise Problem("{} sets its define from {} {}, the samples from {}: SampleAssemblyTests would expect "
+                              "another floor".format(", ".join(files), package, json.dumps(expression),
+                                                     json.dumps(floors.get(package))))
+    return floors
+
+
+def config_versions(config, committed, floors):
+    """{package: version} that the configuration installs, from the committed manifest and the samples' floors."""
+    versions = {}
+    for pkg, wanted in CONFIGS[config][0].items():
+        if wanted == COMMITTED:
+            versions[pkg] = committed[pkg]
+        elif pkg not in floors:
+            raise Problem("--config {} sets {} by its floor, but no sample has a version define on it".format(config, pkg))
+        elif wanted == FLOOR:
+            versions[pkg] = floors[pkg]
+        elif version_key(wanted) < version_key(floors[pkg]):
+            versions[pkg] = wanted
+        else:
+            raise Problem("--config {} installs {} {} to be below the samples' floor, which is {}".format(
+                config, pkg, wanted, floors[pkg]))
+    return versions
+
+
 def scripting_defines(text):
     """(match of the scriptingDefineSymbols block, {build target: [defines]}) of ProjectSettings.asset."""
     m = DEFINES_RE.search(text)
@@ -171,18 +256,24 @@ def scripting_defines(text):
 
 
 def set_defines(text, config):
-    """ProjectSettings.asset with NOPE_UNITASK kept (unitask, checked) or removed (plain, checked)."""
+    """ProjectSettings.asset as committed (unitask, NOPE_UNITASK checked), or with NOPE_UNITASK and NOPE_AWAITABLE
+    removed from every build target and the configuration's own added to Standalone (checked)."""
     m, defines = scripting_defines(text)
     if config == "unitask":
         if DEFINE not in defines.get("Standalone", []):
             raise Problem("ProjectSettings.asset: the Standalone scripting defines lack {} ({})".format(DEFINE, defines))
         return text
-    kept = [(target, [d for d in ds if d != DEFINE]) for target, ds in defines.items()]
+    wanted = list(CONFIGS[config][1])
+    kept = [(target, [d for d in ds if d not in MANAGED_DEFINES] + (wanted if target == "Standalone" else []))
+            for target, ds in defines.items()]
+    if wanted and "Standalone" not in defines:
+        kept.append(("Standalone", wanted))
     block = "".join("    {}: {}\n".format(target, ";".join(ds)) for target, ds in kept if ds)
     head = "  scriptingDefineSymbols:\n" if block else "  scriptingDefineSymbols: {}\n"
     text = text[:m.start()] + head + block + text[m.end():]
-    if any(DEFINE in ds for ds in scripting_defines(text)[1].values()):
-        raise Problem("ProjectSettings.asset: {} is still defined".format(DEFINE))
+    found = {target: [d for d in ds if d in MANAGED_DEFINES] for target, ds in scripting_defines(text)[1].items()}
+    if found.get("Standalone", []) != wanted or any(ds for target, ds in found.items() if target != "Standalone"):
+        raise Problem("ProjectSettings.asset: the defines are {}, not {} on Standalone only".format(found, wanted))
     return text
 
 
@@ -206,7 +297,7 @@ def prepare(root, project_rel, config, packages):
         if not expected or actual != expected:
             raise Problem("{}/Packages/manifest.json has {} {}, {} has {}".format(
                 project_rel, pkg, actual, source_manifest, expected))
-    unitask = project_deps[UNITASK]
+    versions = config_versions(config, project_deps, sample_floors(root, project_rel))
     with open(settings_path, encoding="utf-8") as f:
         settings = f.read()
     new_settings = set_defines(settings, config)
@@ -226,19 +317,37 @@ def prepare(root, project_rel, config, packages):
         shutil.copytree(os.path.join(root, PACKAGE, path), destination)
         notes.append("{}/{} -> {}".format(PACKAGE, path, os.path.relpath(destination, root).replace(os.sep, "/")))
 
-    if config == "plain":
-        for pkg in OPTIONAL_PACKAGES:
+    installed = ", ".join("{} {}".format(pkg, versions[pkg]) for pkg in OPTIONAL_PACKAGES if pkg in versions) or "nothing optional"
+    defined = " and ".join(CONFIGS[config][1]) or "no NOPE define"
+    if config == "unitask":
+        notes.append("unitask: {}, {} as committed".format(installed, defined))
+        return notes
+    for pkg in OPTIONAL_PACKAGES:
+        if pkg in versions:
+            manifest["dependencies"][pkg] = versions[pkg]
+        else:
             del manifest["dependencies"][pkg]
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
-            f.write("\n")
-        with open(settings_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(new_settings)
-        notes.append("plain: {} removed from the manifest, {} from the scripting defines".format(
-            ", ".join(OPTIONAL_PACKAGES), DEFINE))
-    else:
-        notes.append("unitask: {} {}, {} {}, {} {} and {} as committed".format(
-            UNITASK, unitask, VCONTAINER, project_deps[VCONTAINER], MESSAGEPIPE, project_deps[MESSAGEPIPE], DEFINE))
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+        f.write("\n")
+    with open(settings_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(new_settings)
+    notes.append("{}: {}, {} (Standalone)".format(config, installed, defined))
+    return notes
+
+
+def check_resolved(root, project_rel):
+    """After Unity opened the project: each optional package resolved at the manifest's version, or absent from both."""
+    manifest = read_json(root, os.path.join(project_rel, "Packages", "manifest.json")).get("dependencies", {})
+    lock = read_json(root, os.path.join(project_rel, "Packages", "packages-lock.json")).get("dependencies", {})
+    notes, problems = [], []
+    for pkg in OPTIONAL_PACKAGES:
+        wanted, resolved = manifest.get(pkg), (lock.get(pkg) or {}).get("version")
+        if wanted != resolved:
+            problems.append("{} {} in the manifest, {} in packages-lock.json".format(pkg, wanted, resolved))
+        notes.append("{}: {}".format(pkg, resolved or "not installed"))
+    if problems:
+        raise Problem("Unity did not resolve the configuration's packages: " + "; ".join(problems))
     return notes
 
 
@@ -246,18 +355,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", default=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
     parser.add_argument("--project", default=PROJECT)
-    parser.add_argument("--config", required=True, choices=("unitask", "plain"))
-    parser.add_argument("--packages", required=True, help="the NuGet packages folder of a locked restore (NUGET_PACKAGES)")
+    parser.add_argument("--config", choices=tuple(CONFIGS))
+    parser.add_argument("--packages", help="the NuGet packages folder of a locked restore (NUGET_PACKAGES)")
+    parser.add_argument("--resolved", action="store_true", help="check the packages Unity resolved, after its run")
     args = parser.parse_args(argv)
+    if not args.resolved and not (args.config and args.packages):
+        parser.error("--config and --packages are required (or --resolved)")
     annotate = os.environ.get("GITHUB_ACTIONS") == "true"
     try:
-        notes = prepare(args.root, args.project, args.config, args.packages)
+        if args.resolved:
+            notes = check_resolved(args.root, args.project)
+        else:
+            notes = prepare(args.root, args.project, args.config, args.packages)
     except Problem as e:
         print(("::error title=Sample project::" if annotate else "error: ") + str(e))
         return 1
     for note in notes:
         print(note)
-    print("sample project ({}): ready".format(args.config))
+    print("sample project: packages resolved as configured" if args.resolved
+          else "sample project ({}): ready".format(args.config))
     return 0
 
 

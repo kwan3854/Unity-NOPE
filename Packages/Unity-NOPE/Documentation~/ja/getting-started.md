@@ -41,6 +41,23 @@
 
 NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7ではMonoが削除されています。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
+### Null許容参照型
+
+NOPEの公開APIにはnullable注釈が付いています。注釈が意味を持つのは、Null許容参照型を有効にしたコード（ファイルの`#nullable enable`、または`csc.rsp`の`-nullable:enable`）だけで、有効にしていないコードではコンパイラが無視します。どちらの場合も実行時の動作は変わらず、どの呼び出しも別のオーバーロードにバインドされることはありません。
+
+| API | 注釈 | nullableを有効にしたコードでは |
+|---|---|---|
+| `Maybe<T>.From`、`T`からの変換、`Or(fallbackValue)`、`Maybe.FromAlive` | `T?`を受け取る | nullを受け取ると`None`になります。`Value`は`T`で、`HasValue`の確認後はnullではありません |
+| `TryGetValue`、`TryGetError`、`TryGetAlive` | `[MaybeNullWhen(false)] out T` | 呼び出しが`true`を返した側ではout値はnullではありません |
+| `GetValueOrDefault(defaultValue = default)` | `T?`を返す、`[NotNullIfNotNull]` | nullでない既定値を渡せばnullではなく、渡さなければnullの可能性があります（使うとCS8602） |
+| `UniTask<Maybe<T>>`や`Awaitable<Maybe<T>>`の`GetValueOrDefault(defaultValue)` | `UniTask<T?>`や`Awaitable<T?>`を返す | nullでない既定値を渡してもnullの可能性があります（使うとCS8602）。属性はタスクの型引数には届きません。先に`Maybe`を`await`してから、同期の`GetValueOrDefault(defaultValue)`を呼んでください |
+| `Deconstruct` | `out T? value`、`out E? error` | ない側は`default`です。`isSuccess`や`hasValue`を確認してから`!`か`Value`を使ってください |
+| `Success(value)`、`Failure(error)`、`Result<T, E>`への変換、`Ensure(…, error)`などその他の演算子 | `T`と`E`のまま | nullでない`T`や`E`にnullを渡すと警告します（CS8625、CS8604）。nullが正しい値なら`Result<string?, E>`と書いてください |
+| `Value`、`Error` | `T`、`E` | nullでない型引数ではnullではなく、`IsSuccess`の後に追加の確認は要りません |
+| `Dictionary<TKey, TValue>`の`TryFind(key)` | .NETの`Dictionary`と同じ`where TKey : notnull` | `Dictionary<string?, V>`で呼ぶと警告します（CS8714）。`IReadOnlyDictionary<TKey, TValue>`のオーバーロードにはこの制約はありません |
+
+コンパイラが見ないもの：`default(Result<T, E>)`は`Error`が`default(E)`の失敗で、参照型ならnullです（[U-2](../../../../docs/design/05-unity-semantics.md)）。nullの成功値を持つ`Result<string?, E>`は`GetValueOrDefault("x")`でnullを返します。`E`がnullの引数から推論される場合（`result.Ensure(check, null)`）、Roslyn 4.3以降はnull（CS8625）ではなくレシーバー（CS8620）を報告します。
+
 ## サンプル
 
 <a id="サンプルプロジェクト"></a>パッケージにはサンプルが5つ含まれています。インポートするには、**Window › Package Manager › Unity NOPE › Samples** を開いて **Import** を押します。Unity はサンプルを `Assets/Samples/Unity NOPE/<バージョン>/<サンプル>` にコピーし、それ以降はあなたのコードになります。
@@ -70,3 +87,5 @@ R3も`Unit`と`Result`を宣言しているため、`R3`とNOPEの名前空間�
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+`com.cysharp.r3`（1.0.4 以降）が導入されていると、`Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3` が自動でコンパイルされます（[R3 アダプターガイド](r3.md)）。

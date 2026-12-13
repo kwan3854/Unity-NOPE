@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NOPE.Runtime.Core;
 using NOPE.Runtime.Core.Result;
 using NUnit.Framework;
@@ -21,6 +22,11 @@ namespace NOPE.Tests.Suite.Allocation
         private static readonly Result<int, string>[] Oks = { Ok, Ok, Ok };
         private static readonly Result<int, string>[] OksAndAnErr = { Ok, Err, Ok };
         private static readonly Result<int, string>[] NoResults = { };
+        private static readonly List<Result<Unit, string>> UnitOkList = new List<Result<Unit, string>> { UnitOk, UnitOk, UnitOk };
+        private static readonly List<Result<Unit, string>> UnitOkAndAnErrList = new List<Result<Unit, string>> { UnitOk, UnitErr, UnitOk };
+        private static readonly List<Result<int, string>> OkList = new List<Result<int, string>> { Ok, Ok, Ok };
+        private static readonly List<Result<int, string>> OkAndAnErrList = new List<Result<int, string>> { Ok, Err, Ok };
+        private static readonly List<Result<int, string>> NoResultList = new List<Result<int, string>>();
 
         [Test]
         public void ResultType_Allocation()
@@ -130,7 +136,11 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result.Combine(Result<Unit, E>[])")
                     .Zero("all success, an existing array", () => Keep(Result.Combine(UnitOks)))
                     .Zero("a failure, an existing array", () => Keep(Result.Combine(UnitOksAndAnErr)))
-                    .Bytes(120, "all success, six arguments", () => Keep(Result.Combine(UnitOk, UnitOk, UnitOk, UnitOk, UnitOk, UnitOk))).Note("six arguments: the compiler allocates the params array at the call"));
+                    .Bytes(120, "all success, six arguments", () => Keep(Result.Combine(UnitOk, UnitOk, UnitOk, UnitOk, UnitOk, UnitOk))).Note("six arguments: the compiler allocates the params array at the call"),
+                Member("Result.Combine(IReadOnlyList<Result<T, E>>)")
+                    .Zero("all success, a List<T>", () => Keep(Result.Combine(UnitOkList)))
+                    .Zero("a failure, a List<T>", () => Keep(Result.Combine(UnitOkAndAnErrList)))
+                    .Zero("Result<int, E>, all success, a List<T>", () => Keep(Result.Combine(OkList))));
         }
 
         [Test]
@@ -152,7 +162,11 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("Result.CombineValues(Result<T, E>[])")
                     .Bytes(40, "all success, an existing array", () => Keep(Result.CombineValues(Oks))).Note("the array of the values, which the signature requires (#100)")
                     .Zero("a failure, an existing array", () => Keep(Result.CombineValues(OksAndAnErr)))
-                    .Zero("empty, an existing array", () => Keep(Result.CombineValues(NoResults))));
+                    .Zero("empty, an existing array", () => Keep(Result.CombineValues(NoResults))),
+                Member("Result.CombineValues(IReadOnlyList<Result<T, E>>)")
+                    .Bytes(40, "all success, a List<T>", () => Keep(Result.CombineValues(OkList))).Note("the array of the values, which the signature requires (#100)")
+                    .Zero("a failure, a List<T>", () => Keep(Result.CombineValues(OkAndAnErrList)))
+                    .Zero("empty, a List<T>", () => Keep(Result.CombineValues(NoResultList))));
         }
 
         [Test]

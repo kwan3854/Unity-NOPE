@@ -6,11 +6,12 @@
 
 | 가이드 | 다루는 내용 |
 |---|---|
-| [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, 샘플, 같은 파일의 R3 |
+| [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, nullable 참조 형식, 샘플, 같은 파일의 R3 |
 | [Result\<T, E\>](result.md) | Result 생성과 결합; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` 등; 출력과 분해; 상태 전달 오버로드 |
 | [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
+| [R3 어댑터](r3.md) | `Observable<Result<T, E>>`와 `Maybe<T>` 스트림을 위한 선택 어셈블리 `NOPE.R3`, 항목당 0 B |
 | [분석기](analyzers.md) | `NOPE001`(버려진 Result)과 `NOPE002`(취소를 삼키는 catch): 보고하는 것, 심각도, 억제 |
 | [예제](examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](performance.md) | head-to-head 숫자 전체, 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정, 그리고 Burst(타입만) |
@@ -68,5 +69,10 @@
 **Unity 어댑터** (`NOPE.Runtime.UnityKit`)
 - **NopeWebRequest**: **GetTextUniTask** / **GetBytesUniTask** / **SendUniTask**, **Awaitable** 버전, **ToResult**.
 - **NopeJson**: **FromJson**, **FromJsonOverwrite**. 에러 타입 **NopeError** / **NopeErrorKind**.
+
+**R3 어댑터** (`NOPE.R3`, `com.cysharp.r3` >= 1.0.4 설치 시 자동 활성화 — 총 21개 메서드)
+- **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **SelectSuccess**, **SelectFailure**, **BindSuccess**, **BindAwait**, **DoSuccess**, **DoFailure**, **EnsureSuccess**, **SubscribeResult**, **ToResultObservable**(동기 변환·부수효과·구독·변환 연산자는 `TState` 상태 전달 오버로드 포함).
+- **MaybeObservableExtensions**: **WhereHasValue**.
+- **R3ResultExtensions**: **ToNopeResult**.
 
 > 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`의 `.cs` 파일을 참조하세요.

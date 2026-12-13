@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Tap.template
 using Cysharp.Threading.Tasks;
