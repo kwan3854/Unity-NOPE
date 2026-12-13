@@ -6,3 +6,13 @@
 // file that this list does not name. Each line: the file, #<issue> (open) and the reason. A listed file without
 // such an exclusion fails: the list only shrinks. Adding a line loosens the gate: it needs the label
 // ratchet-loosening (check_ratchet.py).
+//
+// Permanent Unity-only regions (#150, #161): `Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs` and
+// `Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeAliveExtensions.cs` contain internal `#if UNITY_5_3_OR_NEWER` blocks
+// that call `UnityEngine.Object` lifetime checks and therefore cannot compile under .NET gates 2 to 4. They are
+// intentionally NOT listed here because this list requires an open issue to remove the exclusion, whereas those
+// Unity-only blocks are permanent and are verified by Unity CI (`UnityOnly` EditMode/PlayMode tests). Instead,
+// `dotnet/tools/ApiCoverage/BuildRegions.cs` (`UnityRegionAllowedFiles`) allowlists those two files, forbids `public`
+// declarations inside `#if UNITY_5_3_OR_NEWER`, is enforced by both `ApiCoverage` and `check_suite_sources.py exclusions`,
+// and is watched by Ratchet (`check_ratchet.py`): adding any file to `UnityRegionAllowedFiles` or weakening its guard
+// fails Ratchet without `ratchet-loosening`.

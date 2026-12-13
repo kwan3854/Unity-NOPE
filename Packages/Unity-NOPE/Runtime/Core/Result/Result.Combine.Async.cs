@@ -10,7 +10,7 @@ namespace NOPE.Runtime.Core.Result
 {
     public readonly partial struct Result
     {
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template#Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
@@ -220,7 +220,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template#Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>

@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeUtilExtensions.Execute.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Execute
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has a value.
         /// </summary>

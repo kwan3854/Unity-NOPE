@@ -7,7 +7,7 @@
 If you define **`NOPE_UNITASK`**, we add `UniTask<Result<T,E>>` / `UniTask<Maybe<T>>` overloads for Map/Bind/etc.  
 If you define **`NOPE_AWAITABLE`** (Unity6+), we add `Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>` overloads.
 
-Scripting define symbols are stored per build target (Player Settings → *Other Settings* → *Scripting Define Symbols*). A project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and its build stops with compiler errors on the async calls. Define the symbol for every build target you ship ([K-1](../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
+Scripting define symbols are stored per build target (Player Settings → *Other Settings* → *Scripting Define Symbols*). A project that defines `NOPE_UNITASK` for Standalone loses the async overloads when it switches to Android, and its build stops with compiler errors on the async calls. Define the symbol for every build target you ship ([K-1](../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)). The Editor warns when the active build target lacks a symbol that another target defines ([Defines](getting-started.md#defines)).
 
 ## Using both defines
 
@@ -93,3 +93,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 With `NOPE_UNITASK`, every handler runs where the awaited task completes ([returning to the main thread](when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread)). The rule for each overload: [behavior contract, A6a](../../../docs/testing/behavior-contract.md#asynchronous-overloads).
+
+## Exceptions: one instance per failure
+
+When a task faults, its `async` method or NOPE's asynchronous operator captures the exception with `ExceptionDispatchInfo`, and awaiting the task rethrows it. On IL2CPP, every such rethrow of the same instance makes its stack trace longer, without bound. Do not keep one exception in a field and throw it on every failure: create one per failure, or return an error value with `Result<T, E>`. [Performance](performance.md#reusing-one-exception-on-il2cpp) has the numbers.

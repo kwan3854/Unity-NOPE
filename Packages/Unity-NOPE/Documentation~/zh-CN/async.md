@@ -7,7 +7,7 @@
 如果定义了**`NOPE_UNITASK`**，我们会为Map/Bind等方法添加`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`重载。  
 如果定义了**`NOPE_AWAITABLE`**(Unity6+)，我们会添加`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`重载。
 
-脚本定义符号是按构建目标分别保存的（Player Settings → *Other Settings* → *Scripting Define Symbols*）。在 Standalone 上定义了 `NOPE_UNITASK` 的项目，切换到 Android 后会失去异步重载，构建会因异步调用处的编译错误而停止。请为你发布的每个构建目标都定义该符号（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。
+脚本定义符号是按构建目标分别保存的（Player Settings → *Other Settings* → *Scripting Define Symbols*）。在 Standalone 上定义了 `NOPE_UNITASK` 的项目，切换到 Android 后会失去异步重载，构建会因异步调用处的编译错误而停止。请为你发布的每个构建目标都定义该符号（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。如果其他构建目标定义了某个符号而当前构建目标没有，编辑器会发出警告（[定义符号](getting-started.md#定义符号)）。
 
 ## 同时定义两个符号
 
@@ -93,3 +93,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 在`NOPE_UNITASK`下，每个处理器都在所等待的任务完成的位置运行（[回到主线程](when-cfe-is-better.md#你依赖于回到主线程)）。每个重载的规则：[行为契约 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
+
+## 异常：每次失败一个实例
+
+任务出错时，它的 `async` 方法或 NOPE 的异步运算符会用 `ExceptionDispatchInfo` 捕获异常，await 该任务时会重新抛出它。在 IL2CPP 上，同一个实例每被这样重新抛出一次，它的堆栈跟踪就会变长，没有上限。不要把一个异常放在字段里、每次失败都抛出它：请为每次失败新建一个，或者用 `Result<T, E>` 返回错误值。数字见[性能](performance.md#在-il2cpp-上重复使用同一个异常实例)。

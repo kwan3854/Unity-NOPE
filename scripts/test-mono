@@ -30,7 +30,7 @@ Options:
   --playmode-only         Run PlayMode tests only
   --include-benchmarks    Include [Category("Performance")] benchmarks in EditMode
   --debug-code            Pass -debugCodeOptimization instead of -releaseCodeOptimization, and define
-                          NOPE_DEBUG_CODE for the run: the allocation cases report themselves as skipped
+                          NOPE_DEBUG_CODE for the run: the allocation cases check their debug C# expectations
   --awaitable             Compile and run with NOPE_AWAITABLE instead of NOPE_UNITASK
   --defines <symbols>     Temporarily override Standalone scripting defines (e.g. NOPE_AWAITABLE)
   --filter <pattern>      Pass -testFilter <pattern> to Unity Test Runner

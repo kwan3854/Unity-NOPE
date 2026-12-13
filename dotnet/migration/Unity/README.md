@@ -1,14 +1,8 @@
-# The interop sample in Unity (#216)
+# Package samples in Unity (#216, #108, #88)
 
-The CSharpFunctionalExtensions interop sample (`Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop`) has
-two checks:
+This project compiles every sample of `Packages/Unity-NOPE/Samples~` (`Basics`, `AsyncUniTask`, `VContainer`, `MessagePipe`, and `CSharpFunctionalExtensionsInterop`) from its assembly definition, which .NET does not read. Unity resolves each sample's references (`NOPE.Runtime`, `UniTask`, `VContainer`, `MessagePipe`, and the precompiled `CSharpFunctionalExtensions.dll`), honours each sample's `versionDefines` and `defineConstraints`, and runs EditMode checks in `Assets/SampleChecks`. The workflow `.github/workflows/unity-samples.yml` runs it on Unity 6000.0.85f2.
 
-- **.NET CI** compiles its C# in `dotnet/migration` (`Sample` with `NOPE_UNITASK`, `Sample.Plain` without) and runs the
-  round-trip tests in `dotnet/migration/Tests`.
-- **This project** proves its assembly definition, which .NET does not read. Unity must resolve the precompiled reference
-  `CSharpFunctionalExtensions.dll` (`overrideReferences` with `precompiledReferences`), resolve `NOPE.Runtime` and
-  `UniTask` by name, and build `NOPE.Samples.CSharpFunctionalExtensionsInterop`. The workflow
-  `.github/workflows/unity-samples.yml` runs it on Unity 6000.0.85f2.
+- **.NET CI** also compiles the C# of `CSharpFunctionalExtensionsInterop` in `dotnet/migration` (`Sample` with `NOPE_UNITASK`, `Sample.Plain` without) and runs its round-trip tests in `dotnet/migration/Tests`.
 
 ## What a run does
 
@@ -19,7 +13,7 @@ two checks:
      `dotnet/migration/Directory.Packages.props` pins. The DLL comes from a locked NuGet restore of `Sample.Plain`,
      which fails with NU1403 when the package does not have the content hash of the lock file. Its SHA-256 must equal
      the one `dotnet/benchmarks/HeadToHead/catalogue.json` pins for that version.
-   - With `--config plain`, it also removes UniTask from the manifest and `NOPE_UNITASK` from the scripting defines.
+   - With `--config plain`, it also removes UniTask, VContainer and MessagePipe from the manifest and `NOPE_UNITASK` from the scripting defines.
 
    Nothing it copies is committed: the sample stays in the package only, and the DLL is never vendored.
 2. Unity compiles the project and runs its EditMode checks (`Assets/SampleChecks`):
@@ -38,10 +32,10 @@ two checks:
 
    It annotates warnings in the sample's files without failing.
 
-| Configuration | Project | The sample's assembly |
+| Configuration | Project | Sample assemblies built |
 |---|---|---|
-| `unitask` | as committed: UniTask 2.5.11 (the version of the main project's `Packages/manifest.json`), `NOPE_UNITASK` in the Standalone defines | `CfeResultInterop`, `CfeMaybeInterop`, `CfeTaskInterop` |
-| `plain` | without UniTask and without the define | `CfeResultInterop`, `CfeMaybeInterop`; the asmdef's `UniTask` reference is dropped without an error |
+| `unitask` | as committed: UniTask 2.5.11 and VContainer 1.19.0 (matching `Packages/manifest.json`), MessagePipe 1.8.2 (matching `dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json`), `NOPE_UNITASK` in the Standalone defines | `Basics`, `AsyncUniTask`, `VContainer`, `MessagePipe`, `CSharpFunctionalExtensionsInterop` (with `Task` bridge) |
+| `plain` | without UniTask, VContainer, MessagePipe and `NOPE_UNITASK` | `Basics`, `CSharpFunctionalExtensionsInterop` (without `Task` bridge); `AsyncUniTask`, `VContainer` and `MessagePipe` are skipped cleanly by their define constraints with zero errors |
 
 ## When it runs
 
