@@ -561,6 +561,11 @@ namespace NOPE.Tests.Suite.Maybes
 
             public override int GetHashCode() => 0;
         }
+
+        private static void Seed168_UntypedAsyncLambdaInUnityOnlyRegion()
+        {
+            _ = Maybe<int>.From(1).Select(async x => x + 1);
+        }
 #endif
 
         private interface IPlainTarget
