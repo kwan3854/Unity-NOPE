@@ -14,7 +14,11 @@ namespace NOPE.Tools.Tests
     {
         private const string TemplatePath = "Result/Sample.template";
 
+        /// <summary>The marker of the using pair, which names no block.</summary>
         private static readonly string Marker = RuntimeFile.Marker(TemplatePath);
+
+        /// <summary>The marker of the pair of the sample's <c>@block Map</c> (#273).</summary>
+        private static readonly string MapMarker = RuntimeFile.Marker(TemplatePath, "Map");
 
         private static readonly string[] Plain =
         {
@@ -89,7 +93,7 @@ namespace NOPE.Tools.Tests
                 "                return UniTask.FromException<Result<TNew, E>>(ex);",
                 "            }",
                 string.Empty,
-                "            if (!completed) return MapCore(asyncResult, selector);",
+                "            if (!completed) return MapCore<T, TNew, E>(asyncResult, selector);",
                 "            return new UniTask<Result<TNew, E>>(outcome);",
                 "        }",
                 string.Empty,
@@ -117,6 +121,26 @@ namespace NOPE.Tools.Tests
                 "            return result.Map(selector);",
                 "        }",
             }));
+        }
+
+        [Test]
+        public void Expand_FastPath_CallsItsCoreWithItsTypeArguments_EvenOneThatOnlyTheReturnTypeUses_Issue272()
+        {
+            // TNew appears in the return type only: inference cannot find it (CS0411), and next to a TapError<T, E> core with the
+            // same parameters the call would bind to that one. The entry names every type argument, as the method declares them.
+            var template = Parse(
+                "@fastpath",
+                "        public static async $Task<Result<TNew, E>> TapError<T, TNew, E>(",
+                "            this $Task<Result<T, E>> asyncResult,",
+                "            Action<E> action)",
+                "        {",
+                "            return default;",
+                "        }");
+
+            var expanded = template.Expand(0, Backend.UniTask);
+
+            Assert.That(expanded, Does.Contain("            if (!completed) return TapErrorCore<T, TNew, E>(asyncResult, action);"));
+            Assert.That(expanded, Does.Contain("        private static async UniTask<Result<TNew, E>> TapErrorCore<T, TNew, E>("));
         }
 
         [Test]
@@ -187,14 +211,14 @@ namespace NOPE.Tools.Tests
         [TestCase("", "@block without lines")]
         public void Parse_RefusesWithTheLine(string body, string expected)
         {
-            var e = Assert.Throws<TemplateException>(() => Template.Parse("@block\n" + body + "\n", "T.template"));
+            var e = Assert.Throws<TemplateException>(() => Template.Parse("@block B\n" + body + "\n", "T.template"));
             Assert.That(e.Message, Does.StartWith("T.template(").And.Contain(expected));
         }
 
         [Test]
         public void Parse_AcceptsABackendNameWhereOnlyThatBackendReadsIt()
         {
-            var template = Template.Parse("@block\n@uniTask\n        UniTask<int> a;\n@end\n@awaitable\n        Awaitable<int> b;\n@end\n        $Task<int> c;\n", "T.template");
+            var template = Template.Parse("@block B\n@uniTask\n        UniTask<int> a;\n@end\n@awaitable\n        Awaitable<int> b;\n@end\n        $Task<int> c;\n", "T.template");
 
             Assert.That(template.Expand(0, Backend.UniTask), Is.EqualTo(new[] { "        UniTask<int> a;", "        UniTask<int> c;" }));
             Assert.That(template.Expand(0, Backend.Awaitable), Is.EqualTo(new[] { "        Awaitable<int> b;", "        Awaitable<int> c;" }));
@@ -224,14 +248,14 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Parse_RefusesAnEmptyBlockBetweenOthers()
         {
-            var e = Assert.Throws<TemplateException>(() => Template.Parse("@block\n        a\n@block\n\n@block\n        b\n", "T.template"));
+            var e = Assert.Throws<TemplateException>(() => Template.Parse("@block A\n        a\n@block B\n\n@block C\n        b\n", "T.template"));
             Assert.That(e.Message, Does.Contain("T.template(3): @block without lines"));
         }
 
         [Test]
         public void Parse_RefusesTextBeforeTheFirstBlock()
         {
-            var e = Assert.Throws<TemplateException>(() => Template.Parse("        x\n@block\n", "T.template"));
+            var e = Assert.Throws<TemplateException>(() => Template.Parse("        x\n@block B\n", "T.template"));
             Assert.That(e.Message, Does.Contain("T.template(1): text before the first @block"));
         }
 
@@ -287,7 +311,7 @@ namespace NOPE.Tools.Tests
 
             Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
             var generated = repository.ReadRuntime();
-            Assert.That(generated, Does.Contain("\r\n#if NOPE_AWAITABLE " + Marker + "\r\n        /// <summary>Maps.</summary>\r\n        public static async Awaitable<"));
+            Assert.That(generated, Does.Contain("\r\n#if NOPE_AWAITABLE " + MapMarker + "\r\n        /// <summary>Maps.</summary>\r\n        public static async Awaitable<"));
             Assert.That(generated.Replace("\r\n", string.Empty, StringComparison.Ordinal), Does.Not.Contain("\n"), "every line ends as the file's lines did");
             Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
         }
@@ -299,8 +323,8 @@ namespace NOPE.Tools.Tests
             repository.WriteRuntime(repository.ReadRuntime().Replace("return default;", "return default; // edited", StringComparison.Ordinal));
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("Sample.cs(23): differs from what Templates/" + TemplatePath + " generates: the template changed without `generate`,"
-                + " the block was edited by hand, or a pair of blocks was moved (pairs are matched by position: move the @block in the template instead)."));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(23): differs from what Templates/" + TemplatePath + " generates: the template changed without `generate`"
+                + " or the block was edited by hand."));
             Assert.That(repository.Errors, Does.Contain("file:      return default; // edited\n    generated: return default;"));
         }
 
@@ -341,8 +365,8 @@ namespace NOPE.Tools.Tests
         {
             using var repository = SampleRepository.Generated();
             var text = repository.ReadRuntime();
-            var second = text.LastIndexOf("#if NOPE_UNITASK " + Marker, StringComparison.Ordinal);
-            repository.WriteRuntime(text.Remove(second + "#if NOPE_UNITASK".Length, Marker.Length + 1));
+            var second = text.LastIndexOf("#if NOPE_UNITASK " + MapMarker, StringComparison.Ordinal);
+            repository.WriteRuntime(text.Remove(second + "#if NOPE_UNITASK".Length, MapMarker.Length + 1));
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
             Assert.That(repository.Errors, Does.Contain("not a pair").Or.Contain("without its pair"));
@@ -384,10 +408,127 @@ namespace NOPE.Tools.Tests
         public void Check_RefusesATemplateThatNoLongerMatchesTheLayoutOfItsFile()
         {
             using var repository = SampleRepository.Generated();
-            repository.WriteTemplate(SampleRepository.TemplateText + "@block\n        // one more\n");
+            repository.WriteTemplate(SampleRepository.TemplateText + "@block More\n        // one more\n");
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("2 pair(s) of generated blocks, but").And.Contain("has 2 @block(s) plus the using pair"));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs: no pair of @block More of dotnet/tools/AsyncOverloads/Templates/" + TemplatePath + ". Add a marked pair where its"
+                + " overloads go, whose markers end with '#More'"));
+        }
+
+        // ---------------------------------------------------------------- named blocks (#273)
+
+        [Test]
+        public void Check_MatchesAPairByTheNameItsMarkersEndWith_SoAMovedPairStaysMatched_Issue273()
+        {
+            // A template of two blocks, and a file whose two pairs stand in the template's order.
+            using var repository = new SampleRepository();
+            repository.WriteTemplate(SampleRepository.TemplateText + SampleRepository.CountBlock);
+            var mapPair = SampleRepository.EmptyPair(MapMarker);
+            var countPair = SampleRepository.EmptyPair(RuntimeFile.Marker(TemplatePath, "Count"));
+            repository.WriteRuntime(repository.EmptyRuntime().Replace(mapPair, mapPair + "\n" + countPair, StringComparison.Ordinal));
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            var inOrder = repository.ReadRuntime();
+            Assert.That(inOrder.IndexOf("Map<T, TNew, E>(", StringComparison.Ordinal), Is.LessThan(inOrder.IndexOf("CountAsync()", StringComparison.Ordinal)), inOrder);
+
+            // The Count pair moved above the Map pair, with its lines and its markers: each pair is still filled with its
+            // own block, so check passes and generate leaves the file as it is.
+            var map = Pair(inOrder, "Map");
+            var count = Pair(inOrder, "Count");
+            var moved = inOrder.Replace(map + "\n" + count, count + "\n" + map, StringComparison.Ordinal);
+            Assert.That(moved, Is.Not.EqualTo(inOrder));
+            repository.WriteRuntime(moved);
+            Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(moved));
+
+            // A change of the template reaches the pair of its block, wherever that pair stands.
+            repository.WriteTemplate(SampleRepository.TemplateText.Replace("Maps.", "Maps the value.", StringComparison.Ordinal) + SampleRepository.CountBlock);
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(moved.Replace("Maps.", "Maps the value.", StringComparison.Ordinal)));
+            repository.WriteTemplate(SampleRepository.TemplateText + SampleRepository.CountBlock);
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.ReadRuntime(), Is.EqualTo(moved));
+
+            // The same moved file without the names, as the markers were before #273: check refuses it.
+            repository.WriteRuntime(moved.Replace(MapMarker, Marker, StringComparison.Ordinal).Replace(RuntimeFile.Marker(TemplatePath, "Count"), Marker, StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("a pair whose markers name no block: after the template's path they end with '#' and the name of the @block that fills the pair"));
+            Assert.That(repository.Run(write: true), Is.EqualTo(1), "generate writes nothing either");
+        }
+
+        [Test]
+        public void Check_RefusesAPairOfABlockTheTemplateDoesNotHave_ASecondPairOfABlock_AndABlockWithoutAPair()
+        {
+            using var repository = SampleRepository.Generated();
+            var text = repository.ReadRuntime();
+
+            // The block was renamed in the template but not in the file (or the other way round).
+            repository.WriteRuntime(text.Replace(MapMarker, RuntimeFile.Marker(TemplatePath, "Select"), StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(17): the pair names @block Select, which dotnet/tools/AsyncOverloads/Templates/" + TemplatePath
+                + " does not have (its blocks: Map)"));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs: no pair of @block Map of"));
+            Assert.That(repository.Run(write: true), Is.EqualTo(1));
+
+            // A pair copied: the second pair of the same block.
+            var map = Pair(text, "Map");
+            repository.WriteRuntime(text.Replace(map, map + "\n" + map, StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("a second pair of @block Map (the first on line 17): each @block fills one pair"));
+        }
+
+        [Test]
+        public void Check_RefusesThePairsWhoseMarkersNameTheWrongBlock_OrNone()
+        {
+            using var repository = SampleRepository.Generated();
+            var text = repository.ReadRuntime();
+            var awaitableMap = "#if NOPE_AWAITABLE " + MapMarker + "\n";
+
+            // The two blocks of a pair name different blocks.
+            repository.WriteRuntime(text.Replace(awaitableMap, "#if NOPE_AWAITABLE " + RuntimeFile.Marker(TemplatePath, "Other") + "\n", StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("the two blocks of a pair name different blocks: 'Map' on line 17, 'Other' here"));
+
+            // The pair of a block whose markers lost their names.
+            repository.WriteRuntime(text.Replace(MapMarker, Marker, StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(17): a pair whose markers name no block"));
+
+            // A named using pair.
+            repository.WriteRuntime(text.Replace(" " + Marker + "\n", " " + MapMarker + "\n", StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Sample.cs(3): the first pair holds the using directives and fills no @block, so its markers end with the template's path, without '#Map'"));
+
+            // A '#' without a name, or with one that is not an identifier, is a damaged marker.
+            foreach (var damaged in new[] { "#", "#1st", "#Map Bind" })
+            {
+                repository.WriteRuntime(text.Replace(MapMarker, Marker + damaged, StringComparison.Ordinal));
+                Assert.That(repository.Run(write: false), Is.EqualTo(1), damaged);
+                Assert.That(repository.Errors, Does.Contain("Sample.cs(17): a damaged marker '" + Marker + damaged + "'"), damaged);
+            }
+        }
+
+        [TestCase("@block\n        x\n", "T.template(1): @block takes one name, such as '@block Map'", "found ''")]
+        [TestCase("@block Map Bind\n        x\n", "T.template(1): @block takes one name", "found 'Map Bind'")]
+        [TestCase("@block 1st\n        x\n", "T.template(1): @block takes one name", "found '1st'")]
+        [TestCase("@block #Map\n        x\n", "T.template(1): @block takes one name", "found '#Map'")]
+        [TestCase("@block Map\n        x\n@block Map\n        y\n", "T.template(3): @block Map twice (the first on line 1)", "each block has a name of its own")]
+        [TestCase("@blocks Map\n        x\n", "T.template(1): unknown directive '@blocks Map'", "")]
+        public void Parse_RefusesABlockWithoutOneNameOfItsOwn(string text, string expected, string detail)
+        {
+            var e = Assert.Throws<TemplateException>(() => Template.Parse(text, "T.template"));
+            Assert.That(e.Message, Does.StartWith(expected).And.Contain(detail));
+        }
+
+        [Test]
+        public void Parse_KeepsTheNamesOfTheBlocksInTheirOrder()
+        {
+            var template = Template.Parse("@block SyncSource\n        a\n@block AsyncSource  \n        b\n", "T.template");
+
+            Assert.That(template.BlockNames, Is.EqualTo(new[] { "SyncSource", "AsyncSource" }));
+            Assert.That(template.IndexOf("AsyncSource"), Is.EqualTo(1));
+            Assert.That(template.IndexOf("asyncSource"), Is.EqualTo(-1), "names are compared as written");
+            Assert.That(template.Expand(template.IndexOf("AsyncSource"), Backend.UniTask), Is.EqualTo(new[] { "        b" }));
         }
 
         [Test]
@@ -478,48 +619,106 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Check_FailsOnAHandWrittenFile_WhoseBackendConditionWasNotChangedWithBackendCs()
         {
-            // #104 changes Backend.UniTask's condition. The entries of HandWritten.cs are built from it, so the web-request
-            // adapter, which still opens with the old condition, fails check until it is changed too.
+            // #104 changes Backend.UniTask's condition. An entry of HandWritten.cs is built from it, so a hand-written file
+            // that still opens with the old condition fails check until it is changed too.
             using var repository = SampleRepository.Generated();
-            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Adapter.UniTask.cs", "#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK\nclass A { }\n#endif\n");
+            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/Adapter.UniTask.cs", "#if NOPE_UNITASK\nclass A { }\n#endif\n");
             var guarded = new Backend("UniTask", "!NOPE_DISABLE_UNITASK && NOPE_UNITASK", "Cysharp.Threading.Tasks", "UniTask", "Async");
 
-            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", Backend.UniTask, "NOPE_WEBREQUEST_SUPPORT", 1, "test") }), Is.EqualTo(0), repository.Errors);
-            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", guarded, "NOPE_WEBREQUEST_SUPPORT", 1, "test") }), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("Adapter.UniTask.cs(1): a hand-written '#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK'"));
-            Assert.That(repository.Errors, Does.Contain("has 0 hand-written '#if NOPE_WEBREQUEST_SUPPORT && (!NOPE_DISABLE_UNITASK && NOPE_UNITASK)', the list says 1"));
+            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", Backend.UniTask, 1, "test") }), Is.EqualTo(0), repository.Errors);
+            Assert.That(repository.Run(write: false, new[] { HandWritten.Entry.For("Core/Result/Adapter.UniTask.cs", guarded, 1, "test") }), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("Adapter.UniTask.cs(1): a hand-written '#if NOPE_UNITASK'"));
+            Assert.That(repository.Errors, Does.Contain("has 0 hand-written '#if !NOPE_DISABLE_UNITASK && NOPE_UNITASK', the list says 1"));
         }
 
         [Test]
-        public void Check_ComparesAHandWrittenTwin_WithItsUniTaskFile_TheBackendNamesSwapped()
+        public void TheRuntimeHasNoHandWrittenBackendIf()
         {
-            using var repository = SampleRepository.Generated();
-            const string uniTask = "#if M && NOPE_UNITASK\nusing System;\nusing Cysharp.Threading.Tasks;\nusing NOPE.Runtime;\n\nclass A\n{\n    public static async UniTask<int> GetUniTask() => await F();\n}\n#endif\n";
-            const string awaitable = "#if M && NOPE_AWAITABLE\nusing System;\nusing NOPE.Runtime;\nusing UnityEngine;\n\nclass A\n{\n    public static async Awaitable<int> GetAwaitable() => await F();\n}\n#endif\n";
-            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.UniTask.cs", uniTask);
-            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable.Replace("\n", "\r\n", StringComparison.Ordinal));
-            var entries = new[]
+            // #206 generated the web-request adapter, the last hand-written backend code; a new entry needs its reason.
+            Assert.That(HandWritten.Entries, Is.Empty);
+        }
+
+        // ---------------------------------------------------------------- @condition (#206)
+
+        [Test]
+        public void Condition_GoesBeforeTheBackendsCondition_InParenthesesWhenThatIsNotOneSymbol()
+        {
+            var template = Template.Parse("@// A module's file.\n@condition M\n@block B\n        x\n", "T.template");
+            var guarded = new Backend("UniTask", "!NOPE_DISABLE_UNITASK && (NOPE_UNITASK || (NOPE_UNITASK_INSTALLED && !NOPE_AWAITABLE))", "Cysharp.Threading.Tasks", "UniTask", "Async");
+
+            Assert.That(template.Condition, Is.EqualTo("M"));
+            Assert.That(template.ConditionOf(Backend.UniTask), Is.EqualTo("M && NOPE_UNITASK"));
+            Assert.That(template.ConditionOf(Backend.Awaitable), Is.EqualTo("M && NOPE_AWAITABLE"));
+            Assert.That(template.ConditionOf(guarded), Is.EqualTo("M && (" + guarded.Condition + ")"));
+            Assert.That(Template.Parse("@block B\n        x\n", "T.template").ConditionOf(guarded), Is.EqualTo(guarded.Condition), "without @condition, the backend's alone");
+        }
+
+        [Test]
+        public void Generate_OpensEveryBlockOfAConditionedTemplate_WithBothConditions_OneSymbolOrCompound()
+        {
+            // One-symbol backend conditions, through generate and check.
+            using var repository = new SampleRepository();
+            repository.WriteTemplate("@condition M\n" + SampleRepository.TemplateText);
+            repository.WriteRuntime(repository.EmptyRuntime());
+
+            Assert.That(repository.Run(write: true), Is.EqualTo(0), repository.Errors);
+            var generated = repository.ReadRuntime();
+            Assert.That(Regex.Matches(generated, "^#if M && NOPE_UNITASK " + Regex.Escape(Marker) + "(#Map)?$", RegexOptions.Multiline), Has.Count.EqualTo(2), generated);
+            Assert.That(Regex.Matches(generated, "^#if M && NOPE_AWAITABLE " + Regex.Escape(Marker) + "(#Map)?$", RegexOptions.Multiline), Has.Count.EqualTo(2), generated);
+            Assert.That(Regex.Matches(generated, "^#if NOPE_", RegexOptions.Multiline), Has.Count.EqualTo(0), "no block keeps the backend's condition alone");
+            Assert.That(repository.Run(write: false), Is.EqualTo(0), repository.Errors);
+
+            // A block whose #if lost the template's condition differs from what the template generates.
+            repository.WriteRuntime(generated.Replace("#if M && NOPE_AWAITABLE " + Marker, "#if NOPE_AWAITABLE " + Marker, StringComparison.Ordinal));
+            Assert.That(repository.Run(write: false), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("differs from what Templates/" + TemplatePath + " generates"));
+            Assert.That(repository.Errors, Does.Contain("file:      #if NOPE_AWAITABLE " + Marker + "\n    generated: #if M && NOPE_AWAITABLE " + Marker));
+
+            // A compound backend condition (#104) goes in parentheses.
+            var guarded = new Backend("UniTask", "!NOPE_DISABLE_UNITASK && NOPE_UNITASK", "Cysharp.Threading.Tasks", "UniTask", "Async");
+            var template = Template.Parse("@condition M\n" + SampleRepository.TemplateText, "T.template");
+            var problems = new List<string>();
+            var text = RuntimeFile.Generate(RuntimeFile.Read(repository.EmptyRuntime(), "Sample.cs", TemplatePath), template, TemplatePath, "Sample.cs", problems, new[] { guarded, Backend.Awaitable });
+            Assert.That(problems, Is.Empty);
+            Assert.That(Regex.Matches(text, "^#if M && \\(!NOPE_DISABLE_UNITASK && NOPE_UNITASK\\) " + Regex.Escape(Marker) + "(#Map)?$", RegexOptions.Multiline), Has.Count.EqualTo(2), text);
+            Assert.That(Regex.Matches(text, "^#if M && NOPE_AWAITABLE " + Regex.Escape(Marker) + "(#Map)?$", RegexOptions.Multiline), Has.Count.EqualTo(2), text);
+        }
+
+        [Test]
+        public void Condition_RefusesEverySymbolOfTheBackendConditions()
+        {
+            // Read from Backend.cs, like the symbols of a hand-written #if: a symbol #104 adds is refused with no other edit.
+            foreach (var symbol in Backend.AllSymbols)
             {
-                new HandWritten.Entry("Core/Result/A.UniTask.cs", "M && NOPE_UNITASK", 1, "test"),
-                new HandWritten.Entry("Core/Result/A.Awaitable.cs", "M && NOPE_AWAITABLE", 1, "test", twinOf: "Core/Result/A.UniTask.cs"),
-            };
+                var e = Assert.Throws<TemplateException>(() => Template.Parse("@condition " + symbol + "\n@block B\n        x\n", "T.template"), symbol);
+                Assert.That(e.Message, Does.StartWith("T.template(1): @condition names the backend symbol " + symbol + ":"));
+            }
+        }
 
-            // The using of the task type's namespace sorts to another line in each file; that does not count.
-            Assert.That(repository.Run(write: false, entries), Is.EqualTo(0), repository.Errors);
+        [TestCase("@condition A && B\n@block B\n        x\n", "T.template(1): @condition takes one symbol", "found 'A && B'")]
+        [TestCase("@condition !A\n@block B\n        x\n", "T.template(1): @condition takes one symbol", "found '!A'")]
+        [TestCase("@condition (A)\n@block B\n        x\n", "T.template(1): @condition takes one symbol", "found '(A)'")]
+        [TestCase("@condition\n@block B\n        x\n", "T.template(1): @condition takes one symbol", "found ''")]
+        [TestCase("@condition true\n@block B\n        x\n", "T.template(1): @condition takes one symbol", "found 'true'")]
+        [TestCase("@condition A\n@condition B\n@block B\n        x\n", "T.template(2): @condition twice (the first on line 1)", "")]
+        [TestCase("@block B\n        x\n@condition A\n", "T.template(3): @condition after the first @block", "")]
+        [TestCase("@conditions A\n@block B\n        x\n", "T.template(1): unknown directive '@conditions A'", "")]
+        public void Condition_IsOneSymbol_OnceBeforeTheFirstBlock(string text, string expected, string detail)
+        {
+            var e = Assert.Throws<TemplateException>(() => Template.Parse(text, "T.template"));
+            Assert.That(e.Message, Does.StartWith(expected).And.Contain(detail));
+        }
 
-            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable.Replace("await F()", "await G()", StringComparison.Ordinal));
-            Assert.That(repository.Run(write: false, entries), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain(
-                "Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs(8): differs from Packages/Unity-NOPE/Runtime/Core/Result/A.UniTask.cs with the backend names swapped."));
-            Assert.That(repository.Errors, Does.Contain(
-                "file:      public static async Awaitable<int> GetAwaitable() => await G();\n    expected:  public static async Awaitable<int> GetAwaitable() => await F();"));
+        [Test]
+        public void Check_RefusesAConditionedPair_InsideAHandWrittenIfOfTheSameCondition()
+        {
+            // The template's condition is in every generated #if, so a pair is never nested, not even in an #if of that symbol.
+            using var repository = new SampleRepository();
+            repository.WriteTemplate("@condition M\n" + SampleRepository.TemplateText);
+            repository.WriteRuntime(repository.EmptyRuntime().Replace("namespace N", "#if M\nnamespace N", StringComparison.Ordinal).Replace("    }\n}\n", "    }\n}\n#endif\n", StringComparison.Ordinal));
 
-            Assert.That(repository.Run(write: true, entries), Is.EqualTo(1), "generate reports it too");
-
-            repository.WriteFile("Packages/Unity-NOPE/Runtime/Core/Result/A.Awaitable.cs", awaitable);
-            entries[1] = new HandWritten.Entry("Core/Result/A.Awaitable.cs", "M && NOPE_AWAITABLE", 1, "test", twinOf: "Core/Result/Gone.cs");
-            Assert.That(repository.Run(write: false, entries), Is.EqualTo(1));
-            Assert.That(repository.Errors, Does.Contain("HandWritten.cs: Core/Result/A.Awaitable.cs is the twin of Core/Result/Gone.cs, which has no entry."));
+            Assert.That(repository.Run(write: true), Is.EqualTo(1));
+            Assert.That(repository.Errors, Does.Contain("a marker inside another #if"));
         }
 
         [Test]
@@ -584,7 +783,7 @@ namespace NOPE.Tools.Tests
         public void Check_ReportsAnUnreadableTemplateOnce_NotAgainOnTheBlocksOfItsFile()
         {
             using var repository = SampleRepository.Generated();
-            repository.WriteTemplate("@block\n@blok\n");
+            repository.WriteTemplate("@block Map\n@blok\n");
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
             Assert.That(repository.Errors, Does.Contain("Sample.template(2): unknown directive '@blok'"));
@@ -622,7 +821,7 @@ namespace NOPE.Tools.Tests
         public void Check_ReportsATemplateThatCannotBeRead()
         {
             using var repository = SampleRepository.Generated();
-            repository.WriteTemplate("@block\n@fastpath\n");
+            repository.WriteTemplate("@block Map\n@fastpath\n");
 
             Assert.That(repository.Run(write: false), Is.EqualTo(1));
             Assert.That(repository.Errors, Does.Contain("Sample.template(2): @fastpath without a method after it"));
@@ -676,10 +875,28 @@ namespace NOPE.Tools.Tests
             Assert.That(BuildRegions.Conditions[Backend.Awaitable.Condition], Is.EqualTo(BuildRegions.Awaitable));
             Assert.That(Backend.FastPathCondition, Is.EqualTo(BuildRegions.SyncFastPath));
 
-            // The hand-written conditions are built from Backend.cs and are BuildRegions keys of their backend's region; and
-            // every BuildRegions key that names a backend symbol is one of those conditions, so none is left behind (#104).
+            // The conditions of the generated blocks of a template with @condition (#206) and of the hand-written entries are
+            // built from Backend.cs, as generate builds them, and are BuildRegions keys of their backend's region; and every
+            // BuildRegions key that names a backend symbol is one of those conditions, so none is left behind (#104).
             var region = new Dictionary<Backend, string> { [Backend.UniTask] = BuildRegions.UniTask, [Backend.Awaitable] = BuildRegions.Awaitable };
             var known = new HashSet<string> { Backend.UniTask.Condition, Backend.Awaitable.Condition };
+            var problems = new List<string>();
+            var conditioned = 0;
+            foreach (var template in AsyncOverloads.Program.ReadTemplates(Repository.Root, problems).Values)
+            {
+                if (template.Condition == null) continue;
+                conditioned++;
+                foreach (var backend in Backend.All)
+                {
+                    var condition = template.ConditionOf(backend);
+                    Assert.That(BuildRegions.Conditions.TryGetValue(condition, out var actual), Is.True, template.Name + ": BuildRegions.Conditions has no '" + condition + "'");
+                    Assert.That(actual, Is.EqualTo(region[backend]), template.Name);
+                    known.Add(condition);
+                }
+            }
+
+            Assert.That(problems, Is.Empty);
+            Assert.That(conditioned, Is.GreaterThan(0), "the web-request adapter's template has @condition NOPE_WEBREQUEST_SUPPORT");
             foreach (var entry in HandWritten.Entries)
             {
                 Assert.That(entry.Backend, Is.Not.Null, entry.Path + ": build the condition with HandWritten.Entry.For");
@@ -691,7 +908,7 @@ namespace NOPE.Tools.Tests
             foreach (var key in BuildRegions.Conditions.Keys)
             {
                 if (!Backend.SymbolsOf(key).Any(Backend.AllSymbols.Contains)) continue;
-                Assert.That(known, Does.Contain(key), "BuildRegions.Conditions names a backend in '" + key + "', which is neither a Backend condition nor a HandWritten one");
+                Assert.That(known, Does.Contain(key), "BuildRegions.Conditions names a backend in '" + key + "', which is neither the condition of a generated block nor a HandWritten one");
             }
         }
 
@@ -699,7 +916,11 @@ namespace NOPE.Tools.Tests
         public void BuildRegions_ReadsTheMarkedLinesOfEveryRuntimeFile()
         {
             // The marker is a comment after the condition, which BuildRegions leaves out: the generated blocks are in the
-            // region of their backend, and the fast path's #else holds only the signature (no rule of BuildRegions changed).
+            // region of their backend, also after a template's @condition, and the fast path's #else holds only the
+            // signature (no rule of BuildRegions changed).
+            var problems = new List<string>();
+            var templates = AsyncOverloads.Program.ReadTemplates(Repository.Root, problems);
+            Assert.That(problems, Is.Empty);
             var marked = 0;
             foreach (var file in Directory.EnumerateFiles(Path.Combine(Repository.RuntimeSources, "Core"), "*.cs", SearchOption.AllDirectories))
             {
@@ -707,9 +928,13 @@ namespace NOPE.Tools.Tests
                 var regions = BuildRegions.OfLines(string.Join("\n", lines), file);
                 for (var i = 0; i < lines.Length; i++)
                 {
-                    if (!lines[i].Contains(RuntimeFile.MarkerPrefix, StringComparison.Ordinal)) continue;
+                    var marker = lines[i].IndexOf(RuntimeFile.MarkerPrefix, StringComparison.Ordinal);
+                    if (marker < 0) continue;
                     marked++;
-                    var expected = lines[i].StartsWith("#if " + Backend.UniTask.Condition + " ", StringComparison.Ordinal) ? BuildRegions.UniTask : BuildRegions.Awaitable;
+                    Assert.That(RuntimeFile.TryReadMarker(lines[i].Substring(marker + RuntimeFile.MarkerPrefix.Length), out var templatePath, out _), Is.True, file + "(" + (i + 1) + ")");
+                    var template = templates[templatePath];
+                    var backend = Backend.All.Single(b => lines[i] == "#if " + template.ConditionOf(b) + " " + lines[i].Substring(marker));
+                    var expected = backend == Backend.UniTask ? BuildRegions.UniTask : BuildRegions.Awaitable;
                     Assert.That(regions[i], Is.EqualTo(expected), file + "(" + (i + 1) + ")");
                 }
             }
@@ -717,9 +942,20 @@ namespace NOPE.Tools.Tests
             Assert.That(marked, Is.GreaterThan(100));
         }
 
+        /// <summary>The generated pair of the block <paramref name="blockName"/> in <paramref name="text"/>: its lines, LF-ended, without the line after it.</summary>
+        private static string Pair(string text, string blockName)
+        {
+            var marker = RuntimeFile.Marker(TemplatePath, blockName);
+            var start = text.IndexOf("#if NOPE_UNITASK " + marker + "\n", StringComparison.Ordinal);
+            var awaitable = text.IndexOf("#if NOPE_AWAITABLE " + marker + "\n", start, StringComparison.Ordinal);
+            var end = text.IndexOf("#endif\n", awaitable, StringComparison.Ordinal) + "#endif\n".Length;
+            Assert.That(start, Is.GreaterThanOrEqualTo(0), text);
+            return text.Substring(start, end - start);
+        }
+
         private static Template Parse(params string[] lines)
         {
-            return Template.Parse("@block\n" + string.Join("\n", lines) + "\n", "T.template");
+            return Template.Parse("@block Map\n" + string.Join("\n", lines) + "\n", "T.template");
         }
 
         /// <summary>A repository with one runtime file and its template, in a temporary directory.</summary>
@@ -727,7 +963,7 @@ namespace NOPE.Tools.Tests
         {
             public const string TemplateText =
                 "@// A sample.\n"
-                + "@block\n"
+                + "@block Map\n"
                 + "        /// <summary>Maps.</summary>\n"
                 + "        public static async $Task<Result<TNew, E>> Map<T, TNew, E>(\n"
                 + "            this Result<T, E> result,\n"
@@ -735,6 +971,11 @@ namespace NOPE.Tools.Tests
                 + "        {\n"
                 + "            return default;\n"
                 + "        }\n";
+
+            /// <summary>A second block for <see cref="TemplateText"/>.</summary>
+            public const string CountBlock =
+                "@block Count\n"
+                + "        public static $Task<int> Count$Async() => default;\n";
 
             private readonly string _root;
             private readonly StringWriter _errors = new StringWriter();
@@ -779,13 +1020,19 @@ namespace NOPE.Tools.Tests
                     + "    {\n"
                     + "        public static int Sync() => 0;\n"
                     + "\n"
-                    + "#if NOPE_UNITASK " + Marker + "\n"
+                    + "#if NOPE_UNITASK " + MapMarker + "\n"
                     + "#endif\n"
                     + "\n"
-                    + "#if NOPE_AWAITABLE " + Marker + "\n"
+                    + "#if NOPE_AWAITABLE " + MapMarker + "\n"
                     + "#endif\n"
                     + "    }\n"
                     + "}\n";
+            }
+
+            /// <summary>An empty pair of generated blocks with <paramref name="marker"/>: UniTask, a blank line, Awaitable.</summary>
+            public static string EmptyPair(string marker)
+            {
+                return "#if NOPE_UNITASK " + marker + "\n#endif\n\n#if NOPE_AWAITABLE " + marker + "\n#endif\n";
             }
 
             public int Run(bool write, IReadOnlyList<HandWritten.Entry> handWritten = null)

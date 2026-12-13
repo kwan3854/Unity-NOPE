@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of prepare_sample_project.py (#216). Run: python3 .github/scripts/test_prepare_sample_project.py"""
+"""Tests of prepare_sample_project.py (#216, #108). Run: python3 .github/scripts/test_prepare_sample_project.py"""
 import contextlib
 import hashlib
 import io
@@ -17,6 +17,7 @@ REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 DLL = b"MZ the netstandard2.0 asset"
 HASH = "eMZp8tc88O96eEFutiIskF3LE8lFY3fjbNRGfNa1ca0CD9sB8A00r5ltyYDih/7UFdJdVbhVq7tGeHI8xj6DlQ=="
 SAMPLE_FOLDER = "Assets/Samples/Unity NOPE/1.7.0/CSharpFunctionalExtensions interop"
+BASICS_FOLDER = "Assets/Samples/Unity NOPE/1.7.0/Basics"
 
 SETTINGS = """PlayerSettings:
   webWasm2023: 0
@@ -37,15 +38,20 @@ class Repo:
         for project in ("Sample", "Sample.Plain"):
             self.lock(project, "3.7.0", HASH)
         self.catalogue("3.7.0", hashlib.sha256(DLL).hexdigest(), HASH)
-        self.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11"}})
+        self.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0"}})
+        self.write_json(p.COEXISTENCE_MANIFEST, {"dependencies": {p.MESSAGEPIPE: "1.8.2"}})
         self.write_json(p.PACKAGE + "/package.json", {
             "name": "com.kwanjoong.nope", "version": "1.7.0", "displayName": "Unity NOPE",
-            "samples": [{"displayName": "CSharpFunctionalExtensions interop", "path": p.SAMPLE_PATH}]})
-        self.write(p.PACKAGE + "/" + p.SAMPLE_PATH + "/CfeResultInterop.cs", "// result\n")
-        self.write(p.PACKAGE + "/" + p.SAMPLE_PATH + "/Nested/CfeTaskInterop.cs", "// task\n")
-        self.write(p.PACKAGE + "/" + p.SAMPLE_PATH + "/NOPE.Samples.CSharpFunctionalExtensionsInterop.asmdef", "{}\n")
+            "samples": [{"displayName": "Basics", "path": "Samples~/Basics"},
+                        {"displayName": "CSharpFunctionalExtensions interop", "path": p.CFE_SAMPLE}]})
+        self.write(p.PACKAGE + "/" + p.CFE_SAMPLE + "/CfeResultInterop.cs", "// result\n")
+        self.write(p.PACKAGE + "/" + p.CFE_SAMPLE + "/Nested/CfeTaskInterop.cs", "// task\n")
+        self.write(p.PACKAGE + "/" + p.CFE_SAMPLE + "/NOPE.Samples.CSharpFunctionalExtensionsInterop.asmdef", "{}\n")
+        self.write(p.PACKAGE + "/Samples~/Basics/Basics.cs", "// basics\n")
+        self.write(p.PACKAGE + "/Samples~/README.md", "a file of Samples~, not a sample\n")
         self.write_json(p.PROJECT + "/Packages/manifest.json", {
-            "dependencies": {"com.kwanjoong.nope": "file:../../../../Packages/Unity-NOPE", p.UNITASK: "2.5.11",
+            "dependencies": {"com.kwanjoong.nope": "file:../../../../Packages/Unity-NOPE",
+                             p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0", p.MESSAGEPIPE: "1.8.2",
                              "com.unity.test-framework": "1.6.0"}})
         self.write(p.PROJECT + "/ProjectSettings/ProjectSettings.asset", SETTINGS)
         self.restored("packages", "3.7.0", HASH, DLL)
@@ -81,6 +87,15 @@ class Repo:
         self.write_json(p.CATALOGUE, {"cfe": {"package": p.CFE, "version": version, "content_hash": digest,
                                               "dll_sha256": {"net8.0": "0" * 64, "netstandard2.0": sha256}}})
 
+    def files(self, rel):
+        top = self.path(rel)
+        return sorted(os.path.relpath(os.path.join(d, f), top).replace(os.sep, "/") for d, _, fs in os.walk(top) for f in fs)
+
+    def samples(self, entries):
+        package = json.loads(self.read(p.PACKAGE + "/package.json"))
+        package["samples"] = entries
+        self.write_json(p.PACKAGE + "/package.json", package)
+
     def prepare(self, config="unitask", packages="packages"):
         return p.prepare(self.root, p.PROJECT, config, self.path(packages))
 
@@ -98,29 +113,33 @@ class PrepareTests(unittest.TestCase):
             self.repo.prepare(config, packages)
         return str(caught.exception)
 
-    def test_unitask_copies_the_dll_and_the_sample_and_keeps_the_project(self):
+    def test_unitask_copies_the_dll_and_every_sample_and_keeps_the_project(self):
         manifest = self.repo.read(p.PROJECT + "/Packages/manifest.json")
         notes = self.repo.prepare("unitask")
         with open(self.repo.path(p.PROJECT + "/Assets/Plugins/CSharpFunctionalExtensions.dll"), "rb") as f:
             self.assertEqual(f.read(), DLL)
-        sample = self.repo.path(p.PROJECT + "/" + SAMPLE_FOLDER)
-        self.assertEqual(sorted(os.path.relpath(os.path.join(d, f), sample).replace(os.sep, "/")
-                                for d, _, files in os.walk(sample) for f in files),
+        self.assertEqual(self.repo.files(p.PROJECT + "/" + SAMPLE_FOLDER),
                          ["CfeResultInterop.cs", "NOPE.Samples.CSharpFunctionalExtensionsInterop.asmdef",
                           "Nested/CfeTaskInterop.cs"])
+        self.assertEqual(self.repo.files(p.PROJECT + "/Assets/Samples"),
+                         ["Unity NOPE/1.7.0/Basics/Basics.cs"] + ["Unity NOPE/1.7.0/CSharpFunctionalExtensions interop/" + f
+                                                                  for f in self.repo.files(p.PROJECT + "/" + SAMPLE_FOLDER)])
+        self.assertIn("{}/Samples~/Basics -> {}/{}".format(p.PACKAGE, p.PROJECT, BASICS_FOLDER), notes)
         self.assertEqual(self.repo.read(p.PROJECT + "/Packages/manifest.json"), manifest)
         self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"), SETTINGS)
         self.assertIn("SHA-256 {} as {} pins".format(hashlib.sha256(DLL).hexdigest(), p.CATALOGUE), "\n".join(notes))
 
-    def test_plain_removes_unitask_and_its_define(self):
+    def test_plain_removes_optional_packages_and_unitask_define(self):
         self.repo.prepare("plain")
         manifest = json.loads(self.repo.read(p.PROJECT + "/Packages/manifest.json"))
-        self.assertNotIn(p.UNITASK, manifest["dependencies"])
+        for pkg in p.OPTIONAL_PACKAGES:
+            self.assertNotIn(pkg, manifest["dependencies"])
         self.assertIn("com.unity.test-framework", manifest["dependencies"])
         self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"),
                          SETTINGS.replace("  scriptingDefineSymbols:\n    Standalone: NOPE_UNITASK\n",
                                           "  scriptingDefineSymbols: {}\n"))
         self.assertTrue(os.path.exists(self.repo.path(p.PROJECT + "/" + SAMPLE_FOLDER + "/CfeResultInterop.cs")))
+        self.assertTrue(os.path.exists(self.repo.path(p.PROJECT + "/" + BASICS_FOLDER + "/Basics.cs")))
 
     def test_plain_keeps_the_other_defines(self):
         text = SETTINGS.replace("    Standalone: NOPE_UNITASK\n",
@@ -140,13 +159,14 @@ class PrepareTests(unittest.TestCase):
         self.repo.write(p.PROJECT + "/ProjectSettings/ProjectSettings.asset", "PlayerSettings:\n  other: 1\n")
         self.assertIn("no scriptingDefineSymbols block", self.problem("plain"))
 
-    def test_a_second_run_replaces_the_copy(self):
+    def test_a_second_run_replaces_the_copies(self):
         self.repo.prepare("unitask")
-        stale = self.repo.path(p.PROJECT + "/" + SAMPLE_FOLDER + "/Removed.cs")
-        with open(stale, "w", encoding="utf-8") as f:
-            f.write("// gone from the package\n")
+        stale = [p.PROJECT + "/" + SAMPLE_FOLDER + "/Removed.cs", p.PROJECT + "/Assets/Samples/Unity NOPE/1.6.0/Basics/Old.cs"]
+        for rel in stale:
+            self.repo.write(rel, "// gone from the package\n")
         self.repo.prepare("unitask")
-        self.assertFalse(os.path.exists(stale))
+        for rel in stale:
+            self.assertFalse(os.path.exists(self.repo.path(rel)), rel)
 
     def test_the_restored_package_must_have_the_content_hash_of_the_lock_files(self):
         self.repo.restored("other", "3.7.0", "another", b"MZ tampered")
@@ -181,13 +201,41 @@ class PrepareTests(unittest.TestCase):
         self.repo.write("dotnet/migration/Directory.Packages.props", "<Project />\n")
         self.assertIn("no <CfeVersion>", self.problem())
 
-    def test_unitask_must_be_the_version_of_the_main_project(self):
-        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.10"}})
-        self.assertIn("com.cysharp.unitask 2.5.11, the main project (Packages/manifest.json) 2.5.10", self.problem("plain"))
+    def test_optional_packages_must_match_the_reference_manifests(self):
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.10", p.VCONTAINER: "1.19.0"}})
+        self.assertIn("com.cysharp.unitask 2.5.11, Packages/manifest.json has 2.5.10", self.problem("plain"))
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.18.0"}})
+        self.assertIn("jp.hadashikick.vcontainer 1.19.0, Packages/manifest.json has 1.18.0", self.problem("plain"))
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0"}})
+        self.repo.write_json(p.COEXISTENCE_MANIFEST, {"dependencies": {p.MESSAGEPIPE: "1.8.1"}})
+        self.assertIn("com.cysharp.messagepipe 1.8.2, {} has 1.8.1".format(p.COEXISTENCE_MANIFEST), self.problem("plain"))
 
-    def test_the_package_needs_one_samples_entry_for_the_folder(self):
-        self.repo.write_json(p.PACKAGE + "/package.json", {"version": "1.7.0", "displayName": "Unity NOPE"})
-        self.assertIn("one samples entry with the path " + p.SAMPLE_PATH, self.problem())
+    def test_every_folder_of_samples_needs_one_entry_and_every_entry_a_folder(self):
+        basics = {"displayName": "Basics", "path": "Samples~/Basics"}
+        cfe = {"displayName": "CSharpFunctionalExtensions interop", "path": p.CFE_SAMPLE}
+        for entries, message in (
+                (None, "lists no samples"),
+                ([], "lists no samples"),
+                ([cfe], "lists no sample for Samples~/Basics (a folder of Samples~"),
+                ([basics, cfe, {"displayName": "Gone", "path": "Samples~/Gone"}], 'the sample path "Samples~/Gone" is not'),
+                ([basics, cfe, {"displayName": "Readme", "path": "Samples~/README.md"}], '"Samples~/README.md" is not'),
+                ([basics, cfe, {"displayName": "Runtime", "path": "Runtime"}], 'the sample path "Runtime" is not'),
+                ([basics, cfe, {"displayName": "Nested", "path": p.CFE_SAMPLE + "/Nested"}], "is not a folder of"),
+                ([basics, {"path": p.CFE_SAMPLE}], "make no folder"),
+                ([basics, dict(cfe, displayName="../x")], "make no folder"),
+                ([basics, cfe, dict(basics, displayName="Again")], "two samples share a path or a displayName"),
+                ([dict(basics, displayName="Same"), dict(cfe, displayName="Same")], "two samples share"),
+                (["Samples~/Basics", cfe], "the sample path null is not")):
+            with self.subTest(entries=entries):
+                self.repo.samples(entries)
+                self.assertIn(message, self.problem())
+        self.assertFalse(os.path.exists(self.repo.path(p.PROJECT + "/Assets/Samples")))
+
+    def test_the_project_needs_the_cfe_sample(self):
+        os.rename(self.repo.path(p.PACKAGE + "/" + p.CFE_SAMPLE), self.repo.path(p.PACKAGE + "/Samples~/Other"))
+        self.repo.samples([{"displayName": "Basics", "path": "Samples~/Basics"},
+                           {"displayName": "Other", "path": "Samples~/Other"}])
+        self.assertIn("lists no sample " + p.CFE_SAMPLE + ", the one this project needs", self.problem())
 
     def test_main_prints_the_problem(self):
         args = ["--root", self.repo.root, "--config", "plain", "--packages", self.repo.path("nothing")]
@@ -218,12 +266,23 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(p.scripting_defines(settings)[1], {"Standalone": [p.DEFINE]})
         self.assertEqual(p.scripting_defines(p.set_defines(settings, "plain"))[1], {})
         manifest = p.read_json(REPO, p.PROJECT + "/Packages/manifest.json")["dependencies"]
-        self.assertEqual(manifest[p.UNITASK], p.read_json(REPO, p.MAIN_MANIFEST)["dependencies"][p.UNITASK])
+        main_deps = p.read_json(REPO, p.MAIN_MANIFEST)["dependencies"]
+        coexistence_deps = p.read_json(REPO, p.COEXISTENCE_MANIFEST)["dependencies"]
+        self.assertEqual(manifest[p.UNITASK], main_deps[p.UNITASK])
+        self.assertEqual(manifest[p.VCONTAINER], main_deps[p.VCONTAINER])
+        self.assertEqual(manifest[p.MESSAGEPIPE], coexistence_deps[p.MESSAGEPIPE])
         self.assertEqual(manifest["com.kwanjoong.nope"], "file:../../../../Packages/Unity-NOPE")
         self.assertTrue(os.path.isfile(os.path.normpath(os.path.join(
             REPO, p.PROJECT, "Packages", manifest["com.kwanjoong.nope"][len("file:"):], "package.json"))))
-        self.assertTrue(p.sample_destination(REPO, os.path.join(REPO, p.PROJECT)).startswith(
-            os.path.join(REPO, p.PROJECT, "Assets", "Samples", "Unity NOPE")))
+
+    def test_every_sample_of_the_package_is_imported(self):
+        project = os.path.join(REPO, p.PROJECT)
+        destinations = p.sample_destinations(REPO, project)
+        self.assertEqual(sorted(path for path, _ in destinations),
+                         ["Samples~/AsyncUniTask", "Samples~/Basics", p.CFE_SAMPLE,
+                          "Samples~/MessagePipe", "Samples~/VContainer"])
+        for _, destination in destinations:
+            self.assertEqual(os.path.dirname(os.path.dirname(destination)), os.path.join(project, "Assets", "Samples", "Unity NOPE"))
 
 
 if __name__ == "__main__":

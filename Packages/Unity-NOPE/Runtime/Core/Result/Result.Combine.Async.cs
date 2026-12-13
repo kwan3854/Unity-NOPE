@@ -10,7 +10,7 @@ namespace NOPE.Runtime.Core.Result
 {
     public readonly partial struct Result
     {
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template#Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
@@ -20,10 +20,10 @@ namespace NOPE.Runtime.Core.Result
             var values = new T[results.Length];
             for (int i = 0; i < results.Length; i++)
             {
-                var r = await results[i];
-                if (!r.IsSuccess)
-                    return new Result<T[], E>(default, false, r._error);
-                values[i] = r._value;
+                var rr = await results[i];
+                if (!rr.IsSuccess)
+                    return new Result<T[], E>(default, false, rr._error);
+                values[i] = rr._value;
             }
             return new Result<T[], E>(values, true, default);
         }
@@ -220,7 +220,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.Combine.Async.template#Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>

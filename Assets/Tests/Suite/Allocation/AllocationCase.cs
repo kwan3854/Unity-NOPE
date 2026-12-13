@@ -24,8 +24,11 @@ namespace NOPE.Tests.Suite.Allocation
         /// <summary>Unity 7 on CoreCLR, editor and player.</summary>
         CoreClr = CoreClrEditor | CoreClrPlayer,
 
+        /// <summary>Unity's Mono, editor and player, compiled without C# optimizations (<c>NOPE_DEBUG_CODE</c>).</summary>
+        MonoDebug = 16,
+
         /// <summary>Every Unity runtime.</summary>
-        Unity = Mono | Il2Cpp | CoreClr,
+        Unity = Mono | MonoDebug | Il2Cpp | CoreClr,
     }
 
     public enum CaseKind
@@ -242,6 +245,33 @@ namespace NOPE.Tests.Suite.Allocation
         public MemberCases NoteWithPooling(string note)
         {
             Last().NoteWithAwaitable = note;
+            return this;
+        }
+
+        /// <summary>
+        /// The last case allocates on unoptimized C# (<see cref="On.MonoDebug"/>) even though it allocates nothing
+        /// with optimizations (for example, an async method whose state machine is a class under <c>-optimize-</c>, or
+        /// <c>Maybe&lt;T&gt;.From(T)</c> boxing a value-type payload in <c>value == null</c>). Applies to both flavors;
+        /// the debug column preamble explains the compiler cause, so no per-row note is added.
+        /// </summary>
+        public MemberCases AllocatesOnDebug()
+        {
+            var last = Last();
+            if (last.Bytes > 0) throw new InvalidOperationException(last.Name + ": already allocates on optimized code; AllocatesOnDebug() is redundant");
+            last.Differs |= On.MonoDebug;
+            last.DiffersWithAwaitable |= On.MonoDebug;
+            return this;
+        }
+
+        /// <summary>
+        /// The last case stays 0 B on unoptimized C# in the UniTask flavor (its synchronous fast path, #82), while
+        /// the Awaitable flavor has no fast path and allocates its async state machine under <c>-optimize-</c>.
+        /// </summary>
+        public MemberCases AllocatesOnDebugWithPooling()
+        {
+            var last = Last();
+            if (last.Bytes > 0) throw new InvalidOperationException(last.Name + ": already allocates on optimized code; AllocatesOnDebugWithPooling() is redundant");
+            last.DiffersWithAwaitable |= On.MonoDebug;
             return this;
         }
 

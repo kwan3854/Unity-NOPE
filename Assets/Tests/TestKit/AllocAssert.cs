@@ -313,7 +313,11 @@ namespace NOPE.TestKit
 
             samples = MeasureWindow(action, out var bytes);
 
-            // What the byte counter saw while the calling thread allocated nothing came from another thread.
+            // What the byte counter saw while the calling thread allocated nothing came from another thread:
+            // "GC Allocated In Frame" counts every thread, but Allocated and zero-allocation assertions rely
+            // solely on the current-thread GC.Alloc sample recorder (`samples == 0` forces Allocated=false and
+            // TotalBytes=0), so cross-thread bytes cannot flake zero-allocation cases (verified 10/10 clean on
+            // Unity 6000.0 Awaitable Mono CI runs, #163).
             return samples == 0
                 ? new AllocMeasurement(false, bytes < 0 ? -1 : 0, MeasuredCalls)
                 : new AllocMeasurement(true, bytes, MeasuredCalls);

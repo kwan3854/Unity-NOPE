@@ -84,7 +84,19 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 | `NOPE_UNITASK` | `UniTask` 上的异步重载 | [UniTask](https://github.com/Cysharp/UniTask) |
 | `NOPE_AWAITABLE` | `Awaitable` 上的异步重载 | Unity 6 或更高版本 |
 
-两者都不定义时，使用同步 API。版本、同时定义两个符号、经过裁剪的播放器和示例项目，见[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md)。
+两者都不定义时，使用同步 API。版本、同时定义两个符号、经过裁剪的播放器和示例（Samples），见[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md)。
+
+## 示例（Samples）
+
+从 **Window › Package Manager › Unity NOPE › Samples** 导入（[详情](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md#示例samples)）。
+
+| 示例 | 展示内容 | 需要 |
+|---|---|---|
+| Basics | `Result` 管道、`Maybe`、解构、不分配内存的状态传递重载 | 仅 NOPE |
+| Async with UniTask | 走快速路径的异步管道、作为状态传递的 `CancellationToken`、与失败区分开的取消 | UniTask 和 `NOPE_UNITASK` |
+| NOPE with VContainer | 返回 `Result<T, E>` 的服务与通过 `LifetimeScope` 注入的 `IStartable` 展示器 | VContainer |
+| NOPE with MessagePipe | 返回 `UniTask<Result<T, E>>` 的异步请求处理器、`Match` 订阅者、与失败区分开的取消 | UniTask、`NOPE_UNITASK`、MessagePipe |
+| CSharpFunctionalExtensions interop | 用于分步迁移的 `ToNope()` 和 `ToCfe()` | CSharpFunctionalExtensions |
 
 ## 性能
 
@@ -188,7 +200,7 @@ _ = Save(data);   // 没问题：明确地丢弃
 
 | 指南 | 内容 |
 |---|---|
-| <a id="示例项目"></a><a id="从-csharpfunctionalextensions-迁移"></a>[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md) | 详细的安装、定义符号、经过裁剪的播放器、示例项目、在同一文件中使用 R3 |
+| <a id="示例项目"></a><a id="从-csharpfunctionalextensions-迁移"></a>[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md) | 详细的安装、定义符号、经过裁剪的播放器、示例（Samples）、在同一文件中使用 R3 |
 | <a id="resultte使用指南"></a><a id="1-创建result"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-输出与解构"></a><a id="6-需要上下文的管道"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/zh-CN/result.md) | 创建、组合与链接 Result；输出与解构；状态传递重载 |
 | <a id="maybet使用指南"></a><a id="1-创建maybe"></a><a id="2-核心maybe方法"></a><a id="3-集合辅助方法"></a><a id="4-linq集成"></a><a id="5-unity-对象存活检查已销毁的对象"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md) | 创建 Maybe、方法、集合辅助方法、LINQ、Unity 对象存活检查 |
 | <a id="异步支持"></a><a id="nope_unitask-与-nope_awaitable"></a><a id="同时定义两个符号"></a><a id="同步--异步桥接"></a>[异步](Packages/Unity-NOPE/Documentation~/zh-CN/async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |

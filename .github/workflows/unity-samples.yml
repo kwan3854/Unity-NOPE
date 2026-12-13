@@ -1,12 +1,15 @@
 name: Unity samples
 
-# The package's samples compiled by Unity (#216). .NET CI compiles the C# of the CSharpFunctionalExtensions interop
-# sample (Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop) in dotnet/migration; this workflow proves
-# its asmdef, which .NET does not read: Unity must resolve the precompiled reference CSharpFunctionalExtensions.dll
-# and the references NOPE.Runtime and UniTask by name, and build NOPE.Samples.CSharpFunctionalExtensionsInterop.
-# The project is dotnet/migration/Unity (its README says how to run it locally).
+# The package's samples compiled by Unity (#216, #108, #88): every folder of Packages/Unity-NOPE/Samples~, imported as
+# the Package Manager imports it, compiled from its asmdef, which .NET does not read. Unity must resolve the references
+# each asmdef names (NOPE.Runtime, UniTask, VContainer and MessagePipe by name, the CSharpFunctionalExtensions interop
+# sample's precompiled CSharpFunctionalExtensions.dll), and its version defines and define constraints must build
+# Basics in both configurations and Async with UniTask, NOPE with VContainer, and NOPE with MessagePipe only when their
+# packages (and NOPE_UNITASK where required) are present. The project's EditMode checks also run the samples. .NET CI
+# compiles the C# of the interop sample in dotnet/migration as well. The project is dotnet/migration/Unity (its README
+# says how to run it locally).
 #
-# Path filter: only what the sample's compilation depends on (#216: the samples, the runtime's asmdefs, the CFE pin
+# Path filter: only what the samples' compilation depends on (#216: the samples, the runtime's asmdefs, the CFE pin
 # of dotnet/migration), the inputs of the DLL's restore and checks (the lock files of dotnet/migration, the project
 # it restores, catalogue.json's SHA-256) and this job's own files. A pull request that touches none of them starts no
 # run of this workflow, so it uses no Unity license.
@@ -15,6 +18,7 @@ on:
     branches: [develop, main]
     paths:
       - Packages/Unity-NOPE/Samples~/**
+      - Packages/Unity-NOPE/package.json
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
       - dotnet/migration/*/packages.lock.json
@@ -27,6 +31,7 @@ on:
     branches: [develop, main]
     paths:
       - Packages/Unity-NOPE/Samples~/**
+      - Packages/Unity-NOPE/package.json
       - Packages/Unity-NOPE/Runtime/**/*.asmdef
       - dotnet/migration/Directory.Packages.props
       - dotnet/migration/*/packages.lock.json
@@ -67,14 +72,15 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
-  cfe-interop:
-    # Two configurations (#216): with UniTask and NOPE_UNITASK, as the project is committed, and without both (the
-    # sample's Task bridge then compiles to nothing, and its asmdef's UniTask reference must be dropped without an
-    # error). One Unity version. Fails on a compiler error in the Editor log, when the sample's assembly is not built,
-    # or when its EditMode checks fail (dotnet/migration/Unity/Assets/SampleChecks: built from its asmdef with the
-    # references it names, the Task bridge exactly with NOPE_UNITASK). No Library cache: the project imports in
-    # about a minute.
-    name: CSharpFunctionalExtensions interop sample (${{ matrix.config }}) — Unity 6000.0.85f2
+  samples:
+    # Two configurations (#216, #108, #88): with UniTask, NOPE_UNITASK, VContainer and MessagePipe as the project is
+    # committed, and without them (plain). Without them, Async with UniTask, NOPE with VContainer and NOPE with
+    # MessagePipe are not compiled (their define constraints) and give no error, the interop sample's Task bridge
+    # compiles to nothing, and UniTask references are dropped without an error. One Unity version. Fails on a compiler
+    # error in the Editor log, on a warning in a sample's files (users copy them), when a sample's assembly is built or
+    # not built against its configuration, or when the EditMode checks fail (dotnet/migration/Unity/Assets/SampleChecks).
+    # No Library cache: the project imports in about a minute.
+    name: Package samples (${{ matrix.config }}) — Unity 6000.0.85f2
     needs: [unity-credentials]
     if: needs.unity-credentials.outputs.available == 'true'
     runs-on: ubuntu-latest
@@ -104,7 +110,7 @@ jobs:
         # empty folder, so the package is the one nuget.org serves now, not a cached copy.
         run: NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj --locked-mode
 
-      - name: Copy the sample and CSharpFunctionalExtensions.dll into the project (${{ matrix.config }})
+      - name: Copy the samples and CSharpFunctionalExtensions.dll into the project (${{ matrix.config }})
         run: python3 -B .github/scripts/prepare_sample_project.py --config ${{ matrix.config }} --packages "$RUNNER_TEMP/nuget"
 
       - name: Clean per-run sample result directory
@@ -132,13 +138,18 @@ jobs:
           --unity-job ci-samples-${{ matrix.config }}-6000.0.85f2
           --results-dir TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
 
-      - name: No compiler error in the Editor log, and the sample's assembly built
+      - name: No compiler error or sample warning in the Editor log, and the samples' assemblies as configured
         # The test step fails on a compiler error too; this names the errors, and fails even if a future runner or
-        # Unity version stopped doing so. Warnings in the sample's files are reported, not failed.
+        # Unity version stopped doing so.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          BUILT: >-
+            NOPE.Samples.Basics NOPE.Samples.CSharpFunctionalExtensionsInterop
+            ${{ matrix.config == 'unitask' && 'NOPE.Samples.AsyncUniTask NOPE.Samples.VContainer NOPE.Samples.MessagePipe' || '' }}
+          NOT_BUILT: >-
+            ${{ matrix.config == 'plain' && 'NOPE.Samples.AsyncUniTask NOPE.Samples.VContainer NOPE.Samples.MessagePipe' || '' }}
         run: |
           log="TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2/editmode.log"
-          dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.CSharpFunctionalExtensionsInterop.dll"
           status=0
           if [ ! -s "$log" ]; then
             echo "::error title=Editor log::no Editor log at $log"
@@ -150,14 +161,33 @@ jobs:
               printf '%s\n' "$errors"
               status=1
             fi
-            grep -E 'Assets/Samples/.*warning CS[0-9]+' "$log" | sort -u | sed 's/^/::warning title=Sample warning::/' || true
+            warnings=$(grep -E 'Assets/Samples/.*warning CS[0-9]+' "$log" | sort -u || true)
+            if [ -n "$warnings" ]; then
+              echo "::error title=Sample warnings::users copy the samples; the Editor log has warnings in their files:"
+              printf '%s\n' "$warnings"
+              status=1
+            fi
           fi
-          if [ ! -s "$dll" ]; then
-            echo "::error title=Sample assembly::Unity did not build $dll"
-            status=1
-          fi
+          for name in $BUILT; do
+            dll="$PROJECT/Library/ScriptAssemblies/$name.dll"
+            if [ -s "$dll" ]; then
+              echo "$dll: $(stat -c %s "$dll") bytes"
+            else
+              echo "::error title=Sample assembly::Unity did not build $dll"
+              status=1
+            fi
+          done
+          for name in $NOT_BUILT; do
+            dll="$PROJECT/Library/ScriptAssemblies/$name.dll"
+            if [ -e "$dll" ]; then
+              echo "::error title=Sample assembly::Unity built $dll without the sample's dependencies"
+              status=1
+            else
+              echo "$name: not built (${{ matrix.config }}), as its define constraints require"
+            fi
+          done
           if [ "$status" = 0 ]; then
-            echo "Editor log: no compiler error; $dll: $(stat -c %s "$dll") bytes"
+            echo "Editor log: no compiler error, no warning in a sample's files"
           fi
           exit "$status"
 

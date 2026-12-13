@@ -764,6 +764,12 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
 # cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
+# The package's assemblies, by name, and where Unity compiles each one (#104). NOPE.Runtime goes into players.
+# NOPE.Editor (the setup warning of K-1) must stay Editor only: includePlatforms exactly ["Editor"]. Unity then never
+# builds it into a player, and the code-size gate, which measures what NOPE adds to a player, does not have to see it.
+# A player assembly may not reference an Editor-only one. A new assembly is added here on purpose, with its rule.
+PLAYER, EDITOR_ONLY = "player", "editor"
+PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY}
 LINKER_ROOTS = cs_source.LINKER_ROOTS
 LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
 LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES
@@ -789,7 +795,9 @@ def check_assembly_definitions(files, linked=()):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
     sources to one of the package's own assemblies (#83). A .meta in `linked` (symbolic_links), or one that is a link
-    or not a file where it is checked out, is not read, as in check_meta_files: its GUID is not the package's (#249)."""
+    or not a file where it is checked out, is not read, as in check_meta_files: its GUID is not the package's (#249).
+    Each assembly is one of PACKAGE_ASSEMBLIES, and an Editor-only one compiles for the Editor alone, with no player
+    assembly referencing it (#104)."""
     errors = []
     linked = set(linked)
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
@@ -812,8 +820,27 @@ def check_assembly_definitions(files, linked=()):
         m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace")) if regular else None
         if m:
             own.add("GUID:" + m.group(1))
-        parsed.append((f, data))
-    for f, data in parsed:
+        parsed.append((f, data, "GUID:" + m.group(1) if m else None))
+    editor_only = {key for f, data, guid in parsed if PACKAGE_ASSEMBLIES.get(data["name"]) == EDITOR_ONLY
+                   for key in (data["name"], guid) if key}
+    for f, data, _ in parsed:
+        kind = PACKAGE_ASSEMBLIES.get(data["name"])
+        if kind is None:
+            errors.append("'{}' defines the assembly {}, which is not one of the package's assemblies ({}): add it to "
+                          "PACKAGE_ASSEMBLIES in .github/scripts/release.py, with where it compiles (#104)".format(
+                              f, json.dumps(data["name"]), ", ".join(sorted(PACKAGE_ASSEMBLIES))))
+        elif kind == EDITOR_ONLY and (data.get("includePlatforms") != ["Editor"]
+                                      or data.get("excludePlatforms") not in (None, [])):
+            errors.append("'{}' must compile for the Editor only (includePlatforms [\"Editor\"], no excludePlatforms), "
+                          "has includePlatforms {} and excludePlatforms {}: it would reach players, which the code-size "
+                          "gate does not measure (#104)".format(f, json.dumps(data.get("includePlatforms")),
+                                                                 json.dumps(data.get("excludePlatforms"))))
+        elif kind == PLAYER and isinstance(data.get("references"), list):
+            into_editor = [ref for ref in data["references"] if isinstance(ref, str) and ref in editor_only]
+            if into_editor:
+                errors.append("'{}' references the Editor-only {}: a player assembly cannot (#104)".format(
+                    f, json.dumps(into_editor)))
+    for f, data, _ in parsed:
         precompiled = data.get("precompiledReferences", [])
         if not isinstance(precompiled, list) or precompiled:
             errors.append("'{}' has precompiledReferences {}: the package references no DLL (#83)".format(
@@ -904,6 +931,52 @@ def check_package_json(base_ref, allow_unity_change):
     return errors
 
 
+SAMPLES_DIR = PACKAGE_DIR + "/Samples~"
+
+
+def check_samples(files):
+    """package.json's "samples" and the folders of Samples~ match one to one (#108): the Package Manager offers an
+    entry whose folder is missing and fails to import it, and a folder without an entry cannot be imported at all.
+    Each entry has a displayName (the folder it is imported to, so without a slash), a description and a path, and
+    no two share a path or a displayName."""
+    try:
+        data = read_json_at(None, PACKAGE_JSON)
+    except GateError as e:
+        return [str(e)]
+    samples = data.get("samples", [])
+    if not isinstance(samples, list):
+        return ["package.json 'samples' must be a list, got {}".format(json.dumps(samples))]
+    folders = sorted({f[len(SAMPLES_DIR) + 1:].split("/")[0] for f in files
+                      if f.startswith(SAMPLES_DIR + "/") and "/" in f[len(SAMPLES_DIR) + 1:]})
+    errors = []
+    listed = []
+    names = []
+    for i, entry in enumerate(samples):
+        fields = [entry.get(k) if isinstance(entry, dict) else None for k in ("displayName", "description", "path")]
+        if not all(isinstance(v, str) and v.strip() for v in fields):
+            errors.append("package.json samples[{}] needs a displayName, a description and a path: {}".format(
+                i, json.dumps(entry)))
+            continue
+        name, _, path = fields
+        if "/" in name or "\\" in name or name.startswith("."):
+            errors.append("package.json samples[{}]: the displayName {} names the folder Unity imports the sample "
+                          "to, so it has no slash and does not start with a dot".format(i, json.dumps(name)))
+        folder = path[len("Samples~/"):] if path.startswith("Samples~/") else None
+        if folder not in folders:
+            errors.append("package.json samples[{}]: the path {} is not a folder of {} with tracked files".format(
+                i, json.dumps(path), SAMPLES_DIR))
+        listed.append(folder)
+        names.append(name)
+    for folder in folders:
+        if folder not in listed:
+            errors.append("'{}/{}' is not in package.json's samples: no one can import it (#108)".format(
+                SAMPLES_DIR, folder))
+    for kind, values in (("path", ["Samples~/" + f for f in listed if f]), ("displayName", names)):
+        for value in sorted({v for v in values if values.count(v) > 1}):
+            errors.append("package.json lists two samples with the {} {}".format(kind, json.dumps(value)))
+    return errors
+
+
 def npm_pack_files():
     res = run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], cwd=PACKAGE_DIR)
     data = json.loads(res.stdout)
@@ -940,6 +1013,7 @@ def cmd_package_check(args):
     errors += check_assembly_definitions(regular, linked)
     errors += check_linker_roots(regular)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
+    errors += check_samples(regular)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
         errors += npm_errors

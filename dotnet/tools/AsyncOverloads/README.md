@@ -17,21 +17,24 @@ dotnet run -c Release --project tools/AsyncOverloads -- list       # every gener
 
 The output stays in the runtime files, next to the hand-written synchronous code, at the same paths. The tool owns only its generated blocks.
 
-A **generated block** is an `#if` whose line carries the marker, up to its `#endif`:
+A **generated block** is an `#if` whose line carries the marker, up to its `#endif`. The marker names the template and, after a `#`, the `@block` the block holds:
 
 ```csharp
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template#Map
         ...
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template#Map
         ...
 #endif
 ```
 
+A template with `@condition` (below) puts its symbol before the backend's condition in every `#if` of its file: `#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from …`.
+
 Generated blocks come in pairs: UniTask, one blank line, Awaitable.
-- The first pair of a file holds the `using` directive of each backend.
-- Each further pair holds one `@block` of the template, in order.
+- The first pair of a file holds the `using` directive of each backend. Its markers end with the template's path and name no block.
+- Each further pair holds the `@block` of the template that its markers name (`#Map` for `@block Map`). Both markers of a pair name the same block.
+- Pairs are matched by name, not by position (#273). A pair may stand anywhere after the `using` pair, in any order, and a hand-written method may move between two pairs. Move a pair with its lines and its markers, and nothing else changes.
 - Everything else in the file is hand-written. The tool never changes it, and `check` never compares it.
 
 The template of `Packages/Unity-NOPE/Runtime/Core/<path>.cs` is `Templates/<path>.template`.
@@ -58,28 +61,23 @@ It also holds the condition of #82's fast path. To change a condition, for examp
 
 The other places follow from `Backend.cs`, or fail until they are changed too:
 - **The symbols `check` refuses** in a hand-written `#if`, `#define` or `#undef` are every identifier of the two conditions (`Backend.AllSymbols`). A symbol that #104 adds, such as `NOPE_UNITASK_INSTALLED`, is refused with no other edit.
-- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`, `Backend.Within`). The hand-written files still open with the old condition, so `check` fails on them until they are changed:
-  - the web-request adapter, `Core/Unity/NopeWebRequest.UniTask.cs` and `.Awaitable.cs`;
-  - `Core/Result/Result.Combine.Sync.cs`.
+- **The blocks of a template with `@condition`** open with that symbol and the backend's condition (`Backend.Within`), so `generate` rewrites them too.
+- **The conditions of `HandWritten.cs`** are built from `Backend.cs` (`Entry.For`). A hand-written file that still opens with the old condition fails `check` until it is changed. The list is empty since #206.
 - **`dotnet/tools/ApiCoverage/BuildRegions.cs`.** A test fails unless:
-  - its conditions include both backend conditions and every condition of `HandWritten.cs`, each in its backend's region;
+  - its conditions include both backend conditions, the conditions of the generated blocks of every template with `@condition` (built as `generate` builds them), and every condition of `HandWritten.cs`, each in its backend's region;
   - every key of its conditions that names a backend symbol is one of those conditions, so no stale key stays behind.
 - **`NOPE.Runtime.asmdef`** is the one place that stays by hand. Its `versionDefines` define the symbols; they do not name the condition.
 
-### The web-request adapter, a hand-written twin
+### A module's condition: `@condition`
 
-The two adapter files are one adapter written twice. The tool cannot generate them yet:
-- one template fills one file, with the pairs of both backends;
-- the adapter needs the module's condition around the backend's, and a generated pair inside another `#if` is refused.
+Some async code needs one of Unity's modules too. The UnityWebRequest adapter (#147) compiles only where `NOPE_WEBREQUEST_SUPPORT` is defined. `@condition NOPE_WEBREQUEST_SUPPORT` at the top of its template, before the first `@block`, makes every generated `#if` of the file read `#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK` and `#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE`. A backend condition that is not one symbol goes in parentheses (`Backend.Within`).
 
-#206 adds a per-template extra condition for that.
+A generated block is never nested in another `#if`, not even in one of the same symbol. So the hand-written part of such a file, with the `using` directives it shares with the blocks, sits in an `#if` of the symbol alone. Each block brings its own `namespace` and class. `Core/Unity/NopeWebRequest.cs` has this layout:
+- the `using` pair, under both conditions;
+- the hand-written adapter, under `#if NOPE_WEBREQUEST_SUPPORT`;
+- the generated pair with `GetText$Task`, `GetBytes$Task` and `Send$Task`, each block in its own `namespace NOPE.Runtime.UnityKit` and `partial class NopeWebRequest`.
 
-Until then, `check` compares the Awaitable file with the UniTask file, the backend names swapped (`TwinOf` in `HandWritten.cs`, the way `tools/FlavorTwins` compares the test twins). The swap replaces three things:
-- the `#if` condition;
-- the `using` of the task type's namespace;
-- the task type in every name, as in `GetTextUniTask`.
-
-The order of a run of `using` directives does not count. A change to one file must be made to the other.
+Until #206, the adapter was two hand-written files, `NopeWebRequest.UniTask.cs` and `NopeWebRequest.Awaitable.cs`, kept equal by a twin check. Both are gone, and so is the check.
 
 ## Template syntax
 
@@ -88,7 +86,8 @@ A template is C# text with a few line directives. A directive starts with `@` at
 | Line | Meaning |
 |---|---|
 | `@// text` | A comment of the template. It is not copied. |
-| `@block` | Starts the next block. Its text goes into both backends' blocks of the next generated pair. |
+| `@condition SYMBOL` | Once, before the first `@block`: every generated `#if` of the file needs `SYMBOL` too ([above](#a-modules-condition-condition)). One symbol, never a backend's. |
+| `@block Name` | Starts the next block. Its text goes into both backends' blocks of the pair whose markers end with `#Name`. The name is an identifier, unique in the template: the operation (`@block Map`), or what tells two blocks apart (`@block SyncSource` and `@block AsyncSource` for a synchronous and an async receiver). |
 | `@fastpath` | The method that follows gets #82's fast path in the UniTask block. See [The fast path](#the-fast-path). |
 | `@comment` … `@end` | Right after `@fastpath`: the comment at the top of the entry, instead of the default one-liner. |
 | `@entry` … `@end` | Right after `@fastpath` (and `@comment`): the statements of the entry for a receiver that succeeded, instead of the call of the synchronous operator. |
@@ -111,7 +110,9 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
 - **#99:** `MapSafe` and `BindSafe` (`FailedBeforeSuspension` against `AwaitWhereStarted`);
 - **#58:** the `OrElse` overloads that return the fallback's task without a state machine;
 - **public API:** the parameter of `Result.Of`;
-- **drift:** places where the hand-written copies had drifted apart. The first output keeps them byte for byte, and #203 unifies them.
+- **#160:** the thread remark of the async `WhereAlive` (UniTask resumes where the task completes; `Awaitable` resumes by Unity's rule for the receiver).
+
+The 16 sections that only kept drift from the hand-written copies are gone since #203 ([`docs/design/experiments/issue203`](../../../docs/design/experiments/issue203/README.md)).
 
 ## The fast path
 
@@ -140,7 +141,7 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
                 return UniTask.FromException<T>(ex);
             }
 
-            if (!completed) return NameCore(receiver, …);
+            if (!completed) return NameCore<…>(receiver, …);   // the type arguments named (#272)
             return new UniTask<T>(outcome);             // built after the try, not inside it (#82, IL2CPP)
         }
 
@@ -166,17 +167,18 @@ The tool refuses a `@fastpath` in each of these cases:
 
 An `@entry` must compute `outcome`, or return a task for a callback that is still pending. The tool appends `completed = true;`.
 
+The entry calls the core with the type parameters of the method as its type arguments, `NameCore<T, TNew, E>(receiver, …)`, never by inference (#272). Inference fails for a type parameter that only the return type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one, which compiles and calls the wrong method. Naming them changes no IL: the compiler emits the same call either way.
+
 `SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`) counts the cores in every static class of `NOPE.Runtime`. A test of this tool keeps its `FastPathOverloads` equal to the number of `@fastpath` lines in every template. Both count the same set, so a `@fastpath` in a file that declares another class (`MaybeWhereExtensions`, `MaybeUtilExtensions`) counts on both sides.
 
 ## What `check` refuses
 
 Each of these is a failure, with the file and the line:
-- **A generated block that differs from what its template generates.** Three causes:
+- **A generated block that differs from what its template generates.** Two causes:
   - it was edited by hand;
-  - the template changed without `generate`;
-  - a pair was moved. Pairs are matched by position, so move the `@block` in the template instead.
+  - the template changed without `generate`.
 
-  Change the template and run `generate`.
+  Change the template and run `generate`. A moved pair is not a difference: pairs are matched by the name their markers end with.
 - **A merge conflict marker.**
   - In a generated block: resolve the conflict in the template only, then run `generate`, which rewrites the block.
   - In hand-written lines: resolve it in the file. `generate` keeps those lines as they are.
@@ -184,11 +186,15 @@ Each of these is a failure, with the file and the line:
   - a marker without its pair;
   - two blocks that are not UniTask, blank line, Awaitable;
   - a marker inside another `#if`;
-  - a damaged marker;
+  - a damaged marker, such as a `#` without a name after it, or with one that is not an identifier;
   - a marker that names another template;
-  - a marker in a file without a template.
+  - a marker in a file without a template;
+  - a pair whose two markers name different blocks;
+  - a `using` pair whose markers name a block, or a further pair whose markers name none.
 - **A template that no longer matches its file:**
-  - the file has a different number of generated pairs than the template has `@block`s, plus the `using` pair;
+  - a pair that names a block the template does not have, such as a block renamed on one side only;
+  - two pairs of the same block;
+  - a `@block` without a pair in the file;
   - a template without its runtime file;
   - a file with a template but no generated blocks.
 - **A template that cannot be read:**
@@ -196,15 +202,16 @@ Each of these is a failure, with the file and the line:
   - an unclosed section, or nested sections;
   - a misplaced `@fastpath`, `@comment` or `@entry`, or an empty `@comment`, `@entry` or `@block`;
   - text before the first `@block`;
+  - a `@block` without one name, with a name that is not an identifier, or with the name of another `@block` of the template;
+  - a `@condition` that is not one symbol, comes twice or after the first `@block`, or names a backend symbol;
   - a name that starts with `UniTask` or `Awaitable` on a line both backends share, such as `UniTaskStatus` or `AwaitableCompletionSource`. Write `$Task`, or use a section;
   - a `@fastpath` method with a type constraint (`where`), which the hook does not copy yet.
 - **A template whose output breaks the layout of its file**, such as an unbalanced `#if` or `#endif`, or an `#if` that names a backend inside a block. `generate` writes nothing then, and names the template.
 - **A hand-written `#if` that names a backend symbol** (`Backend.AllSymbols`: today `NOPE_UNITASK`, `NOPE_AWAITABLE`) anywhere in `Packages/Unity-NOPE/Runtime`, outside a generated block. Directives are read as C# reads them: `# if`, `#if(…)`, `#if!…` and `#elif` count too.
-  - Async overloads belong in a template.
-  - The exceptions are listed, each with its reason, in `HandWritten.cs`.
+  - Async overloads belong in a template, with `@condition` when they need a module too.
+  - An exception would be listed, with its reason, in `HandWritten.cs`; there is none since #206.
   - An entry there that no longer matches the file fails too.
 - **A `#define` or `#undef` of a backend symbol** in a runtime file. The backends are selected by the asmdef and the project's defines.
-- **A hand-written twin that is not its UniTask file with the backend names swapped** (the web-request adapter, above).
 
 CI runs `check` in the job *Build, analyzers, API gate, tests*, on Linux and on Windows. Line endings do not matter, because a Windows checkout has CRLF. `NOPE.Tools.Tests` runs it too.
 
@@ -214,6 +221,6 @@ See CONTRIBUTING.md, "Adding or changing an async overload", for a worked exampl
 
 In short:
 1. Write the synchronous method by hand.
-2. Add an empty marked pair where the overloads go: two `#if … // generated from …` / `#endif` blocks, and, for a new file, the `using` pair at the top.
-3. Write the template.
+2. Add an empty marked pair where the overloads go: two `#if … // generated from ….template#Name` / `#endif` blocks, and, for a new file, the `using` pair at the top (its markers end with `.template`, without a name).
+3. Write the template, with a `@block Name` for each pair.
 4. Run `generate`, then `check`.

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Prepares the Unity project that compiles the CSharpFunctionalExtensions interop sample (#216).
+"""Prepares the Unity project that compiles the package's samples (#216, #108).
 
-The sample (Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop) is compiled by .NET CI in
-dotnet/migration, which proves the C#; the Unity job of .github/workflows/unity-samples.yml proves its asmdef in
-the project dotnet/migration/Unity. Before Unity opens that project, this script sets it up as a user's project
-would be:
+The jobs of .github/workflows/unity-samples.yml compile every sample of the package (Packages/Unity-NOPE/Samples~)
+from its asmdef in the project dotnet/migration/Unity; .NET CI also compiles the CSharpFunctionalExtensions interop
+sample in dotnet/migration. Before Unity opens that project, this script sets it up as a user's project would be:
 
-  - The sample is copied to Assets/Samples/<package displayName>/<package version>/<sample displayName>/, where the
-    Package Manager imports it (the "samples" entry of package.json whose path is the sample's folder).
+  - Every sample that package.json lists under "samples" is copied to
+    Assets/Samples/<package displayName>/<package version>/<sample displayName>/, where the Package Manager imports
+    it. Each entry needs a displayName of its own and a path that is a folder of Samples~, and every folder of
+    Samples~ needs an entry; Assets/Samples is emptied first.
   - CSharpFunctionalExtensions.dll, the netstandard2.0 asset of the version dotnet/migration pins, goes to
     Assets/Plugins. The version is CfeVersion in dotnet/migration/Directory.Packages.props, and every lock file of
     dotnet/migration must resolve that version with one content hash. The DLL comes from the NuGet packages folder
@@ -17,9 +18,11 @@ would be:
     the file nuget.org serves, so this script does not download the package itself.) When
     dotnet/benchmarks/HeadToHead/catalogue.json pins the same version, the DLL's SHA-256 must equal its
     dll_sha256 of netstandard2.0 (and the content hashes must agree); a catalogue at another version is reported.
-  - The project's UniTask must be the version of the main project (Packages/manifest.json).
-  - --config unitask keeps the project as committed: UniTask in its manifest and NOPE_UNITASK in its scripting
-    defines, both checked. --config plain removes both and checks that they are gone.
+  - The project's UniTask and VContainer versions must match the main project (Packages/manifest.json), and its
+    MessagePipe version must match the coexistence project (dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json).
+  - --config unitask keeps the project as committed: UniTask, VContainer and MessagePipe in its manifest and
+    NOPE_UNITASK in its scripting defines, all checked. --config plain removes all three packages and NOPE_UNITASK
+    and checks that they are gone (proving every define-constrained sample skips compilation without errors).
 
 Usage: prepare_sample_project.py --config unitask|plain --packages NUGET_PACKAGES [--root REPO]
        [--project dotnet/migration/Unity]
@@ -36,15 +39,20 @@ import shutil
 import sys
 
 PACKAGE = "Packages/Unity-NOPE"
-SAMPLE_PATH = "Samples~/CSharpFunctionalExtensionsInterop"
+SAMPLES = "Samples~"
+CFE_SAMPLE = SAMPLES + "/CSharpFunctionalExtensionsInterop"  # the sample that needs CSharpFunctionalExtensions.dll
 PROJECT = "dotnet/migration/Unity"
 MIGRATION_PROPS = "dotnet/migration/Directory.Packages.props"
 MIGRATION_LOCKS = "dotnet/migration/*/packages.lock.json"
 CATALOGUE = "dotnet/benchmarks/HeadToHead/catalogue.json"
 MAIN_MANIFEST = "Packages/manifest.json"
+COEXISTENCE_MANIFEST = "dotnet/tests/NOPE.Coexistence/Unity/Packages/manifest.json"
 CFE = "CSharpFunctionalExtensions"
 CFE_ASSET = "lib/netstandard2.0/" + CFE + ".dll"
 UNITASK = "com.cysharp.unitask"
+VCONTAINER = "jp.hadashikick.vcontainer"
+MESSAGEPIPE = "com.cysharp.messagepipe"
+OPTIONAL_PACKAGES = (UNITASK, VCONTAINER, MESSAGEPIPE)
 DEFINE = "NOPE_UNITASK"
 DEFINES_RE = re.compile(r"^  scriptingDefineSymbols:(?: \{\})?\n((?:    [^\s:]+:.*\n)*)", re.M)
 
@@ -122,15 +130,35 @@ def cfe_dll(root, packages, notes):
     return version, dll
 
 
-def sample_destination(root, project):
+def sample_destinations(root, project):
+    """[(path of the sample in the package, folder the Package Manager imports it to)], in package.json's order."""
     package = read_json(root, PACKAGE + "/package.json")
-    samples = [s for s in package.get("samples", []) if s.get("path") == SAMPLE_PATH]
-    if len(samples) != 1 or not samples[0].get("displayName"):
-        raise Problem("{}/package.json: one samples entry with the path {} and a displayName expected".format(PACKAGE, SAMPLE_PATH))
-    parts = (package.get("displayName"), package.get("version"), samples[0]["displayName"])
-    if not all(parts) or any("/" in p or p.startswith(".") for p in parts):
-        raise Problem("{}/package.json: displayName, version and the sample's displayName make no folder: {}".format(PACKAGE, parts))
-    return os.path.join(project, "Assets", "Samples", *parts)
+    samples = package.get("samples")
+    if not isinstance(samples, list) or not samples:
+        raise Problem("{}/package.json lists no samples".format(PACKAGE))
+    base = os.path.join(root, PACKAGE, SAMPLES)
+    folders = sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))) if os.path.isdir(base) else []
+    paths = [s.get("path") if isinstance(s, dict) else None for s in samples]
+    names = [s.get("displayName") if isinstance(s, dict) else None for s in samples]
+    for path in paths:
+        folder = path[len(SAMPLES) + 1:] if isinstance(path, str) and path.startswith(SAMPLES + "/") else None
+        if folder not in folders:
+            raise Problem("{}/package.json: the sample path {} is not a folder of {}/{}".format(
+                PACKAGE, json.dumps(path), PACKAGE, SAMPLES))
+    unlisted = [d for d in folders if SAMPLES + "/" + d not in paths]
+    if unlisted:
+        raise Problem("{}/package.json lists no sample for {} (a folder of {} that no one can import)".format(
+            PACKAGE, ", ".join(SAMPLES + "/" + d for d in unlisted), SAMPLES))
+    result = []
+    for path, name in zip(paths, names):
+        parts = (package.get("displayName"), package.get("version"), name)
+        if not all(isinstance(p, str) and p for p in parts) or any("/" in p or p.startswith(".") for p in parts):
+            raise Problem("{}/package.json: displayName, version and the sample's displayName make no folder: {}".format(
+                PACKAGE, parts))
+        result.append((path, os.path.join(project, "Assets", "Samples", *parts)))
+    if len(set(paths)) != len(paths) or len(set(names)) != len(names):
+        raise Problem("{}/package.json: two samples share a path or a displayName".format(PACKAGE))
+    return result
 
 
 def scripting_defines(text):
@@ -165,11 +193,20 @@ def prepare(root, project_rel, config, packages):
     manifest_path = os.path.join(project, "Packages", "manifest.json")
     settings_path = os.path.join(project, "ProjectSettings", "ProjectSettings.asset")
     manifest = read_json(root, os.path.join(project_rel, "Packages", "manifest.json"))
-    main_unitask = read_json(root, MAIN_MANIFEST).get("dependencies", {}).get(UNITASK)
-    unitask = manifest.get("dependencies", {}).get(UNITASK)
-    if unitask != main_unitask:
-        raise Problem("{}/Packages/manifest.json has {} {}, the main project ({}) {}".format(
-            project_rel, UNITASK, unitask, MAIN_MANIFEST, main_unitask))
+    main_deps = read_json(root, MAIN_MANIFEST).get("dependencies", {})
+    coexistence_deps = read_json(root, COEXISTENCE_MANIFEST).get("dependencies", {})
+    project_deps = manifest.get("dependencies", {})
+    expected_versions = (
+        (UNITASK, main_deps.get(UNITASK), MAIN_MANIFEST),
+        (VCONTAINER, main_deps.get(VCONTAINER), MAIN_MANIFEST),
+        (MESSAGEPIPE, coexistence_deps.get(MESSAGEPIPE), COEXISTENCE_MANIFEST),
+    )
+    for pkg, expected, source_manifest in expected_versions:
+        actual = project_deps.get(pkg)
+        if not expected or actual != expected:
+            raise Problem("{}/Packages/manifest.json has {} {}, {} has {}".format(
+                project_rel, pkg, actual, source_manifest, expected))
+    unitask = project_deps[UNITASK]
     with open(settings_path, encoding="utf-8") as f:
         settings = f.read()
     new_settings = set_defines(settings, config)
@@ -181,22 +218,27 @@ def prepare(root, project_rel, config, packages):
         f.write(dll)
     notes.append("{} {} ({} bytes) -> {}/Assets/Plugins".format(CFE_ASSET, version, len(dll), project_rel))
 
-    destination = sample_destination(root, project)
-    if os.path.exists(destination):
-        shutil.rmtree(destination)
-    shutil.copytree(os.path.join(root, PACKAGE, SAMPLE_PATH), destination)
-    notes.append("{}/{} -> {}".format(PACKAGE, SAMPLE_PATH, os.path.relpath(destination, root).replace(os.sep, "/")))
+    destinations = sample_destinations(root, project)
+    if CFE_SAMPLE not in (path for path, _ in destinations):
+        raise Problem("{}/package.json lists no sample {}, the one this project needs {} for".format(PACKAGE, CFE_SAMPLE, CFE))
+    shutil.rmtree(os.path.join(project, "Assets", "Samples"), ignore_errors=True)
+    for path, destination in destinations:
+        shutil.copytree(os.path.join(root, PACKAGE, path), destination)
+        notes.append("{}/{} -> {}".format(PACKAGE, path, os.path.relpath(destination, root).replace(os.sep, "/")))
 
     if config == "plain":
-        del manifest["dependencies"][UNITASK]
+        for pkg in OPTIONAL_PACKAGES:
+            del manifest["dependencies"][pkg]
         with open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
             f.write("\n")
         with open(settings_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_settings)
-        notes.append("plain: {} removed from the manifest, {} from the scripting defines".format(UNITASK, DEFINE))
+        notes.append("plain: {} removed from the manifest, {} from the scripting defines".format(
+            ", ".join(OPTIONAL_PACKAGES), DEFINE))
     else:
-        notes.append("unitask: {} {} and {} as committed".format(UNITASK, unitask, DEFINE))
+        notes.append("unitask: {} {}, {} {}, {} {} and {} as committed".format(
+            UNITASK, unitask, VCONTAINER, project_deps[VCONTAINER], MESSAGEPIPE, project_deps[MESSAGEPIPE], DEFINE))
     return notes
 
 

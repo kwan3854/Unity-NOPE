@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Match.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Match
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
@@ -10,16 +10,9 @@
             Func<T, TResult> onSuccess,
             Func<E, $Task<TResult>> onFailure$Async)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return onSuccess(result._value);
-            return await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
                 return onSuccess(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>
@@ -31,14 +24,8 @@
             Func<T, $Task<TResult>> onSuccess$Async,
             Func<E, TResult> onFailure)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
-@end
+                return await onSuccess$Async(result._value);
             return onFailure(result._error);
         }
 
@@ -51,16 +38,9 @@
             Func<T, $Task<TResult>> onSuccess$Async,
             Func<E, $Task<TResult>> onFailure$Async)
         {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
-            return await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+                return await onSuccess$Async(result._value);
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>
@@ -89,17 +69,9 @@
             Func<E, $Task<TResult>> onFailure$Async)
         {
             var result = await asyncResult;
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            return result.IsSuccess
-                ? onSuccess(result._value)
-                : await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
                 return onSuccess(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>
@@ -112,17 +84,9 @@
             Func<E, TResult> onFailure)
         {
             var result = await asyncResult;
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : onFailure(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
+                return await onSuccess$Async(result._value);
             return onFailure(result._error);
-@end
         }
 
         /// <summary>
@@ -135,17 +99,9 @@
             Func<E, $Task<TResult>> onFailure$Async)
         {
             var result = await asyncResult;
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : await onFailureAsync(result._error);
-@end
-@awaitable
             if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value);
-            return await onFailureAwaitable(result._error);
-@end
+                return await onSuccess$Async(result._value);
+            return await onFailure$Async(result._error);
         }
 
         /// <summary>

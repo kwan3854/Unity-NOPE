@@ -3,7 +3,10 @@
     "rootNamespace": "NOPE.Migration.SampleChecks",
     "references": [
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "NOPE.Runtime",
+        "UniTask",
+        "NOPE.Samples.Basics"
     ],
     "includePlatforms": [
         "Editor"
@@ -18,6 +21,17 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "jp.hadashikick.vcontainer",
+            "expression": "1.7.0",
+            "define": "NOPE_SAMPLES_VCONTAINER"
+        },
+        {
+            "name": "com.cysharp.messagepipe",
+            "expression": "1.3.0",
+            "define": "NOPE_SAMPLES_MESSAGEPIPE"
+        }
+    ],
     "noEngineReferences": false
 }

@@ -91,6 +91,20 @@ FILES = {
     "dotnet/tests/unity-smoke-tests.json": json.dumps(SMOKE),
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
+    "dotnet/Directory.Build.props": (
+        "<Project>\n  <PropertyGroup>\n    <EnableNETAnalyzers>true</EnableNETAnalyzers>\n"
+        "    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.BannedApis.targets": (
+        "<Project>\n  <ItemGroup>\n"
+        '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+        '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+        "  </ItemGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.Suite.targets": '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n',
+    "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj": (
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+    ),
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
     PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
@@ -127,10 +141,15 @@ class Repo(unittest.TestCase):
     def flags(self):
         return cr.loosened(self.root, cr.resolve(self.root, "HEAD"))
 
-    def run_main(self, *args, lookup=None):
+    def run_main(self, *args, lookup=None, approval=None):
         out = io.StringIO()
+        kwargs = {}
+        if lookup:
+            kwargs["lookup"] = lookup
+        if approval:
+            kwargs["approval"] = approval
         with contextlib.redirect_stdout(out):
-            code = cr.main(["--root", self.root] + list(args), **({"lookup": lookup} if lookup else {}))
+            code = cr.main(["--root", self.root] + list(args), **kwargs)
         return code, out.getvalue()
 
 
@@ -268,6 +287,92 @@ class LooseningTests(Repo):
         self.remove("dotnet/tests/test-floors.json")
         self.assertFlags(["dotnet/tests/test-floors.json was deleted"])
 
+    def test_unity_skipped_pin_tightening_and_loosening(self):
+        # Adding unitySkipped or lowering a pinned skip count (#162/#164) is a tightening; raising the debug
+        # job's playmode skip count is allowed only when the optimized twin's playmode floor rises by at least
+        # skip_rise + debug_rise (without lowering the debug floor); every other raise, corruption, or removal
+        # is a loosening (#163).
+        base = copy.deepcopy(FLOORS)
+        base["unity"]["ci-mono-6000.0.85f2"] = {"editmode": 23, "playmode": 1100}
+        base["unity"]["ci-mono-debug-6000.0.85f2"] = {"editmode": 23, "playmode": 1002}
+        base["unitySkipped"] = {"ci-mono-debug-6000.0.85f2": {"editmode": 0, "playmode": 100}}
+        self.write("dotnet/tests/test-floors.json", base)
+        self.assertFlags([])  # adding unitySkipped where base had none tightens
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "pinned skips")
+
+        # Lowering the pin (fewer skips, e.g. #162 / #164) is fine without a label.
+        tighter = copy.deepcopy(base)
+        tighter["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 2
+        self.write("dotnet/tests/test-floors.json", tighter)
+        self.assertFlags([])
+
+        # Raise covered by the optimized twin: pure allocation tests (+5 twin, +0 debug, +5 skipped).
+        covered_pure = copy.deepcopy(base)
+        covered_pure["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        covered_pure["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_pure)
+        self.assertFlags([])
+
+        # Raise covered by the optimized twin alongside regular tests (#242/#268 shape: +20 twin, +15 debug, +5 skipped).
+        covered_mixed = copy.deepcopy(base)
+        covered_mixed["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1120
+        covered_mixed["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1017
+        covered_mixed["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", covered_mixed)
+        self.assertFlags([])
+
+        # Raise beyond the twin: twin rises less than skip_rise + debug_rise (+4 twin vs +5 skipped).
+        beyond_twin = copy.deepcopy(base)
+        beyond_twin["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1104
+        beyond_twin["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        self.write("dotnet/tests/test-floors.json", beyond_twin)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
+        ])
+
+        # Raise beyond the twin when regular tests already consume the twin rise (+5 twin, +5 debug, +3 skipped).
+        consumed_by_debug = copy.deepcopy(base)
+        consumed_by_debug["unity"]["ci-mono-6000.0.85f2"]["playmode"] = 1105
+        consumed_by_debug["unity"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 1007
+        consumed_by_debug["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 103
+        self.write("dotnet/tests/test-floors.json", consumed_by_debug)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 103",
+        ])
+
+        # Raise on editmode (no twin exception) or without raising the twin, plus removing a platform pin.
+        looser = copy.deepcopy(base)
+        looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = 105
+        del looser["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"]
+        self.write("dotnet/tests/test-floors.json", looser)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was removed",
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode was raised from 100 to 105",
+        ])
+
+        editmode_raise = copy.deepcopy(base)
+        editmode_raise["unity"]["ci-mono-6000.0.85f2"]["editmode"] = 25
+        editmode_raise["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["editmode"] = 2
+        self.write("dotnet/tests/test-floors.json", editmode_raise)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 editmode was raised from 0 to 2",
+        ])
+
+        # Removing the entire unitySkipped section flags the removal.
+        removed = copy.deepcopy(base)
+        del removed["unitySkipped"]
+        self.write("dotnet/tests/test-floors.json", removed)
+        self.assertFlags(["test-floors.json: the pinned skip count of Unity job ci-mono-debug-6000.0.85f2 was removed"])
+
+        # Corrupting the value flags it.
+        corrupt = copy.deepcopy(base)
+        corrupt["unitySkipped"]["ci-mono-debug-6000.0.85f2"]["playmode"] = True
+        self.write("dotnet/tests/test-floors.json", corrupt)
+        self.assertFlags([
+            "test-floors.json: the pinned skip count of ci-mono-debug-6000.0.85f2 playmode is not a number any more: True",
+        ])
+
     def test_banned_symbols_and_the_analyzer_scope(self):
         self.write("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n")
         self.write(".editorconfig", EDITORCONFIG.replace("RS0030.severity = error", "RS0030.severity = warning"))
@@ -296,9 +401,12 @@ class LooseningTests(Repo):
                  '    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n  <ItemGroup>\n'
                  '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n  </ItemGroup>\n</Project>\n')
         self.write("dotnet/build/A.props", props)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n'
+                   '  <Import Project="../../build/A.props" />\n</Project>\n')
         git(self.root, "add", ".")
         git(self.root, "commit", "-q", "-m", "analyzer")
-        self.assertFlags([])  # adding the analyzer tightens
+        self.assertFlags([])  # committed baseline is clean
         self.write("dotnet/build/A.props", props.replace("<!-- RS0030 is an error in the suite -->",
                                                          "<!-- RS0030: a comment\n  over two lines -->"))
         self.assertFlags([])  # an XML comment is no switch
@@ -312,6 +420,545 @@ class LooseningTests(Repo):
         self.write("dotnet/build/A.props", props.replace(">true<", ">false<"))
         self.assertEqual(len(self.flags()), 2)
 
+    # #161 / #255 B1: build-file watch is derived from analyzed projects (no false positives on unrelated projects;
+    # fails closed if BannedSymbols.txt exists and no .csproj imports the analyzer).
+    def test_build_file_watch_is_scoped_to_analyzed_projects_and_fails_closed_when_empty(self):
+        self.write("dotnet/tools/Measure/Measure.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets", "<Project>\n</Project>\n")
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" /></Rules></RuleSet>\n')
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "unrelated projects")
+        self.assertFlags([])
+
+        # Edits to projects/targets/rulesets that do not reach BannedApiAnalyzers produce zero flags.
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(TargetFramework)\' == \'net9.0\'">\n'
+                   '    <NoWarn>$(NoWarn);CA1062</NoWarn>\n  </PropertyGroup>\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n'
+                   '    <ProjectReference Include="../../src/NOPE.Analyzers/NOPE.Analyzers.csproj" OutputItemType="Analyzer" />\n'
+                   '  </ItemGroup>\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets",
+                   '<Project>\n  <PropertyGroup Condition="\'$(H2HAdapters)\' == \'true\'" />\n</Project>\n')
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" />'
+                   '<Rule Id="NOPE003" Action="Warning" /></Rules></RuleSet>\n')
+        self.assertFlags([])
+
+        # Fail closed (CannotRead) when BannedSymbols.txt exists in base but no .csproj imports the analyzer.
+        self.remove("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "empty analyzed set")
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 B2 & B3: <Import, <Compile Include= outside suite scope, RunAnalyzersDuringBuild /
+    # EnableNETAnalyzers / TreatWarningsAsErrors=false, shadowing Directory.Build.props, and CDATA bypass.
+    def test_b2_b3_import_compile_outside_scope_and_cdata_vectors(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        csproj = FILES["dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"]
+        dir_props = FILES["dotnet/Directory.Build.props"]
+
+        # Reviewer B2 case 1: importing a non-standard .xml file with RunAnalyzers=false.
+        self.write("dotnet/build/NOPE.Suite.Local.xml", "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/build/NOPE.Suite.targets",
+                   suite_targets.replace("</Project>", '  <Import Project="NOPE.Suite.Local.xml" />\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any("<Import" in f and "NOPE.Suite.targets" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "NOPE.Suite.Local.xml" in f for f in flags), flags)
+
+        # Reviewer B2 case 2: <Compile Include= outside suite suppression scope (single-line and multi-line).
+        for snippet in (
+            '  <ItemGroup><Compile Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile\n    Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(UnknownDir)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(NopeTestsDir)Suite/../../Outside.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs" /></ItemGroup>\n',
+        ):
+            with self.subTest(compile_snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace("</Project>", snippet + "</Project>"))
+                flags = self.flags()
+                self.assertTrue(any("outside the suite scope" in f for f in flags), flags)
+
+        # Legitimate <Compile Include= inside suite scope (Assets/Tests/Regression/ or dotnet/tests/) passes.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   csproj.replace("</Project>",
+                                  '  <ItemGroup><Compile Include="$(NopeTestsDir)Regression/NewCase.cs" /></ItemGroup>\n'
+                                  '  <ItemGroup><Compile Include="Shims/Extra.cs" /></ItemGroup>\n</Project>'))
+        self.assertFlags([])
+
+        # Analyzer switches (RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors=false) and shadowing Directory.Build.props.
+        for name, rel, content, needle in (
+            ("RunAnalyzersDuringBuild", "dotnet/Directory.Build.props",
+             dir_props.replace("</PropertyGroup>", "    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>\n  </PropertyGroup>"),
+             "RunAnalyzersDuringBuild"),
+            ("EnableNETAnalyzers=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><EnableNETAnalyzers>false</EnableNETAnalyzers></PropertyGroup>\n</Project>"),
+             "EnableNETAnalyzers"),
+            ("TreatWarningsAsErrors=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><TreatWarningsAsErrors>false</TreatWarningsAsErrors></PropertyGroup>\n</Project>"),
+             "TreatWarningsAsErrors"),
+            ("empty shadowing Directory.Build.props", "dotnet/tests/Directory.Build.props",
+             "<Project />\n",
+             "shadow parent analyzer settings"),
+        ):
+            with self.subTest(case=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Reviewer B3 case: CDATA holding <!-- and --> cannot hide NoWarn / RunAnalyzers, and added <![CDATA[ is flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</Project>",
+            "  <PropertyGroup>\n"
+            "    <NopeNoteA><![CDATA[<!--]]></NopeNoteA>\n"
+            "    <NoWarn>$(NoWarn);RS0030</NoWarn>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeNoteB><![CDATA[-->]]></NopeNoteB>\n"
+            "  </PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("NoWarn" in f and "RS0030" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+
+        # Even a benign added <![CDATA[ in a watched build file is flagged; a pre-existing <![CDATA[ in base is not.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props",
+                   dir_props.replace("</Project>", "  <PropertyGroup><Note><![CDATA[benign]]></Note></PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing cdata")
+        self.assertFlags([])
+
+        # Unclosed CDATA or XML comment in a watched build file fails closed.
+        for bad in (
+            dir_props.replace("</Project>", "<Note><![CDATA[unclosed</Note></Project>\n"),
+            dir_props.replace("</Project>", "<!-- unclosed comment\n</Project>\n"),
+        ):
+            with self.subTest(bad=bad[-40:]):
+                self.write("dotnet/Directory.Build.props", bad)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+    # #161 / #255 delta B1: <!DOCTYPE and <!ENTITY in watched build files are flagged (exit 1, not CannotRead)
+    # and cannot open a fake XML comment to hide RunAnalyzers=false.
+    def test_doctype_and_entity_in_watched_build_file_are_flagged_not_cannot_read(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        # Reviewer's exact case: entity expanding to "<!--" followed by RunAnalyzers=false and "-->".
+        self.write(
+            "dotnet/build/NOPE.Suite.targets",
+            '<!DOCTYPE Project [ <!ENTITY nope "<!--"> ]>\n'
+            "<Project>\n"
+            "  <PropertyGroup>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeEnd>--></NopeEnd>\n"
+            "  </PropertyGroup>\n"
+            + suite_targets.split("\n", 1)[1],
+        )
+        flags = self.flags()
+        self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        # Reported as a loosening (exit 1) that can be approved if ever legitimate, not CannotRead (exit 2).
+        code, out = self.run_main("--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("<!DOCTYPE or <!ENTITY", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-loosening", "label ratchet-loosening")
+        self.assertEqual(code, 0, out)
+
+        # Benign DOCTYPE or standalone ENTITY is also flagged as a loosening (exit 1), not CannotRead.
+        for snippet in ("<!DOCTYPE Project>\n", '<!ENTITY extra "1">\n'):
+            with self.subTest(snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.Suite.targets", snippet + suite_targets)
+                flags = self.flags()
+                self.assertTrue(any("<!DOCTYPE or <!ENTITY" in f for f in flags), flags)
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 1, out)
+
+        # Unclosed DOCTYPE still fails closed (CannotRead).
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.Suite.targets", "<!DOCTYPE Project [\n" + suite_targets)
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 delta B2 + non-blocking CreateItem: import-redirecting MSBuild properties and ItemName="Compile".
+    def test_import_redirect_properties_and_create_item_compile_are_flagged(self):
+        dir_props = FILES["dotnet/Directory.Build.props"]
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+
+        # Reviewer's exact case: CustomAfterMicrosoftCommonTargets in Directory.Build.props pulling in an
+        # unwatched .xml file that sets RunAnalyzers=false. Both the redirect property and the target file are flagged.
+        self.write("dotnet/build/local.xml",
+                   "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)build/local.xml"
+            "</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>"))
+        flags = self.flags()
+        self.assertTrue(any("CustomAfterMicrosoftCommonTargets" in f and "Directory.Build.props" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "local.xml" in f for f in flags), flags)
+
+        # Every import-redirecting property family in IMPORT_REDIRECT_PROPERTIES is flagged when added.
+        props_to_test = (
+            ("CustomBeforeMicrosoftCommonTargets", "a.targets"),
+            ("CustomAfterMicrosoftCommonTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCSharpTargets", "a.targets"),
+            ("CustomAfterMicrosoftCSharpTargets", "a.targets"),
+            ("CustomBeforeMicrosoftCommonProps", "a.props"),
+            ("CustomAfterMicrosoftCommonProps", "a.props"),
+            ("ImportDirectoryBuildProps", "false"),
+            ("ImportDirectoryBuildTargets", "false"),
+            ("DirectoryBuildPropsPath", "other.props"),
+            ("DirectoryBuildTargetsPath", "other.targets"),
+            ("ImportProjectExtensionProps", "false"),
+            ("ImportProjectExtensionTargets", "false"),
+            ("MSBuildProjectExtensionsPath", "other/"),
+            ("BaseIntermediateOutputPath", "other/"),
+            ("ImportByWildcardBeforeMicrosoftCommonTargets", "false"),
+            ("ImportUserLocationsByWildcardBeforeMicrosoftCommonProps", "false"),
+            ("UsingMicrosoftNETSdk", "false"),
+            ("AlternateCommonProps", "other.props"),
+        )
+        for prop, val in props_to_test:
+            with self.subTest(prop=prop):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/Directory.Build.props", dir_props.replace(
+                    "</PropertyGroup>",
+                    "    <{p}>{v}</{p}>\n  </PropertyGroup>".format(p=prop, v=val)))
+                flags = self.flags()
+                self.assertTrue(any(prop in f and "import-redirecting" in f for f in flags), (prop, flags))
+
+        # Changing the value of a multi-line import-redirecting property (without touching the tag line) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        base_ml = dir_props.replace(
+            "</PropertyGroup>",
+            "    <CustomAfterMicrosoftCommonTargets>\n      build/a.xml\n    </CustomAfterMicrosoftCommonTargets>\n"
+            "  </PropertyGroup>")
+        self.write("dotnet/Directory.Build.props", base_ml)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "multiline redirect baseline")
+        self.assertFlags([])
+        self.write("dotnet/Directory.Build.props", base_ml.replace("build/a.xml", "build/b.xml"))
+        flags = self.flags()
+        self.assertTrue(any("customaftermicrosoftcommontargets" in f and "build/b.xml" in f for f in flags), flags)
+
+        # Reviewer non-blocking: CreateItem adding to Compile via ItemName="Compile".
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace(
+            "</Project>",
+            '  <Target Name="AddExtra" BeforeTargets="CoreCompile">\n'
+            '    <CreateItem Include="$(MSBuildThisFileDirectory)Extra.cs">\n'
+            '      <Output TaskParameter="Include" ItemName="Compile" />\n'
+            '    </CreateItem>\n'
+            '  </Target>\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any('ItemName="Compile"' in f for f in flags), flags)
+
+    # #161 / #255 delta 2 B1: wrapping analyzer lines in Target/ProjectExtensions/Choose/When/Otherwise/UsingTask
+    # or changing a keyword element's XML ancestor chain must be flagged.
+    def test_structural_wrappers_and_ancestor_chain_changes_are_flagged(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+        self.assertFlags([])
+
+        # Reviewer's exact seeded cases: wrapping ItemGroup (or only AdditionalFiles) in <Target Name="NopeLater">
+        # or <ProjectExtensions> without changing any keyword line.
+        wrapped_target = (
+            '<Project>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", wrapped_target)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedApiAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Smaller variant: move only AdditionalFiles into <Target Name="NopeLater"><ItemGroup>...</ItemGroup></Target>.
+        git(self.root, "checkout", "-q", "--", ".")
+        only_additional = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '  </ItemGroup>\n  <Target Name="NopeLater">\n  <ItemGroup>\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n  </Target>\n</Project>\n'
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", only_additional)
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<Target" in f for f in flags), flags)
+        self.assertTrue(any("XML ancestor chain changed" in f and "BannedSymbols.txt" in f for f in flags), flags)
+
+        # Every structural wrapper element: ProjectExtensions, Choose/When/Otherwise, UsingTask, and an unknown wrapper.
+        cases = (
+            ("ProjectExtensions",
+             banned_targets.replace("<ItemGroup>", "<ProjectExtensions>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </ProjectExtensions>"),
+             "ProjectExtensions", True),
+            ("Choose/When",
+             banned_targets.replace("<ItemGroup>", "<Choose><When Condition=\"'1'=='0'\">\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </When></Choose>"),
+             "Choose", True),
+            ("Choose/Otherwise",
+             banned_targets.replace("<ItemGroup>", "<Choose><Otherwise>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </Otherwise></Choose>"),
+             "Otherwise", True),
+            ("UsingTask",
+             banned_targets.replace("</Project>", '  <UsingTask TaskName="Skip" AssemblyFile="a.dll" />\n</Project>'),
+             "UsingTask", False),
+            ("unknown wrapper (ancestor chain catches it even without a wrapper keyword)",
+             banned_targets.replace("<ItemGroup>", "<CustomSkip>\n  <ItemGroup>").replace("</ItemGroup>", "</ItemGroup>\n  </CustomSkip>"),
+             "project/customskip/itemgroup/additionalfiles", True),
+        )
+        for name, content, needle, expect_chain in cases:
+            with self.subTest(wrapper=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                self.write("dotnet/build/NOPE.BannedApis.targets", content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+                if expect_chain:
+                    self.assertTrue(any("XML ancestor chain changed" in f for f in flags), (name, flags))
+
+        # Multi-line attribute edit on an existing <Target> (without touching the <Target line itself) is also flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        base_target = banned_targets.replace(
+            "</Project>",
+            '  <Target\n    Name="Hook"\n    BeforeTargets="Build">\n  </Target>\n</Project>')
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing target")
+        self.assertFlags([])
+        self.write("dotnet/build/NOPE.BannedApis.targets", base_target.replace('BeforeTargets="Build"', 'BeforeTargets="Never"'))
+        flags = self.flags()
+        self.assertTrue(any("structural MSBuild wrapper" in f and "<target" in f for f in flags), flags)
+
+    # #161 / #255 delta 3 B1: escaped markup (&lt;/PropertyGroup&gt;) must NOT be unescaped before structural XML
+    # parsing; legitimate &amp; in conditions or benign text must not flag.
+    def test_escaped_markup_cannot_hide_property_wrap_and_legitimate_amp_passes(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+
+        # Reviewer's exact seeded case: wrapping AdditionalFiles inside <PropertyGroup><NopeHold> with escaped
+        # closing/opening tags (&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;) so decoded text looked
+        # like project/itemgroup/additionalfiles while MSBuild saw it inside NopeHold.
+        escaped_wrap = (
+            "<Project>\n  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            "  </ItemGroup>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;\n"
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  &lt;/ItemGroup&gt;&lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "  <ItemGroup>\n  </ItemGroup>\n</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_wrap)
+        flags = self.flags()
+        self.assertTrue(
+            any("XML ancestor chain changed" in f and "project/propertygroup/nopehold/additionalfiles" in f
+                for f in flags),
+            flags,
+        )
+
+        # Wrapping the entire ItemGroup with escaped markup also flags both PackageReference and AdditionalFiles.
+        git(self.root, "checkout", "-q", "--", ".")
+        escaped_group_wrap = (
+            "<Project>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;\n"
+            "  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  </ItemGroup>\n"
+            "  &lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_group_wrap)
+        flags = self.flags()
+        self.assertTrue(any("BannedApiAnalyzers" in f and "XML ancestor chain changed" in f for f in flags), flags)
+        self.assertTrue(any("BannedSymbols.txt" in f and "XML ancestor chain changed" in f for f in flags), flags)
+
+        # Entity-encoded keyword in text node (&#82;S0030) is still caught via text-node unescaping.
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   banned_targets.replace("</Project>", "  <PropertyGroup><NoWarn>&#82;S0030</NoWarn></PropertyGroup>\n</Project>"))
+        flags = self.flags()
+        self.assertTrue(any("RS0030" in f for f in flags), flags)
+
+        # Legitimate &amp; in a condition (pre-existing in a watched file or added in an unwatched project) and
+        # legitimate &amp; in benign text inside a watched file must NOT flag.
+        git(self.root, "checkout", "-q", "--", ".")
+        with_cond = banned_targets.replace(
+            "</Project>",
+            '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'">\n'
+            "    <Description>Alpha &amp; Beta</Description>\n"
+            "  </PropertyGroup>\n</Project>",
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", with_cond)
+        self.write("dotnet/tools/Measure/Measure.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "baseline with amp condition")
+        self.assertFlags([])
+        # Benign edit with &amp; in watched file + adding &amp;&amp; Condition in unwatched project: 0 flags.
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   with_cond.replace("Alpha &amp; Beta", "Gamma &amp; Delta"))
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'" />\n'
+                   "</Project>\n")
+        self.assertFlags([])
+
+    # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
+    def test_rs0030_build_file_vectors_are_each_flagged(self):
+        banned_targets = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
+        )
+        suite_targets = '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n'
+        csproj = '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+        self.write("dotnet/build/NOPE.BannedApis.targets", banned_targets)
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj", csproj)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "rs0030 baseline")
+        self.assertFlags([])
+
+        vectors = (
+            ("Directory.Build.props NoWarn with variable indirection",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);$(NopeRule)30</NoWarn></PropertyGroup></Project>\n",
+             "NoWarn"),
+            ("Directory.Build.targets WarningsNotAsErrors",
+             "dotnet/Directory.Build.targets",
+             "<Project><PropertyGroup><WarningsNotAsErrors>RS0030</WarningsNotAsErrors></PropertyGroup></Project>\n",
+             "WarningsNotAsErrors"),
+            ("Directory.Build.props WarningLevel=0",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><WarningLevel>0</WarningLevel></PropertyGroup></Project>\n",
+             "WarningLevel"),
+            ("CodeAnalysisRuleSet property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CodeAnalysisRuleSet>off.ruleset</CodeAnalysisRuleSet></PropertyGroup>\n</Project>"),
+             "CodeAnalysisRuleSet"),
+            ("new .ruleset file",
+             "dotnet/tests/NOPE.Tests/off.ruleset",
+             '<RuleSet Name="Off"><Rules AnalyzerId="x"><Rule Id="RS0030" Action="None" /></Rules></RuleSet>\n',
+             ".ruleset"),
+            ("CompilerResponseFile property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CompilerResponseFile>csc.rsp</CompilerResponseFile></PropertyGroup>\n</Project>"),
+             "CompilerResponseFile"),
+            ("new csc.rsp file",
+             "dotnet/tests/NOPE.Tests/csc.rsp",
+             "-nowarn:RS0030\n",
+             ".rsp"),
+            ("new Directory.Build.rsp file",
+             "dotnet/Directory.Build.rsp",
+             "-p:RunAnalyzers=false\n",
+             ".rsp"),
+            ("AdditionalFiles Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><ItemGroup><AdditionalFiles Remove="@(AdditionalFiles)" /></ItemGroup></Project>\n',
+             "AdditionalFiles"),
+            ("Analyzer Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><Target Name="D" BeforeTargets="CoreCompile"><ItemGroup><Analyzer Remove="@(Analyzer)" /></ItemGroup></Target></Project>\n',
+             "Analyzer"),
+            ("ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup Condition="false">'),
+             'Condition="false"'),
+            ("multi-line ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup\n    Condition="false">'),
+             'Condition="false"'),
+            ("ImportGroup Condition=false in NOPE.Suite.targets",
+             "dotnet/build/NOPE.Suite.targets",
+             '<Project>\n  <ImportGroup Condition="false">\n    <Import Project="NOPE.BannedApis.targets" />\n  </ImportGroup>\n</Project>\n',
+             'Condition="false"'),
+            ("removing NOPE.Suite.targets import from NOPE.Tests.csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n',
+             "NOPE.Suite.targets"),
+            ("XML character entity escape for RS0030 and WarningLevel",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);&#82;S0030</NoWarn><&#87;arningLevel>0</&#87;arningLevel></PropertyGroup></Project>\n",
+             "RS0030"),
+        )
+        for name, rel, content, needle in vectors:
+            with self.subTest(vector=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(flags, "{} produced no Ratchet flag".format(name))
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Deleting a .ruleset or .rsp file is a tightening, never a loosening.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.rsp", "-p:RunAnalyzers=false\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "add rsp")
+        self.remove("dotnet/Directory.Build.rsp")
+        self.assertFlags([])
+
+    # #150/#161: BuildRegions.UnityRegionAllowedFiles and its guards are watched by Ratchet.
+    def test_unity_region_allowed_files_ratchet(self):
+        build_regions = (
+            "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
+            '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n            "Maybe/MaybeAliveExtensions.cs",\n        };\n'
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
+        )
+        self.write(cr.BUILD_REGIONS, build_regions)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "build regions")
+        self.assertFlags([])
+
+        # Adding a file to UnityRegionAllowedFiles is a loosening.
+        self.write(cr.BUILD_REGIONS, build_regions.replace(
+            '"Maybe/MaybeAliveExtensions.cs",',
+            '"Maybe/MaybeAliveExtensions.cs",\n            "Result/Map.cs",'))
+        self.assertFlags([
+            "BuildRegions.cs: Result/Map.cs was added to UnityRegionAllowedFiles "
+            "(code inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4)"])
+
+        # Removing an entry tightens (no loosening).
+        self.write(cr.BUILD_REGIONS, build_regions.replace('            "Maybe/MaybeAliveExtensions.cs",\n', ""))
+        self.assertFlags([])
+
+        # Removing or weakening IsUnityRegionAllowed or PublicModifier fails closed (CannotRead).
+        for broken in (
+            build_regions.replace("if (!IsUnityRegionAllowed(name) || ", "if ("),
+            build_regions.replace("|| PublicModifier.IsMatch(name)", ""),
+            build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'),
+            build_regions.replace("return string.Equals(name, UnityRegionAllowedFiles[0]);", "return true;"),
+            build_regions.replace("string.Equals(name, UnityRegionAllowedFiles[0])", 'name.EndsWith("/" + UnityRegionAllowedFiles[0])'),
+            build_regions.replace("UnityRegionAllowedFiles", "RenamedList"),
+        ):
+            with self.subTest(broken=broken[:80]):
+                self.write(cr.BUILD_REGIONS, broken)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+        # Deleting BuildRegions.cs is a loosening.
+        self.remove(cr.BUILD_REGIONS)
+        self.assertFlags([cr.BUILD_REGIONS + " was deleted"])
+
     def test_a_floor_that_is_not_a_number(self):
         floors = copy.deepcopy(FLOORS)
         floors["projects"]["P"]["minPassed"] = "10"
@@ -320,6 +967,315 @@ class LooseningTests(Repo):
         self.assertFlags(["test-floors.json: the floor of P (net8.0) is not a number any more: '10'",
                           "test-floors.json: the floor of P (net9.0) is not a number any more: '10'",
                           "test-floors.json: the floor of ci-mono playmode is not a number any more: True"])
+
+
+class BaselineMoveTests(Repo):
+    """#206: an entry whose code moved to another file, declared with movedFrom on the new entry."""
+    MAP = "Packages/Unity-NOPE/Runtime/Core/Result/Map.cs"
+    MAPPED = "Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs"
+    SELECT = "Packages/Unity-NOPE/Runtime/Core/Maybe/Select.cs"
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.MAP, "// Map\n")
+        self.write(self.SELECT, "// Select\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "sources")
+
+    def moved(self, *changes):
+        """BASE with Result/Map.cs's two entries moved to Result/Mapped.cs, which it writes; each change edits the new
+        entries."""
+        self.write(self.MAPPED, "// Map, moved\n")
+        head = copy.deepcopy(BASE)
+        unitask, awaitable = head["entries"][0], head["entries"][1]
+        for e in (unitask, awaitable):
+            e.update(file="Result/Mapped.cs", movedFrom="Result/Map.cs")
+        for change in changes:
+            change(unitask, awaitable)
+        return head
+
+    def assertFlags(self, expected):
+        self.assertEqual(self.flags(), expected)
+
+    def test_a_declared_move_with_the_same_numbers_or_higher_ones_is_not_a_loosening(self):
+        self.remove(self.MAP)
+        self.write("docs/testing/baseline.json", self.moved())
+        self.assertFlags([])
+
+        def higher(unitask, awaitable):
+            unitask.update(mutants=12, killed=10, lines=[22, 23], linesCovered=[21, 22], members=4, unreferenced=0)
+        self.write("docs/testing/baseline.json", self.moved(higher))
+        self.assertFlags([])
+
+    def test_a_move_of_an_analyzer_file_is_read_under_dotnet_src(self):
+        analyzer = "dotnet/src/NOPE.Analyzers/A.cs"
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/A.cs", "none"))
+        self.write("docs/testing/baseline.json", base)
+        self.write(analyzer, "// A\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "analyzer")
+        self.remove(analyzer)
+        self.write("dotnet/src/NOPE.Analyzers/B.cs", "// A, moved\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="NOPE.Analyzers/B.cs", movedFrom="NOPE.Analyzers/A.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([])
+
+    def test_a_move_without_moved_from_is_a_removed_entry(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        for e in head["entries"][:2]:
+            del e["movedFrom"]
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags(["baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+                          "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed"])
+
+    def test_the_old_file_still_there_or_never_in_the_base(self):
+        head = self.moved()
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_AWAITABLE) claims to be the moved entry Result/Map.cs (NOPE_AWAITABLE), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head",
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head",
+            "baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+        # Result/Gone.cs has an entry in the base but no file there: its path cannot be checked, so it cannot move.
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("Result/Gone.cs"))
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "an entry without its file")
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/Here.cs", "// Here\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="Result/Here.cs", movedFrom="Result/Gone.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Here.cs (NOPE_UNITASK) claims to be the moved entry Result/Gone.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Gone.cs is not a file of the base",
+            "baseline.json: the entry Result/Gone.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_a_move_to_another_region_or_a_file_without_that_entry(self):
+        self.remove(self.MAP)
+        self.remove(self.SELECT)
+
+        def other_region(unitask, awaitable):
+            unitask["region"] = "none"
+        head = self.moved(other_region)
+        self.write("Packages/Unity-NOPE/Runtime/Core/Maybe/Selected.cs", "// Selected\n")
+        head["entries"][2].update(file="Maybe/Selected.cs", region="NOPE_UNITASK", movedFrom="Maybe/Nothing.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Maybe/Selected.cs (NOPE_UNITASK) claims to be the moved entry Maybe/Nothing.cs (NOPE_UNITASK), "
+            "but the base has no NOPE_UNITASK entry of Maybe/Nothing.cs; "
+            "Packages/Unity-NOPE/Runtime/Core/Maybe/Nothing.cs is not a file of the base",
+            "baseline.json: Result/Mapped.cs (none) claims to be the moved entry Result/Map.cs (none), but the base has no "
+            "none entry of Result/Map.cs (it has NOPE_AWAITABLE, NOPE_UNITASK; a move keeps its region)",
+            "baseline.json: the entry Maybe/Select.cs (NOPE_UNITASK) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_one_old_entry_claimed_twice_or_still_at_the_head(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/Mapped2.cs", "// Map, moved twice\n")
+        head["entries"].append(dict(head["entries"][0], file="Result/Mapped2.cs"))
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK), Result/Mapped2.cs (NOPE_UNITASK) claims to be the moved entry "
+            "Result/Map.cs (NOPE_UNITASK), but 2 entries claim it (Result/Mapped.cs (NOPE_UNITASK), Result/Mapped2.cs "
+            "(NOPE_UNITASK)); one old entry moves to one new entry",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+        head = self.moved()
+        head["entries"].append(entry("Result/Map.cs"))
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but the head still has that entry",
+        ])
+
+    def test_every_number_is_compared_on_its_own(self):
+        self.remove(self.MAP)
+        for field, value, said in (("killed", 7, "its killed is 7 below the old entry's 8"),
+                                   ("mutants", 9, "its mutants is 9 below the old entry's 10"),
+                                   ("lines", 19, "its lines is 19 below the old entry's 20"),
+                                   ("linesCovered", [17, 18], "its linesCovered is [17, 18] below the old entry's 18"),
+                                   ("branches", 9, "its branches is 9 below the old entry's 10"),
+                                   ("branchesCovered", 5, "its branchesCovered is 5 below the old entry's 6"),
+                                   ("members", 2, "its members is 2 below the old entry's 3"),
+                                   ("unreferenced", 2, "its unreferenced is 2 above the old entry's 1")):
+            with self.subTest(field=field):
+                self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update({field: value})))
+                flags = self.flags()
+                self.assertEqual(len(flags), 2, flags)
+                self.assertIn(said, flags[0])
+                self.assertTrue(flags[0].startswith("baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved "
+                                                    "entry Result/Map.cs (NOPE_UNITASK), but "), flags[0])
+                self.assertEqual(flags[1], "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed")
+
+    def test_more_code_with_the_same_counts_is_a_lower_ratio(self):
+        self.remove(self.MAP)
+        self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update(lines=40)))
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), but "
+            "its line coverage is lower: 18 of 40 (45.0%) against 18 of 20 (90.0%)",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_moved_from_on_an_entry_the_base_has_is_not_read(self):
+        # The PR after a move keeps the field: it changes nothing, and it cannot move another entry.
+        self.remove(self.MAP)
+        head = copy.deepcopy(BASE)
+        head["entries"][2]["movedFrom"] = "Result/Map.cs"
+        head["entries"] = head["entries"][2:]
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags(["baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+                          "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed"])
+
+    def test_a_number_missing_or_not_whole_or_a_bad_moved_from_cannot_be_read(self):
+        self.remove(self.MAP)
+        for change, message in ((lambda u, a: u.pop("members"), "baseline.json: Result/Mapped.cs (NOPE_UNITASK) has no members"),
+                                (lambda u, a: u.update(killed="8"), "killed is not a whole number of at least 0 or a [lowest, highest] range"),
+                                (lambda u, a: u.update(lines=[21, 20]), "lines is not a whole number of at least 0 or a [lowest, highest] range"),
+                                (lambda u, a: u.update(movedFrom=["Result/Map.cs"]), "the movedFrom of Result/Mapped.cs (NOPE_UNITASK) is not a file name"),
+                                (lambda u, a: u.update(movedFrom=""), "the movedFrom of Result/Mapped.cs (NOPE_UNITASK) is not a file name")):
+            with self.subTest(message=message):
+                self.write("docs/testing/baseline.json", self.moved(change))
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn(message, str(caught.exception))
+        base = copy.deepcopy(BASE)
+        del base["entries"][0]["unreferenced"]
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", "docs/testing/baseline.json")
+        git(self.root, "commit", "-q", "-m", "a base entry without unreferenced")
+        self.write("docs/testing/baseline.json", self.moved())
+        with self.assertRaises(cr.CannotRead) as caught:
+            self.flags()
+        self.assertIn("the base's docs/testing/baseline.json: Result/Map.cs (NOPE_UNITASK) has no unreferenced", str(caught.exception))
+
+    def commit_base(self, base, *files):
+        """Makes base the committed baseline.json, with the given source files."""
+        for path in files:
+            self.write(path, "// " + path + "\n")
+        self.write("docs/testing/baseline.json", base)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "base for the test")
+
+    def test_a_move_stays_on_its_side_of_the_analyzers_and_the_runtime(self):
+        # check_baseline.BUILDS puts region none in the UniTask build and in the Analyzers: same region, other build.
+        base = copy.deepcopy(BASE)
+        base["entries"] += [entry("NOPE.Analyzers/A.cs", "none"), entry("Result/Core.cs", "none")]
+        self.commit_base(base, "dotnet/src/NOPE.Analyzers/A.cs", "Packages/Unity-NOPE/Runtime/Core/Result/Core.cs")
+        self.remove("dotnet/src/NOPE.Analyzers/A.cs")
+        self.remove("Packages/Unity-NOPE/Runtime/Core/Result/Core.cs")
+        self.write("Packages/Unity-NOPE/Runtime/Core/Result/FakeMoved.cs", "// from the analyzers\n")
+        self.write("dotnet/src/NOPE.Analyzers/C.cs", "// from the runtime\n")
+        head = copy.deepcopy(base)
+        head["entries"][-2].update(file="Result/FakeMoved.cs", movedFrom="NOPE.Analyzers/A.cs")
+        head["entries"][-1].update(file="NOPE.Analyzers/C.cs", movedFrom="Result/Core.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/FakeMoved.cs (none) claims to be the moved entry NOPE.Analyzers/A.cs (none), but "
+            "Result/FakeMoved.cs (none) is a runtime file and NOPE.Analyzers/A.cs is one of the analyzers: a move stays "
+            "on its side",
+            "baseline.json: NOPE.Analyzers/C.cs (none) claims to be the moved entry Result/Core.cs (none), but "
+            "NOPE.Analyzers/C.cs (none) is an analyzer file and Result/Core.cs is not: a move stays on its side",
+            "baseline.json: the entry NOPE.Analyzers/A.cs (none) was removed",
+            "baseline.json: the entry Result/Core.cs (none) was removed",
+        ])
+
+    def test_the_new_file_not_there_at_the_head(self):
+        self.remove(self.MAP)
+        head = self.moved()
+        self.remove(self.MAPPED)
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: Result/Mapped.cs (NOPE_AWAITABLE) claims to be the moved entry Result/Map.cs (NOPE_AWAITABLE), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs, the file of Result/Mapped.cs (NOPE_AWAITABLE), is not "
+            "there at the head",
+            "baseline.json: Result/Mapped.cs (NOPE_UNITASK) claims to be the moved entry Result/Map.cs (NOPE_UNITASK), "
+            "but Packages/Unity-NOPE/Runtime/Core/Result/Mapped.cs, the file of Result/Mapped.cs (NOPE_UNITASK), is not "
+            "there at the head",
+            "baseline.json: the entry Result/Map.cs (NOPE_AWAITABLE) was removed",
+            "baseline.json: the entry Result/Map.cs (NOPE_UNITASK) was removed",
+        ])
+
+    def test_a_symbolic_link_left_at_the_old_path_is_still_there(self):
+        self.remove(self.MAP)
+        os.symlink("nowhere", os.path.join(self.root, self.MAP))  # broken: os.path.exists says no, lexists yes
+        self.write("docs/testing/baseline.json", self.moved())
+        flags = self.flags()
+        self.assertEqual(len(flags), 4, flags)
+        self.assertTrue(flags[0].endswith("but Packages/Unity-NOPE/Runtime/Core/Result/Map.cs is still there at the head"),
+                        flags[0])
+
+    def test_a_range_of_one_or_three_a_negative_number_or_a_boolean_cannot_be_read(self):
+        # The numbers of every entry are checked, not only those of a move, on both sides, and the check exits 2.
+        self.remove(self.MAP)
+        for field, value in (("killed", [8]), ("lines", [20, 21, 22]), ("unreferenced", -1), ("branches", [-1, 10]),
+                             ("members", True)):
+            said = "{} is not a whole number of at least 0 or a [lowest, highest] range: {!r}".format(field, value)
+            with self.subTest(field=field, value=value):
+                self.write("docs/testing/baseline.json", self.moved(lambda u, a: u.update({field: value})))
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn("Result/Mapped.cs (NOPE_UNITASK): " + said, str(caught.exception))
+                unmoved = copy.deepcopy(BASE)
+                unmoved["entries"][2][field] = value
+                self.write("docs/testing/baseline.json", unmoved)
+                with self.assertRaises(cr.CannotRead) as caught:
+                    self.flags()
+                self.assertIn("Maybe/Select.cs (NOPE_UNITASK): " + said, str(caught.exception))
+                code, out = self.run_main("--base-ref", "HEAD")
+                self.assertEqual(code, 2, out)
+        bad = copy.deepcopy(BASE)
+        bad["entries"][2]["killed"] = [8]
+        self.commit_base(bad)
+        self.write("docs/testing/baseline.json", BASE)
+        with self.assertRaises(cr.CannotRead) as caught:
+            self.flags()
+        self.assertIn("the base's docs/testing/baseline.json: Maybe/Select.cs (NOPE_UNITASK): killed is not", str(caught.exception))
+
+    def test_a_move_into_a_file_that_has_entries_of_other_regions(self):
+        # As in #206: NopeWebRequest.cs had its none entry, and took the NOPE_UNITASK and NOPE_AWAITABLE entries.
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("Result/Result.cs", "none"))
+        self.commit_base(base, "Packages/Unity-NOPE/Runtime/Core/Result/Result.cs")
+        self.remove(self.MAP)
+        head = copy.deepcopy(base)
+        for e in head["entries"][:2]:
+            e.update(file="Result/Result.cs", movedFrom="Result/Map.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([])
+
+    def test_a_rename_and_back_in_two_pull_requests(self):
+        # The first PR moves Map.cs to Mapped.cs; the second moves it back, and is judged against the first.
+        self.remove(self.MAP)
+        there = self.moved()
+        self.write("docs/testing/baseline.json", there)
+        self.assertFlags([])
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "the first PR")
+        self.remove(self.MAPPED)
+        self.write(self.MAP, "// Map, back\n")
+        back = copy.deepcopy(there)
+        for e in back["entries"][:2]:
+            e.update(file="Result/Map.cs", movedFrom="Result/Mapped.cs")
+        self.write("docs/testing/baseline.json", back)
+        self.assertFlags([])
+        back["entries"][0]["killed"] = 7
+        self.write("docs/testing/baseline.json", back)
+        self.assertFlags([
+            "baseline.json: Result/Map.cs (NOPE_UNITASK) claims to be the moved entry Result/Mapped.cs (NOPE_UNITASK), "
+            "but its killed is 7 below the old entry's 8; its mutation score is lower: 7 of 10 (70.0%) against 8 of 10 "
+            "(80.0%)",
+            "baseline.json: the entry Result/Mapped.cs (NOPE_UNITASK) was removed",
+        ])
 
 
 class RegressionBaselineTests(Repo):
@@ -1060,30 +2016,47 @@ class CommandLineTests(Repo):
         self.assertIn("::warning title=Ratchet (allowed)::test-floors.json: the floor of P (net8.0)", out)
         self.assertIn("allowed: label ratchet-loosening", summary.read_text(encoding="utf-8"))
 
-    def test_a_push_needs_a_merged_pull_request_with_the_label(self):
+    def test_a_push_needs_a_merged_pull_request_with_the_label_and_commit_bound_review(self):
         self.lower()
         sha = "a" * 40
-        for found, code_ in (((142, True), 0), ((142, False), 1), (None, 1)):
-            with self.subTest(found=found):
+        pr_head = "b" * 40
+        approved = lambda repo, num, head, label: (True, "review 1 by @kwan3854 (admin) on commit " + head[:12])
+        unapproved = lambda repo, num, head, label: (False, "PR #{} has no commit-bound review".format(num))
+        for found, appr, code_ in (
+            ((142, True, pr_head), approved, 0),
+            ((142, True, pr_head), unapproved, 1),
+            ((142, True, ""), approved, 2),
+            ((142, True), approved, 2),
+            ((142, False, pr_head), approved, 1),
+            (None, approved, 1),
+        ):
+            with self.subTest(found=found, approved=appr is approved):
                 code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
-                                          lookup=lambda repo, s, found=found: found)
+                                          lookup=lambda repo, s, found=found: found, approval=appr)
                 self.assertEqual(code, code_, out)
+        # API failures during lookup or review check fail closed (exit 2).
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
-                                  lookup=lambda repo, s: (_ for _ in ()).throw(RuntimeError("HTTP 502")))
-        self.assertEqual(code, 1, out)
+                                  lookup=lambda repo, s: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+        self.assertEqual(code, 2, out)
         self.assertIn("HTTP 502", out)
+        code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", sha,
+                                  lookup=lambda repo, s: (142, True, pr_head),
+                                  approval=lambda *a: (_ for _ in ()).throw(cr.CannotRead("HTTP 503")))
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 503", out)
 
     def test_a_push_says_how_to_allow_it(self):
         self.lower()
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
-                                  lookup=lambda repo, s: (142, False))
+                                  lookup=lambda repo, s: (142, False, "b" * 40))
         self.assertEqual(code, 1, out)
-        self.assertIn("A label added to a merged pull request does not run this check again: add it, then re-run", out)
-        self.assertNotIn("adding it runs this check again", out)
+        self.assertIn("Approval added to a merged pull request does not run this check again: add it, then re-run", out)
+        self.assertNotIn("either event runs this check again", out)
 
     def test_a_push_without_a_loosening_does_not_ask_github(self):
         code, out = self.run_main("--base-ref", "HEAD", "--allow-if-merged-pr-labelled", "a" * 40,
-                                  lookup=lambda repo, s: self.fail("asked GitHub"))
+                                  lookup=lambda repo, s: self.fail("asked GitHub"),
+                                  approval=lambda *a: self.fail("asked GitHub"))
         self.assertEqual(code, 0, out)
 
     def test_the_repository_files_can_be_read(self):
@@ -1092,7 +2065,7 @@ class CommandLineTests(Repo):
         self.assertIsInstance(cr.loosened(root, cr.resolve(root, "HEAD")), list)
 
 
-HEAD_SHA = "h" * 40
+HEAD_SHA = "f" * 40
 
 
 def pull(number, head=HEAD_SHA, base="develop", state="open", labels=()):
@@ -1116,9 +2089,10 @@ class ListPrsTests(unittest.TestCase):
             pulls.write_text(json.dumps([pull(42, labels=["ratchet-loosening"])]), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls), "--github-output", str(output)]), 0)
-            self.assertEqual(output.read_text(encoding="utf-8"),
-                             'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
-            for broken in ("[{\"no\": 1}]", "not json"):
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                'prs=[{"number":42,"labels":["ratchet-loosening"]}]\ncount=1\n')
+            for broken in ("[{\"no\": 1}]", "not json", json.dumps([{"number": 42, "state": "open", "labels": []}])):
                 pulls.write_text(broken, encoding="utf-8")
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cr.main(["--list-prs", HEAD_SHA, "--pulls", str(pulls)]), 2)
@@ -1145,14 +2119,21 @@ class ListPrsTests(unittest.TestCase):
                 cr.open_prs(text, HEAD_SHA)
         self.assertEqual(cr.open_prs("[]\n[]", HEAD_SHA), [])  # no open PR at all: an answer, count=0
 
-    def test_an_entry_that_is_not_a_pull_request_fails_closed(self):
-        # #237: a JSON true or false passed as a number (bool is an int in Python), and labels that are not label
-        # objects with a name failed with a traceback or not at all. Now each is CannotRead (exit 2, a clear message).
+    def test_an_entry_that_is_not_a_pull_request_or_misses_facts_fails_closed(self):
+        # #237, #161 (non-blocking 1): missing or malformed number, state, head.sha, base.ref, or labels fails closed.
         good = pull(42)
-        for bad in (dict(good, number=True), dict(good, number=False), dict(good, labels="ratchet-loosening"),
-                    dict(good, labels=["ratchet-loosening"]), dict(good, labels=[{"name": None}]), dict(good, labels=None)):
+        for bad in (
+            dict(good, number=True), dict(good, number=False),
+            dict(good, state=None), dict(good, state=""),
+            dict(good, head=None), dict(good, head={}), dict(good, head={"sha": ""}),
+            dict(good, base=None), dict(good, base={}), dict(good, base={"ref": ""}),
+            dict(good, labels="ratchet-loosening"), dict(good, labels=["ratchet-loosening"]),
+            dict(good, labels=[{"name": None}]), dict(good, labels=None),
+        ):
             with self.subTest(entry=bad), self.assertRaises(cr.CannotRead):
                 cr.open_prs(json.dumps([bad]), HEAD_SHA)
+        with self.assertRaises(cr.CannotRead):
+            cr.open_prs("[]", "")
         with tempfile.TemporaryDirectory() as tmp:
             pulls, output = Path(tmp, "pulls.json"), Path(tmp, "out")
             pulls.write_text(json.dumps([dict(good, number=True)]), encoding="utf-8")
@@ -1165,6 +2146,8 @@ class ListPrsTests(unittest.TestCase):
         no_labels = {k: v for k, v in good.items() if k != "labels"}  # no key at all: no labels (the review of #240)
         self.assertNotIn("labels", no_labels)
         self.assertEqual(cr.open_prs(json.dumps([no_labels]), HEAD_SHA), [{"number": 42, "labels": []}])
+        self.assertEqual(cr.open_prs(json.dumps([dict(good, labels=[])]), HEAD_SHA),
+                         [{"number": 42, "labels": []}])
         for prs in ('[{"number": true, "labels": []}]', '[{"number": 42, "labels": [1]}]',
                     '[{"number": 42, "labels": [{"name": "ratchet-loosening"}]}]'):
             with self.subTest(prs=prs), self.assertRaises(cr.CannotRead):
@@ -1201,8 +2184,203 @@ class ListPrsTests(unittest.TestCase):
         self.assertEqual(cr.open_prs(pages, HEAD_SHA), [{"number": 42, "labels": []}])
 
 
+class ReviewApprovalTests(unittest.TestCase):
+    """#161: loosening approval is bound to the exact head commit via commit_id and the exact SHA approval line."""
+
+    APPROVE_LINE = "Approve ratchet-loosening for " + HEAD_SHA
+    _DEFAULT = object()
+
+    def review(self, commit_id=HEAD_SHA, state="COMMENTED", body=_DEFAULT,
+               login="kwan3854", review_id=101):
+        return {
+            "id": review_id,
+            "state": state,
+            "commit_id": commit_id,
+            "body": self.APPROVE_LINE if body is self._DEFAULT else body,
+            "user": {"login": login} if login is not None else None,
+        }
+
+    def perms(self, mapping):
+        return lambda login: mapping[login]
+
+    def test_comment_or_approve_review_on_head_by_writer_maintainer_or_admin_approves(self):
+        for state in ("COMMENTED", "APPROVED"):
+            for perm in ("write", "maintain", "admin"):
+                for body in (
+                    self.APPROVE_LINE,
+                    "  " + self.APPROVE_LINE + "  ",
+                    "   " + self.APPROVE_LINE,
+                    self.APPROVE_LINE + "\n\nFloor change is intentional.",
+                    self.APPROVE_LINE + "\r\nChecked the summary.\r\n> quote",
+                    self.APPROVE_LINE + "\n<!-- trailing comment -->\n```text\nnotes\n```",
+                ):
+                    with self.subTest(state=state, perm=perm, body=body):
+                        raw = json.dumps([self.review(state=state, body=body, login="maint")])
+                        ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, self.perms({"maint": perm}))
+                        self.assertTrue(ok, detail)
+                        self.assertIn("@maint ({})".format(perm), detail)
+                        self.assertIn(HEAD_SHA[:12], detail)
+
+    def test_stale_commit_id_fails(self):
+        old_sha = "a" * 40
+        for body in (self.APPROVE_LINE, "Approve ratchet-loosening for " + old_sha):
+            with self.subTest(body=body):
+                raw = json.dumps([self.review(commit_id=old_sha, body=body)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for stale commit"))
+                self.assertFalse(ok, detail)
+                self.assertIn("only earlier commit(s)", detail)
+                self.assertIn("aaaaaaaaaaaa", detail)
+                self.assertIn(self.APPROVE_LINE, detail)
+
+    def test_dismissed_changes_requested_and_pending_reviews_fail(self):
+        for state, expected in (("DISMISSED", "were dismissed"), ("CHANGES_REQUESTED", "requested changes"), ("PENDING", "no non-dismissed")):
+            with self.subTest(state=state):
+                raw = json.dumps([self.review(state=state)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm"))
+                self.assertFalse(ok, detail)
+                self.assertIn(expected, detail)
+
+    def test_reviewer_without_write_access_or_deleted_user_fails(self):
+        for perm in ("read", "triage", "none", ""):
+            with self.subTest(perm=perm):
+                raw = json.dumps([self.review(login="outsider")])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, self.perms({"outsider": perm}))
+                self.assertFalse(ok, detail)
+                self.assertIn("without write/maintain/admin access", detail)
+                self.assertIn("@outsider", detail)
+        # Deleted/ghost user (user: null).
+        raw = json.dumps([self.review(login=None)])
+        ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for ghost"))
+        self.assertFalse(ok, detail)
+        self.assertIn("@ghost", detail)
+
+    def test_body_without_exact_approval_line_fails(self):
+        # Reviewer's false approvals, short SHAs, another commit's SHA, wrong casing/extra text, quotes,
+        # HTML comments, fenced/indented code, second-position lines, Unicode line separators, and
+        # tab/lazy-blockquote/closing-fence/details edge cases (#161 / #254 delta reviews) must all fail.
+        other_sha = "a" * 40
+        bodies = (
+            "",
+            None,
+            "LGTM",
+            "ratchet-loosening",
+            "`ratchet-loosening`",
+            "ratchet-loosening is NOT approved: the new floor drop hides a regression.",
+            "ratchet-loosening: rejected",
+            "ratchet-loosening must be removed and re-applied after the last push",
+            "`ratchet-loosening` approves only the head commit it was applied to",
+            "Do not approve ratchet-loosening on this commit.",
+            "- On 0781660, every check except Ratchet (maintainer-approved `ratchet-loosening` once reviews clear) passed.",
+            "Approve ratchet-loosening for " + HEAD_SHA[:7],
+            "Approve ratchet-loosening for " + HEAD_SHA[:12],
+            "Approve ratchet-loosening for " + HEAD_SHA[:39],
+            "Approve ratchet-loosening for " + other_sha,
+            "approve ratchet-loosening for " + HEAD_SHA,
+            "APPROVE ratchet-loosening for " + HEAD_SHA,
+            self.APPROVE_LINE + ": extra text",
+            "`" + self.APPROVE_LINE + "`",
+            "> " + self.APPROVE_LINE,
+            "- " + self.APPROVE_LINE,
+            "    " + self.APPROVE_LINE,
+            "\t" + self.APPROVE_LINE,
+            "  \t" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\t",
+            "\u200b" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u00a0",
+            # Second position / not the first line:
+            "\n" + self.APPROVE_LINE,
+            "\r\n" + self.APPROVE_LINE,
+            "Checked the summary.\n" + self.APPROVE_LINE,
+            "Checked the summary.\n\n" + self.APPROVE_LINE + "\n\nFloor change is intentional.",
+            "<!-- note -->\n" + self.APPROVE_LINE,
+            "> Ratchet asks for:\n" + self.APPROVE_LINE,
+            "```\n    ```\n" + self.APPROVE_LINE + "\n```",
+            "<details><summary>notes</summary>\n\n" + self.APPROVE_LINE + "\n</details>",
+            # HTML comments and code fences:
+            "<!--\n" + self.APPROVE_LINE + "\n-->",
+            "<!-- " + self.APPROVE_LINE + " -->",
+            "<!--\n" + self.APPROVE_LINE,
+            "Approve <!-- x -->ratchet-loosening for " + HEAD_SHA,
+            "<!-- x -->" + self.APPROVE_LINE,
+            "```\n" + self.APPROVE_LINE + "\n```",
+            "~~~\n" + self.APPROVE_LINE + "\n~~~",
+            # Unicode line separators, bare CR, VT, FF, and extra CR inside the first line (splitlines() hazards):
+            "    code\u2028" + self.APPROVE_LINE,
+            "> quote\u2028" + self.APPROVE_LINE,
+            "Do not paste\x85" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u2028more",
+            self.APPROVE_LINE + "\u2029more",
+            self.APPROVE_LINE + "\x85more",
+            self.APPROVE_LINE + "\x0bmore",
+            self.APPROVE_LINE + "\x0cmore",
+            self.APPROVE_LINE + "\rmore",
+            self.APPROVE_LINE + "\r\r\nmore",
+            "\r" + self.APPROVE_LINE,
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                raw = json.dumps([self.review(body=body)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm"))
+                self.assertFalse(ok, detail)
+                self.assertIn(self.APPROVE_LINE, detail)
+
+    def test_paginated_reviews_and_permission_caching_and_subsequent_writer_review(self):
+        # Page 1 has an outsider + a stale review; page 2 has an admin approval on HEAD_SHA.
+        page1 = json.dumps([
+            self.review(commit_id="a" * 40, body="Approve ratchet-loosening for " + "a" * 40, login="kwan3854", review_id=1),
+            self.review(commit_id=HEAD_SHA, login="outsider", review_id=2),
+            self.review(commit_id=HEAD_SHA, login="outsider", review_id=3),
+        ])
+        page2 = json.dumps([self.review(commit_id=HEAD_SHA, login="kwan3854", review_id=4)])
+        calls = []
+
+        def lookup_perm(login):
+            calls.append(login)
+            return {"outsider": "read", "kwan3854": "admin"}[login]
+
+        ok, detail = cr.check_review_approval(page1 + "\n" + page2, 42, HEAD_SHA, lookup_perm)
+        self.assertTrue(ok, detail)
+        self.assertEqual(calls, ["outsider", "kwan3854"])  # outsider cached across reviews 2 and 3
+        self.assertIn("review 4 by @kwan3854 (admin)", detail)
+
+    def test_empty_review_list_fails_without_error_and_api_errors_fail_closed(self):
+        ok, detail = cr.check_review_approval("[]", 42, HEAD_SHA, lambda u: self.fail("no review"))
+        self.assertFalse(ok, detail)
+        # Malformed reviews responses or non-40-hex head SHAs raise CannotRead (exit 2).
+        for broken in ("", "{}", "[1]", json.dumps([{"id": 1}])):
+            with self.subTest(broken=broken), self.assertRaises(cr.CannotRead):
+                cr.check_review_approval(broken, 42, HEAD_SHA, lambda u: "admin")
+        for bad_sha in ("", HEAD_SHA[:12], "g" * 40):
+            with self.subTest(bad_sha=bad_sha), self.assertRaises(cr.CannotRead):
+                cr.check_review_approval("[]", 42, bad_sha, lambda u: "admin")
+        # Permission API error propagates as CannotRead (exit 2).
+        with self.assertRaises(cr.CannotRead):
+            cr.check_review_approval(json.dumps([self.review()]), 42, HEAD_SHA,
+                                     lambda u: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+
+    def test_user_permission_url_encodes_bot_logins_handles_404_and_fails_closed_on_other_errors(self):
+        seen = []
+        orig = cr.gh_api
+        try:
+            cr.gh_api = lambda ep, paginate=False: (seen.append(ep), '{"permission":"none"}')[1]
+            self.assertEqual(cr.user_permission("o/r", "github-actions[bot]"), "none")
+            self.assertEqual(seen, ["repos/o/r/collaborators/github-actions%5Bbot%5D/permission"])
+            # Unknown reviewer login (HTTP 404) counts as unauthorized ('none'), not exit 2.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: gh: Not Found (HTTP 404)"))
+            self.assertEqual(cr.user_permission("o/r", "unknown-user"), "none")
+            # Server error (HTTP 502) still fails closed.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: HTTP 502"))
+            with self.assertRaises(cr.CannotRead):
+                cr.user_permission("o/r", "kwan3854")
+            cr.gh_api = lambda ep, paginate=False: '{"role_name":"admin"}'
+            with self.assertRaises(cr.CannotRead):
+                cr.user_permission("o/r", "kwan3854")
+        finally:
+            cr.gh_api = orig
+
+
 class JudgeHeadTests(Repo):
-    """A pull_request run: the head is merged afresh into origin's develop, and the labels of --prs decide."""
+    """A pull_request or pull_request_review run: merges head into develop and requires label + commit-bound review."""
 
     def setUp(self):
         super().setUp()
@@ -1221,8 +2399,11 @@ class JudgeHeadTests(Repo):
         git(self.root, "commit", "-q", "-m", message)
         return subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-    def judge(self, head, *prs):
-        return self.run_main("--judge-head", head, "--prs", json.dumps([{"number": n, "labels": list(l)} for n, l in prs]))
+    def judge(self, head, *prs, approval=None):
+        stub = approval or (lambda repo, num, sha, label: (True, "review 1 by @kwan3854 (admin) on commit " + sha[:12]))
+        return self.run_main("--judge-head", head, "--prs",
+                             json.dumps([{"number": n, "labels": list(l)} for n, l in prs]),
+                             approval=stub)
 
     def lowered_head(self):
         floors = copy.deepcopy(FLOORS)
@@ -1236,11 +2417,45 @@ class JudgeHeadTests(Repo):
                               ([(42, ("ratchet-loosening",)), (46, ("documentation",))], 1)):
             with self.subTest(prs=prs):
                 git(self.root, "checkout", "-q", "feature")
-                code, out = self.judge(head, *prs)
+                # Without the label on any PR, the review API must not even be called.
+                appr = (lambda *a: self.fail("should not query reviews without label")) if expected else None
+                code, out = self.judge(head, *prs, approval=appr)
                 self.assertEqual(code, expected, out)
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:
                     self.assertIn("the pull request #{} does not carry the label ratchet-loosening".format(prs[-1][0]), out)
+
+    def test_missing_or_stale_review_on_any_pr_fails_and_api_error_fails_closed(self):
+        head = self.lowered_head()
+        # Label carried, but no commit-bound review for head.
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (False, "PR #42 has no review on head"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #42 has no review on head", out)
+        self.assertIn("Approve ratchet-loosening for " + head, out)
+
+        # Two PRs both carry the label, but #46 lacks a commit-bound review.
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)), (46, ("ratchet-loosening",)),
+                               approval=lambda repo, num, *a: (
+                                   (True, "review 1 by @kwan3854 (admin)") if num == 42 else (False, "PR #46 review is stale")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("PR #46 review is stale", out)
+
+        # API lookup failure fails closed (exit 2).
+        git(self.root, "checkout", "-q", "feature")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 502", out)
+
+    def test_nothing_loosened_does_not_check_review_approval(self):
+        self.write("README.md", "hi\n")
+        head = self.commit("no loosening")
+        code, out = self.judge(head, (42, ("ratchet-loosening",)),
+                               approval=lambda *a: self.fail("should not query GitHub when nothing is loosened"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing loosened", out)
 
     def test_it_judges_a_fresh_merge_into_the_tip_of_develop(self):
         head = self.lowered_head()
@@ -1295,7 +2510,8 @@ class JudgeHeadTests(Repo):
         for name, pulls, expected in cases:
             with self.subTest(name):
                 git(self.root, "checkout", "-q", "feature")
-                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls))
+                code, out = self.run_main("--judge-head", head, "--prs", listed(*pulls),
+                                          approval=lambda *a: (True, "review 1 by @kwan3854 (admin)"))
                 self.assertEqual(code, expected, out)
                 self.assertIn("test-floors.json: the floor of P (net8.0) was lowered from 10 to 9", out)
                 if expected:

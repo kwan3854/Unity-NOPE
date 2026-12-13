@@ -405,6 +405,8 @@ class ZeroDependencyTests(unittest.TestCase):
     PACKAGE = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
     RUNTIME_ASMDEF = {"name": "NOPE.Runtime", "references": ["UniTask"], "precompiledReferences": [],
                       "overrideReferences": False, "autoReferenced": True}
+    # A folder of Samples~ needs its entry in package.json (#108, SamplesTests).
+    INTEROP = [{"displayName": "Interop", "description": "conversions", "path": "Samples~/Interop"}]
 
     def package(self, repo, **fields):
         repo.write("Packages/Unity-NOPE/package.json", json.dumps(dict(self.PACKAGE, **fields), indent=2) + "\n")
@@ -443,6 +445,7 @@ class ZeroDependencyTests(unittest.TestCase):
             self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
                 "NOPE.Runtime", "GUID:" + "1" * 32, "UniTask"], "includePlatforms": ["Editor"]}, "3" * 32)
             # A sample is the game's code once imported; Unity compiles nothing under Samples~ before that (#217).
+            self.package(repo, samples=self.INTEROP)
             repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmdef", json.dumps({
                 "name": "Interop", "references": ["NOPE.Runtime"], "overrideReferences": True,
                 "precompiledReferences": ["CSharpFunctionalExtensions.dll"]}))
@@ -482,6 +485,7 @@ class ZeroDependencyTests(unittest.TestCase):
             repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "1" * 32}))
             repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref.meta", META.format("7" * 32))
             # Under Samples~ it is the game's own once imported, as an asmdef there is.
+            self.package(repo, samples=self.INTEROP)
             repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmref", json.dumps({"reference": "Game"}))
             repo.commit("UniTask by GUID, and references to the package's own assembly")
             code, out = self.check()
@@ -516,6 +520,50 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertIn('Runtime/Extra6/Extra6.asmref\' adds its folder to "GUID:{}"'.format(r.UNITASK_ASMDEF_GUID), out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
             self.assertNotIn("Samples~", out)
+
+    def test_the_package_assemblies_are_known_and_the_editor_one_stays_in_the_editor(self):
+        # #104: NOPE.Editor (the setup warning) never reaches a player, so the code-size gate need not measure it.
+        editor = {"name": "NOPE.Editor", "references": [], "includePlatforms": ["Editor"], "excludePlatforms": []}
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+            repo.commit("the two assemblies")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            for platforms, said in (({"includePlatforms": []}, 'includePlatforms [] and excludePlatforms []'),
+                                    ({"includePlatforms": ["Editor", "LinuxStandalone64"]},
+                                     'includePlatforms ["Editor", "LinuxStandalone64"]'),
+                                    ({"excludePlatforms": ["Android"]}, 'excludePlatforms ["Android"]'),
+                                    ({"includePlatforms": None}, "includePlatforms null")):
+                with self.subTest(platforms=platforms):
+                    self.asmdef(repo, "Editor/NOPE.Editor.asmdef", dict(editor, **platforms), "3" * 32)
+                    repo.commit("NOPE.Editor on more than the Editor")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Editor/NOPE.Editor.asmdef' must compile for the Editor only", out)
+                    self.assertIn(said, out)
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+
+            for ref in ("NOPE.Editor", "GUID:" + "3" * 32):
+                with self.subTest(ref=ref):
+                    self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=["UniTask", ref]),
+                                "1" * 32)
+                    repo.commit("the runtime references the Editor assembly")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Runtime/NOPE.Runtime.asmdef' references the Editor-only [{}]: a player assembly "
+                                  "cannot".format(json.dumps(ref)), out)
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+
+            repo.write("Packages/Unity-NOPE/Integrations.meta", META.format("4" * 32))
+            self.asmdef(repo, "Integrations/NOPE.R3.asmdef", {"name": "NOPE.R3", "references": ["NOPE.Runtime"]}, "5" * 32)
+            repo.commit("an assembly the gate does not know")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("Integrations/NOPE.R3.asmdef' defines the assembly \"NOPE.R3\", which is not one of the "
+                          "package's assemblies (NOPE.Editor, NOPE.Runtime): add it to PACKAGE_ASSEMBLIES", out)
 
     def test_references_and_precompiled_references_that_are_not_lists(self):
         with TempRepo() as repo:
@@ -595,7 +643,11 @@ class ZeroDependencyTests(unittest.TestCase):
                 self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
             # The GUID behind the link is not the package's: a reference to it is a foreign one.
             self.assertIn('Editor/NOPE.Editor.asmdef\' references ["GUID:{}"]'.format("7" * 32), out)
-            self.assertEqual(out.count("::error"), 3, out)
+            # NOPE.Extra is no assembly of PACKAGE_ASSEMBLIES (#104): reported as such, its link read no more than
+            # NOPE.Runtime's.
+            self.assertIn("'Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef' defines the assembly \"NOPE.Extra\", which "
+                          "is not one of the package's assemblies", out)
+            self.assertEqual(out.count("::error"), 4, out)
 
     def test_an_uncommitted_link_in_place_of_a_tracked_file_is_reported(self):
         # The os.path.islink fallback of symbolic_links (#224, mutant N31 of the review of #222): git's index still
@@ -679,11 +731,93 @@ class ZeroDependencyTests(unittest.TestCase):
     def test_a_source_the_lexer_cannot_read_is_reported(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "[Pre\u200cserve] class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("b" * 32))
             repo.commit("unreadable")
             code, out = self.check()
             self.assertEqual(code, 1, out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/B.cs' for linker attributes", out)
+            self.assertIn("a format character U+200C", out)
 
+
+
+class SamplesTests(unittest.TestCase):
+    """#108: package.json's samples and the folders of Samples~ match one to one."""
+
+    BASICS = {"displayName": "Basics", "description": "Result, Maybe", "path": "Samples~/Basics"}
+    ASYNC = {"displayName": "Async with UniTask", "description": "UniTask", "path": "Samples~/AsyncUniTask"}
+
+    def package(self, repo, samples):
+        data = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
+        if samples is not None:
+            data["samples"] = samples
+        repo.write("Packages/Unity-NOPE/package.json", json.dumps(data, indent=2) + "\n")
+
+    def check(self, repo):
+        sh("git", "add", "-A", cwd=repo.root)
+        sh("git", "commit", "-q", "--allow-empty", "-m", "change", cwd=repo.root)
+        return quiet(r.main, ["package-check", "--skip-npm"])
+
+    def test_each_folder_has_one_entry_and_each_entry_a_folder(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Samples~/Basics/Basics.cs", "class B {}\n")
+            repo.write("Packages/Unity-NOPE/Samples~/AsyncUniTask/Nested/Async.cs", "class A {}\n")
+            # A file directly in Samples~ is no sample.
+            repo.write("Packages/Unity-NOPE/Samples~/README.md", "the samples\n")
+            self.package(repo, [self.BASICS, self.ASYNC])
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+
+            for samples, message in (
+                    ([self.BASICS], "'Packages/Unity-NOPE/Samples~/AsyncUniTask' is not in package.json's samples"),
+                    (None, "'Packages/Unity-NOPE/Samples~/Basics' is not in package.json's samples"),
+                    ([self.BASICS, self.ASYNC, dict(self.ASYNC, displayName="Gone", path="Samples~/Gone")],
+                     'samples[2]: the path "Samples~/Gone" is not a folder of Packages/Unity-NOPE/Samples~'),
+                    ([self.BASICS, self.ASYNC, dict(self.ASYNC, displayName="Readme", path="Samples~/README.md")],
+                     'samples[2]: the path "Samples~/README.md" is not a folder'),
+                    ([self.BASICS, dict(self.ASYNC, path="Samples~/AsyncUniTask/Nested")],
+                     'samples[1]: the path "Samples~/AsyncUniTask/Nested" is not a folder'),
+                    ([self.BASICS, dict(self.ASYNC, path="Runtime")], 'samples[1]: the path "Runtime" is not'),
+                    ([self.BASICS, self.ASYNC, dict(self.BASICS, displayName="Basics again")],
+                     'two samples with the path "Samples~/Basics"'),
+                    ([self.BASICS, dict(self.ASYNC, displayName="Basics")], 'two samples with the displayName "Basics"'),
+                    ([self.BASICS, dict(self.ASYNC, displayName="Async/UniTask")], 'the displayName "Async/UniTask" names'),
+                    ([self.BASICS, dict(self.ASYNC, displayName=".hidden")], 'the displayName ".hidden" names'),
+                    ([self.BASICS, dict(self.ASYNC, description="")], "samples[1] needs a displayName, a description"),
+                    ([self.BASICS, {"displayName": "Async", "path": "Samples~/AsyncUniTask"}], "samples[1] needs"),
+                    ([self.BASICS, "Samples~/AsyncUniTask"], "samples[1] needs"),
+                    ({"Basics": self.BASICS}, "package.json 'samples' must be a list")):
+                with self.subTest(samples=samples):
+                    self.package(repo, samples)
+                    code, out = self.check(repo)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(message, out)
+                    self.assertIn("::error title=Package content::", out)
+
+    def test_a_package_without_samples_needs_no_entry(self):
+        with TempRepo() as repo:
+            self.package(repo, None)
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+            self.package(repo, [])
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+
+    def test_the_repository_package_passes(self):
+        """The package of this repository: five samples, each with its folder (run from the repository root)."""
+        root = Path(__file__).resolve().parents[2]
+        old = os.getcwd()
+        os.chdir(root)
+        try:
+            files, _ = r.tracked_package_paths()
+            self.assertEqual(r.check_samples(files), [])
+            listed = [s["path"] for s in json.loads((root / r.PACKAGE_JSON).read_text(encoding="utf-8"))["samples"]]
+            self.assertEqual(sorted(listed), ["Samples~/AsyncUniTask", "Samples~/Basics",
+                                              "Samples~/CSharpFunctionalExtensionsInterop",
+                                              "Samples~/MessagePipe", "Samples~/VContainer"])
+        finally:
+            os.chdir(old)
 
 
 class MainReleaseRuleTests(unittest.TestCase):

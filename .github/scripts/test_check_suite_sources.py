@@ -30,10 +30,12 @@ class Repo(unittest.TestCase):
     def add(self, rel, text="", meta=True):
         path = Path(self.root, rel)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
         files = [rel]
         if meta:
-            Path(self.root, rel + ".meta").write_text("guid: x\n", encoding="utf-8")
+            with open(Path(self.root, rel + ".meta"), "w", encoding="utf-8", newline="") as fh:
+                fh.write("guid: x\n")
             files.append(rel + ".meta")
         subprocess.run(["git", "-C", self.root, "add", "--"] + files, check=True)
 
@@ -103,6 +105,26 @@ class ShapeTests(Repo):
                 self.assertIn("asynchronous test", problems[0])
                 self.assertIn("Assets/Tests/Suite/A.cs:", problems[0])
 
+    def test_async_lifecycle_methods_fail(self):
+        # #161: async [SetUp], [TearDown], [OneTimeSetUp], [OneTimeTearDown], [UnitySetUp], [UnityTearDown] must fail.
+        for body in ("[OneTimeSetUp]\npublic async Task Init() { }",
+                     "[OneTimeTearDown]\npublic UniTask Cleanup() => default;",
+                     "[SetUp]\npublic async void Before() { }",
+                     "[TearDown]\npublic Awaitable After() => null;",
+                     "[NUnit.Framework.TearDownAttribute]\npublic ValueTask After() => default;"):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("asynchronous fixture lifecycle method", problems[0])
+        # Synchronous lifecycle methods pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[OneTimeSetUp]\npublic void Init() { }\n[SetUp]\npublic void Before() { }\n"
+                                    "[TearDown]\npublic void After() { }\n[OneTimeTearDown]\npublic void Cleanup() { }\n"
+                                    "[Test]\npublic void X() { }"), [])
+
     def test_an_async_helper_is_not_a_test(self):
         self.assertEqual(self.shape("private static async Task Helper() { }\n[Test]\npublic void X() { }"), [])
 
@@ -110,7 +132,19 @@ class ShapeTests(Repo):
         problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("[UnityTest] outside Suite/UnitySmoke", problems[0])
-        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }", rel="Assets/Tests/Suite/UnitySmoke/S.cs")
+        for attr in ("UnitySetUp", "UnityTearDown"):
+            with self.subTest(attr=attr):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("[{}]\npublic IEnumerator X() {{ yield return null; }}".format(attr))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("[{}] outside Suite/UnitySmoke".format(attr), problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.shape("[UnityTest]\npublic IEnumerator X() { yield return null; }\n"
+                              "[UnitySetUp]\npublic IEnumerator S() { yield return null; }\n"
+                              "[UnityTearDown]\npublic IEnumerator T() { yield return null; }",
+                              rel="Assets/Tests/Suite/UnitySmoke/S.cs")
         self.assertEqual([p for p in problems if "UnitySmoke/S.cs" in p], [])
 
     def test_waits_fail_outside_the_smoke_set_even_in_unity_only_code(self):
@@ -217,7 +251,7 @@ class ShapeTests(Repo):
                        "#pragma warning disable RS0030,", "#pragma warning disable RS0030, , CS0168", "#pragma warning disable 'RS0030'",
                        "#pragma warning enable RS0030", "#pragma warning", "#pragma",
                        '#pragma checksum "a.cs" "{406EA660-64CF-4C82-B6F0-42D48172A799}" "ab"',
-                       "#pr\\u0061gma warning disable RS0030", "#pragma warning disable RS0030", "#unknown RS0030",
+                       "#pr\\u0061gma warning disable RS0030", "#pragma\u00a0warning disable RS0030", "#unknown RS0030",
                        "#if\\u0020X"):
             with self.subTest(pragma=pragma):
                 self.tearDown()
@@ -238,9 +272,9 @@ class ShapeTests(Repo):
                 self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
 
     def test_a_line_terminator_the_reader_does_not_end_a_line_at_fails_closed(self):
-        # Neon on PR #180 (delta, finding 4): the compiler ends the comment at U+2028 and reads the pragma after it; the
-        # reader ended the comment at the next "\n" only.
-        for terminator in (" ", " ", "\x85"):
+        # Neon on PR #180 (delta, finding 4) & #161: the compiler ends the comment at CR, U+0085, U+2028 or U+2029 and
+        # reads the pragma after it. Files are read with newline="", so lone "\r" fails closed here too.
+        for terminator in ("\r", "\x85", " ", " "):
             with self.subTest(terminator=hex(ord(terminator))):
                 self.tearDown()
                 self.setUp()
@@ -249,10 +283,10 @@ class ShapeTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("A.cs:6: the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
                               problems[0])
-        # A lone "\r" ends a line for Python's reading of the file too: the pragma after it is read as a pragma.
+        # CRLF is valid and the pragma after it is caught (never hidden).
         self.tearDown()
         self.setUp()
-        problems = self.shape("// note\r#pragma warning disable RS0030\n[Test]\npublic void X() { }")
+        problems = self.shape("// note\r\n#pragma warning disable RS0030\r\n[Test]\r\npublic void X() { }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("A.cs:7: `#pragma warning disable RS0030` turns off RS0030", problems[0])
 
@@ -287,16 +321,64 @@ class ShapeTests(Repo):
         self.setUp()
         self.assertEqual(self.shape('[Test, SuppressMessage("Style", "IDE0060")]\npublic void Y(int unused) { }'), [])
 
+    def test_rs0030_unicode_escapes_and_regression_or_dotnet_pragmas_fail(self):
+        # #161 (Neon #133 finding 1, Fable finding 2): escaped checkIds and pragmas in Regression/ and dotnet/tests/.
+        for body in (
+            r'[Test, SuppressMessage("ApiDesign", "\u0052S0030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "RS\u0030030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "\x52S0030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "\U00000052S0030")]' + "\npublic void X() { }",
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("escape sequence", problems[0])
+        # Pragmas turning off RS0030 or with a trailing /* */ comment fail in Regression/ and dotnet/tests/ too.
+        for rel in ("Assets/Tests/Regression/Issue51.cs", "dotnet/tests/NOPE.Tests/Shims/S.cs"):
+            for pragma in ("#pragma warning disable RS0030", "#pragma warning disable RS0030 /* comment */",
+                           "#pragma warning disable RS0030 // comment", "#pragma warning disable"):
+                with self.subTest(rel=rel, pragma=pragma):
+                    self.tearDown()
+                    self.setUp()
+                    self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+                    self.add(rel, pragma + "\nnamespace N { class C { } }\n", meta=rel.startswith("Assets/"))
+                    problems = c.check_shape(self.root)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn(rel + ":1:", problems[0])
+        # Plain non-RS0030 pragmas in dotnet/tests/NOPE.Analyzers.Tests pass.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+        self.add("dotnet/tests/NOPE.Analyzers.Tests/T.cs", "#pragma warning disable NOPE001\n#pragma warning restore NOPE001\n",
+                 meta=False)
+        self.assertEqual(c.check_shape(self.root), [])
+
     def test_an_analyzer_config_besides_the_root_editorconfig_fails(self):
         self.add(".editorconfig", "root = true\n", meta=False)
         self.add("dotnet/build/NOPE.Runtime.globalconfig", "is_global = true\n", meta=False)
+        self.add("Assets/Tests/AnalyzerProbe/WarningsAsErrors/csc.rsp", "-warnaserror+\n")
+        self.add("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset", "<RuleSet />\n")
+        self.add("Assets/Tests/AnalyzerProbe/BulkAll/BulkAll.globalconfig", "is_global = true\n")
+        self.add("docs/design/2.0/experiments/x/csc.rsp", "-warnaserror+\n", meta=False)
         self.assertEqual(self.shape("[Test]\npublic void X() { }"), [])
         self.add("Assets/Tests/Suite/Maybe/.editorconfig", "[*.cs]\ndotnet_diagnostic.RS0030.severity = none\n", meta=False)
         self.add("dotnet/.globalconfig", "is_global = true\n", meta=False)
+        self.add("dotnet/tests/off.globalconfig", "is_global = true\n", meta=False)
+        self.add("dotnet/Directory.Build.rsp", "-p:RunAnalyzers=false\n", meta=False)
+        self.add("dotnet/tests/NOPE.Tests/csc.rsp", "-nowarn:RS0030\n", meta=False)
+        self.add("dotnet/tests/NOPE.Tests/off.ruleset", '<RuleSet Name="Off" />\n', meta=False)
+        self.add("Assets/Tests/Suite/csc.rsp", "-nowarn:RS0030\n")
         problems = c.check_shape(self.root)
-        self.assertEqual(len(problems), 2, problems)
+        self.assertEqual(len(problems), 7, problems)
         self.assertIn("Assets/Tests/Suite/Maybe/.editorconfig: a .editorconfig besides the root", problems[0])
-        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[1])
+        self.assertIn("Assets/Tests/Suite/csc.rsp: a .rsp file can turn off RS0030", problems[1])
+        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[2])
+        self.assertIn("dotnet/Directory.Build.rsp: a .rsp file can turn off RS0030", problems[3])
+        self.assertIn("dotnet/tests/NOPE.Tests/csc.rsp: a .rsp file can turn off RS0030", problems[4])
+        self.assertIn("dotnet/tests/NOPE.Tests/off.ruleset: a .ruleset file can turn off RS0030", problems[5])
+        self.assertIn("dotnet/tests/off.globalconfig: a off.globalconfig besides the root", problems[6])
 
     # Fable and Neon, PR #133 (delta reviews on c98c8d3): three misreadings that passed gate 7.
     def test_a_verbatim_identifier_is_never_a_keyword(self):
@@ -307,6 +389,12 @@ class ShapeTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("Bad is an asynchronous test", problems[0])
         self.assertEqual(self.shape("private int @class;\n[Test]\npublic void X() { }"), [])
+
+    def test_a_format_character_fails_closed(self):
+        # #181 (PR #190 review finding 2): a Unicode Cf character inside an identifier fails closed instead of hiding a name.
+        problems = self.shape("[Test]\npublic void X() { Task.R\u200cun(() => { }); }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
     def test_a_header_that_an_if_switches_fails_closed(self):
         for first, second in (("public void A()", "public async Task A()"), ("public async Task A()", "public void A()")):
@@ -370,7 +458,7 @@ class ThreadHopTests(Repo):
                  ("var t = new System.Threading.Timer(_ => { });", "Timer"),
                  ("var t = new System.Timers.Timer(10);", "Timer"),
                  ("Timer t = null;", "Timer"),
-                 ("source.Task.ContinueWith(_ => { }, TaskScheduler.Default);", "TaskScheduler.Default"))
+                 ("var s = TaskScheduler.Default;", "TaskScheduler.Default"))
         for code, printed in cases:
             for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
                               ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
@@ -416,6 +504,8 @@ class ThreadHopTests(Repo):
         for members in ("private static T Make<T>() where T : new() => new T();",
                         "private sealed class Box<T> where T : class, new() { }",
                         "private static void Make<T>() where T : class, System.IComparable<T>, IList<int>?, new() { }",
+                        "private static void Make<T>() where T : IList<(int, string)>, new() { }",
+                        "private static void Make<T>() where T : IEnumerable<int[]>, IDictionary<string, (int[,], List<int[]>)?>, new() { }",
                         "private static void Make<T, U>() where T : class, new() where U : new() { }",
                         "private static void Make<@T>() where @T : global::N.I, new ( ) { }",
                         "[Test]\npublic void X() { var q = new Queue<int>(); var t = source.Task; Thread.MemoryBarrier(); }"):
@@ -423,6 +513,15 @@ class ThreadHopTests(Repo):
                 self.tearDown()
                 self.setUp()
                 self.assertEqual(self.shape(members), [])
+        # Tuple/array punctuation is allowed only inside <...>, never to disguise a call argument as a constraint.
+        for bad in ("private static void Make<T>() where T : IList<int> { F(a, new()); }",
+                    "[Test]\npublic void X() { F(a, new()); }"):
+            with self.subTest(bad=bad):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(bad)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("new(: a target-typed new(", problems[0])
 
     def test_a_name_inside_the_type_arguments_of_task_is_still_read(self):
         # Neon (delta, finding 2) and Opus N1 on PR #180: the view of the text half blanked the type arguments of Task<...>,
@@ -502,12 +601,23 @@ class ThreadHopTests(Repo):
                 ("using static NUnit.Framework.Assert;", "using static NUnit.Framework.Assert;", "Assert"),
                 ("using static System.Threading.ThreadPool;", "using static System.Threading.ThreadPool;", "ThreadPool"),
                 ("using static System.Threading.Tasks.TaskScheduler;", "using static System.Threading.Tasks.TaskScheduler;",
-                 "TaskScheduler")):
+                 "TaskScheduler"),
+                ("using static System.TimeProvider;", "using static System.TimeProvider;", "TimeProvider"),
+                ("using CTS = System.Threading.CancellationTokenSource;", "using CTS=System.Threading.CancellationTokenSource;",
+                 "CancellationTokenSource"),
+                ("using static System.Linq.ParallelEnumerable;", "using static System.Linq.ParallelEnumerable;",
+                 "ParallelEnumerable"),
+                ("using BW = System.ComponentModel.BackgroundWorker;", "using BW=System.ComponentModel.BackgroundWorker;",
+                 "BackgroundWorker"),
+                ("using SC = System.Threading.SynchronizationContext;", "using SC=System.Threading.SynchronizationContext;",
+                 "SynchronizationContext")):
             with self.subTest(directive=directive):
                 self.tearDown()
                 self.setUp()
                 self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
-                problems = [p for p in c.check_shape(self.root) if "TaskFactory: work on the thread pool" not in p]
+                problems = [p for p in c.check_shape(self.root) if not any(k in p for k in
+                            ("TaskFactory: work on the thread pool", "TimeProvider: TimeProvider is a clock",
+                             "ParallelEnumerable: PLINQ", "BackgroundWorker: BackgroundWorker"))]
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("A.cs:1: `{}`: a using static or alias directive that names {} hides it".format(printed, names),
                               problems[0])
@@ -548,6 +658,237 @@ class ThreadHopTests(Repo):
                            ("Task < x && y > z", "Task < x && y > z"), ("Task<Random>", "Task<Random>")):
             with self.subTest(text=text):
                 self.assertEqual(c.scan_view(text), view)
+
+    def test_issue_181_apis_fail_in_suite_kit_and_unity_only_code(self):
+        cases = (
+            ("provider.CreateTimer(_ => { }, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);", [".CreateTimer"]),
+            ("var tp = TimeProvider.System;", ["TimeProvider"]),
+            ("ITimer t = null;", ["ITimer"]),
+            ("var t = new PeriodicTimer(TimeSpan.FromMilliseconds(1));", ["PeriodicTimer"]),
+            ("Task.Yield();", ["Task.Yield"]),
+            ("Task<int>.Yield();", ["Task<int>.Yield"]),
+            ("var y = default(YieldAwaitable);", ["YieldAwaitable"]),
+            ("var y = default(YieldAwaitable.YieldAwaiter);", ["YieldAwaitable", "YieldAwaiter"]),
+            ("source.Task.ContinueWith(_ => { });", [".ContinueWith"]),
+            ("source.Task.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);", [".ContinueWith"]),
+            ("cts.CancelAfter(10);", [".CancelAfter"]),
+            ("cts.CancelAfter(TimeSpan.FromMilliseconds(1));", [".CancelAfter"]),
+            ("var s = new CancellationTokenSource(10);", ["new CancellationTokenSource(1"]),
+            ("var s = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(1));",
+             ["new System.Threading.CancellationTokenSource(T"]),
+            ("source.Task.WaitAsync(TimeSpan.FromMilliseconds(1));", [".WaitAsync"]),
+            ("source.Task.WaitAsync(ct);", [".WaitAsync"]),
+            ("items.AsParallel().ForAll(_ => { });", [".AsParallel"]),
+            ("ParallelEnumerable.Range(0, 1);", ["ParallelEnumerable"]),
+            ("ParallelQuery<int> q = null;", ["ParallelQuery"]),
+            ("var w = new BackgroundWorker();", ["BackgroundWorker"]),
+            ("SynchronizationContext.Current.Post(_ => { }, null);", [".Post"]),
+            ("var ctx = new SynchronizationContext();", ["new SynchronizationContext("]),
+            ("var ctx = new System.Threading.SynchronizationContext();", ["new System.Threading.SynchronizationContext("]),
+            ("var o = TaskCreationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
+            ("var o = TaskContinuationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
+            ("var ty = typeof(Thread);", ["typeof(Thread)"]),
+            ("var ty = typeof(global::System.Threading.Thread);", ["typeof(global::System.Threading.Thread)"]),
+            ("var ty = typeof(Timer);", ["typeof(Timer)", "Timer"]),
+            ("var ty = typeof(System.Threading.Timer);", ["typeof(System.Threading.Timer)", "Timer"]),
+        )
+        for code, expected in cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertEqual([re.match(r"^\S+:\d+: (.+?): ", p).group(1) for p in problems], expected, problems)
+                    self.assertTrue(any("(#181)" in p for p in problems), problems)
+
+    def test_issue_181_non_false_positives_and_sync_context_subclass(self):
+        # Property.ForAll, parameterless CancellationTokenSource() and QueueContext overriding Post without calling it pass.
+        good = (
+            "[Test]\npublic void X() {\n"
+            "  Property.ForAll(Digit, a => { });\n"
+            "  using (var a = new CancellationTokenSource()) { }\n"
+            "  using (var b = new System.Threading.CancellationTokenSource( )) { }\n"
+            "}\n"
+            "private sealed class QueueContext : SynchronizationContext\n{\n"
+            "  public override void Post(SendOrPostCallback d, object state) { }\n"
+            "  public override void Send(SendOrPostCallback d, object state) { d(state); }\n"
+            "  public override SynchronizationContext CreateCopy() => this;\n"
+            "}\n"
+        )
+        self.assertEqual(self.shape(good), [])
+        # Calling Post unqualified, base.Post, or base.CreateCopy inside a SynchronizationContext subclass fails.
+        complete_base = ("public override void Post(SendOrPostCallback d, object state) { } "
+                         "public override void Send(SendOrPostCallback d, object state) { d(state); } ")
+        for body in (
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => base.Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => base.CreateCopy(); }",
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_sync_context_subclass_must_override_post_send_and_create_copy(self):
+        # #181 / PR #265 B1: an empty SynchronizationContext subclass (or one missing Post, Send, or CreateCopy)
+        # inherits the base class's thread-pool Post or CreateCopy, and grandchildren are checked transitively.
+        for body, missing in (
+            # Reviewer's exact empty subclass case:
+            ("private sealed class AnyContext : SynchronizationContext { }\n"
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new AnyContext()); }",
+             "Post, Send, CreateCopy"),
+            ("private sealed class PostOnly : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } }",
+             "Send, CreateCopy"),
+            ("private sealed class NoCopy : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } }",
+             "CreateCopy"),
+            ("private sealed class NoSend : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Send"),
+            ("private sealed class HidingNotOverride : SynchronizationContext { "
+             "public new void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Post"),
+            # Grandchild deriving through a valid intermediate subclass:
+            ("private class Mid : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }\n"
+             "private sealed class Leaf : Mid { }",
+             "Post, Send, CreateCopy"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any("without overriding " + missing in p and "(#181)" in p for p in problems), problems)
+
+        # Unqualified Post inside a grandchild subclass is also flagged.
+        self.tearDown()
+        self.setUp()
+        grandchild_post = (
+            "private class Mid : SynchronizationContext { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; }\n"
+            "private sealed class Leaf : Mid { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; "
+            "public void Go() => Post(_ => { }, null); }"
+        )
+        problems = self.shape(grandchild_post)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_configure_await_options_and_option_casts_fail(self):
+        # #181 / PR #265 B2: ConfigureAwaitOptions (ForceYielding or numeric cast) and casts to
+        # TaskCreationOptions / TaskContinuationOptions (all spellings) fail gate 7.
+        for body, needle in (
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((global::System.Threading.Tasks.ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((global::System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (global::System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+
+        # using static / alias directives for ConfigureAwaitOptions also fail.
+        for directive in ("using static System.Threading.Tasks.ConfigureAwaitOptions;",
+                          "using CAO = System.Threading.Tasks.ConfigureAwaitOptions;"):
+            with self.subTest(directive=directive):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("names ConfigureAwaitOptions" in p for p in problems), problems)
+
+        # Plain ConfigureAwait(false) and parameterless TaskCompletionSource still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(false); _ = new TaskCompletionSource<int>(); }"
+        ), [])
+
+    def test_if_split_member_access_new_and_typeof_fail(self):
+        # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.
+        for body, needle in (
+            ("[Test]\npublic void X() {\n  var t = Task\n#if !UNITY_5_3_OR_NEWER\n  .FromResult(1)\n#else\n  .Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = Task.\n#if !UNITY_5_3_OR_NEWER\n  FromResult(1)\n#else\n  Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = Task<int>\n#if !UNITY_5_3_OR_NEWER\n  .FromResult(1)\n#else\n  .Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = source\n#if !UNITY_5_3_OR_NEWER\n  ?.ToString()\n#else\n  ?.ContinueWith(_ => { })\n#endif\n  ;\n}",
+             "splits `?.`"),
+            ("[Test]\npublic void X() {\n  var t = global\n#if !UNITY_5_3_OR_NEWER\n  ::System.Math.Abs(1)\n#else\n  ::System.Threading.Tasks.Task.Run(() => 1)\n#endif\n  ;\n}",
+             "splits `::`"),
+            ("[Test]\npublic void X() {\n  var x = new\n#if !UNITY_5_3_OR_NEWER\n  object()\n#else\n  Thread(Run)\n#endif\n  ;\n}",
+             "splits `new`"),
+            ("[Test]\npublic void X() {\n  var ty = typeof(\n#if !UNITY_5_3_OR_NEWER\n  int\n#else\n  Thread\n#endif\n  );\n}",
+             "inside `typeof(...)`"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+        # Whole statements inside #if branches pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test]\npublic void X() {\n#if !UNITY_5_3_OR_NEWER\n  var t = Task.FromResult(1);\n#else\n"
+            "  var t = Task.FromResult(2);\n#endif\n}"
+        ), [])
+
+    def test_deriving_from_a_banned_type_fails(self):
+        # #181 (comment 7567335525): deriving from a banned type lets Unity-only code call static/instance members through the derived name.
+        for body, expected in (
+            ("private sealed class Hop : Task { }", "`Hop : Task`"),
+            ("private sealed class Hop : System.Threading.Tasks.Task<int> { }", "`Hop : Task`"),
+            ("private sealed class Sched : TaskScheduler { }", "`Sched : TaskScheduler`"),
+            ("private sealed class Clock : UnityEngine.Time { }", "`Clock : Time`"),
+            ("private sealed class MyAssert : NUnit.Framework.Assert { }", "`MyAssert : Assert`"),
+            ("private sealed class MyCts : CancellationTokenSource { }", "`MyCts : CancellationTokenSource`"),
+            ("private sealed class Split :\n#if !UNITY_5_3_OR_NEWER\n  object\n#else\n  Task\n#endif\n{ }", "`Split : Task`"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(expected in p and "deriving from a banned type" in p for p in problems), problems)
+        # Generic type constraints and type arguments in base interfaces are not deriving from Task.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("private sealed class Holder<T> where T : Task { }\n"
+                                    "private interface ITaskList : IList<Task> { }"), [])
 
 
 # THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.
@@ -781,7 +1122,7 @@ BYPASSES = (
                  "\n#endif"), {},
      ("A.cs:13: new(",)),
     ("Neon D4", "a pragma after a U+2028 in a comment",
-     dict(inside=" // note #pragma warning disable RS0030\n            var n = Random.Shared.Next();"), {},
+     dict(inside=" // note\u2028#pragma warning disable RS0030\n            var n = Random.Shared.Next();"), {},
      ("A.cs:11: the gate cannot read this file (a line terminator U+2028",)),
     ("Opus N1", "a kit helper hands a Task<Random> and a Task<Stopwatch> to Unity-only code",
      dict(inside="\n#if UNITY_5_3_OR_NEWER\n            NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<Random> r); var n = "
@@ -977,6 +1318,11 @@ class SkipTests(Repo):
         problems = self.skips('[Test, Ignore("#72")]\npublic void A() { var s = "no end; }')
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.skips('[Test, Ig\u200cnore("flaky")]\npublic void A() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
     def test_no_source_fails(self):
         problems = c.check_skips(self.root, "o/r", True)[0]
@@ -988,6 +1334,67 @@ class SkipTests(Repo):
                  "public static class Other {\n public static void Skip(int issue)\n {\n  Assert.Ignore(\"x #\" + issue);\n }\n}")
         problems = c.check_skips(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
+
+    # #161 / #256: Gate 8 recognises Assume.That, [Platform], [UnityPlatform] (comment citation) and TestCase platform filters.
+    def test_assume_that_platform_and_unity_platform_require_an_open_issue(self):
+        passing = (
+            '[Test, Platform("Win", Reason = "Windows only (#73)")]\npublic void A() { }\n'
+            '[Test, Platform(Exclude = "Linux", Reason = "#74")]\npublic void B() { }\n'
+            '// #75\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void C1() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] // #75\npublic void C2() { }\n'
+            '[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)] /* #75 */\npublic void C3() { }\n'
+            '[TestCase(1, ExcludePlatform = "Linux", Reason = "#81")]\npublic void C4(int x) { }\n'
+            '[TestCase(1, IncludePlatform = "Win", Reason = "#82")]\npublic void C5(int x) { }\n'
+            '[Test]\npublic void D() { Assume.That(ok, "only on Mono (#76)"); }\n'
+            '[Test]\npublic void E() { Assume.That(ok, "only on {0} (#77)", plat); }\n'
+            '[Test]\npublic void F() { Assume.That(x, Is.Not.Null, "needs x (#78)"); }\n'
+            '[Test]\npublic void G() { Assume.That(x, Is.Not.Null, () => "needs x (#79)"); }\n'
+            '[Test]\npublic void H() { NUnit.Framework.Assume.That(ok, message: "see #80"); }\n'
+        )
+        self.assertEqual(self.skips(passing), [])
+
+        failing = (
+            ('[Test, Platform("Win")]\npublic void A() { }', "[Platform]"),
+            ('[Test, Platform("Win #73")]\npublic void A() { }', "[Platform]"),
+            ('[Test, Platform("Win", Reason = "Windows only")]\npublic void A() { }', "[Platform]"),
+            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// no issue\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n\n[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('// #75\n[Test]\n[UnityPlatform(RuntimePlatform.WindowsPlayer)]\npublic void A() { }', "[UnityPlatform]"),
+            ('[Test, UnityPlatform(RuntimePlatform.WindowsPlayer)]\n// #75\npublic void A() { }', "[UnityPlatform]"),
+            ('[TestCase(1, ExcludePlatform = "Linux")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, ExcludePlatform = "Linux #73")]\npublic void A(int x) { }', "ExcludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
+            ('[TestCase(1, IncludePlatform = "Win", Reason = "no issue")]\npublic void A(int x) { }', "IncludePlatform = in an attribute"),
+            ('[Test]\npublic void A() { Assume.That(ok); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(s == "#73"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(ok, "flaky"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.EqualTo("#73")); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.EqualTo("#73"), "no issue"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(x, Is.Not.Null, "no issue", "#73"); }', "Assume.That"),
+            ('[Test]\npublic void A() { Assume.That(ok, /* "#73" */ "flaky"); }', "Assume.That"),
+        )
+        for body, construct in failing:
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.skips(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(construct + " without an issue", problems[0])
+
+        # Closed issue in Platform, UnityPlatform comment, TestCase ExcludePlatform, and Assume.That fails.
+        self.tearDown()
+        self.setUp()
+        problems = self.skips('[Test, Platform("Win", Reason = "#10")]\npublic void A() { }\n'
+                              '// #12\n[Test, UnityPlatform(RuntimePlatform.LinuxPlayer)]\npublic void B() { }\n'
+                              '[TestCase(1, ExcludePlatform = "Linux", Reason = "#13")]\npublic void C(int x) { }\n'
+                              '[Test]\npublic void D() { Assume.That(ok, "see #11"); }',
+                              states={10: "closed", 11: "closed", 12: "closed", 13: "closed"})
+        self.assertEqual(len(problems), 4, problems)
+        self.assertIn("[Platform] names #10, which is closed", problems[0])
+        self.assertIn("[UnityPlatform] names #12, which is closed", problems[1])
+        self.assertIn("ExcludePlatform = in an attribute names #13, which is closed", problems[2])
+        self.assertIn("Assume.That names #11, which is closed", problems[3])
 
 
 class ExclusionTests(Repo):
@@ -1094,6 +1501,181 @@ class ExclusionTests(Repo):
         problems = self.exclusions('public static class M { static string S = "open; }')
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.exclusions("[ExcludeFromCode\u200cCoverage]\npublic static class M { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
+
+    # #161 (Fable #133 finding 1): CRLF files are parsed directly without hiding exclusions, and lone CR / U+0085 /
+    # U+2028 / U+2029 fail closed when read from disk.
+    def test_crlf_files_still_flag_exclusions_and_clean_crlf_passes(self):
+        clean_crlf = "namespace NOPE.Runtime.Core.Result\r\n{\r\n    public static class M\r\n    {\r\n        // normal\r\n        public static int F() => 1;\r\n    }\r\n}\r\n"
+        self.add(self.RUNTIME, clean_crlf, meta=False)
+        self.assertEqual(c.check_exclusions(self.root, "o/r", True)[0], [])
+
+        seeded = (
+            ("CRLF #line hidden after comment",
+             "namespace N\r\n{\r\n    // note\r\n#line hidden\r\n    public static class M { }\r\n}\r\n",
+             "#line hidden"),
+            ("CRLF // Stryker disable all",
+             "namespace N\r\n{\r\n    // Stryker disable all\r\n    public static class M { }\r\n}\r\n",
+             "a Stryker comment"),
+            ("CRLF //Strykerdisable all",
+             "namespace N\r\n{\r\n    //Strykerdisable all\r\n    public static class M { }\r\n}\r\n",
+             "a Stryker comment"),
+            ("CRLF <auto-generated/>",
+             "// <auto-generated/>\r\nnamespace N\r\n{\r\n    public static class M { }\r\n}\r\n",
+             "<auto-generated>"),
+            ("CRLF [ExcludeFromCodeCoverage]",
+             "namespace N\r\n{\r\n    // note\r\n    [ExcludeFromCodeCoverage]\r\n    public static class M { }\r\n}\r\n",
+             "ExcludeFromCodeCoverage"),
+        )
+        for name, src, needle in seeded:
+            with self.subTest(case=name):
+                self.tearDown()
+                self.setUp()
+                self.add(self.RUNTIME, src, meta=False)
+                problems = c.check_exclusions(self.root, "o/r", True)[0]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(needle, problems[0])
+
+    def test_lone_cr_and_unicode_line_terminators_fail_closed_in_exclusions(self):
+        for terminator in ("\r", "\x85", " ", " "):
+            for payload in ("#line hidden", "[ExcludeFromCodeCoverage]", "// Stryker disable all"):
+                with self.subTest(terminator=hex(ord(terminator)), payload=payload):
+                    self.tearDown()
+                    self.setUp()
+                    src = "namespace N\n{\n    // note" + terminator + payload + "\n    public static class M { }\n}\n"
+                    self.add(self.RUNTIME, src, meta=False)
+                    problems = c.check_exclusions(self.root, "o/r", True)[0]
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
+                                  problems[0])
+
+    # #150/#161: #if UNITY_5_3_OR_NEWER in runtime files is allowed only for exact paths in
+    # BuildRegions.UnityRegionAllowedFiles, and never around public declarations.
+    def test_unity_only_regions_must_be_allowlisted_in_build_regions(self):
+        build_regions = (
+            "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
+            '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n        };\n'
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
+        )
+        self.add(c.BUILD_REGIONS, build_regions, meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 '#if UNITY_5_3_OR_NEWER\n// public comment\nnamespace N { internal static class A { const string S = "public"; } }\n#endif\n',
+                 meta=False)
+        # Comment mentioning UNITY_5_3_OR_NEWER on a #if NOPE_UNITASK line is not a Unity region.
+        self.add(self.RUNTIME, "#if NOPE_UNITASK // not UNITY_5_3_OR_NEWER\nnamespace N { }\n#endif\n", meta=False)
+        problems, report = c.check_exclusions(self.root, "o/r", True)
+        self.assertEqual(problems, [])
+        self.assertTrue(any("1 Unity-only allowlisted in BuildRegions.cs" in line for line in report), report)
+
+        # An unlisted runtime file using #if UNITY_5_3_OR_NEWER fails.
+        self.add(self.RUNTIME, "#if UNITY_5_3_OR_NEWER\nnamespace N { }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
+
+        # Exact-path check: a file matching only by suffix (Result/Maybe/Maybe.Alive.cs) is rejected.
+        self.add(self.RUNTIME, "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { internal static class B { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
+
+        # A public declaration inside #if UNITY_5_3_OR_NEWER fails even in an allowlisted file.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { public static class A { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("a `public` declaration inside `#if UNITY_5_3_OR_NEWER`", problems[0])
+
+        # An allowlisted Unity-only file still cannot use #line hidden or Stryker disable comments.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\n// Stryker disable all\nnamespace N { }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("a Stryker comment", problems[0])
+
+        # Weakened or unreadable BuildRegions.cs fails closed.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add(c.BUILD_REGIONS, build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'), meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("PublicModifier regex must be exactly", problems[0])
+        self.add(c.BUILD_REGIONS, "namespace N { class BuildRegions { } }\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("UnityRegionAllowedFiles declaration is missing", problems[0])
+
+    # #255 delta 4 B1: repo-wide SuppressMessage scan excludes only docs/ (uncompiled audit/doc templates such as
+    # CallSites.cs) and fails closed on every other tracked *.cs file under dotnet/ or Assets/, including the
+    # reviewer's seeded $(MSBuildProjectDirectory) Compile case in NOPE.BannedApis.targets.
+    def test_suppress_message_scan_excludes_only_docs_and_catches_seeded_targets_case(self):
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void Ok() { }"))
+        self.add("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n", meta=False)
+        banned_targets = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
+        )
+        self.add("dotnet/build/NOPE.BannedApis.targets", banned_targets, meta=False)
+        self.add("dotnet/build/NOPE.Suite.targets",
+                 '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n', meta=False)
+        self.add("dotnet/tests/NOPE.TestKit/NOPE.TestKit.csproj",
+                 '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.BannedApis.targets" />\n</Project>\n',
+                 meta=False)
+
+        # Uncompiled docs/ templates (including CallSites.cs with $Sites placeholders) stay green.
+        suppress = (
+            'using System.Diagnostics.CodeAnalysis;\n'
+            '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n'
+        )
+        self.add("docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs",
+                 "$Using\nstatic class CallSites { $Sites }\n", meta=False)
+        self.add("docs/probe/Suppressed.cs", suppress, meta=False)
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # Reviewer's exact seeded case (red on ce40817, green now): NOPE.BannedApis.targets adds a Compile via
+        # $(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs pointing to dotnet/Assets/...
+        self.add("dotnet/build/NOPE.BannedApis.targets",
+                 banned_targets.replace(
+                     "</Project>",
+                     '  <ItemGroup>\n'
+                     '    <Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs"'
+                     ' Link="TestKit/KitSuppressions.cs" />\n'
+                     '  </ItemGroup>\n</Project>\n'),
+                 meta=False)
+        self.add("dotnet/Assets/Tests/TestKit/KitSuppressions.cs",
+                 '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030", '
+                 'Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n',
+                 meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("dotnet/Assets/Tests/TestKit/KitSuppressions.cs:1: SuppressMessage", problems[0])
+
+        # SuppressMessage anywhere else under dotnet/ or Assets/ is also flagged regardless of build-file wiring.
+        subprocess.run(["git", "-C", self.root, "rm", "-qf", "dotnet/Assets/Tests/TestKit/KitSuppressions.cs"], check=True)
+        for rel, meta in (
+            ("dotnet/build/SuiteSuppressions.cs", False),
+            ("dotnet/tests/NOPE.Tests/Shims/Suppressed.cs", False),
+            ("Assets/Tests/Regression/Suppressed.cs", True),
+        ):
+            with self.subTest(rel=rel):
+                self.add(rel, suppress, meta=meta)
+                problems = c.check_shape(self.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(rel + ":2: SuppressMessage", problems[0])
+                to_rm = [rel] + ([rel + ".meta"] if meta else [])
+                subprocess.run(["git", "-C", self.root, "rm", "-qf"] + to_rm, check=True)
 
 
 class LinqTests(Repo):
@@ -1142,6 +1724,11 @@ class LinqTests(Repo):
         problems = self.linq("namespace N { static class M { static int F() => System.Li\\u006eq.Enumerable.Count(new int[0]); } }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.linq("using System.L\u200cinq;\nnamespace N { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
 
 class MetaTests(Repo):

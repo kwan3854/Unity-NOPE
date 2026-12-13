@@ -23,7 +23,12 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TResult> onSuccess,
             Func<E, TResult> onFailure)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through an accessor that takes the result by value (#197, see Result.IsSuccessOf).
+            if (Result<T, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback: .NET 9 on x64 compiles the field argument into slower code for a large struct value (#98, scenario S3).
                 T value = result._value;
@@ -45,7 +50,12 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TState, TResult> onSuccess,
             Func<E, TState, TResult> onFailure)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP
             if (result.IsSuccess)
+#else
+            // CoreCLR: the state through IsSuccessOf, as in the overload above (#197).
+            if (Result<T, E>.IsSuccessOf(result))
+#endif
             {
                 // A local copy, not the field itself, goes to the callback, as in the overload above (#98).
                 T value = result._value;
@@ -55,7 +65,7 @@ namespace NOPE.Runtime.Core.Result
             return onFailure(error, state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template#Match
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
@@ -65,7 +75,8 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TResult> onSuccess,
             Func<E, UniTask<TResult>> onFailureAsync)
         {
-            if (result.IsSuccess) return onSuccess(result._value);
+            if (result.IsSuccess)
+                return onSuccess(result._value);
             return await onFailureAsync(result._error);
         }
 
@@ -78,7 +89,8 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask<TResult>> onSuccessAsync,
             Func<E, TResult> onFailure)
         {
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
             return onFailure(result._error);
         }
 
@@ -91,7 +103,8 @@ namespace NOPE.Runtime.Core.Result
             Func<T, UniTask<TResult>> onSuccessAsync,
             Func<E, UniTask<TResult>> onFailureAsync)
         {
-            if (result.IsSuccess) return await onSuccessAsync(result._value);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
             return await onFailureAsync(result._error);
         }
 
@@ -121,7 +134,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncResult, onSuccess, onFailure);
+            if (!completed) return MatchCore<T, E, TResult>(asyncResult, onSuccess, onFailure);
             return new UniTask<TResult>(outcome);
         }
 
@@ -152,9 +165,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, UniTask<TResult>> onFailureAsync)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? onSuccess(result._value)
-                : await onFailureAsync(result._error);
+            if (result.IsSuccess)
+                return onSuccess(result._value);
+            return await onFailureAsync(result._error);
         }
 
         /// <summary>
@@ -167,9 +180,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, TResult> onFailure)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : onFailure(result._error);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
+            return onFailure(result._error);
         }
 
         /// <summary>
@@ -182,9 +195,9 @@ namespace NOPE.Runtime.Core.Result
             Func<E, UniTask<TResult>> onFailureAsync)
         {
             var result = await asyncResult;
-            return result.IsSuccess
-                ? await onSuccessAsync(result._value)
-                : await onFailureAsync(result._error);
+            if (result.IsSuccess)
+                return await onSuccessAsync(result._value);
+            return await onFailureAsync(result._error);
         }
 
         /// <summary>
@@ -231,7 +244,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore(asyncResult, state, onSuccess, onFailure);
+            if (!completed) return MatchCore<T, E, TResult, TState>(asyncResult, state, onSuccess, onFailure);
             return new UniTask<TResult>(outcome);
         }
 
@@ -272,7 +285,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Match.template#Match
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.

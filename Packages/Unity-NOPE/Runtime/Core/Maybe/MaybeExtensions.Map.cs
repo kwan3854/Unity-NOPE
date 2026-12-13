@@ -40,7 +40,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template#Map
         // ------------------- UniTask-based Async Methods (MAP) -------------------
 
         /// <summary>
@@ -52,6 +52,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             if (!maybe._hasValue)
                 return default(Maybe<TNew>);
+
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }
@@ -80,7 +81,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<TNew>>(ex);
             }
 
-            if (!completed) return MapCore(asyncMaybe, selector);
+            if (!completed) return MapCore<T, TNew>(asyncMaybe, selector);
             return new UniTask<Maybe<TNew>>(outcome);
         }
 
@@ -131,7 +132,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Map.template#Map
         // ------------------- Awaitable-based Async Methods (MAP) -------------------
 
         /// <summary>

@@ -58,7 +58,7 @@ namespace NOPE.Runtime.Core.Maybe
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template#SyncSource
         /// <summary>
         /// Tries to get the last element of the sequence that satisfies a condition.
         /// </summary>
@@ -84,7 +84,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template#SyncSource
         /// <summary>
         /// Tries to get the last element of the sequence that satisfies a condition.
         /// </summary>
@@ -111,8 +111,7 @@ namespace NOPE.Runtime.Core.Maybe
 #endif
 
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
-
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template#AsyncSource
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>
@@ -186,7 +185,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeEnumerableExtensions.TryLast.template#AsyncSource
         /// <summary>
         /// Tries to get the last element of the sequence.
         /// </summary>
