@@ -10,7 +10,7 @@ namespace NOPE.Analyzers.Tests
 {
     /// <summary>
     /// The severity of the rules (#146, "Severity"): what a project gets without asking, and what the
-    /// options of a build make of it. NOPE001 is a warning. NOPE002 is off until a project names it.
+    /// options of a build make of it. NOPE001 is a warning. NOPE002 and NOPE006 to NOPE008 are off until a project names them.
     /// The options are the ones a build sets: -warnaserror, a ruleset line, a .globalconfig line, -nowarn.
     /// Every case here starts from the options the compiler derives from a command line: nothing turns
     /// a rule on behind the case's back (Kit/AnalyzerCase.cs does that for the other fixtures).
@@ -18,12 +18,15 @@ namespace NOPE.Analyzers.Tests
     [TestFixture]
     public class SeverityTests
     {
-        private const string BothRules = @"
+        private const string EveryRule = @"
     async Task M()
     {
         Save(); // expect NOPE001
         try { await WorkTask(); }
         catch (Exception) { } // expect NOPE002
+        _ = Save().Tap(new Action<int>(async x => await WorkTask())); // expect NOPE006
+        Use(default(Result<int, string>)); // expect NOPE007
+        Use(Result<int, string>.Failure(null)); // expect NOPE008
     }";
 
         private const string EveryAnalyzerAnError = "dotnet_analyzer_diagnostic.severity = error";
@@ -34,13 +37,13 @@ namespace NOPE.Analyzers.Tests
         /// <summary>What is reported under the options the compiler derives from <paramref name="arguments"/> (Kit/Probe.cs): "NOPE001 Warning, NOPE002 Info".</summary>
         private static string Run(params string[] arguments)
         {
-            return Text(AnalyzerCase.Of(World.With(BothRules)).Options(_ => Probe.Options(arguments)).Run().Findings);
+            return Text(AnalyzerCase.Of(World.With(EveryRule)).Options(_ => Probe.Options(arguments)).Run().Findings);
         }
 
         /// <summary>The same with a .globalconfig that holds <paramref name="lines"/>, as <c>Assets/Default.globalconfig</c> in Unity.</summary>
         private static string RunWithConfig(string lines, params string[] arguments)
         {
-            return Text(AnalyzerCase.Of(World.With(BothRules))
+            return Text(AnalyzerCase.Of(World.With(EveryRule))
                 .Options(_ => Probe.Options(arguments))
                 .Config("Assets/Default.globalconfig", "is_global = true\n" + lines + "\n")
                 .Run()
@@ -51,7 +54,7 @@ namespace NOPE.Analyzers.Tests
         private static string RunWith(ReportDiagnostic severity, params string[] rules)
         {
             var specific = rules.ToDictionary(rule => rule, _ => severity);
-            return Text(AnalyzerCase.Of(World.With(BothRules)).Options(_ => Probe.Options().WithSpecificDiagnosticOptions(specific)).Run().Findings);
+            return Text(AnalyzerCase.Of(World.With(EveryRule)).Options(_ => Probe.Options().WithSpecificDiagnosticOptions(specific)).Run().Findings);
         }
 
         private static string Text(IReadOnlyList<Finding> findings)
@@ -74,7 +77,7 @@ namespace NOPE.Analyzers.Tests
         {
             Assert.AreEqual("NOPE001 Error", Run("/warnaserror+"));
 
-            var finding = AnalyzerCase.Of(World.With(BothRules)).Options(_ => Probe.Options("/warnaserror+")).Run().Single();
+            var finding = AnalyzerCase.Of(World.With(EveryRule)).Options(_ => Probe.Options("/warnaserror+")).Run().Single();
             Assert.IsTrue(finding.IsWarningAsError, "the compiler prints it as 'error NOPE001' and names it a warning treated as an error");
         }
 
@@ -157,7 +160,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Severity_IgnoredResultNamedInASecondGlobalConfig_NextToTheLineForEveryAnalyzer_WinsOnlyFromRoslyn311On()
         {
-            var findings = AnalyzerCase.Of(World.With(BothRules))
+            var findings = AnalyzerCase.Of(World.With(EveryRule))
                 .Options(_ => Probe.Options())
                 .Config("Assets/Default.globalconfig", "is_global = true\n" + EveryAnalyzerAnError + "\n")
                 .Config("Assets/Game/Game.globalconfig", "is_global = true\ndotnet_diagnostic.NOPE001.severity = suggestion\n")
@@ -211,7 +214,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Severity_IgnoredResultNamedInAnEditorConfigSection_NextToTheLineForEveryAnalyzer_IsInfoOnEveryCompiler()
         {
-            var findings = AnalyzerCase.Of(World.With(BothRules))
+            var findings = AnalyzerCase.Of(World.With(EveryRule))
                 .Options(_ => Probe.Options())
                 .Config("Assets/Default.globalconfig", "is_global = true\n" + EveryAnalyzerAnError + "\n")
                 .Config(".editorconfig", "root = true\n[*.cs]\ndotnet_diagnostic.NOPE001.severity = suggestion\n")
@@ -235,7 +238,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Severity_SwallowedCancellationNamedInARuleset_IsOnAtThatSeverity()
         {
-            Assert.AreEqual("NOPE001 Warning, NOPE002 Warning", Run(RaisingRuleset));
+            Assert.AreEqual("NOPE001 Warning, NOPE002 Warning, NOPE006 Warning, NOPE007 Warning, NOPE008 Warning", Run(RaisingRuleset));
             Assert.AreEqual("NOPE001 Warning, NOPE002 Info", RunWith(ReportDiagnostic.Info, "NOPE002"));
             Assert.AreEqual("NOPE001 Warning, NOPE002 Hidden", RunWith(ReportDiagnostic.Hidden, "NOPE002"));
             Assert.AreEqual("NOPE001 Warning", RunWith(ReportDiagnostic.Suppress, "NOPE002"));
@@ -248,7 +251,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(
                 "NOPE001 Error, NOPE002 Info",
                 RunWithConfig("dotnet_diagnostic.NOPE002.severity = suggestion", "/warnaserror+"));
-            Assert.AreEqual("NOPE001 Error, NOPE002 Error", Run(RaisingRuleset, "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Error, NOPE002 Error, NOPE006 Error, NOPE007 Error, NOPE008 Error", Run(RaisingRuleset, "/warnaserror+"));
         }
 
         /// <summary>-warnaserror+:NOPE002 names the rule, so it turns it on, as an error.</summary>
@@ -256,6 +259,41 @@ namespace NOPE.Analyzers.Tests
         public void Severity_WarningsAsErrorsForTheRulesByName_IsAnError()
         {
             Assert.AreEqual("NOPE001 Error, NOPE002 Error", Run("/warnaserror+:NOPE001,NOPE002"));
+            Assert.AreEqual("NOPE001 Warning, NOPE006 Error, NOPE007 Error, NOPE008 Error", Run("/warnaserror+:NOPE006,NOPE007,NOPE008"));
+            Assert.AreEqual("NOPE001 Warning, NOPE007 Error", Run("/warnaserror+:NOPE007"));
+        }
+
+        /// <summary>NOPE006 to NOPE008 (#306) are off as NOPE002 is, and only a line that names one turns it on.</summary>
+        [TestCase("NOPE006")]
+        [TestCase("NOPE007")]
+        [TestCase("NOPE008")]
+        public void Severity_Issue306RuleNamed_IsOnAtThatSeverity(string id)
+        {
+            Assert.AreEqual("NOPE001 Warning, " + id + " Info", RunWithConfig("dotnet_diagnostic." + id + ".severity = suggestion"));
+            Assert.AreEqual("NOPE001 Warning, " + id + " Warning", RunWithConfig("dotnet_diagnostic." + id + ".severity = warning"));
+            Assert.AreEqual("NOPE001 Warning, " + id + " Error", RunWithConfig("dotnet_diagnostic." + id + ".severity = error"));
+            Assert.AreEqual("NOPE001 Warning, " + id + " Warning", RunWith(ReportDiagnostic.Warn, id));
+            Assert.AreEqual("NOPE001 Warning, " + id + " Info", RunWith(ReportDiagnostic.Info, id));
+            Assert.AreEqual("NOPE001 Warning, " + id + " Hidden", RunWith(ReportDiagnostic.Hidden, id));
+            Assert.AreEqual("NOPE001 Warning", RunWith(ReportDiagnostic.Suppress, id));
+            Assert.AreEqual("NOPE001 Error, " + id + " Error", RunWithConfig("dotnet_diagnostic." + id + ".severity = warning", "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Error, " + id + " Info", RunWithConfig("dotnet_diagnostic." + id + ".severity = suggestion", "/warnaserror+"));
+            Assert.AreEqual(
+                "NOPE001 Error, " + id + " Warning",
+                RunWithConfig("dotnet_analyzer_diagnostic.severity = error\ndotnet_diagnostic." + id + ".severity = warning"));
+            Assert.AreEqual(id + " Error", Run("/warnaserror+:" + id, "/nowarn:NOPE001"));
+            Assert.AreEqual("NOPE001 Warning", Run("/warnaserror+:" + id, "/nowarn:" + id));
+        }
+
+        /// <summary>A line for many rules, a category line or -warnaserror never turns NOPE006 to NOPE008 on.</summary>
+        [Test]
+        public void Severity_Issue306Rules_StayOffUnderEveryLineForManyRules()
+        {
+            Assert.AreEqual("NOPE001 Warning", Run());
+            Assert.AreEqual("NOPE001 Error", Run("/warnaserror+"));
+            Assert.AreEqual("NOPE001 Error", RunWithConfig("dotnet_analyzer_diagnostic.severity = error"));
+            Assert.AreEqual("NOPE001 Error", RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = error"));
+            Assert.AreEqual("NOPE001 Info", RunWithConfig("dotnet_analyzer_diagnostic.category-NOPE.severity = suggestion"));
         }
 
         [Test]
@@ -287,10 +325,13 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Severity_DefaultSeverityOfAFinding_IsTheOneOfItsRule()
         {
-            var findings = AnalyzerCase.Of(World.With(BothRules)).Options(_ => Probe.Options(RaisingRuleset, "/warnaserror+")).Run().Findings;
+            var findings = AnalyzerCase.Of(World.With(EveryRule)).Options(_ => Probe.Options(RaisingRuleset, "/warnaserror+")).Run().Findings;
 
             Assert.AreEqual(DiagnosticSeverity.Warning, findings.Single(finding => finding.Id == "NOPE001").DefaultSeverity);
             Assert.AreEqual(DiagnosticSeverity.Info, findings.Single(finding => finding.Id == "NOPE002").DefaultSeverity);
+            Assert.AreEqual(DiagnosticSeverity.Info, findings.Single(finding => finding.Id == "NOPE006").DefaultSeverity);
+            Assert.AreEqual(DiagnosticSeverity.Info, findings.Single(finding => finding.Id == "NOPE007").DefaultSeverity);
+            Assert.AreEqual(DiagnosticSeverity.Info, findings.Single(finding => finding.Id == "NOPE008").DefaultSeverity);
         }
 
         /// <summary>One place is silenced with a pragma or with SuppressMessage. Both work when the finding is an error.</summary>
@@ -321,6 +362,43 @@ namespace NOPE.Analyzers.Tests
     }")).Options(_ => Probe.Options(arguments)).Verify();
 
             Assert.AreEqual(2, outcome.Findings.Count);
+        }
+
+        /// <summary>NOPE006 to NOPE008 turned on: one place is silenced with a pragma or with SuppressMessage, the others are reported.</summary>
+        [TestCase("")]
+        [TestCase("/warnaserror+")]
+        public void Severity_Issue306RulesOnePlaceSilenced_ReportsTheOthers(string argument)
+        {
+            // The plain -warnaserror+ goes first: the compiler drops the -warnaserror+:id options before it.
+            var arguments = new List<string>();
+            if (argument.Length > 0) arguments.Add(argument);
+            arguments.Add("/warnaserror+:NOPE006,NOPE007,NOPE008");
+
+            var outcome = AnalyzerCase.Of(World.With(@"
+    void Pragma()
+    {
+#pragma warning disable NOPE006, NOPE007, NOPE008
+        _ = Save().Tap(new Action<int>(async x => await WorkTask()));
+        Use(default(Result<int, string>));
+        Use(Result<int, string>.Failure(null));
+#pragma warning restore NOPE006, NOPE007, NOPE008
+        _ = Save().Tap(new Action<int>(async x => await WorkTask())); // expect NOPE006
+        Use(default(Result<int, string>)); // expect NOPE007
+        Use(Result<int, string>.Failure(null)); // expect NOPE008
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(""NOPE"", ""NOPE006"", Justification = ""fire and forget on purpose"")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(""NOPE"", ""NOPE007"", Justification = ""a placeholder"")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(""NOPE"", ""NOPE008"", Justification = ""the caller reads no error"")]
+    void Attribute()
+    {
+        _ = Save().Tap(new Action<int>(async x => await WorkTask()));
+        Use(default(Result<int, string>));
+        Use(Result<int, string>.Failure(null));
+    }")).Options(_ => Probe.Options(arguments.ToArray())).Verify();
+
+            Assert.AreEqual(3, outcome.Findings.Count);
+            Assert.IsTrue(outcome.Findings.All(finding => finding.Severity == DiagnosticSeverity.Error), "-warnaserror+:id makes each of them an error");
         }
     }
 }

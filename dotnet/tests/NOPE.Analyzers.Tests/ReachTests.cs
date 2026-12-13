@@ -12,7 +12,7 @@ namespace NOPE.Analyzers.Tests
     [TestFixture]
     public class ReachTests
     {
-        /// <summary>Both rule shapes, with a Result type of the namespace and name of NOPE's.</summary>
+        /// <summary>A shape of each rule, with a Result type of the namespace and name of NOPE's.</summary>
         private const string Shapes = @"
 using System;
 using System.Threading.Tasks;
@@ -32,6 +32,15 @@ public class Service
         try { await Task.Yield(); }
         catch (Exception) { }
     }
+
+    void Callback()
+    {
+        _ = Save().Tap(new Action<int>(async x => await Task.Yield()));
+    }
+
+    Result<int, string> Made() => default(Result<int, string>);
+
+    Result<int, string> Failed() => Result<int, string>.Failure(null);
 }
 ";
 
@@ -54,13 +63,27 @@ public class Service
         try { await Task.Yield(); }
         catch (Exception) { } // expect NOPE002
     }
+
+    void Callback()
+    {
+        _ = Save().Tap(new Action<int>(async x => await Task.Yield())); // expect NOPE006
+    }
+
+    Result<int, string> Made() => default(Result<int, string>); // expect NOPE007
+
+    Result<int, string> Failed() => Result<int, string>.Failure(null); // expect NOPE008
 }
 ";
 
         private const string ResultType = @"
 namespace NOPE.Runtime.Core.Result
 {
-    public readonly struct Result<T, E> { }
+    public readonly struct Result<T, E>
+    {
+        public static Result<T, E> Failure(E error) => default;
+
+        public Result<T, E> Tap(System.Action<T> action) => this;
+    }
 }
 ";
 
@@ -83,8 +106,17 @@ namespace NOPE.Runtime.Core.Result
             var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
             var with = AnalyzerCase.Of(Shapes).Actions();
 
-            Assert.AreEqual("IgnoredResultAnalyzer: 0 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 syntax node", without);
-            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 1 syntax node", with);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 0 operation, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 syntax node", without);
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 syntax node; DefaultResultAnalyzer: 1 operation, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 syntax node; NullArgumentAnalyzer: 2 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 1 syntax node", with);
+        }
+
+        [Test]
+        public void Reach_TestAssembly_RegistersNoDefaultResultOrNullArgumentAction()
+        {
+            // NOPE007 and NOPE008 leave test code alone (a test makes such a Result on purpose): the other rules still apply there.
+            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+
+            Assert.AreEqual("AsyncCallbackAnalyzer: 1 operation, 0 syntax node; DefaultResultAnalyzer: 0 operation, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 syntax node; NullArgumentAnalyzer: 0 operation, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 1 syntax node", tests);
         }
 
         [Test]

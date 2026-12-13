@@ -1,6 +1,7 @@
 // Analyzer probe (#146): what a project gets without asking. This assembly has no ruleset, no
 // .globalconfig and no csc.rsp. NOPE001 is a warning, so the compiler prints the marked line on every
-// Unity version. NOPE002 is off until a project names it, so the catch below must not appear in the log.
+// Unity version. NOPE002, NOPE006, NOPE007 and NOPE008 are off until a project names them, so the catch
+// and the three methods after it must not appear in the log.
 // The last two methods silence one place each: the compiler must print nothing for them.
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -31,6 +32,15 @@ namespace NOPE.AnalyzerProbe.Default
                 return e.Message;
             }
         }
+
+        public void AsyncCallback()
+        {
+            _ = Save().Tap(new Action<int>(async x => await LoadAsync()));
+        }
+
+        public Result<int, string> DefaultResult() => default(Result<int, string>);
+
+        public Result<int, string> NullArgument() => Result<int, string>.Failure(null);
 
         public void SilencedByPragma()
         {

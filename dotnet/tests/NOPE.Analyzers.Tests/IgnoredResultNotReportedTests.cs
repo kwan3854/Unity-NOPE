@@ -312,7 +312,7 @@ namespace NUnit.Framework.Constraints
             Check.Members(@"
     void M()
     {
-        new Result<int, string>();
+        new Result<int, string>(); // expect NOPE007
         new Game();
     }");
         }

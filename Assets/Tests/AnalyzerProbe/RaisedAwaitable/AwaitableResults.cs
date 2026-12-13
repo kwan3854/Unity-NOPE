@@ -16,6 +16,8 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             return 1;
         }
 
+        private static Result<int, string> Save() => 1;
+
         public void Reported()
         {
             // The compiler warns here too, because SaveAsync is an async method of this file (CS4014). It does
@@ -40,6 +42,17 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             {
                 return e.Message;
             }
+        }
+
+        public Result<Awaitable<int>, string> ReportedCallback()
+        {
+            return Save().Map<int, Awaitable<int>, string>(async x => { await Task.Yield(); return x; }); // expect NOPE006
+        }
+
+        public async Awaitable<Result<int, string>> ReportedDefault()
+        {
+            await Task.Yield();
+            return default(Result<int, string>); // expect NOPE007
         }
 
         public async Awaitable<Result<int, string>> NotReported()
