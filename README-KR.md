@@ -86,6 +86,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 둘 다 없으면 동기 API를 씁니다. 버전, 두 심볼을 함께 정의하기, 스트리핑된 플레이어, 샘플은 [시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md)에 있습니다.
 
+에디터가 이 설정을 확인합니다: UniTask가 설치되어 있는데 활성 빌드 타깃에 두 심볼이 모두 없거나, 심볼이 다른 빌드 타깃에만 정의되어 있으면 NOPE가 경고를 한 번 남깁니다([자세히](Packages/Unity-NOPE/Documentation~/ko/getting-started.md#심볼-정의)).
+
 ## 샘플
 
 **Window › Package Manager › Unity NOPE › Samples**에서 가져옵니다([자세히](Packages/Unity-NOPE/Documentation~/ko/getting-started.md#샘플)).

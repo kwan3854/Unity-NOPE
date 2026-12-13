@@ -84,6 +84,8 @@ Append a tag to pin a version, for example `#v1.7.0`. The package depends on no 
 
 Without either, you get the synchronous API. [Getting started](Packages/Unity-NOPE/Documentation~/getting-started.md) has the details: versions, both defines at once, stripped players and the samples.
 
+The Editor checks this setup: when UniTask is installed but the active build target defines neither symbol, or a symbol is defined for other build targets but not the active one, NOPE logs one warning ([details](Packages/Unity-NOPE/Documentation~/getting-started.md#defines)).
+
 ## Samples
 
 Import them from **Window › Package Manager › Unity NOPE › Samples** ([details](Packages/Unity-NOPE/Documentation~/getting-started.md#samples)).
