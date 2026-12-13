@@ -2669,5 +2669,105 @@ class ReleaseChecksFailSafeTests(unittest.TestCase):
                 self.assertEqual(r.link_block_problems(log), [])
 
 
+class ReleaseChecksReviewNitsTests(unittest.TestCase):
+    """The four non-blocking items of Neon's review of #236 (Refs #158)."""
+
+    BASE = CHANGELOG_TMPL.format(unreleased="")
+
+    def test_a_definition_right_above_the_link_definitions_is_refused(self):
+        # Item 1: link_definitions_start counts a definition right above '[Unreleased]: ...' (blank lines between at
+        # most) as part of the block at the end, so it is not part of [1.4.0] and no released-text check sees it;
+        # link_block_problems started at '[Unreleased]: ...' and skipped it too. Such a line passed pr-check unseen.
+        for line in ("[note]: see the README", "[1.3.5]: https://evil.example/foo"):
+            for gap in ("\n", "\n\n"):
+                log = self.BASE.replace("\n[Unreleased]: ", "\n{}{}[Unreleased]: ".format(line, gap), 1)
+                with self.subTest(line=line, gap=gap):
+                    self.assertNotIn(line, r.section_body(log, "1.4.0"))  # why no other check sees it
+                    problems = r.link_block_problems(log)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("CHANGELOG has 1 link definition(s) right above the ones at its end that are not "
+                                  "'[Unreleased]' or a version, such as {!r}".format(line), problems[0])
+                    with TempRepo() as repo:
+                        sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                        repo.write(r.CHANGELOG, log)
+                        repo.commit("a definition above the block")
+                        for extra in ([], ["--allow-released-edits"]):
+                            code, out = quiet(r.main, FEATURE_CHECK + extra)
+                            self.assertEqual(code, 1, out)
+                            self.assertIn("::error title=Release rules::CHANGELOG has 1 link definition(s) right above "
+                                          "the ones at its end", out)
+        # Before the last entry of its section, a reference link's definition is part of the section: released text,
+        # which the label allows, and a release does not touch it.
+        inside = self.BASE.replace("- Or / OrElse.\n", "[note]: see the README\n- Or / OrElse.\n", 1)
+        self.assertIn("[note]: see the README", r.section_body(inside, "1.4.0"))
+        self.assertEqual(r.link_block_problems(inside), [])
+        self.assertEqual(r.link_block_problems(self.BASE), [])
+
+    def test_a_stable_version_never_compares_with_a_preview(self):
+        # Item 2: previous_release skips previews for a stable version, so prepare never writes a preview as the base
+        # of a stable release's compare link. The tolerance for a version the CHANGELOG has no section for accepted
+        # one between the expected base and the version, a preview included.
+        url = r.REPO_URL
+        cases = {"1.4.1": ("v1.4.0...v1.4.1", "v1.4.1-preview.1...v1.4.1", "v1.4.0...v1.4.1"),
+                 "1.4.0 (the oldest)": ("v1.3.5...v1.4.0", "v1.4.0-preview.2...v1.4.0", None)}
+        for name, (now, preview, want) in cases.items():
+            with self.subTest(name):
+                problems = r.link_block_problems(self.BASE.replace(now, preview, 1))
+                self.assertEqual(len(problems), 1, problems)
+                version = name.split()[0]
+                self.assertIn("[{}] is '[{}]: {}/compare/{}'".format(version, version, url, preview), problems[0])
+                if want:
+                    self.assertIn("instead of '[{}]: {}/compare/{}'".format(version, url, want), problems[0])
+        # Still allowed: a stable version comparing with an unlisted stable one (here 1.3.5), and a preview comparing
+        # with an unlisted preview (ReleaseChecksFailSafeTests.test_the_link_definitions_are_compared_with_the_versions).
+        self.assertEqual(r.link_block_problems(self.BASE.replace("v1.3.5...v1.4.0", "v1.3.9...v1.4.0", 1)), [])
+        self.assertEqual(r.link_block_problems(self.BASE), [])
+
+    def test_prepare_refuses_to_write_a_release_below_a_released_section(self):
+        # Item 3: with [Unreleased] moved below [1.4.1] (a released-changelog-edit), prepare wrote [1.4.2] below
+        # [1.4.1], a release PR that Release rules then failed (placement_problem). prepare now runs the same rule.
+        log = move_section(CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n"), "Unreleased", before="1.4.0")
+        self.assertEqual([n for n, *_ in r.changelog_sections(log)], ["1.4.1", "Unreleased", "1.4.0"])
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, log)
+            repo.commit("[Unreleased] below [1.4.1]")
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--no-remote",
+                                       "--allow-released-edits", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("after this release, CHANGELOG section [1.4.2] must be the newest released section, right "
+                          "below '## [Unreleased]', not below [1.4.1]", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
+        with TempRepo(unreleased="\n### Fixed\n- A fix.\n") as repo:  # in its place, prepare writes the release
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 0, out)
+            names = [n for n, *_ in r.changelog_sections((repo.root / r.CHANGELOG).read_text(encoding="utf-8"))]
+            self.assertEqual(names, ["Unreleased", "1.4.2", "1.4.1", "1.4.0"])
+
+    def test_a_boolean_number_or_unreadable_labels_fail_closed(self):
+        # Item 4: bool is an int in Python, so a JSON true or false passed as a PR number; labels that are not label
+        # objects with a name failed with a traceback. Both now fail the job with a clear message (fails closed).
+        cases = {json.dumps([dict(api_pr(42), number=True)]): "is not a pull request",
+                 json.dumps([dict(api_pr(42), number=False)]): "is not a pull request",
+                 '[{"number": true}]': "is not a pull request",
+                 json.dumps([dict(api_pr(42), labels="skip-changelog")]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=["skip-changelog"])]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=[{"name": 7}])]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=None)]): "the labels of pull request #42 cannot be read"}
+        for text, why in cases.items():
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertFalse(output.exists(), "no count for the jobs")
+        no_labels = {k: v for k, v in api_pr(42).items() if k != "labels"}  # no key at all: no labels
+        self.assertEqual(r.gate_prs([no_labels], "h" * 40, "me/repo"),
+                         [{"number": 42, "base": "develop", "head_ref": "feature", "fork": False, "labels": []}])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
