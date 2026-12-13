@@ -33,7 +33,7 @@ two checks:
    - a test fails;
    - the Editor log has an `error CS` line;
    - `Library/ScriptAssemblies/NOPE.Samples.CSharpFunctionalExtensionsInterop.dll` is missing;
-   - the executed-test gate does not see its 2 tests (`ci-sample-cfe-<config>-6000.0.85f2` in
+   - the executed-test gate does not see its 2 tests (`ci-samples-<config>-6000.0.85f2` in
      `dotnet/tests/test-floors.json`).
 
    It annotates warnings in the sample's files without failing.

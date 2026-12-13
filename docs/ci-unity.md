@@ -27,7 +27,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
 | `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 | `ci-coexistence-unitask-6000.0.85f2`, `ci-coexistence-awaitable-6000.0.85f2` | `editmode` (the coexistence project's tests) |
-| `ci-sample-cfe-unitask-6000.0.85f2`, `ci-sample-cfe-plain-6000.0.85f2` (`unity-samples.yml`) | `editmode` (the sample project's checks) |
+| `ci-samples-unitask-6000.0.85f2`, `ci-samples-plain-6000.0.85f2` (`unity-samples.yml`) | `editmode` (the sample project's checks) |
 
 Floors are per job and per platform, and they need not be equal: only tests that ran count, so a test skipped on Mono but not in the IL2CPP player gives the two jobs different floors. `.github/scripts/test_check_test_counts.py` reads the jobs from every workflow with a `game-ci/unity-test-runner` step, this one and `unity-samples.yml` (every `game-ci/unity-test-runner` step, with its `artifactsPath` and `testMode`, per matrix version and per value of any other matrix key the folder names) and fails when one has no floor, no emptied folder or no gate step.
 
