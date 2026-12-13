@@ -85,18 +85,8 @@ namespace NOPE.Regression.Player
                 code = 1;
             }
 
-            if (code != Deferred) Quit(code);
-        }
-
-        /// <summary>Ends the player with <paramref name="code"/>: Application.Quit, or in a WebGL player the page's
-        /// exit (WebGLHost.cs), as a browser has no process to quit.</summary>
-        internal static void Quit(int code)
-        {
-#if UNITY_WEBGL && !UNITY_EDITOR
-            WebGLHost.Exit(code);
-#else
-            Application.Quit(code);
-#endif
+            // Not in this frame, the one that measured (PlayerExit.cs, #192).
+            if (code != Deferred) PlayerExit.Later(code);
         }
 
         private static int Run(string mode, string[] args)

@@ -717,7 +717,8 @@ pull request into `develop`, on every push to `develop` and on dispatch:
 - **What changed.** The job `changes` runs `headtohead.py gate-changes`: a pull request's own changes (from the merge
   base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
   scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
-  `regression.py`, the MSBuild files and SDK pin, the workflow; never a Markdown file). The MSBuild files are those
+  `regression.py`, the MSBuild files and SDK pin, the workflow and the scripts it runs, `cs_source.py` and
+  `attempt_artifacts.py`; never a Markdown file). The MSBuild files are those
   MSBuild reads on its own: `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` and
   `Directory.Build.rsp` (whose switches `dotnet msbuild` takes as its own) in every folder above a project that
   `sizes-setup` evaluates, up to the repository's root, whether the file exists today or not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
@@ -739,16 +740,18 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   failed jobs and the verdict again, and the verdict reads each build job's artifact from the newest attempt of the
   run that has it (`.github/scripts/attempt_artifacts.py`, #224). A job that passed keeps the artifact of the attempt
   that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another
-  run, another head commit or a later attempt. `sizes-gate --write` also takes the files of one run's attempts, and
-  records the newest attempt in the budget.
+  run, another head commit or a later attempt, or two of one name, and then downloads nothing (#249).
+  `sizes-gate --write` also takes the files of one run's attempts, and records the newest attempt in the budget.
 - **Develop (#224).** Strict up-to-date checks are off on `develop`, so two pull requests that each pass can together
   put it over the budget, and the push run of the second merge fails.
   - The job "Tracking issue" of a push run that judged (or whose `changes` failed) runs
     `headtohead.py gate-tracking-issue`. A failure opens the issue "The code-size gate fails on develop (#224)", with
     what the gate named (`gate.json` of the verdict's newest attempt), or comments on the open one. A pass comments on
     the open one, and a person closes it. The issue is the bot's, found by its title or by the mark in its body, as
-    the nightly player benchmarks' issue is. It is the only job of the workflow with `issues: write`. A dispatch runs
-    "Tracking issue (dry run)", which says what a push run would do and writes nothing.
+    the nightly player benchmarks' issue is. It is the only job of the workflow with `issues: write`. The job runs
+    one at a time across push runs (job `concurrency` group `code-size-tracking-issue`, #249), so two push runs that
+    fail together open one issue; a run cancelled by hand says nothing. A dispatch runs "Tracking issue (dry run)",
+    which says what a push run would do and writes nothing.
   - When a pull request's verdict fails, the step "Where develop stands" (`headtohead.py gate-develop`) adds develop's
     last push run that built the players, and the open tracking issue, to the failure and the job summary. If that
     run failed, a delta of the pull request may hold growth that is not its own. The step never changes the verdict.
@@ -815,7 +818,12 @@ pull request into `develop`, on every push to `develop` and on dispatch:
 
 ### A new CFE version
 
-`headtohead.py cfe-latest` compares the pin with NuGet (exit 1 when a newer stable version exists). To move the pin:
+`headtohead.py cfe-latest` compares the pin with NuGet's newest stable version: exit 0 when they are the same, 1 when
+they are not, 2 when NuGet cannot be read (unknown, never a pass). It runs at every release (#213): *Prepare release*
+writes its result into the release PR's body and run summary (`release.py cfe-check`), and the release PR's *Release
+rules* check repeats it on every run, as a notice when the pin is current and as a warning when it is not or is unknown,
+also in its job summary. A newer CFE warns, it does not block the release (the maintainer's decision on #213): moving
+the pin needs new published runs, which is too heavy to force at release time, so it is a release of its own. To move the pin:
 set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore --force-evaluate` of
 `benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
 (updates the lock files); `headtohead.py cfe-pin` (writes the package's

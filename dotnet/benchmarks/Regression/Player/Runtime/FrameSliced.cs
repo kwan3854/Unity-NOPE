@@ -59,7 +59,7 @@ namespace NOPE.Regression.Player
         }
 
         /// <summary>Starts <paramref name="work"/> on a host object; when it ends, writes its text to the output file and
-        /// quits the player (exit 0), or logs the exception and quits with 1.</summary>
+        /// quits the player (exit 0), or logs the exception and quits with 1, a few frames later (PlayerExit.cs).</summary>
         internal static void Start(IEnumerator work, Func<string> text, Action<string> save)
         {
             QualitySettings.vSyncCount = 0;
@@ -103,14 +103,14 @@ namespace NOPE.Regression.Player
                     yield break;
                 }
 
-                PlayerMain.Quit(0);
+                PlayerExit.Later(0);
             }
 
             private static void Fail(Exception e)
             {
                 Debug.LogError("NOPE.Regression.Player: " + e);
                 Console.Error.WriteLine("NOPE.Regression.Player: " + e.Message);
-                PlayerMain.Quit(1);
+                PlayerExit.Later(1);
             }
         }
 

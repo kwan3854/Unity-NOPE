@@ -64,7 +64,7 @@ def folded_values(text):
 
 def gh_eval(expr, ctx):
     """Evaluate the subset of GitHub Actions expressions these files use (github.*, needs.*, steps.*, always(),
-    !cancelled())."""
+    !cancelled()). cancelled() is ctx["cancelled"]: whether the run was cancelled (False when not given)."""
     def get(path):
         cur = ctx
         for part in path.split("."):
@@ -72,12 +72,12 @@ def gh_eval(expr, ctx):
         return cur
     parts = re.split(r"('[^']*')", expr)
     for i in range(0, len(parts), 2):  # code, not string literals
-        code = parts[i].replace("cancelled()", "False").replace("always()", "True")
+        code = parts[i].replace("cancelled()", "CANCELLED").replace("always()", "True")
         code = code.replace("&&", " and ").replace("||", " or ")
         code = code.replace("!=", " NE ").replace("!", " not ").replace(" NE ", " != ")
         parts[i] = re.sub(r"\b(?:github|needs|steps)(?:\.[A-Za-z_][\w-]*)+", lambda m: "get({!r})".format(m.group(0)),
                           code)
-    env = {"get": get, "False": False, "True": True,
+    env = {"get": get, "False": False, "True": True, "CANCELLED": bool(ctx.get("cancelled")),
            "format": lambda f, *a: re.sub(r"\{(\d+)\}", lambda m: str(a[int(m.group(1))]), f)}
     return eval("".join(parts), {"__builtins__": {}}, env)  # noqa: S307 (our own workflow files)
 
@@ -328,6 +328,20 @@ class CodeSizeWorkflowTests(unittest.TestCase):
         self.assertEqual(condition(step["if"]).strip(),
                          "failure() && github.event_name == 'pull_request' && steps.what.outputs.judge == 'true'")
         self.assertIn("continue-on-error: true", self.text.split("Where develop stands")[1].split("run:")[0])
+
+    def test_a_cancelled_run_leaves_the_issue_alone_and_one_push_run_writes_it_at_a_time(self):
+        # #249 (the review of #241): under always(), a push run cancelled by hand reported its verdict, which did not
+        # judge, as a failure of the gate; and two push runs that failed together could each open an issue.
+        for event, job in (("push", "tracking-issue"), ("workflow_dispatch", "tracking-issue-dry-run")):
+            for cancelled in (False, True):
+                ctx = {"github": {"event_name": event}, "cancelled": cancelled,
+                       "needs": {"changes": {"result": "success", "outputs": {"run": "true"}}}}
+                with self.subTest(job=job, cancelled=cancelled):
+                    self.assertEqual(bool(gh_eval(condition(self.values[(job, "if")]), ctx)), not cancelled)
+        writer = self.text.split("\n  tracking-issue:\n")[1].split("\n  tracking-issue-dry-run:")[0]
+        self.assertIn("\n    concurrency:\n      group: code-size-tracking-issue\n      cancel-in-progress: false\n",
+                      writer)
+        self.assertEqual(self.text.count("code-size-tracking-issue"), 1)
 
     def verdict_steps(self):
         return job_steps(self.text, "verdict")

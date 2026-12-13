@@ -362,6 +362,98 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success", () => Keep(Done(Completed(Ok).OrElse(() => Completed(OkAgain))))).OnDouble(176)
                     .Zero("failure", () => Keep(Done(Completed(Err).OrElse(() => Completed(OkAgain))))).OnDouble(264));
         }
+
+        // ---- the state overloads (#105, #212): a reference state and a ValueTuple state, nothing captured ------------
+
+        [Test]
+        public void MapState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<TNew>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Ok.Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(168)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Map(TupleState, (x, s) => Completed(x + s.Bonus))))).OnDouble(168)
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(88),
+                Member("ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, TState, Func<TOriginal, TState, TNew>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Map(RefState, (x, s) => x + s.Bonus)))).OnDouble(176)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Map(TupleState, (x, s) => x + s.Bonus)))).OnDouble(176)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Map(RefState, (x, s) => x + s.Bonus)))).OnDouble(176),
+                Member("ResultExtensions.Map(Awaitable<Result<TOriginal, E>>, TState, Func<TOriginal, TState, Awaitable<TNew>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(256)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Map(TupleState, (x, s) => Completed(x + s.Bonus))))).OnDouble(256)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(176));
+        }
+
+        [Test]
+        public void BindState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Bind(Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<Result<TNew, E>>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Ok.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Bind(TupleState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176)
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(88),
+                Member("ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, TState, Func<TOriginal, TState, Result<TNew, E>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Bind(RefState, (x, s) => Result<int, string>.Success(x + s.Bonus))))).OnDouble(176)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Bind(TupleState, (x, s) => Result<int, string>.Success(x + s.Bonus))))).OnDouble(176)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Bind(RefState, (x, s) => Result<int, string>.Success(x + s.Bonus))))).OnDouble(176),
+                Member("ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, TState, Func<TOriginal, TState, Awaitable<Result<TNew, E>>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(264)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Bind(TupleState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(264)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Bind(RefState, (x, s) => Completed(Result<int, string>.Success(x + s.Bonus)))))).OnDouble(176));
+        }
+
+        [Test]
+        public void TapState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Tap(Result<T, E>, TState, Func<T, TState, Awaitable>)")
+                    .Zero("success, a reference state", () => Keep(Done(Ok.Tap(RefState, (x, s) => Completed())))).OnDouble(160)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Tap(TupleState, (x, s) => Completed())))).OnDouble(160)
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Tap(RefState, (x, s) => Completed())))).OnDouble(88),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, TState, Action<T, TState>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Tap(RefState, (x, s) => Keep(x + s.Bonus))))).OnDouble(176)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Tap(TupleState, (x, s) => Keep(x + s.Bonus))))).OnDouble(176)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Tap(RefState, (x, s) => Keep(x + s.Bonus))))).OnDouble(176),
+                Member("ResultExtensions.Tap(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Tap(RefState, (x, s) => Completed())))).OnDouble(248)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Tap(TupleState, (x, s) => Completed())))).OnDouble(248)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Tap(RefState, (x, s) => Completed())))).OnDouble(176));
+        }
+
+        [Test]
+        public void EnsureState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, Awaitable<bool>>, E)")
+                    .Zero("success, the predicate holds, a reference state", () => Keep(Done(Ok.Ensure(RefState, (x, s) => Completed(x < s.Bonus), "e2")))).OnDouble(168)
+                    .Zero("success, the predicate fails, a ValueTuple state", () => Keep(Done(Ok.Ensure(TupleState, (x, s) => Completed(x > s.Bonus), "e2")))).OnDouble(168)
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Ensure(RefState, (x, s) => Completed(x < s.Bonus), "e2")))).OnDouble(88),
+                Member("ResultExtensions.Ensure(Awaitable<Result<T, E>>, TState, Func<T, TState, bool>, E)")
+                    .Zero("success, the predicate holds, a reference state", () => Keep(Done(Completed(Ok).Ensure(RefState, (x, s) => x < s.Bonus, "e2")))).OnDouble(176)
+                    .Zero("success, the predicate fails, a ValueTuple state", () => Keep(Done(Completed(Ok).Ensure(TupleState, (x, s) => x > s.Bonus, "e2")))).OnDouble(176)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Ensure(RefState, (x, s) => x < s.Bonus, "e2")))).OnDouble(176),
+                Member("ResultExtensions.Ensure(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable<bool>>, E)")
+                    .Zero("success, the predicate holds, a reference state", () => Keep(Done(Completed(Ok).Ensure(RefState, (x, s) => Completed(x < s.Bonus), "e2")))).OnDouble(256)
+                    .Zero("success, the predicate fails, a ValueTuple state", () => Keep(Done(Completed(Ok).Ensure(TupleState, (x, s) => Completed(x > s.Bonus), "e2")))).OnDouble(256)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Ensure(RefState, (x, s) => Completed(x < s.Bonus), "e2")))).OnDouble(176));
+        }
+
+        [Test]
+        public void MatchState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Ok.Match(RefState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(160)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Ok.Match(TupleState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(160)
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Match(RefState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(160),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Match(RefState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus)))).OnDouble(168)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Match(TupleState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus)))).OnDouble(168)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Match(RefState, (x, s) => x + s.Bonus, (e, s) => -s.Bonus)))).OnDouble(168),
+                Member("ResultExtensions.Match(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>)")
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).Match(RefState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(248)
+                    .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Match(TupleState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(248)
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Match(RefState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(248));
+        }
     }
 }
 #endif
