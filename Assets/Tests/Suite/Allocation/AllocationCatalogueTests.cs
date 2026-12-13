@@ -552,7 +552,7 @@ namespace NOPE.Tests.Suite.Allocation
         }
 
         [Test]
-        public void DebugCodeExpectations_AndBaselineColumn_AreConsistent()
+        public void DebugCodeExpectationHelpers_SetMonoDebugBit_AndFlagStaleBaselineCells()
         {
             Assert.That(BaselineDocument.RuntimeOf("Unity 6000.0 Mono (debug C#)"), Is.EqualTo(On.MonoDebug));
             Assert.That(BaselineDocument.RuntimeOf("Unity 6000.0 Mono"), Is.EqualTo(On.Mono));

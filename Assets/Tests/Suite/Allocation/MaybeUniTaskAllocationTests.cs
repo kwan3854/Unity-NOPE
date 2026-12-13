@@ -34,7 +34,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("value", () => Keep(Done(Some.Map(x => Completed(x + 1))))).OnDouble(160).AllocatesOnDebug()
                     .Zero("none", () => Keep(Done(None.Map(x => Completed(x + 1))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => x + 1)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value", () => Keep(Done(Completed(Some).Map(x => x + 1)))).OnDouble(160).AllocatesOnDebugWithPooling()
                     .Zero("none", () => Keep(Done(Completed(None).Map(x => x + 1)))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)")
                     .Zero("value", () => Keep(Done(Completed(Some).Map(x => Completed(x + 1))))).OnDouble(240).AllocatesOnDebug()
@@ -49,7 +49,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("value", () => Keep(Done(Some.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(160).AllocatesOnDebug()
                     .Zero("none", () => Keep(Done(None.Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(80).AllocatesOnDebug(),
                 Member("MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)")
-                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160).AllocatesOnDebugWithPooling()
                     .Zero("none", () => Keep(Done(Completed(None).Bind(x => Maybe<int>.From(x + 1))))).OnDouble(160).AllocatesOnDebugWithPooling(),
                 Member("MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)")
                     .Zero("value", () => Keep(Done(Completed(Some).Bind(x => Completed(Maybe<int>.From(x + 1)))))).OnDouble(240).AllocatesOnDebug()

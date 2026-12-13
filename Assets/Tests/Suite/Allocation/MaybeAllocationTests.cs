@@ -26,12 +26,12 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("Maybe<T>.From(T)")
-                    .Zero("a value", () => Keep(Maybe<int>.From(1))).AllocatesOnDebug()
+                    .Zero("a value", () => Keep(Maybe<int>.From(1)))
                     .Zero("a null reference", () => Keep(Maybe<string>.From(null))),
                 Member("Maybe<T>.None")
                     .Zero("read", () => Keep(Maybe<int>.None)),
                 Member("Maybe<T>.op_Implicit(T)")
-                    .Zero("a value", () => Keep((Maybe<int>)1)).AllocatesOnDebug(),
+                    .Zero("a value", () => Keep((Maybe<int>)1)),
                 Member("Maybe<T>.HasValue")
                     .Zero("value", () => Keep(Some.HasValue))
                     .Zero("none", () => Keep(None.HasValue)),
@@ -76,7 +76,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)")
-                    .Zero("value", () => Keep(Some.Map(x => x + 1))).AllocatesOnDebug()
+                    .Zero("value", () => Keep(Some.Map(x => x + 1)))
                     .Zero("none", () => Keep(None.Map(x => x + 1))));
         }
 
@@ -85,7 +85,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)")
-                    .Zero("value", () => Keep(Some.Bind(x => Maybe<int>.From(x + 1)))).AllocatesOnDebug()
+                    .Zero("value", () => Keep(Some.Bind(x => Maybe<int>.From(x + 1))))
                     .Zero("none", () => Keep(None.Bind(x => Maybe<int>.From(x + 1)))));
         }
 
@@ -175,7 +175,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)")
-                    .Zero("value", () => Keep(Some.Select(x => x + 1))).AllocatesOnDebug()
+                    .Zero("value", () => Keep(Some.Select(x => x + 1)))
                     .Zero("none", () => Keep(None.Select(x => x + 1))));
         }
 
@@ -184,7 +184,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)")
-                    .Zero("value, then value", () => Keep(Some.SelectMany(x => SomeAgain, (x, y) => x + y))).AllocatesOnDebug()
+                    .Zero("value, then value", () => Keep(Some.SelectMany(x => SomeAgain, (x, y) => x + y)))
                     .Zero("value, then none", () => Keep(Some.SelectMany(x => OtherNone, (x, y) => x + y)))
                     .Zero("none", () => Keep(None.SelectMany(x => SomeAgain, (x, y) => x + y))));
         }
@@ -220,7 +220,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("none", () => Keep(None.Or(SomeAgain))),
                 Member("MaybeUtilExtensions.Or(Maybe<T>, T)")
                     .Zero("value", () => Keep(Some.Or(2)))
-                    .Zero("none", () => Keep(None.Or(2))).AllocatesOnDebug());
+                    .Zero("none", () => Keep(None.Or(2))));
         }
 
         [Test]
@@ -240,7 +240,7 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)")
-                    .Zero("the key exists", () => Keep(Lookup.TryFind(1))).AllocatesOnDebug()
+                    .Zero("the key exists", () => Keep(Lookup.TryFind(1)))
                     .Zero("the key is missing", () => Keep(Lookup.TryFind(9))));
         }
 
@@ -291,8 +291,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)")
-                    .Zero("value, a reference state", () => Keep(Some.Map(RefState, (x, s) => x + s.Bonus))).AllocatesOnDebug()
-                    .Zero("value, a ValueTuple state", () => Keep(Some.Map(TupleState, (x, s) => x + s.Bonus))).AllocatesOnDebug()
+                    .Zero("value, a reference state", () => Keep(Some.Map(RefState, (x, s) => x + s.Bonus)))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Map(TupleState, (x, s) => x + s.Bonus)))
                     .Zero("none, a reference state", () => Keep(None.Map(RefState, (x, s) => x + s.Bonus))));
         }
 
@@ -301,8 +301,8 @@ namespace NOPE.Tests.Suite.Allocation
         {
             Check(Sections.Sync,
                 Member("MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)")
-                    .Zero("value, a reference state", () => Keep(Some.Bind(RefState, (x, s) => Maybe<int>.From(x + s.Bonus)))).AllocatesOnDebug()
-                    .Zero("value, a ValueTuple state", () => Keep(Some.Bind(TupleState, (x, s) => Maybe<int>.From(x + s.Bonus)))).AllocatesOnDebug()
+                    .Zero("value, a reference state", () => Keep(Some.Bind(RefState, (x, s) => Maybe<int>.From(x + s.Bonus))))
+                    .Zero("value, a ValueTuple state", () => Keep(Some.Bind(TupleState, (x, s) => Maybe<int>.From(x + s.Bonus))))
                     .Zero("none, a reference state", () => Keep(None.Bind(RefState, (x, s) => Maybe<int>.From(x + s.Bonus)))));
         }
 

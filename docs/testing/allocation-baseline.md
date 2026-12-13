@@ -27,12 +27,12 @@ allocates more, or less, fails a test and has to change this file in the same co
   `-optimize+`, added for the run only). Without it every `async` method allocates its state machine, and an
   optimized run that loses `-optimize+` fails at once.
 - **Unity 6000.0 Mono (debug C#)** is the same Mono editor compiled without C# optimizations
-  (`-debugCodeOptimization` and `NOPE_DEBUG_CODE`, matching an Editor in Debug mode and the debug CI job, #162).
-  Without `-optimize+`, the C# compiler emits every `async` state machine as a heap class instead of a struct
-  (88–560 B per call on completed UniTask overloads that enter an `async` method, while overloads that take the
-  synchronous fast path of #82 stay 0 B), and `Maybe<T>.From(T)` boxes a value-type payload in its `value == null`
-  check (20 B). The debug job asserts each case's expectation against this column; Release builds and optimized
-  editor runs allocate 0 B on all of those paths.
+  (`-debugCodeOptimization` and `NOPE_DEBUG_CODE`, matching an Editor in Debug mode, development players and
+  the debug CI job, #162). Without `-optimize+`, the C# compiler emits every `async` state machine as a heap
+  class instead of a struct (88–560 B per call on completed UniTask overloads that enter an `async` method,
+  while synchronous methods and overloads on the synchronous fast path of #82 stay 0 B). The debug job asserts
+  whether each case allocates, as this column says; the bytes are recorded, not asserted. Optimized builds
+  (Release code optimization, non-development players) allocate 0 B on all of those paths.
 - `–` means not measured there: a path that throws, a pending input in Unity, or a runtime the suite has
   not been recorded on yet. `alloc` means the runtime saw an allocation but cannot count its bytes.
 - **Unity 7000.0 is an alpha.** Its columns say what the build named below does and may change with any later build.
@@ -50,7 +50,8 @@ for p in NOPE.Tests.Plain NOPE.Tests NOPE.Tests.Awaitable; do
 done
 # 2. Unity: each run replaces the column of its runtime in the tables it measures, and writes its line below.
 #    The commit must be named, and the tree must be that commit; the day too, since the suite never reads
-#    the clock. Run each line again with --awaitable for the Awaitable table.
+#    the clock. Run each line again with --awaitable for the Awaitable table (except --debug-code: the debug
+#    column is UniTask only).
 export NOPE_ALLOCATION_COMMIT="$(git rev-parse --short HEAD)" NOPE_ALLOCATION_DATE="$(date -u +%F)"
 scripts/test-mono    --playmode-only --filter NOPE.Tests.Suite.Allocation          # Unity 6000.0 Mono
 scripts/test-mono    --playmode-only --debug-code --filter NOPE.Tests.Suite.Allocation   # Unity 6000.0 Mono (debug C#)
@@ -108,7 +109,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.Equals(object)` | another type | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | null | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | Maybe<Unit>, a boxed Maybe | 0 | 0 | – | – | 0 | – | – | |
-| `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `Maybe<T>.From(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a nullable value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -130,7 +131,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | 0 | – | – | |
-| `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | 0 | – | – | |
@@ -140,7 +141,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | a reference | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, the call alone | 56 | 56 | 56 | 56 | 64 | 56 | 56 | the lazy sequence |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, enumerated | 88 | 88 | 88 | 88 | 96 | 88 | 88 | the lazy sequence and the enumerator of the array |
@@ -158,19 +159,19 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 72 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 80 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | 20 | – | – | |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | 20 | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | – | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | – | – | – | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | none, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | value | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | none | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a reference state | 0 | 0 | – | – | 20 | – | – | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a ValueTuple state | 0 | 0 | – | – | 20 | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a reference state | 0 | 0 | – | – | – | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a ValueTuple state | 0 | 0 | – | – | – | – | – | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | none, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -193,9 +194,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.ToResultWith(Maybe<T>, TState, Func<TState, E>)` | none, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.TryGetValue(Maybe<T>, out T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.TryGetValue(Maybe<T>, out T)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Execute(Maybe<T>, Action<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -209,7 +210,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.Or(Maybe<T>, Maybe<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(Maybe<T>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(Maybe<T>, T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(Maybe<T>, T)` | none | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(Maybe<T>, T)` | none | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -407,7 +408,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 176 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 124 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
-| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 180 | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
@@ -419,7 +420,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 116 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 96 | 0 | 0 | |
-| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | value | 0 | 0 | 0 | 0 | 20 | 0 | 0 | |
+| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 172 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
