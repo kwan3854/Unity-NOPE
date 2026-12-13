@@ -20,6 +20,9 @@ namespace NOPE.Tests.Suite.Allocation
         private static readonly object NotAMaybe = "text";
         private static readonly object Plain = new object();
         private static readonly Maybe<object> SomeReference = Maybe<object>.From(Plain);
+        private static readonly SerializableMaybe<int> SerializableSome = new SerializableMaybe<int>(1);
+        private static readonly SerializableMaybe<object> SerializableReference = new SerializableMaybe<object>(Plain);
+        private static readonly SerializableMaybe<object> SerializableNull = new SerializableMaybe<object>(null);
 
         [Test]
         public void MaybeType_Allocation()
@@ -168,6 +171,26 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("value", () => Keep(Some.TryGetAlive(out _)))
                     .Zero("a reference", () => Keep(SomeReference.TryGetAlive(out _)))
                     .Zero("none", () => Keep(None.TryGetAlive(out _))));
+        }
+
+        /// <summary>
+        /// SerializableMaybe (#85) on values that are no Unity objects. Its conversion of a Unity object, alive,
+        /// destroyed or unassigned, is asserted in Unity by SerializableMaybeAllocationTests.
+        /// </summary>
+        [Test]
+        public void SerializableMaybe_Allocation()
+        {
+            Check(Sections.Sync,
+                Member("SerializableMaybe<T>..ctor(T)")
+                    .Zero("a value", () => Keep(new SerializableMaybe<int>(1)))
+                    .Zero("a reference", () => Keep(new SerializableMaybe<object>(Plain))),
+                Member("SerializableMaybe<T>.None")
+                    .Zero("read", () => Keep(SerializableMaybe<int>.None)),
+                Member("SerializableMaybe<T>.ToMaybe()")
+                    .Zero("a value", () => Keep(SerializableSome.ToMaybe()))
+                    .Zero("toggle off", () => Keep(SerializableMaybe<int>.None.ToMaybe()))
+                    .Zero("a reference", () => Keep(SerializableReference.ToMaybe()))
+                    .Zero("a null reference", () => Keep(SerializableNull.ToMaybe())));
         }
 
         [Test]

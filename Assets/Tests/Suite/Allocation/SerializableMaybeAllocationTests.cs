@@ -1,41 +1,19 @@
+#if UNITY_5_3_OR_NEWER
 using NOPE.Runtime.Core.Maybe;
 using NOPE.Runtime.UnityKit;
 using NOPE.TestKit;
 using NUnit.Framework;
-using NOPE.Tests.Suite.Maybes;
+#endif
 
 namespace NOPE.Tests.Suite.Allocation
 {
     /// <summary>
-    /// Zero-allocation assertions for SerializableMaybe&lt;T&gt;.ToMaybe (#85): 0 B per conversion, for each kind of value
-    /// the round-trip tests serialize. Excluded from API scan, coverage, and mutation metrics by namespace
-    /// NOPE.Tests.Suite.Allocation.
+    /// SerializableMaybe&lt;T&gt;.ToMaybe (#85) of a Unity object, alive, destroyed or unassigned: 0 B per conversion. The
+    /// other values are cases of the catalogue (MaybeAllocationTests.SerializableMaybe_Allocation). Excluded from API scan,
+    /// coverage, and mutation metrics by namespace NOPE.Tests.Suite.Allocation.
     /// </summary>
     public sealed class SerializableMaybeAllocationTests
     {
-        private SerializableMaybe<int> _number = new SerializableMaybe<int>(42);
-        private SerializableMaybe<int> _noNumber = SerializableMaybe<int>.None;
-        private SerializableMaybe<string> _text = new SerializableMaybe<string>("text");
-        private SerializableMaybe<string> _nullText = new SerializableMaybe<string>(null);
-        private SerializableMaybe<SerializableMaybeKind> _kind = new SerializableMaybe<SerializableMaybeKind>(SerializableMaybeKind.First);
-        private SerializableMaybe<SerializableMaybePoint> _point = new SerializableMaybe<SerializableMaybePoint>(new SerializableMaybePoint(1, "p"));
-
-        private Maybe<int> _numberSink;
-        private Maybe<string> _textSink;
-        private Maybe<SerializableMaybeKind> _kindSink;
-        private Maybe<SerializableMaybePoint> _pointSink;
-
-        [Test]
-        public void ToMaybe_DoesNotAllocate()
-        {
-            AllocAssert.Zero(() => _numberSink = _number.ToMaybe(), "SerializableMaybe<int>.ToMaybe (value)");
-            AllocAssert.Zero(() => _numberSink = _noNumber.ToMaybe(), "SerializableMaybe<int>.ToMaybe (None)");
-            AllocAssert.Zero(() => _textSink = _text.ToMaybe(), "SerializableMaybe<string>.ToMaybe (value)");
-            AllocAssert.Zero(() => _textSink = _nullText.ToMaybe(), "SerializableMaybe<string>.ToMaybe (null)");
-            AllocAssert.Zero(() => _kindSink = _kind.ToMaybe(), "SerializableMaybe<enum>.ToMaybe");
-            AllocAssert.Zero(() => _pointSink = _point.ToMaybe(), "SerializableMaybe<struct>.ToMaybe");
-        }
-
 #if UNITY_5_3_OR_NEWER
         private SerializableMaybe<UnityEngine.Object> _liveTarget;
         private SerializableMaybe<UnityEngine.Object> _deadTarget;

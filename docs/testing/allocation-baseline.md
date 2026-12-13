@@ -85,7 +85,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-114 members, 269 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+117 members, 276 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -350,6 +350,13 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | success | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `SerializableMaybe<T>..ctor(T)` | a value | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>..ctor(T)` | a reference | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>.None` | read | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a value | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | toggle off | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a reference | 0 | 0 | – | – | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a null reference | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | a boxed Unit | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | another type | 0 | 0 | – | – | – | – | |
 | `Unit.Equals(object)` | null | 0 | 0 | – | – | – | – | |

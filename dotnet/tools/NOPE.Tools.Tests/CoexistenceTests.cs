@@ -24,7 +24,7 @@ namespace NOPE.Tools.Tests
 
             // The runtime of this assembly is the NOPE_UNITASK build with the Unity adapters. 79 extension families: 44 on
             // values and sequences, 35 on UniTask receivers. The same counts come out of dotnet/api/{core,modules,unitask}.
-            Assert.That(Count(required, Coexistence.TypeKind), Is.EqualTo(17));
+            Assert.That(Count(required, Coexistence.TypeKind), Is.EqualTo(18)); // 17, and SerializableMaybe<T> (#85)
             Assert.That(Count(required, Coexistence.ExtensionKind), Is.EqualTo(79));
             Assert.That(
                 required.Where(key => key.StartsWith(Coexistence.StaticKind + " ", StringComparison.Ordinal)),

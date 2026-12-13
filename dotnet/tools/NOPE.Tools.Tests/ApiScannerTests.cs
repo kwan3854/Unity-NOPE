@@ -84,8 +84,9 @@ namespace NOPE.Tools.Tests
             // Ensure and Match of Result: the 5 state overloads with a task receiver and a synchronous callback (#212), the 5
             // with a task receiver and an asynchronous callback, and Bind and Ensure with a plain receiver and an
             // asynchronous callback (#105). The reserved Map, Tap and Match become those overloads, with the same signatures.
-            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5 + 11 + 17 + 10 + 12));
-            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 5 + 4 + 17));
+            // SerializableMaybe<T> (#85) adds 2 in the region none: None and ToMaybe (its constructor is not listed).
+            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5 + 11 + 17 + 10 + 12 + 2));
+            Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 5 + 4 + 17 + 2));
             Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 7 + 10 + 12));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
