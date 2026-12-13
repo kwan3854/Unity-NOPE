@@ -622,7 +622,7 @@ namespace Coexistence.Tests.R3
         }
 
         [Test]
-        public void Maybe_WhereHasValue_AndToObservable_BridgeBothWays()
+        public void WhereHasValue_EmitsPresentValues_AndForwardsErrorsAndCompletion()
         {
             Assert.Throws<ArgumentNullException>(() => ((Observable<Maybe<int>>)null).WhereHasValue());
 
