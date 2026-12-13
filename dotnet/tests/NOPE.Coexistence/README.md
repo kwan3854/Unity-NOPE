@@ -10,11 +10,11 @@ E-1 to E-3).
 | Check | How | Where it runs |
 |---|---|---|
 | One file imports every namespace of the five libraries and compiles | [`Unity/Assets/Coexistence/AllNamespaces.cs`](Unity/Assets/Coexistence/AllNamespaces.cs). Any CS0104 or CS0121 fails the build | .NET: *Build, analyzers, API gate, tests* (both projects are in `NOPE.sln`). Unity: *Coexistence in Unity* |
-| It calls every public NOPE type, one overload of every extension-method family and every other static method name | `NopeSurface` in that file. `tools/ApiCoverage --coexistence` lists what the runtime declares and fails on anything the IL of `NopeSurface` does not use | .NET: *Coexistence*. Unity: *Coexistence in Unity*, on the assemblies Unity compiled |
+| It calls every public NOPE type, one overload of every extension-method family and every other static method name | `NopeSurface` in that file. `tools/ApiCoverage --coexistence` lists what `NOPE.Runtime` and `NOPE.R3` declare and fails on anything the IL of `NopeSurface` does not use | .NET: *Coexistence*. Unity: *Coexistence in Unity*, on the assemblies Unity compiled |
 | The other libraries' calls on NOPE's types bind the same methods with and without NOPE's namespaces | `ForeignCalls` (with NOPE's namespaces) and [`ForeignCallsWithoutNope.cs`](Unity/Assets/Coexistence/ForeignCallsWithoutNope.cs) (without them) hold the same bodies; the tool compares the methods each pair calls, lambdas and async state machines included | Same as above |
 | R3's two-lambda `Subscribe` on `Observable<Result<T, E>>` gives no CS0121 | `ForeignCalls.R3SubscribeTwoLambdas` and its twin | Same as above |
 | It imports every namespace of the libraries | `AllNamespaces_ImportsEveryNamespaceOfTheLibraries`, an EditMode test that lists the namespaces of the libraries' public types in the Editor | Unity |
-| The libraries work together | `Scenario.Run`: VContainer builds MessagePipe's broker of `Result` messages; an R3 subject receives them; NOPE's operators split values from errors | Unity |
+| The libraries work together | `Scenario.Run`: VContainer builds MessagePipe's broker of `Result` messages; an R3 subject receives them; `NOPE.R3` and NOPE's operators transform and split values from errors. `Tests/R3/` runs the full `NOPE.R3` behavioral and zero-allocation suite in Unity too | Unity |
 | Only the documented aliases are used, and `AllNamespaces.cs` declares them | [`.github/scripts/check_coexistence.py`](../../../.github/scripts/check_coexistence.py) reads every `using X = Y;` line of `README*.md` and `Packages/Unity-NOPE/Documentation~/**/*.md` | .NET: *Coexistence* |
 | The known collisions still fail, exactly as documented | [`KnownCollisions.cs`](KnownCollisions.cs), [`KnownCollisionsWithAliases.cs`](KnownCollisionsWithAliases.cs), built with `-p:NopeCoexistenceProbe=true`; `check_expected_errors.py` | .NET: *Coexistence* |
 | The library versions are pinned | `check_coexistence.py` | .NET: *Coexistence* |
@@ -80,6 +80,8 @@ dotnet build tools/ApiCoverage -c Release
 for p in NOPE.Coexistence NOPE.Coexistence.Awaitable; do
   dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
     tests/$p/bin/Release/netstandard2.1/NOPE.Runtime.dll tests/$p/bin/Release/netstandard2.1/$p.dll
+  dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+    tests/$p/bin/Release/netstandard2.1/NOPE.R3.dll tests/$p/bin/Release/netstandard2.1/$p.dll
 done
 python3 ../.github/scripts/check_coexistence.py
 ```
@@ -87,7 +89,6 @@ python3 ../.github/scripts/check_coexistence.py
 The Unity project opens in Unity 6000.0.85f2 (`Unity/`); its tests are in *Window > General > Test Runner*,
 EditMode. `ProjectSettings.asset` sets `NOPE_UNITASK`; CI switches it to `NOPE_AWAITABLE` for the other flavor.
 
-## Not covered here
+## Covered optional integrations
 
-The planned `NOPE.R3` integration (`SubscribeResult`, `WhereSuccess`, ...) does not exist yet. Its part of this test
-(calls of its API next to R3's own `Subscribe`) belongs to #88.
+The `NOPE.R3` adapter (`Packages/Unity-NOPE/Integrations/R3`, #88) is compiled and checked here in both vehicles (every public type, extension family and static method used in `NopeSurface`, next to R3's own `Subscribe`, `FromAsync`, `SelectAwait`, `FirstOrDefaultAsync` and `ToObservable`, plus its behavioral and zero-allocation tests in `Unity/Assets/Coexistence/Tests/R3/` and `dotnet/tests/NOPE.R3.Tests`).

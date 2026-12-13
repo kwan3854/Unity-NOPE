@@ -32,6 +32,9 @@ WITHOUT_NOPE = UNITY + "/Assets/Coexistence/ForeignCallsWithoutNope.cs"
 COEXISTENCE_MANIFEST = UNITY + "/Packages/manifest.json"
 MAIN_MANIFEST = "Packages/manifest.json"
 PACKAGES_PROPS = "dotnet/Directory.Packages.props"
+R3_ASMDEF = "Packages/Unity-NOPE/Integrations/R3/NOPE.R3.asmdef"
+R3_FLOOR_PROPS = "dotnet/src/NOPE.R3.Floor/Directory.Packages.props"
+R3_FLOOR_LOCK = "dotnet/src/NOPE.R3.Floor/packages.lock.json"
 DOC_GLOBS = ("README*.md", "Packages/Unity-NOPE/Documentation~/**/*.md")
 API_GLOB = "dotnet/api/*/PublicAPI.*.txt"
 
@@ -178,11 +181,60 @@ def check_versions(root):
     return problems
 
 
+def check_r3_floor(root):
+    """The R3 floor in NOPE.R3.asmdef must equal the pinned NuGet version compiled by NOPE.R3.Floor (#88)."""
+    problems = []
+    try:
+        asmdef = json.loads(read(root, R3_ASMDEF))
+    except (OSError, ValueError) as e:
+        return ["{}: cannot read: {}".format(R3_ASMDEF, e)]
+    defines = [d for d in asmdef.get("versionDefines", []) if d.get("name") == "com.cysharp.r3"]
+    if len(defines) != 1:
+        return ["{}: expected one versionDefines entry for com.cysharp.r3 (found {})".format(R3_ASMDEF, len(defines))]
+    floor = defines[0].get("expression", "")
+    if not EXACT_VERSION.match(floor):
+        return ["{}: com.cysharp.r3 expression is {!r}, not an exact version (x.y.z)".format(R3_ASMDEF, floor)]
+
+    try:
+        tree = ET.fromstring(read(root, R3_FLOOR_PROPS))
+    except (OSError, ET.ParseError) as e:
+        return ["{}: cannot read: {}".format(R3_FLOOR_PROPS, e)]
+    props_versions = [
+        e.get("Version")
+        for e in tree.iter()
+        if e.tag.endswith("PackageVersion") and (e.get("Update") == "R3" or e.get("Include") == "R3")
+    ]
+    if props_versions != [floor]:
+        problems.append(
+            "{}: R3 floor is {!r}, expected {} to match {}".format(R3_FLOOR_PROPS, props_versions, floor, R3_ASMDEF)
+        )
+
+    try:
+        lock = json.loads(read(root, R3_FLOOR_LOCK))
+    except (OSError, ValueError) as e:
+        problems.append("{}: cannot read: {}".format(R3_FLOOR_LOCK, e))
+        return problems
+    resolved = sorted({
+        (entry.get("resolved"), bool(entry.get("contentHash")))
+        for deps in lock.get("dependencies", {}).values()
+        for name, entry in deps.items()
+        if name == "R3"
+    })
+    if resolved != [(floor, True)]:
+        problems.append(
+            "{}: resolves R3 as {!r}, expected {} with a contentHash to match {}".format(
+                R3_FLOOR_LOCK, resolved, floor, R3_ASMDEF
+            )
+        )
+    return problems
+
+
 def check(root):
     aliases, problems = documented_aliases(root)
     problems += check_aliases(root, aliases)
     problems += check_namespaces(root, nope_namespaces(root))
     problems += check_versions(root)
+    problems += check_r3_floor(root)
     return problems, aliases
 
 

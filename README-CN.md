@@ -163,6 +163,9 @@ CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会�
 <td valign="top"><b>没有依赖</b><br>可以单独安装，不需要 <code>link.xml</code>；CI 在经过裁剪的 Mono 和 IL2CPP 播放器中运行它。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md#经过裁剪的播放器">指南</a></td>
 <td valign="top"><b>没有隐藏的行为</b><br>没有全局设置，也不会自行切换线程；<code>default(Result&lt;T, E&gt;)</code> 是失败。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/when-cfe-is-better.md#你依赖于回到主线程">详情</a></td>
 </tr>
+<tr>
+<td colspan="2" valign="top"><b>R3 适配器</b><br>面向 <code>Observable&lt;Result&lt;T, E&gt;&gt;</code> 与 <code>Maybe&lt;T&gt;</code> 流的可选程序集 <code>NOPE.R3</code>（每元素 0 B，仅在安装了 R3 时编译）。<a href="Packages/Unity-NOPE/Documentation~/zh-CN/r3.md">指南</a></td>
+</tr>
 </table>
 
 ## CSharpFunctionalExtensions 更合适的情况

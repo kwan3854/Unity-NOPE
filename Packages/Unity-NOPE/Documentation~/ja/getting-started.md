@@ -86,3 +86,5 @@ R3も`Unit`と`Result`を宣言しているため、`R3`とNOPEの名前空間�
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+`com.cysharp.r3`（1.0.4 以降）が導入されていると、`Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3` が自動でコンパイルされます（[R3 アダプターガイド](r3.md)）。

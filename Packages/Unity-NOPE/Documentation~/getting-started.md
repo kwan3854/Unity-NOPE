@@ -86,3 +86,5 @@ R3 also declares `Unit` and `Result`, so a file that imports `R3` and NOPE's nam
 using Result = NOPE.Runtime.Core.Result.Result;
 using Unit = NOPE.Runtime.Core.Unit;
 ```
+
+When `com.cysharp.r3` (1.0.4+) is installed, the optional `NOPE.R3` assembly compiles automatically with operators for `Observable<Result<T, E>>` and `Maybe<T>` streams ([R3 adapter guide](r3.md)).
