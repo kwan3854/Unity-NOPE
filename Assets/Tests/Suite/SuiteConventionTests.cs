@@ -37,8 +37,8 @@ namespace NOPE.Tests.Suite
 
 #if UNITY_5_3_OR_NEWER
         /// <summary>
-        /// The smoke set has at most ten [UnityTest] per flavor, plus, for Awaitable, the thread rule of the Safe handler
-        /// (#99, test-architecture.md, section 3).
+        /// The smoke set has at most ten [UnityTest] per flavor, plus, for Awaitable, the two thread rules of the Safe
+        /// handlers (#99, #196), A6a of the behavior contract (test-architecture.md, section 3).
         /// </summary>
         [Test]
         [Category("UnityOnly")]
@@ -53,14 +53,22 @@ namespace NOPE.Tests.Suite
                 .ToList();
 
             Assert.That(unityTests.Count(m => m.Name.Contains("_UniTask_")), Is.LessThanOrEqualTo(10), "UniTask flavor");
-            Assert.That(unityTests.Count(m => m.Name.Contains("_Awaitable_") && m.Name != SafeHandlerThreadRule), Is.LessThanOrEqualTo(10), "Awaitable flavor");
+            Assert.That(unityTests.Count(m => m.Name.Contains("_Awaitable_") && !SafeHandlerThreadRules.Contains(m.Name)),
+                Is.LessThanOrEqualTo(10), "Awaitable flavor");
             Assert.That(unityTests.Where(m => !m.Name.Contains("_UniTask_") && !m.Name.Contains("_Awaitable_")).Select(m => m.Name), Is.Empty,
                 "every [UnityTest] of the suite names its flavor");
         }
 
         // Unity's Awaitable posts a continuation back to the kind of thread that started an async method; the .NET double
-        // has no such rule, so only Unity can show that MapSafe and BindSafe keep it for the error handler (#99).
+        // has no such rule, so only Unity can show on which thread the Safe overloads call the error handler (A6a):
+        // MapSafe and BindSafe on the kind of thread that started the call (#99, group 1), TapSafe and Result.Of where
+        // the callback's Awaitable completes (#196, group 2). These two tests, by name, are outside the cap.
         private const string SafeHandlerThreadRule = "SafeHandler_Awaitable_RunsOnTheKindOfThreadThatStartedTheCall";
+        private const string TapSafeAndOfHandlerThreadRule =
+            "TapSafeAndOfHandler_Awaitable_RunsOnTheThreadThatCompletesTheCallback";
+
+        private static readonly HashSet<string> SafeHandlerThreadRules =
+            new HashSet<string>(System.StringComparer.Ordinal) { SafeHandlerThreadRule, TapSafeAndOfHandlerThreadRule };
 #endif
 
         private static IEnumerable<System.Type> TestTypes()

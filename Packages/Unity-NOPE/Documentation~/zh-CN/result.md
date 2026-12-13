@@ -366,10 +366,32 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 | 类型 | 接收 state 的方法 |
 |---|---|
-| `Result<T, E>` | `Map`, `Bind`, `Tap`, `Ensure(state, predicate, error)`, `Match`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
 | `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
 
+¹ 自 1.8.0 起也可用于异步管道：配合返回任务的回调，以及在 `UniTask<Result<…>>` 或 `Awaitable<Result<…>>` 上（见下文）。
+
 每个方法的行为都与捕获了 state 的无 state 方法相同：回调在同一路径上运行、次数相同，异常原样传出。`ToResultWith` 只在 `None` 时运行工厂。
+
+**不用闭包传递 `CancellationToken`（1.8.0）。** 接收令牌的异步步骤会像其他上下文一样捕获令牌。改为把令牌作为 state 传入：
+
+```csharp
+// 捕获 ct 和 shop：每次调用一个闭包对象和若干委托。
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(item => item.Price <= shop.Budget, GameError.InsufficientGold)
+        .Bind(item => shop.ReserveAsync(item, ct))
+        .Map(receipt => receipt.Paid);
+
+// 用 state 做同样的事：什么都不捕获。
+UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct) =>
+    LoadItemAsync(id, ct)
+        .Ensure(shop, static (item, s) => item.Price <= s.Budget, GameError.InsufficientGold)
+        .Bind((shop, ct), static (item, s) => s.shop.ReserveAsync(item, s.ct))
+        .Map(static receipt => receipt.Paid);
+```
+
+在普通的 `Result` 上，同样的重载接收返回任务的回调：`result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`。UniTask 和 `Awaitable` 都有这些重载，每个的行为都与同一形式的无 state 异步重载相同。任务已完成时，管道不分配任何内存（[分配基线](../../../../docs/testing/allocation-baseline.md)；回归套件的场景 A5）。
 
 [分配测试套件](../../../../docs/testing/allocation-baseline.md#synchronous-api)断言每个状态传递重载都不分配，无论 state 是引用类型还是 `ValueTuple`：在 .NET 8 和 .NET 9 上为 0 B；在 #211 合并提交的 [CI 运行 48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491) 的 Unity 测试作业中（Unity 2022.3.62f2、6000.0.85f2 和 6000.6.12f1 上的 Mono；6000.0.85f2 上的 IL2CPP Linux 播放器）没有分配。
 
@@ -386,6 +408,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 说明：
 
-- **目前仅限同步。** 这些重载位于 `Result<T, E>` 和 `Maybe<T>` 上，不在 `UniTask<…>` 或 `Awaitable<…>` 接收者上，并且接收同步回调。返回任务的回调无论是否带 `async`，与状态一起使用时都无法编译：`Map(state, static (x, s) => LoadAsync(x, s))` 和 `Tap(state, async (x, s) => await SaveAsync(x, s))` 会报错误 CS0619“Reserved for #105”（同时定义两个后端时，`async` lambda 报 CS0121）。这些形式是为 #105 的异步状态传递重载预留的，这样它们以后加入时，今天能编译的任何调用都不会悄悄绑定到另一个方法。不过届时，今天能编译的少数调用会像不带状态的形式现在一样报 CS0121：与状态一起传给 `Ensure`、`OrElse` 或 `Where` 的无类型 `null`、`default` 或只抛出异常的 lambda（`Bind` 和 `Check` 仅在显式写出类型参数时）。请传入带类型的委托。传给 `Tap` 或 `TapError` 的只抛出异常的 lambda 也会报 CS0619：请带类型声明这个动作（`Action<T, TState>`）。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像不带状态的 `Finally` 一样返回该任务。在异步代码中，请继续用捕获的 lambda 配合异步重载，或者先 `await` 再同步继续。任务接收者上的状态传递重载计划在 #212 中提供，接收异步回调的状态传递重载计划在 #105 中提供。
+- **异步形式：目前五个方法。** 自 1.8.0 起，`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在异步形式中也接收 state：接收返回任务的回调的 `Result`，以及接收同步回调或返回任务的回调的任务接收者（#105、#212）。`Match` 没有混合同步与异步回调的 state 重载。其他方法只在普通接收者上接收同步回调，它们的异步形式计划在 #238 中加入。其中七个方法，返回任务的回调无论是否带 `async`，与 state 一起使用时都无法编译：`Result` 的 `MapError`、`Finally`、`TapError`，以及 `Maybe` 的 `Map`、`Tap`、`Match`、`ToResultWith` 会报错误 CS0619“Reserved for #105”，这样它们的异步重载以后加入时，今天能编译的任何调用都不会悄悄改变行为。对这些方法，请继续使用带捕获 lambda 的异步重载，或者先 `await` 再同步继续。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像无 state 的 `Finally` 一样返回该任务。
+- **在 1.8.0 中变为 CS0121 的调用。** 与 state 一起传给 `Ensure`（`Bind` 仅在显式写出类型参数时）的无类型 `null`、`default` 或只抛出异常的 lambda，现在同时适用于同步和异步重载，就像不带 state 的形式已经如此。请传入带类型的委托。同时有同步和异步重载的方法组（`Ensure(context, Check, error)`）也是如此：用强制转换指明要用的那个。同时定义两个后端时，在普通 `Result` 上与 state 一起传入的 `async` lambda 同时适用于 UniTask 和 `Awaitable`（CS0121）；在任务接收者上，由接收者决定后端。
 - **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，节只增加了 312 B（Unity 6000.0.85f2 IL2CPP，Managed Stripping Level Minimal，macOS arm64；[定位，4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 - state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。
