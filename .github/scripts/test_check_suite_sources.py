@@ -251,7 +251,7 @@ class ShapeTests(Repo):
                        "#pragma warning disable RS0030,", "#pragma warning disable RS0030, , CS0168", "#pragma warning disable 'RS0030'",
                        "#pragma warning enable RS0030", "#pragma warning", "#pragma",
                        '#pragma checksum "a.cs" "{406EA660-64CF-4C82-B6F0-42D48172A799}" "ab"',
-                       "#pr\\u0061gma warning disable RS0030", "#pragma warning disable RS0030", "#unknown RS0030",
+                       "#pr\\u0061gma warning disable RS0030", "#pragma\u00a0warning disable RS0030", "#unknown RS0030",
                        "#if\\u0020X"):
             with self.subTest(pragma=pragma):
                 self.tearDown()
@@ -390,6 +390,12 @@ class ShapeTests(Repo):
                 self.assertIn("Bad is an asynchronous test", problems[0])
         self.assertEqual(self.shape("private int @class;\n[Test]\npublic void X() { }"), [])
 
+    def test_a_format_character_fails_closed(self):
+        # #181 (PR #190 review finding 2): a Unicode Cf character inside an identifier fails closed instead of hiding a name.
+        problems = self.shape("[Test]\npublic void X() { Task.R\u200cun(() => { }); }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
+
     def test_a_header_that_an_if_switches_fails_closed(self):
         for first, second in (("public void A()", "public async Task A()"), ("public async Task A()", "public void A()")):
             with self.subTest(first=first):
@@ -452,7 +458,7 @@ class ThreadHopTests(Repo):
                  ("var t = new System.Threading.Timer(_ => { });", "Timer"),
                  ("var t = new System.Timers.Timer(10);", "Timer"),
                  ("Timer t = null;", "Timer"),
-                 ("source.Task.ContinueWith(_ => { }, TaskScheduler.Default);", "TaskScheduler.Default"))
+                 ("var s = TaskScheduler.Default;", "TaskScheduler.Default"))
         for code, printed in cases:
             for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
                               ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
@@ -498,6 +504,8 @@ class ThreadHopTests(Repo):
         for members in ("private static T Make<T>() where T : new() => new T();",
                         "private sealed class Box<T> where T : class, new() { }",
                         "private static void Make<T>() where T : class, System.IComparable<T>, IList<int>?, new() { }",
+                        "private static void Make<T>() where T : IList<(int, string)>, new() { }",
+                        "private static void Make<T>() where T : IEnumerable<int[]>, IDictionary<string, (int[,], List<int[]>)?>, new() { }",
                         "private static void Make<T, U>() where T : class, new() where U : new() { }",
                         "private static void Make<@T>() where @T : global::N.I, new ( ) { }",
                         "[Test]\npublic void X() { var q = new Queue<int>(); var t = source.Task; Thread.MemoryBarrier(); }"):
@@ -505,6 +513,15 @@ class ThreadHopTests(Repo):
                 self.tearDown()
                 self.setUp()
                 self.assertEqual(self.shape(members), [])
+        # Tuple/array punctuation is allowed only inside <...>, never to disguise a call argument as a constraint.
+        for bad in ("private static void Make<T>() where T : IList<int> { F(a, new()); }",
+                    "[Test]\npublic void X() { F(a, new()); }"):
+            with self.subTest(bad=bad):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(bad)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("new(: a target-typed new(", problems[0])
 
     def test_a_name_inside_the_type_arguments_of_task_is_still_read(self):
         # Neon (delta, finding 2) and Opus N1 on PR #180: the view of the text half blanked the type arguments of Task<...>,
@@ -584,12 +601,23 @@ class ThreadHopTests(Repo):
                 ("using static NUnit.Framework.Assert;", "using static NUnit.Framework.Assert;", "Assert"),
                 ("using static System.Threading.ThreadPool;", "using static System.Threading.ThreadPool;", "ThreadPool"),
                 ("using static System.Threading.Tasks.TaskScheduler;", "using static System.Threading.Tasks.TaskScheduler;",
-                 "TaskScheduler")):
+                 "TaskScheduler"),
+                ("using static System.TimeProvider;", "using static System.TimeProvider;", "TimeProvider"),
+                ("using CTS = System.Threading.CancellationTokenSource;", "using CTS=System.Threading.CancellationTokenSource;",
+                 "CancellationTokenSource"),
+                ("using static System.Linq.ParallelEnumerable;", "using static System.Linq.ParallelEnumerable;",
+                 "ParallelEnumerable"),
+                ("using BW = System.ComponentModel.BackgroundWorker;", "using BW=System.ComponentModel.BackgroundWorker;",
+                 "BackgroundWorker"),
+                ("using SC = System.Threading.SynchronizationContext;", "using SC=System.Threading.SynchronizationContext;",
+                 "SynchronizationContext")):
             with self.subTest(directive=directive):
                 self.tearDown()
                 self.setUp()
                 self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
-                problems = [p for p in c.check_shape(self.root) if "TaskFactory: work on the thread pool" not in p]
+                problems = [p for p in c.check_shape(self.root) if not any(k in p for k in
+                            ("TaskFactory: work on the thread pool", "TimeProvider: TimeProvider is a clock",
+                             "ParallelEnumerable: PLINQ", "BackgroundWorker: BackgroundWorker"))]
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("A.cs:1: `{}`: a using static or alias directive that names {} hides it".format(printed, names),
                               problems[0])
@@ -630,6 +658,237 @@ class ThreadHopTests(Repo):
                            ("Task < x && y > z", "Task < x && y > z"), ("Task<Random>", "Task<Random>")):
             with self.subTest(text=text):
                 self.assertEqual(c.scan_view(text), view)
+
+    def test_issue_181_apis_fail_in_suite_kit_and_unity_only_code(self):
+        cases = (
+            ("provider.CreateTimer(_ => { }, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);", [".CreateTimer"]),
+            ("var tp = TimeProvider.System;", ["TimeProvider"]),
+            ("ITimer t = null;", ["ITimer"]),
+            ("var t = new PeriodicTimer(TimeSpan.FromMilliseconds(1));", ["PeriodicTimer"]),
+            ("Task.Yield();", ["Task.Yield"]),
+            ("Task<int>.Yield();", ["Task<int>.Yield"]),
+            ("var y = default(YieldAwaitable);", ["YieldAwaitable"]),
+            ("var y = default(YieldAwaitable.YieldAwaiter);", ["YieldAwaitable", "YieldAwaiter"]),
+            ("source.Task.ContinueWith(_ => { });", [".ContinueWith"]),
+            ("source.Task.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);", [".ContinueWith"]),
+            ("cts.CancelAfter(10);", [".CancelAfter"]),
+            ("cts.CancelAfter(TimeSpan.FromMilliseconds(1));", [".CancelAfter"]),
+            ("var s = new CancellationTokenSource(10);", ["new CancellationTokenSource(1"]),
+            ("var s = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(1));",
+             ["new System.Threading.CancellationTokenSource(T"]),
+            ("source.Task.WaitAsync(TimeSpan.FromMilliseconds(1));", [".WaitAsync"]),
+            ("source.Task.WaitAsync(ct);", [".WaitAsync"]),
+            ("items.AsParallel().ForAll(_ => { });", [".AsParallel"]),
+            ("ParallelEnumerable.Range(0, 1);", ["ParallelEnumerable"]),
+            ("ParallelQuery<int> q = null;", ["ParallelQuery"]),
+            ("var w = new BackgroundWorker();", ["BackgroundWorker"]),
+            ("SynchronizationContext.Current.Post(_ => { }, null);", [".Post"]),
+            ("var ctx = new SynchronizationContext();", ["new SynchronizationContext("]),
+            ("var ctx = new System.Threading.SynchronizationContext();", ["new System.Threading.SynchronizationContext("]),
+            ("var o = TaskCreationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
+            ("var o = TaskContinuationOptions.RunContinuationsAsynchronously;", ["RunContinuationsAsynchronously"]),
+            ("var ty = typeof(Thread);", ["typeof(Thread)"]),
+            ("var ty = typeof(global::System.Threading.Thread);", ["typeof(global::System.Threading.Thread)"]),
+            ("var ty = typeof(Timer);", ["typeof(Timer)", "Timer"]),
+            ("var ty = typeof(System.Threading.Timer);", ["typeof(System.Threading.Timer)", "Timer"]),
+        )
+        for code, expected in cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertEqual([re.match(r"^\S+:\d+: (.+?): ", p).group(1) for p in problems], expected, problems)
+                    self.assertTrue(any("(#181)" in p for p in problems), problems)
+
+    def test_issue_181_non_false_positives_and_sync_context_subclass(self):
+        # Property.ForAll, parameterless CancellationTokenSource() and QueueContext overriding Post without calling it pass.
+        good = (
+            "[Test]\npublic void X() {\n"
+            "  Property.ForAll(Digit, a => { });\n"
+            "  using (var a = new CancellationTokenSource()) { }\n"
+            "  using (var b = new System.Threading.CancellationTokenSource( )) { }\n"
+            "}\n"
+            "private sealed class QueueContext : SynchronizationContext\n{\n"
+            "  public override void Post(SendOrPostCallback d, object state) { }\n"
+            "  public override void Send(SendOrPostCallback d, object state) { d(state); }\n"
+            "  public override SynchronizationContext CreateCopy() => this;\n"
+            "}\n"
+        )
+        self.assertEqual(self.shape(good), [])
+        # Calling Post unqualified, base.Post, or base.CreateCopy inside a SynchronizationContext subclass fails.
+        complete_base = ("public override void Post(SendOrPostCallback d, object state) { } "
+                         "public override void Send(SendOrPostCallback d, object state) { d(state); } ")
+        for body in (
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => this; public void Go() => base.Post(_ => { }, null); }",
+            "private sealed class Bad : SynchronizationContext { " + complete_base
+            + "public override SynchronizationContext CreateCopy() => base.CreateCopy(); }",
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_sync_context_subclass_must_override_post_send_and_create_copy(self):
+        # #181 / PR #265 B1: an empty SynchronizationContext subclass (or one missing Post, Send, or CreateCopy)
+        # inherits the base class's thread-pool Post or CreateCopy, and grandchildren are checked transitively.
+        for body, missing in (
+            # Reviewer's exact empty subclass case:
+            ("private sealed class AnyContext : SynchronizationContext { }\n"
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new AnyContext()); }",
+             "Post, Send, CreateCopy"),
+            ("private sealed class PostOnly : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } }",
+             "Send, CreateCopy"),
+            ("private sealed class NoCopy : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } }",
+             "CreateCopy"),
+            ("private sealed class NoSend : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Send"),
+            ("private sealed class HidingNotOverride : SynchronizationContext { "
+             "public new void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }",
+             "Post"),
+            # Grandchild deriving through a valid intermediate subclass:
+            ("private class Mid : SynchronizationContext { "
+             "public override void Post(SendOrPostCallback d, object state) { } "
+             "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+             "public override SynchronizationContext CreateCopy() => this; }\n"
+             "private sealed class Leaf : Mid { }",
+             "Post, Send, CreateCopy"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any("without overriding " + missing in p and "(#181)" in p for p in problems), problems)
+
+        # Unqualified Post inside a grandchild subclass is also flagged.
+        self.tearDown()
+        self.setUp()
+        grandchild_post = (
+            "private class Mid : SynchronizationContext { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; }\n"
+            "private sealed class Leaf : Mid { "
+            "public override void Post(SendOrPostCallback d, object state) { } "
+            "public override void Send(SendOrPostCallback d, object state) { d(state); } "
+            "public override SynchronizationContext CreateCopy() => this; "
+            "public void Go() => Post(_ => { }, null); }"
+        )
+        problems = self.shape(grandchild_post)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("SynchronizationContext.Post on the base class queues to the thread pool (#181)", problems[0])
+
+    def test_configure_await_options_and_option_casts_fail(self):
+        # #181 / PR #265 B2: ConfigureAwaitOptions (ForceYielding or numeric cast) and casts to
+        # TaskCreationOptions / TaskContinuationOptions (all spellings) fail gate 7.
+        for body, needle in (
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait((global::System.Threading.Tasks.ConfigureAwaitOptions)4); }",
+             "ConfigureAwaitOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { _ = new TaskCompletionSource<int>((global::System.Threading.Tasks.TaskCreationOptions)64); }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+            ("[Test] public void X() { var o = (global::System.Threading.Tasks.TaskContinuationOptions)64; }",
+             "casting to TaskCreationOptions or TaskContinuationOptions"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+
+        # using static / alias directives for ConfigureAwaitOptions also fail.
+        for directive in ("using static System.Threading.Tasks.ConfigureAwaitOptions;",
+                          "using CAO = System.Threading.Tasks.ConfigureAwaitOptions;"):
+            with self.subTest(directive=directive):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", directive + "\n" + SOURCE.format(body="[Test]\npublic void X() { }"))
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("names ConfigureAwaitOptions" in p for p in problems), problems)
+
+        # Plain ConfigureAwait(false) and parameterless TaskCompletionSource still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X() { _ = Task.CompletedTask.ConfigureAwait(false); _ = new TaskCompletionSource<int>(); }"
+        ), [])
+
+    def test_if_split_member_access_new_and_typeof_fail(self):
+        # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.
+        for body, needle in (
+            ("[Test]\npublic void X() {\n  var t = Task\n#if !UNITY_5_3_OR_NEWER\n  .FromResult(1)\n#else\n  .Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = Task.\n#if !UNITY_5_3_OR_NEWER\n  FromResult(1)\n#else\n  Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = Task<int>\n#if !UNITY_5_3_OR_NEWER\n  .FromResult(1)\n#else\n  .Run(() => 1)\n#endif\n  ;\n}",
+             "splits `.`"),
+            ("[Test]\npublic void X() {\n  var t = source\n#if !UNITY_5_3_OR_NEWER\n  ?.ToString()\n#else\n  ?.ContinueWith(_ => { })\n#endif\n  ;\n}",
+             "splits `?.`"),
+            ("[Test]\npublic void X() {\n  var t = global\n#if !UNITY_5_3_OR_NEWER\n  ::System.Math.Abs(1)\n#else\n  ::System.Threading.Tasks.Task.Run(() => 1)\n#endif\n  ;\n}",
+             "splits `::`"),
+            ("[Test]\npublic void X() {\n  var x = new\n#if !UNITY_5_3_OR_NEWER\n  object()\n#else\n  Thread(Run)\n#endif\n  ;\n}",
+             "splits `new`"),
+            ("[Test]\npublic void X() {\n  var ty = typeof(\n#if !UNITY_5_3_OR_NEWER\n  int\n#else\n  Thread\n#endif\n  );\n}",
+             "inside `typeof(...)`"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(needle in p and "(#181)" in p for p in problems), problems)
+        # Whole statements inside #if branches pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test]\npublic void X() {\n#if !UNITY_5_3_OR_NEWER\n  var t = Task.FromResult(1);\n#else\n"
+            "  var t = Task.FromResult(2);\n#endif\n}"
+        ), [])
+
+    def test_deriving_from_a_banned_type_fails(self):
+        # #181 (comment 7567335525): deriving from a banned type lets Unity-only code call static/instance members through the derived name.
+        for body, expected in (
+            ("private sealed class Hop : Task { }", "`Hop : Task`"),
+            ("private sealed class Hop : System.Threading.Tasks.Task<int> { }", "`Hop : Task`"),
+            ("private sealed class Sched : TaskScheduler { }", "`Sched : TaskScheduler`"),
+            ("private sealed class Clock : UnityEngine.Time { }", "`Clock : Time`"),
+            ("private sealed class MyAssert : NUnit.Framework.Assert { }", "`MyAssert : Assert`"),
+            ("private sealed class MyCts : CancellationTokenSource { }", "`MyCts : CancellationTokenSource`"),
+            ("private sealed class Split :\n#if !UNITY_5_3_OR_NEWER\n  object\n#else\n  Task\n#endif\n{ }", "`Split : Task`"),
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertTrue(any(expected in p and "deriving from a banned type" in p for p in problems), problems)
+        # Generic type constraints and type arguments in base interfaces are not deriving from Task.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("private sealed class Holder<T> where T : Task { }\n"
+                                    "private interface ITaskList : IList<Task> { }"), [])
 
 
 # THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.
@@ -863,7 +1122,7 @@ BYPASSES = (
                  "\n#endif"), {},
      ("A.cs:13: new(",)),
     ("Neon D4", "a pragma after a U+2028 in a comment",
-     dict(inside=" // note #pragma warning disable RS0030\n            var n = Random.Shared.Next();"), {},
+     dict(inside=" // note\u2028#pragma warning disable RS0030\n            var n = Random.Shared.Next();"), {},
      ("A.cs:11: the gate cannot read this file (a line terminator U+2028",)),
     ("Opus N1", "a kit helper hands a Task<Random> and a Task<Stopwatch> to Unity-only code",
      dict(inside="\n#if UNITY_5_3_OR_NEWER\n            NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<Random> r); var n = "
@@ -1059,6 +1318,11 @@ class SkipTests(Repo):
         problems = self.skips('[Test, Ignore("#72")]\npublic void A() { var s = "no end; }')
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.skips('[Test, Ig\u200cnore("flaky")]\npublic void A() { }')
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
     def test_no_source_fails(self):
         problems = c.check_skips(self.root, "o/r", True)[0]
@@ -1237,6 +1501,11 @@ class ExclusionTests(Repo):
         problems = self.exclusions('public static class M { static string S = "open; }')
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.exclusions("[ExcludeFromCode\u200cCoverage]\npublic static class M { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
     # #161 (Fable #133 finding 1): CRLF files are parsed directly without hiding exclusions, and lone CR / U+0085 /
     # U+2028 / U+2029 fail closed when read from disk.
@@ -1455,6 +1724,11 @@ class LinqTests(Repo):
         problems = self.linq("namespace N { static class M { static int F() => System.Li\\u006eq.Enumerable.Count(new int[0]); } }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+        self.tearDown()
+        self.setUp()
+        problems = self.linq("using System.L\u200cinq;\nnamespace N { }")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("the gate cannot read this file (a format character U+200C", problems[0])
 
 
 class MetaTests(Repo):

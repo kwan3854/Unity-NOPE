@@ -68,7 +68,7 @@ class LexerTests(unittest.TestCase):
     def test_a_line_terminator_other_than_a_line_feed_raises(self):
         # Neon on PR #180 (finding 4): Roslyn ends a // comment at U+2028, so the pragma after it is a pragma; here it was a
         # comment. A lone "\r" reaches the reader only from a caller that did not read the file in text mode.
-        for terminator in (" ", " ", "\x85", "\r"):
+        for terminator in ("\u2028", "\u2029", "\x85", "\r"):
             for text in ("a();\n// note" + terminator + "#pragma warning disable RS0030\nb();",
                          'a();\nvar s = @"x' + terminator + 'y";', "a();\n/* x" + terminator + " */ b();"):
                 with self.subTest(terminator=hex(ord(terminator)), text=text):
@@ -78,6 +78,32 @@ class LexerTests(unittest.TestCase):
                         self.assertEqual(e.exception.line, 2)
                         self.assertIn("a line terminator U+{:04X}".format(ord(terminator)), e.exception.reason)
         self.assertEqual([t.text for t in cs.lex("a();\r\nb();\n")[0]], ["a", "(", ")", ";", "b", "(", ")", ";"])
+
+    def test_format_characters_fail_closed_outside_strings_and_comments(self):
+        # #181 (PR #190 review finding 2): C# section 6.4.3 ignores Unicode category Cf characters inside identifiers
+        # (so `using System.L<U+200C>inq;` binds System.Linq), which would hide names from every gate built on cs_source.
+        for ch in ("\u200c", "\u200d", "\u00ad", "\u200b", "\ufeff"):
+            cases = (
+                ("a();\nusing System.L" + ch + "inq;\n", 2),
+                ("a();\nTask.R" + ch + "un(() => { });\n", 2),
+                ('a();\nvar s = $"{Task.R' + ch + 'un()}";\n', 2),
+                ("a();\nvoid @M" + ch + "() { }\n", 2),
+                ("a();\n#pragma warning disable RS" + ch + "0030\nb();\n", 2),
+            )
+            for text, line in cases:
+                with self.subTest(ch=hex(ord(ch)), text=text):
+                    for read in (cs.lex, cs.code_view, cs.parse, cs.linker_roots, cs.member_spans):
+                        with self.assertRaises(cs.CsSyntaxError) as e:
+                            read(text)
+                        self.assertEqual(e.exception.line, line)
+                        self.assertIn("a format character U+{:04X}".format(ord(ch)), e.exception.reason)
+        # A leading UTF-8 BOM and Cf characters inside string/char literals or comments are accepted
+        # (AdapterAllocationTests.cs tests JSON with a leading U+FEFF inside a string literal).
+        ok = '\ufeff// note \u200c\nclass C { const string S = "\ufeff{\\"a\\":1}"; string T = "\u200c\u200d"; char U = \'\u200c\'; }\n'
+        self.assertEqual([t.text for t in cs.lex(ok)[0][:2]], ["class", "C"])
+        cs.parse(ok)
+        cs.code_view(ok)
+        cs.member_spans(ok)
 
 
 class ParserTests(unittest.TestCase):
