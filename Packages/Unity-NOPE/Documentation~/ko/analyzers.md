@@ -94,7 +94,6 @@ return Result<int?, string>.Success(null);   // 괜찮음: 타입이 null을 의
 
 - `NOPE001`은 태스크가 값 없는 태스크로 쓰이면 결과를 놓칩니다. `Task t = SaveAsync(); await t;`, 메서드 `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`가 그렇습니다. 다른 값 안도 보지 않습니다. 튜플, 배열, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, `Maybe<Result<T, E>>`가 그렇습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
 - `NOPE001`은 결과를 담은 태스크들에 대한 `await Task.WhenAny(a, b);`를 보고합니다. 그 문장이 먼저 끝난 태스크를 버리기 때문입니다. 태스크를 나중에 읽는다면 `_ = await Task.WhenAny(a, b);`로 쓰세요.
-- `NOPE001`은 함수 포인터(`delegate*<Result<T, E>>`, unsafe 코드)를 통한 호출을 보지 못합니다. 분석기가 기준으로 삼는 Roslyn 3.8에는 그 호출에 해당하는 operation이 없습니다.
 - `NOPE002`는 조건을 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 치지만, 취소는 이 `if`를 통과하지 못합니다. 생김새가 같은 `return e is IOException ? 0 : throw e;`는 모든 취소를 그대로 넘깁니다. 둘을 구별하려면 취소에 대해 조건을 계산해야 하는데, 이 규칙은 그렇게 하지 않습니다.
 - `NOPE002`는 어느 토큰이 호출자의 것인지 모릅니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 연결된 토큰 소스(linked token source)를 거친 취소에는 `when (e.CancellationToken == token)`이 거짓입니다. 필터가 어느 예외의 토큰을 비교하는지도 확인하지 않습니다: 잡은 예외가 아닌 다른 예외 `other`의 `when (other.CancellationToken == token)`도 똑같이 셉니다.
 - `NOPE002`는 읽을 수 없는 필터 뒤의 모든 예외를 받는 catch를, 호출자의 취소에 대해 거짓인 필터(`when (!token.IsCancellationRequested)`, 타임아웃용 절) 뒤에서처럼 보고합니다: `when (IsMine(e))`, `when (token.IsCancellationRequested == true)`, `when (Equals(e.CancellationToken, token))`, `when (e.CancellationToken.Equals((object)token))`. 그런 필터가 호출자의 취소를 받는다면 그 자리에서 보고를 억제하세요.

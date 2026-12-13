@@ -318,18 +318,20 @@ namespace NUnit.Framework.Constraints
         }
 
         /// <summary>
-        /// A known gap (#165): a call through a function pointer is not looked at. Roslyn 3.8, which the
-        /// analyzer is built against, has no operation for it, and later versions have one that the analyzer
-        /// cannot name. Reporting it would make a warning report more than before, which needs the
-        /// maintainer's approval (CONTRIBUTING.md); the fix waits on the branch kwan3854/nope001-fnptr.
+        /// A call through a function pointer that keeps its value, or whose pointer returns no result, is not
+        /// reported; one that drops a result is (IgnoredResult_CallThroughAFunctionPointer_IsReported, #165).
         /// </summary>
         [Test]
-        public void IgnoredResult_CallThroughAFunctionPointer_IsNotLookedFor()
+        public void IgnoredResult_CallThroughAFunctionPointerThatKeepsItsValue_IsNotReported()
         {
             AnalyzerCase.Of(World.With(@"
-    unsafe void M(delegate*<Result<int, string>> save)
+    unsafe Result<int, string> M(delegate*<Result<int, string>> save, delegate*<int, Task<Result<int, string>>> saveTask, delegate*<void> run)
     {
-        save();
+        var level = save();
+        Log(level.IsSuccess);
+        _ = saveTask(1);
+        run();
+        return save();
     }")).Options(options => options.WithAllowUnsafe(true)).Verify();
         }
 

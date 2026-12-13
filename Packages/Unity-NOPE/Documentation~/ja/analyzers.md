@@ -94,7 +94,6 @@ return Result<int?, string>.Success(null);   // 問題なし: 型が null を意
 
 - `NOPE001` は、タスクが値のないタスクとして使われると結果を見失います。`Task t = SaveAsync(); await t;`、メソッド `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();` が該当します。別の値の中も見ません。タプル、配列、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>` が該当します。`Maybe<T>` と他のライブラリの結果型は対象外です。
 - `NOPE001` は、結果を持つタスクに対する `await Task.WhenAny(a, b);` を報告します。その文が最初に完了したタスクを捨てているためです。タスクを後で読む場合は `_ = await Task.WhenAny(a, b);` と書いてください。
-- `NOPE001` は関数ポインター（`delegate*<Result<T, E>>`、unsafe コード）を通した呼び出しを見ません。アナライザーがビルドの基準にしている Roslyn 3.8 には、その呼び出しを表す operation がありません。
 - `NOPE002` は条件を判定しません。`if (e is IOException) throw;` は再スローとして数えますが、キャンセルはこの `if` を通りません。見た目が同じ `return e is IOException ? 0 : throw e;` はすべてのキャンセルをそのまま渡します。両者を区別するにはキャンセルについて条件を評価する必要があり、このルールはそれをしません。
 - `NOPE002` はどのトークンが呼び出し側のものかを知りません。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。リンクされたトークンソース（linked token source）を経由したキャンセルでは、`when (e.CancellationToken == token)` は偽になります。フィルターがどの例外のトークンを比べているかも確かめません：捕捉した例外ではない別の例外 `other` の `when (other.CancellationToken == token)` も同じように数えます。
 - `NOPE002` は、読めないフィルターの後のすべての例外を受け取る catch を、呼び出し側のキャンセルに対して偽になるフィルター（`when (!token.IsCancellationRequested)`、タイムアウト用の句）の後と同じように報告します：`when (IsMine(e))`、`when (token.IsCancellationRequested == true)`、`when (Equals(e.CancellationToken, token))`、`when (e.CancellationToken.Equals((object)token))`。そのようなフィルターが呼び出し側のキャンセルを受け取るなら、その場所で報告を抑制してください。
