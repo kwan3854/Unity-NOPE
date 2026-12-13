@@ -8,8 +8,8 @@ with NOPE_UNITASK and NOPE_AWAITABLE both defined, and since #81 the calls that 
 .NET CI builds dotnet/tests/NOPE.BothDefines with -p:NopeAmbiguityProbe=true and gives this script the log and the
 build's exit code. It fails when
   - the build exited with 0 (it must fail; the exit code decides, not the log's wording, which depends on the locale);
-  - an expected error is missing (a call that was ambiguous now binds: the README's table is out of date; or a call
-    no longer binds a reserved overload);
+  - an expected error is missing (a call that was ambiguous now binds: the table of Documentation~/async.md is out
+    of date; or a call no longer binds a reserved overload);
   - any other error is printed: on another line, with another code on a marked line, a second error on a marked line
     (another column), an error without a code (MSBuild's `x.csproj(97,5): error : ...`, `MSBUILD : error : ...`),
     an error without a place (MSBuild, NuGet, `CSC : fatal error ...`), or an error in another file (a call that
