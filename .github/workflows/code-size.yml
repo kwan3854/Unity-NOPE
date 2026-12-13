@@ -5,7 +5,8 @@
 # #224) as Mono players at Disabled, Minimal and High and as an IL2CPP player at High. NOPE is held as a game installs
 # it (its package, a link.xml that never names it), and every player runs each row it builds once, frame-sliced:
 # every scenario, through NOPE's synchronous and UniTask APIs, and in full's players through Awaitable too (the size
-# builds hold no Awaitable row). full's players also run NOPE's Unity adapters once (NopeJson, NopeWebRequest). The
+# builds hold no Awaitable row). full's players also run NOPE's Unity adapters once (NopeJson, NopeWebRequest), then
+# measure what the requests allocate over frames, against the same requests by hand (#164; advisory, in the job summary). The
 # job "Code size and stripped players" then fails when:
 # - a player fails, an adapter returns what it should not, or a family's checksum differs between two players;
 # - what nope or both adds over base (sections or code, Minimal or High) is more than 10% above its reference in

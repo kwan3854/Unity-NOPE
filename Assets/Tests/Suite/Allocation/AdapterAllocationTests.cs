@@ -145,13 +145,14 @@ namespace NOPE.Tests.Suite.Allocation
             Assert.Ignore(
                 "Not measured in Unity: ToResult reads a request that has finished, a request finishes in a later frame, and the "
                 + "allocation suite does not wait for frames (test-architecture.md section 3). Measuring the requests of the "
-                + "adapters in Unity is #164.");
+                + "adapters in Unity is done by the release players of the code-size gate over frames (#164: "
+                + "dotnet/benchmarks/HeadToHead/README.md, \"NOPE's Unity adapters in stripped players\").");
 #else
             Check(Sections.AdapterModules,
                 Member("NopeWebRequest.ToResult(UnityWebRequest)")
                     .Zero("a request that succeeded", () => Keep(Succeeded.ToResult()))
                     .Zero("a request that failed", () => Keep(Failed.ToResult()))
-                    .Note("the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164)")
+                    .Note("the .NET double returns the error text it stores; in Unity the text comes from the engine, which the code-size gate's release players measure (#164)")
                     .NotMeasured("a request that has not finished", Throws));
 #endif
         }

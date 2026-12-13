@@ -1064,7 +1064,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: NopeJson and ToResult
 
-3 members, 13 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured (#164).
+3 members, 13 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured here: the release players of the code-size gate measure `ToResult` and the requests over frames, against the same calls by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -1079,12 +1079,12 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `NopeWebRequest.ToResult(UnityWebRequest)` | a request that succeeded | 0 | 0 | – | – | |
-| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | – | – | the .NET double returns the error text it stores; in Unity the text comes from the engine, which this row does not measure (#164) |
+| `NopeWebRequest.ToResult(UnityWebRequest)` | a request that failed | 0 | 0 | – | – | the .NET double returns the error text it stores; in Unity the text comes from the engine, which the code-size gate's release players measure (#164) |
 | `NopeWebRequest.ToResult(UnityWebRequest)` | a request that has not finished | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## Unity adapters: UniTask requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -1104,7 +1104,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: Awaitable requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason (#164).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
