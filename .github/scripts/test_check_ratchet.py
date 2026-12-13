@@ -649,6 +649,78 @@ class LooseningTests(Repo):
         flags = self.flags()
         self.assertTrue(any("structural MSBuild wrapper" in f and "<target" in f for f in flags), flags)
 
+    # #161 / #255 delta 3 B1: escaped markup (&lt;/PropertyGroup&gt;) must NOT be unescaped before structural XML
+    # parsing; legitimate &amp; in conditions or benign text must not flag.
+    def test_escaped_markup_cannot_hide_property_wrap_and_legitimate_amp_passes(self):
+        banned_targets = FILES["dotnet/build/NOPE.BannedApis.targets"]
+
+        # Reviewer's exact seeded case: wrapping AdditionalFiles inside <PropertyGroup><NopeHold> with escaped
+        # closing/opening tags (&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;) so decoded text looked
+        # like project/itemgroup/additionalfiles while MSBuild saw it inside NopeHold.
+        escaped_wrap = (
+            "<Project>\n  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            "  </ItemGroup>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;&lt;ItemGroup&gt;\n"
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  &lt;/ItemGroup&gt;&lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "  <ItemGroup>\n  </ItemGroup>\n</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_wrap)
+        flags = self.flags()
+        self.assertTrue(
+            any("XML ancestor chain changed" in f and "project/propertygroup/nopehold/additionalfiles" in f
+                for f in flags),
+            flags,
+        )
+
+        # Wrapping the entire ItemGroup with escaped markup also flags both PackageReference and AdditionalFiles.
+        git(self.root, "checkout", "-q", "--", ".")
+        escaped_group_wrap = (
+            "<Project>\n"
+            "  <PropertyGroup><NopeHold>&lt;/NopeHold&gt;&lt;/PropertyGroup&gt;\n"
+            "  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+            "  </ItemGroup>\n"
+            "  &lt;PropertyGroup&gt;&lt;NopeHold&gt;</NopeHold></PropertyGroup>\n"
+            "</Project>\n"
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", escaped_group_wrap)
+        flags = self.flags()
+        self.assertTrue(any("BannedApiAnalyzers" in f and "XML ancestor chain changed" in f for f in flags), flags)
+        self.assertTrue(any("BannedSymbols.txt" in f and "XML ancestor chain changed" in f for f in flags), flags)
+
+        # Entity-encoded keyword in text node (&#82;S0030) is still caught via text-node unescaping.
+        git(self.root, "checkout", "-q", "--", ".")
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   banned_targets.replace("</Project>", "  <PropertyGroup><NoWarn>&#82;S0030</NoWarn></PropertyGroup>\n</Project>"))
+        flags = self.flags()
+        self.assertTrue(any("RS0030" in f for f in flags), flags)
+
+        # Legitimate &amp; in a condition (pre-existing in a watched file or added in an unwatched project) and
+        # legitimate &amp; in benign text inside a watched file must NOT flag.
+        git(self.root, "checkout", "-q", "--", ".")
+        with_cond = banned_targets.replace(
+            "</Project>",
+            '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'">\n'
+            "    <Description>Alpha &amp; Beta</Description>\n"
+            "  </PropertyGroup>\n</Project>",
+        )
+        self.write("dotnet/build/NOPE.BannedApis.targets", with_cond)
+        self.write("dotnet/tools/Measure/Measure.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "baseline with amp condition")
+        self.assertFlags([])
+        # Benign edit with &amp; in watched file + adding &amp;&amp; Condition in unwatched project: 0 flags.
+        self.write("dotnet/build/NOPE.BannedApis.targets",
+                   with_cond.replace("Alpha &amp; Beta", "Gamma &amp; Delta"))
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(A)\' == \'1\' &amp;&amp; \'$(B)\' == \'2\'" />\n'
+                   "</Project>\n")
+        self.assertFlags([])
+
     # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
     def test_rs0030_build_file_vectors_are_each_flagged(self):
         banned_targets = (

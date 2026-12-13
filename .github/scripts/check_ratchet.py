@@ -426,65 +426,129 @@ def _skip_xml_entity(text_, start, where):
 
 
 def strip_xml_comments(text_, where):
-    """Strips XML comments left-to-right outside <![CDATA[...]]>, <?...?>, and <!DOCTYPE>/<!ENTITY>, and decodes
-    non-CDATA XML entities.
+    """Strips XML comments left-to-right outside <![CDATA[...]]>, <?...?>, and <!DOCTYPE>/<!ENTITY>.
 
-    Scanning left-to-right prevents `<!--` inside a CDATA section, processing instruction, or DTD entity value from
-    opening a fake comment that hides MSBuild properties (#161). Unclosed constructs fail closed."""
-    out, buf = [], []
+    Does NOT decode XML entities: structural XML parsers must run on raw markup so escaped tags such as
+    `&lt;/PropertyGroup&gt;` stay character data and cannot desync the parser from MSBuild (#161 / #255 delta 3 B1).
+    Scanning left-to-right prevents `<!--` inside CDATA, PIs, or DTD entity values from opening a fake comment.
+    Unclosed constructs fail closed."""
+    out = []
     i, n = 0, len(text_)
     while i < n:
         if text_.startswith("<![CDATA[", i):
-            if buf:
-                out.append(html.unescape("".join(buf)))
-                buf = []
             end = text_.find("]]>", i + 9)
             if end < 0:
                 raise CannotRead("{}: unclosed <![CDATA[ section".format(where))
             out.append(text_[i:end + 3])
             i = end + 3
         elif text_.startswith("<!--", i):
-            if buf:
-                out.append(html.unescape("".join(buf)))
-                buf = []
             end = text_.find("-->", i + 4)
             if end < 0:
                 raise CannotRead("{}: unclosed XML comment".format(where))
             out.append("\n" * text_[i:end + 3].count("\n"))
             i = end + 3
         elif text_.startswith("<?", i):
-            if buf:
-                out.append(html.unescape("".join(buf)))
-                buf = []
             end = text_.find("?>", i + 2)
             if end < 0:
                 raise CannotRead("{}: unclosed XML processing instruction".format(where))
             out.append(text_[i:end + 2])
             i = end + 2
         elif text_[i:i + 9].upper() == "<!DOCTYPE" and (i + 9 == n or text_[i + 9] in " \t\r\n[>"):
-            if buf:
-                out.append(html.unescape("".join(buf)))
-                buf = []
             end = _skip_xml_doctype(text_, i, where)
             out.append(text_[i:end])
             i = end
         elif text_[i:i + 8].upper() == "<!ENTITY" and (i + 8 == n or text_[i + 8] in " \t\r\n>"):
-            if buf:
-                out.append(html.unescape("".join(buf)))
-                buf = []
             end = _skip_xml_entity(text_, i, where)
             out.append(text_[i:end])
             i = end
         else:
-            buf.append(text_[i])
+            out.append(text_[i])
             i += 1
-    if buf:
-        out.append(html.unescape("".join(buf)))
+    return "".join(out)
+
+
+def _unescape_tag_attr_values(tag_text):
+    """Unescapes XML entities only inside quoted attribute values of a single start/empty tag."""
+    out = []
+    i, n = 0, len(tag_text)
+    while i < n:
+        ch = tag_text[i]
+        if ch in "\"'":
+            end = tag_text.find(ch, i + 1)
+            if end < 0:
+                out.append(tag_text[i:])
+                break
+            out.append(ch + html.unescape(tag_text[i + 1:end]) + ch)
+            i = end + 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def unescape_xml_data(raw_code):
+    """Unescapes XML entities only in text-node character data and quoted attribute values of comment-stripped XML.
+
+    Used solely for keyword matching inside text/attributes; structural parsers always read raw_code directly
+    (#161 / #255 delta 3 B1)."""
+    out = []
+    i, n = 0, len(raw_code)
+    while i < n:
+        lt = raw_code.find("<", i)
+        if lt < 0:
+            out.append(html.unescape(raw_code[i:]))
+            break
+        if lt > i:
+            out.append(html.unescape(raw_code[i:lt]))
+        if raw_code.startswith("<![CDATA[", lt):
+            end = raw_code.find("]]>", lt + 9)
+            nxt = n if end < 0 else end + 3
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code.startswith("<?", lt):
+            end = raw_code.find("?>", lt + 2)
+            nxt = n if end < 0 else end + 2
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or raw_code[lt + 9] in " \t\r\n[>"):
+            nxt = _skip_xml_doctype(raw_code, lt, "xml")
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or raw_code[lt + 8] in " \t\r\n>"):
+            nxt = _skip_xml_entity(raw_code, lt, "xml")
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif lt + 1 < n and raw_code[lt + 1] == "/":
+            gt = raw_code.find(">", lt + 2)
+            nxt = n if gt < 0 else gt + 1
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif lt + 1 < n and (raw_code[lt + 1].isalpha() or raw_code[lt + 1] == "_"):
+            k = lt + 1
+            quote = None
+            while k < n:
+                ch = raw_code[k]
+                if quote:
+                    if ch == quote:
+                        quote = None
+                elif ch in "\"'":
+                    quote = ch
+                elif ch == ">":
+                    break
+                k += 1
+            nxt = n if k >= n else k + 1
+            out.append(_unescape_tag_attr_values(raw_code[lt:nxt]))
+            i = nxt
+        else:
+            out.append("<")
+            i = lt + 1
     return "".join(out)
 
 
 def xml_start_tags(code):
-    """Yields (tag_name_lower, attrs_dict) for every XML start/empty tag in comment-stripped XML."""
+    """Yields (tag_name_lower, attrs_dict) for every XML start/empty tag in raw comment-stripped XML.
+
+    Attribute values are XML-unescaped; tag boundaries come strictly from raw markup."""
     i, n = 0, len(code)
     while i < n:
         lt = code.find("<", i)
@@ -526,13 +590,15 @@ def xml_start_tags(code):
             k += 1
         attrs = {}
         for m in XML_ATTR.finditer(code[j:k]):
-            attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+            raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+            attrs[m.group(1).lower()] = html.unescape(raw_val)
         yield tag, attrs
         i = k + 1
 
 
 def xml_property_elements(code, name_re):
-    """Yields (tag_lower, attrs_tuple, normalized_inner) for XML elements whose tag matches name_re."""
+    """Yields (tag_lower, attrs_tuple, normalized_inner) for XML elements in raw comment-stripped XML whose tag
+    matches name_re; attribute values and inner character data are XML-unescaped."""
     i, n = 0, len(code)
     while i < n:
         lt = code.find("<", i)
@@ -577,7 +643,8 @@ def xml_property_elements(code, name_re):
         if name_re.fullmatch(tag):
             attrs = {}
             for m in XML_ATTR.finditer(code[j:k]):
-                attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+                raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+                attrs[m.group(1).lower()] = html.unescape(raw_val)
             attrs_key = tuple(sorted(attrs.items()))
             if self_closing:
                 yield tag.lower(), attrs_key, ""
@@ -585,11 +652,11 @@ def xml_property_elements(code, name_re):
             else:
                 close_m = re.search(r"</" + re.escape(tag) + r"\s*>", code[k + 1:], re.IGNORECASE)
                 if close_m:
-                    inner = re.sub(r"\s+", " ", code[k + 1:k + 1 + close_m.start()].strip())
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:k + 1 + close_m.start()]).strip())
                     yield tag.lower(), attrs_key, inner
                     i = k + 1 + close_m.end()
                 else:
-                    inner = re.sub(r"\s+", " ", code[k + 1:].strip())
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:]).strip())
                     yield tag.lower(), attrs_key, inner
                     return
         else:
@@ -851,11 +918,12 @@ def xml_element_structure(code):
         if k >= n:
             break
         self_closing = k > j and code[k - 1] == "/"
-        snippet = re.sub(r"\s+", " ", code[lt:k + 1].strip())
+        snippet = re.sub(r"\s+", " ", _unescape_tag_attr_values(code[lt:k + 1]).strip())
         if tag in MSBUILD_STRUCTURAL_SET:
             attrs = {}
             for m in XML_ATTR.finditer(code[j:k]):
-                attrs[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+                raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+                attrs[m.group(1).lower()] = html.unescape(raw_val)
             structural.add((tag, tuple(sorted(attrs.items()))))
         if MSBUILD_REMOVED.search(snippet):
             chains.setdefault(snippet, set()).add("/".join(stack + [tag]))
@@ -866,8 +934,16 @@ def xml_element_structure(code):
 
 
 def msbuild_lines(text_, where="build file"):
-    code = strip_xml_comments(text_, where)
-    return {re.sub(r"\s+", " ", line.strip()) for line in code.splitlines() if line.strip()}, code
+    """Returns (raw_lines, decoded_lines, raw_code) for an MSBuild/ruleset XML file.
+
+    raw_code has only XML comments stripped (never html-unescaped) so XML structure parsers see the exact same
+    elements as MSBuild; decoded_lines unescapes only text-node character data and quoted attribute values for
+    keyword matching (#161 / #255 delta 3 B1)."""
+    raw_code = strip_xml_comments(text_, where)
+    decoded_code = unescape_xml_data(raw_code)
+    raw_lines = {re.sub(r"\s+", " ", line.strip()) for line in raw_code.splitlines() if line.strip()}
+    decoded_lines = {re.sub(r"\s+", " ", line.strip()) for line in decoded_code.splitlines() if line.strip()}
+    return raw_lines, decoded_lines, raw_code
 
 
 def rsp_lines(text_):
@@ -891,8 +967,8 @@ def analyzer_loosened(path, old, new):
             return []  # deleting a .ruleset or .rsp file cannot turn RS0030 off
         flags = []
         if path.lower().endswith(".ruleset"):
-            then, _ = msbuild_lines(old or "", "the base's " + path)
-            now, new_code = msbuild_lines(new, path)
+            _, then, _ = msbuild_lines(old or "", "the base's " + path)
+            _, now, new_code = msbuild_lines(new, path)
             if XML_DTD_RE.search(new_code):
                 flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite "
                              "ruleset entries)".format(path))
@@ -902,8 +978,8 @@ def analyzer_loosened(path, old, new):
         flags += ["{}: `{}` was added (a {} file can switch the banned-API analyzer RS0030 off)".format(
             path, line, os.path.splitext(path)[1].lower()) for line in added]
         return flags
-    then, old_code = msbuild_lines(old or "", "the base's " + path)
-    now, new_code = msbuild_lines(new or "", path)
+    old_raw, then, old_code = msbuild_lines(old or "", "the base's " + path)
+    new_raw, now, new_code = msbuild_lines(new or "", path)
     flags = []
     if new is not None and XML_DTD_RE.search(new_code):
         flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite MSBuild "
@@ -912,17 +988,18 @@ def analyzer_loosened(path, old, new):
               for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
     redirect_flagged_tags = set()
     structural_flagged_tags = set()
+    for line in sorted(new_raw - old_raw):
+        if MSBUILD_STRUCTURAL_RE.search(line):
+            flags.append("{}: `{}` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
+                         "analyzer evaluation)".format(path, line))
+            for sm in MSBUILD_STRUCTURAL_RE.finditer(line):
+                structural_flagged_tags.add(sm.group(0).lstrip("< /").lower())
     for line in sorted(now - then):
         m = IMPORT_REDIRECT_RE.search(line)
         if m:
             flags.append("{}: `{}` was added or changed (import-redirecting MSBuild property can load unwatched "
                          "build files or skip analyzer imports)".format(path, line))
             redirect_flagged_tags.add(m.group(0).lower())
-        elif MSBUILD_STRUCTURAL_RE.search(line):
-            flags.append("{}: `{}` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
-                         "analyzer evaluation)".format(path, line))
-            for sm in MSBUILD_STRUCTURAL_RE.finditer(line):
-                structural_flagged_tags.add(sm.group(0).lstrip("< /").lower())
         elif MSBUILD_ADDED.search(line):
             flags.append("{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line))
     # Also catch multi-line value/attribute edits to an existing import-redirecting property where only its inner
