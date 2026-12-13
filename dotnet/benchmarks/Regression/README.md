@@ -745,6 +745,26 @@ missing or unreadable first table fails the check, so a time failure never passe
 confirmation is a third independent build: a slowdown fails it again. Mono and IL2CPP *Master* have no confirmation
 run, so one run would decide, and their gates stay advisory.
 
+What the fastest process cannot see: a slowdown that only some processes show. A slowdown of every call moves every
+process; one that comes in bursts longer than a round, or with some state of a process, moves B-4's statistic, which
+the table shows next to the gate's, but not the fastest processes.
+
+**Proof, on top of #192's shutdown fix.** Five runs of IL2CPP *Release* with a 15% slowdown seeded into the
+candidate's S3, L1, A2 and P1.closure (3 of every 20 calls run twice; a commit that was never merged) blocked S3, L1
+and P1.closure in all five: the player job listed them (1.114 to 1.494 on the fastest processes), and the
+confirmation, on another runner, showed them again (1.109 to 1.355). A2 never reached the gate, which is right for
+that seed. A2 runs 1 to 4 calls per 10 ms round, so the seed slowed whole rounds in bursts rather than every call,
+and half of the candidate's processes ran at the baseline's speed (run 49058637651: 2,034 to 2,094 ns, the other half
+2,697 to 3,369 ns). The 20 unseeded rows of those runs run the same code in both roles over 10 independent builds on
+5 CPU models. What a run's two builds both showed stayed within 0.945 to 1.018. One build reached 1.137 once:
+S6.params, whose garbage collections make about half of its catalogue-order processes slow, and all six of that
+build's candidate processes were slow. Its confirmation cleared it. The seed also moves code of the candidate's
+assembly: M1.int measured about 0.945 on both AMD 9V models and S1.50 about 1.05 on the Xeon 6973P in every build.
+An A/A run on top of #192 (49067441812, Xeon 6975P; none of its 26 player processes crashed) stayed within 0.994 to
+1.004 on the fastest processes, while B-4's statistic reached 1.190 (P1.closure). It is not among the floor's samples:
+it would widen B-4's recorded range, which is the maintainer's call (the Ratchet). With it, the gate's floor would stay
+0.993 to 1.025 (28 pairs on 5 CPU models).
+
 ### The players' noise floor
 
 Measured on the pull request that added the players, on `ubuntu-latest` (4 cores; AMD EPYC 7763, 9V45 and 9V74
