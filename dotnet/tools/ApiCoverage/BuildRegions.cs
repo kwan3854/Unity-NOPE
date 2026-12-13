@@ -12,8 +12,9 @@ namespace NOPE.Tools.ApiCoverage
     /// <c>#if NOPE_WEBREQUEST_SUPPORT</c> and <c>#if NOPE_JSONSERIALIZE_SUPPORT</c> are in the region none, and
     /// <c>#if NOPE_WEBREQUEST_SUPPORT &amp;&amp; NOPE_UNITASK</c> / <c>&amp;&amp; NOPE_AWAITABLE</c> in the flavor's region.
     /// Only the conditions in <see cref="Conditions"/> are known, without <c>#else</c> and without nesting;
-    /// anything else is rejected, so that a new kind of region cannot be counted under a wrong name. The one
-    /// exception is <see cref="SyncFastPath"/>, the condition of #82's synchronous fast path.
+    /// anything else is rejected, so that a new kind of region cannot be counted under a wrong name. The two
+    /// exceptions are <see cref="SyncFastPath"/>, the condition of #82's synchronous fast path, and
+    /// <see cref="StateRead"/>, the condition of #197's state read.
     /// <see cref="Unity"/> regions are further restricted to <see cref="UnityRegionAllowedFiles"/> and
     /// may not declare <c>public</c> types or members because .NET API, coverage, and mutation gates do
     /// not compile <c>UNITY_5_3_OR_NEWER</c>.
@@ -37,6 +38,17 @@ namespace NOPE.Tools.ApiCoverage
         /// <c>=&gt;</c> is refused, as code that coverage, mutation testing and the API gate would never see.
         /// </summary>
         public const string SyncFastPath = "ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH";
+
+        /// <summary>
+        /// The condition of #197's state read in the synchronous <c>Ensure</c>, <c>Map</c>, <c>Bind</c> and <c>Match</c>:
+        /// Unity's Mono and IL2CPP read <c>IsSuccess</c> of the parameter, and the <c>#else</c> branch, which CoreCLR and
+        /// the measured .NET build compile, reads it from a copy. It is not a region of its own. It may only stand at the
+        /// top level (not inside another <c>#if</c>), with exactly one <c>#else</c>, and the lines of both branches are in
+        /// the region none. The measured build compiles the <c>#else</c> branch only, so the first may hold nothing but the
+        /// header of the <c>if</c> whose body follows the <c>#endif</c>: a line there with <c>{</c>, <c>}</c>, <c>;</c> or
+        /// <c>=&gt;</c> is refused, as code that coverage, mutation testing and the API gate would never see.
+        /// </summary>
+        public const string StateRead = "ENABLE_MONO || ENABLE_IL2CPP";
 
         /// <summary>Every known <c>#if</c> condition and the region of the lines it encloses.</summary>
         public static readonly IReadOnlyDictionary<string, string> Conditions = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -72,12 +84,24 @@ namespace NOPE.Tools.ApiCoverage
             string openCondition = null;
             var fastPath = false;
             var fastPathElse = false;
+            var stateRead = false;
+            var stateReadElse = false;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].Trim();
                 if (line.StartsWith("#if", StringComparison.Ordinal) && (line.Length == 3 || char.IsWhiteSpace(line[3])))
                 {
                     var condition = WithoutComment(line.Substring(3));
+                    if (stateRead) throw Unsupported(name, i, "a nested #if");
+                    if (condition == StateRead)
+                    {
+                        if (open) throw Unsupported(name, i, "a nested #if");
+                        stateRead = true;
+                        stateReadElse = false;
+                        regions[i] = current;
+                        continue;
+                    }
+
                     if (open)
                     {
                         if (condition != SyncFastPath || openCondition != UniTask || fastPath) throw Unsupported(name, i, "a nested #if");
@@ -102,6 +126,15 @@ namespace NOPE.Tools.ApiCoverage
                 }
                 else if (line.StartsWith("#endif", StringComparison.Ordinal))
                 {
+                    if (stateRead)
+                    {
+                        if (!stateReadElse) throw Unsupported(name, i, "#if " + StateRead + " without its #else");
+                        stateRead = false;
+                        stateReadElse = false;
+                        regions[i] = current;
+                        continue;
+                    }
+
                     if (fastPath)
                     {
                         fastPath = false;
@@ -118,12 +151,28 @@ namespace NOPE.Tools.ApiCoverage
                 }
                 else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#elif", StringComparison.Ordinal))
                 {
+                    if (stateRead)
+                    {
+                        if (stateReadElse || WithoutComment(line) != "#else") throw Unsupported(name, i, "#else / #elif");
+                        stateReadElse = true;
+                        regions[i] = current;
+                        continue;
+                    }
+
                     if (!fastPath || fastPathElse || WithoutComment(line) != "#else") throw Unsupported(name, i, "#else / #elif");
                     fastPathElse = true;
                     regions[i] = current;
                 }
                 else
                 {
+                    if (stateRead && !stateReadElse && IsCode(WithoutComment(line)))
+                    {
+                        throw new NotSupportedException(
+                            name + "(" + (i + 1) + "): code in the first branch of #if " + StateRead
+                            + ". That branch holds only the header of the if whose body follows the #endif;"
+                            + " a line with '{', '}', ';' or '=>' there is never compiled by the measured build.");
+                    }
+
                     if (fastPathElse && IsCode(WithoutComment(line)))
                     {
                         throw new NotSupportedException(
@@ -143,7 +192,7 @@ namespace NOPE.Tools.ApiCoverage
                 }
             }
 
-            if (open) throw Unsupported(name, lines.Length - 1, "an #if without #endif");
+            if (open || stateRead) throw Unsupported(name, lines.Length - 1, "an #if without #endif");
             return regions;
         }
 
@@ -178,7 +227,8 @@ namespace NOPE.Tools.ApiCoverage
             return new NotSupportedException(
                 name + "(" + (index + 1) + "): " + what + " is not a build region this tool knows. "
                 + "Known: #if " + string.Join(", #if ", Conditions.Keys) + " (#if " + Unity + " in allowlisted files only); "
-                + "not nested, without #else, but #if " + SyncFastPath + " once directly inside #if " + UniTask + " (with one #else). "
+                + "not nested, without #else, but #if " + SyncFastPath + " once directly inside #if " + UniTask + " (with one #else)"
+                + " and #if " + StateRead + " at the top level (with one #else). "
                 + "Extend BuildRegions first.");
         }
     }

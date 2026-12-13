@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Performance
+- On CoreCLR, the synchronous `Ensure`, `Map`, `Bind` and `Match` of `Result<T, E>` read the success flag through an internal accessor that takes the result by value, instead of reading `IsSuccess` of their parameter. Reading a property of a by-value parameter takes its address, and the JIT then copied the whole result each time it inlined one of these methods. A pipeline of the four over a 48-byte struct payload no longer pays for those copies (scenario S3 of the regression benchmarks; the measurements are in #197); a small payload or a reference does not change. The fields keep the names, order and layout of 1.6.0 and 1.7.0 (`_value`, `<IsSuccess>k__BackingField`, `_error`), so data stored by a serializer that walks fields by name still reads back. Unity's Mono and IL2CPP (`ENABLE_MONO`, `ENABLE_IL2CPP`) compile the code of 1.7.0, byte for byte: their timings and IL2CPP's code size do not change (#197).
 
 ## [1.7.0] - 2026-12-12
 ### Added
