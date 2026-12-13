@@ -41,8 +41,9 @@
          AnalyzerProbe: code for the analyzers to report in Unity (#146) and Editor-only tests of the DLL's import.
            The .NET analyzer tests analyze the probe sources (tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs).
          BothDefines: user-like call sites that compile only with NOPE_UNITASK and NOPE_AWAITABLE together (#159);
-           tests/NOPE.BothDefines compiles them. -->
-    <UnityTestFolderExcluded Include="Runner;EditMode;PerformanceBenchmarks;TestKit;Suite;AnalyzerProbe;BothDefines" />
+           tests/NOPE.BothDefines compiles them.
+         Burst: Unity Burst compiler tests (#93; UnityOnly, needs com.unity.burst). -->
+    <UnityTestFolderExcluded Include="Runner;EditMode;PerformanceBenchmarks;TestKit;Suite;AnalyzerProbe;BothDefines;Burst" />
   </ItemGroup>
 
   <ItemGroup>

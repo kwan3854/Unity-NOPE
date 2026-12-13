@@ -65,3 +65,29 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 这样你可以无缝地将同步步骤链接到异步步骤。类似地，我们也提供了**异步结果 + 同步转换**的重载。
+
+## 主线程之外的错误处理器（NOPE_AWAITABLE）
+
+NOPE不会替你切换线程。在`NOPE_AWAITABLE`下，回调返回`Awaitable`的`*Safe`方法和`Result.Of`的错误处理器在以下位置运行（#196）:
+
+| 方法 | 错误处理器运行的位置 |
+|---|---|
+| `MapSafe`、`BindSafe` | 开始调用的线程种类（主线程或后台线程）。对于尚未完成的`Awaitable<Result>`接收者，是接收者恢复调用的线程种类 |
+| `TapSafe`、`Result.Of` | 回调的`Awaitable`完成的位置。工作线程完成`AwaitableCompletionSource`时，就是该工作线程 |
+
+两种情况下，`await`之后的代码都在开始调用的线程种类上运行。大部分Unity API只能在主线程上调用，在其他线程上会抛出`UnityException`。因此不要在`TapSafe`或`Result.Of`的处理器中使用Unity，请在`await`之后使用:
+
+```csharp
+// LoadOnWorker返回一个可能由工作线程完成的Awaitable<string>。
+var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // 处理器可能在该工作线程上运行
+var shown = text.TapError(error => label.text = error);        // 如果调用是在主线程上开始的，这里又回到主线程
+```
+
+或者把回调写成`async`方法。这样Unity会在调用回调的线程种类上运行处理器。
+
+```csharp
+Func<Awaitable<string>> load = async () => await LoadOnWorker();
+var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Message; });
+```
+
+在`NOPE_UNITASK`下，每个处理器都在所等待的任务完成的位置运行（[回到主线程](when-cfe-is-better.md#你依赖于回到主线程)）。每个重载的规则：[行为契约 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。

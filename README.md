@@ -100,7 +100,7 @@ Every number here is from the [head-to-head benchmark page](docs/benchmarks/head
 <sub>Unity 6000.0.85f2 IL2CPP and Mono players: heap growth with the collector off; .NET 8.0.34 and 9.0.23: bytes the runtime counted. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">numbers as a table</a></sub>
 </p>
 
-CFE compares the error of every successful step with `default(E)`, which boxes a struct that does not implement `IEquatable<E>`. Lambdas that capture a local allocate a closure in both libraries (325 B for NOPE and 360 B for CFE on both players); NOPE's [state-passing overloads](Packages/Unity-NOPE/Documentation~/result.md#6-pipelines-that-need-context) remove it in synchronous code. The [allocation baseline](docs/testing/allocation-baseline.md) lists what every public member allocates.
+CFE compares the error of every successful step with `default(E)`, which boxes a struct that does not implement `IEquatable<E>`. Lambdas that capture a local allocate a closure in both libraries (325 B for NOPE and 360 B for CFE on both players); NOPE's [state-passing overloads](Packages/Unity-NOPE/Documentation~/result.md#6-pipelines-that-need-context) remove it in synchronous code and in `Result` async chains. The [allocation baseline](docs/testing/allocation-baseline.md) lists what every public member allocates.
 
 ### Async pipelines
 
@@ -128,7 +128,7 @@ Each library runs on the task type it is built for, next to a hand-written `asyn
 <sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64 (ELF64); bytes of sections over the same player without a library, NOPE with its UniTask backend; 1 MB = 1,000,000 bytes. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a> and <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">numbers as a table</a></sub>
 </p>
 
-NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a id="performance-notes"></a>Settings matter more than the library: [performance notes](Packages/Unity-NOPE/Documentation~/performance.md#performance-notes) on IL2CPP code generation, `IEquatable<T>` and `Awaitable`.
+NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a id="performance-notes"></a>Settings matter more than the library: [performance notes](Packages/Unity-NOPE/Documentation~/performance.md#performance-notes) on IL2CPP code generation, `IEquatable<T>` and `Awaitable`. With unmanaged type arguments, `Result<T, E>` and `Maybe<T>` compile under [Burst](Packages/Unity-NOPE/Documentation~/performance.md#burst) as data; the operators do not (they take delegates).
 
 ## Features overview
 
@@ -193,7 +193,7 @@ _ = Save(data);   // fine: the discard is explicit
 | <a id="unity-adapters-unitywebrequest-and-jsonutility"></a>[Unity adapters](Packages/Unity-NOPE/Documentation~/unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results |
 | [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001` and `NOPE002` report and skip, severity, suppression |
 | <a id="quick-before--after"></a><a id="without-nope"></a><a id="with-nope"></a><a id="usage-examples"></a>[Examples](Packages/Unity-NOPE/Documentation~/examples.md) | Before and after, and short recipes |
-| [Performance](Packages/Unity-NOPE/Documentation~/performance.md) | Every head-to-head number, and the settings that matter more than the library |
+| [Performance](Packages/Unity-NOPE/Documentation~/performance.md) | Every head-to-head number, the settings that matter more than the library, and Burst (types only) |
 | [When CFE is the better choice](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md) | Each case above, with its numbers |
 | [Migrating from CFE](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) | Each CFE method family and what it becomes in NOPE; behaviour differences |
 | <a id="api-reference"></a>[All guides and the API at a glance](Packages/Unity-NOPE/Documentation~/README.md) | The index, the feature list and the API reference |
