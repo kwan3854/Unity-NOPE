@@ -16,8 +16,8 @@ namespace NOPE.Tests.Suite.UnitySmoke
     /// <summary>
     /// The Unity smoke set of docs/testing/test-architecture.md, section 3, Awaitable flavor: what the
     /// deterministic suite cannot show, because it completes every source inline on the test thread.
-    /// The tests assert values and threads, never timing. At most ten per flavor, plus the thread rule of the Safe
-    /// handler for Awaitable (#99); Unity only.
+    /// The tests assert values and threads, never timing. At most ten per flavor, plus the two thread rules of the
+    /// Safe handlers for Awaitable (#99, #196); Unity only.
     /// </summary>
     [Category("UnityOnly")]
     public sealed class AwaitableSmokeTests
@@ -152,6 +152,58 @@ namespace NOPE.Tests.Suite.UnitySmoke
                 "the handler ran on a background thread, where the call started, not on the main thread that failed the callback");
         }
 
+        [UnityTest]
+        [Timeout(30000)]
+        public IEnumerator TapSafeAndOfHandler_Awaitable_RunsOnTheThreadThatCompletesTheCallback()
+        {
+            // #196 kept two thread rules (option 1; behavior-contract.md, A6). TapSafe with an async action and Result.Of
+            // await the callback's Awaitable inside their own try, with no async method in between, so the handler runs
+            // where that Awaitable resumes the call. An AwaitableCompletionSource has no thread affinity: it resumes it
+            // inline, on the thread that completes it. MapSafe and BindSafe differ (the test above).
+            var main = Thread.CurrentThread.ManagedThreadId;
+            for (var overload = 0; overload < TapSafeAndOfOverloads.Length; overload++)
+            {
+                var name = TapSafeAndOfOverloads[overload];
+                var acted = new AwaitableCompletionSource();
+                var produced = new AwaitableCompletionSource<int>();
+                var handlerThread = 0;
+                System.Func<System.Exception, string> handler = ex =>
+                {
+                    handlerThread = Thread.CurrentThread.ManagedThreadId;
+                    return ex.Message;
+                };
+
+                var call = CallTapSafeOrOf(overload, acted, produced, handler);
+                Assert.That(call.GetAwaiter().IsCompleted, Is.False, name + ": the callback's Awaitable is pending");
+                var observed = AwaitAndRecordTheThread(call);
+
+                var completingThread = 0;
+                var failsTheAction = overload < 4;
+                var completer = Task.Run(() =>
+                {
+                    completingThread = Thread.CurrentThread.ManagedThreadId;
+                    var failure = new System.InvalidOperationException("failed on a worker");
+                    if (failsTheAction) acted.SetException(failure);
+                    else produced.SetException(failure);
+                });
+
+                // Block, do not yield: the main thread runs nothing while it waits here, so a handler that has run when
+                // the wait ends ran on the worker.
+                Assert.That(completer.Wait(20000), Is.True, name + ": the worker failed the callback's Awaitable");
+                Assert.That(completingThread, Is.Not.EqualTo(main), name + ": the callback's Awaitable failed on a worker");
+                Assert.That(handlerThread, Is.EqualTo(completingThread),
+                    name + ": the handler ran on the worker that failed the callback's Awaitable, before the main thread ran again");
+
+                // The call is an async Awaitable method started on the main thread, so the code that awaits it still
+                // resumes there: Unity posted that continuation to the main thread.
+                var awaiter = observed.GetAwaiter();
+                while (!awaiter.IsCompleted) yield return null;
+                var (result, resumedOn) = awaiter.GetResult();
+                Expect.Equal(result, Result<int, string>.Failure("failed on a worker"));
+                Assert.That(resumedOn, Is.EqualTo(main), name + ": the code after the await resumed on the main thread");
+            }
+        }
+
         private static readonly string[] SafeOverloads =
         {
             "MapSafe(Result, Func<T, Awaitable<TNew>>)",
@@ -159,6 +211,43 @@ namespace NOPE.Tests.Suite.UnitySmoke
             "BindSafe(Result, Func<T, Awaitable<Result>>)",
             "BindSafe(Awaitable<Result>, Func<T, Awaitable<Result>>)",
         };
+
+        private static readonly string[] TapSafeAndOfOverloads =
+        {
+            "TapSafe(Result, Func<T, Awaitable>)",
+            "TapSafe(Awaitable<Result>, Func<T, Awaitable>)",
+            "TapSafe(Result, Func<Awaitable>)",
+            "TapSafe(Awaitable<Result>, Func<Awaitable>)",
+            "Result.Of(Func<Awaitable<T>>)",
+        };
+
+        private static Awaitable<Result<int, string>> CallTapSafeOrOf(
+            int overload,
+            AwaitableCompletionSource acted,
+            AwaitableCompletionSource<int> produced,
+            System.Func<System.Exception, string> handler)
+        {
+            System.Func<int, Awaitable> actionWithValue = _ => acted.Awaitable;
+            System.Func<Awaitable> action = () => acted.Awaitable;
+            System.Func<Awaitable<int>> producer = () => produced.Awaitable;
+            var receiver = new AwaitableCompletionSource<Result<int, string>>();
+            receiver.SetResult(Result<int, string>.Success(1));
+            switch (overload)
+            {
+                case 0: return Result<int, string>.Success(1).TapSafe(actionWithValue, handler);
+                case 1: return receiver.Awaitable.TapSafe(actionWithValue, handler);
+                case 2: return Result<int, string>.Success(1).TapSafe(action, handler);
+                case 3: return receiver.Awaitable.TapSafe(action, handler);
+                default: return Result.Of(producer, handler);
+            }
+        }
+
+        private static async Awaitable<(Result<int, string> Outcome, int ResumedOn)> AwaitAndRecordTheThread(
+            Awaitable<Result<int, string>> call)
+        {
+            var result = await call;
+            return (result, Thread.CurrentThread.ManagedThreadId);
+        }
 
         private static Awaitable<Result<int, string>> CallSafe(
             int overload,
