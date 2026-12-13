@@ -11,7 +11,7 @@
 | [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認 |
 | [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
-| [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）と `NOPE002`（キャンセルを飲み込むcatch）: 報告する内容、重大度、抑制 |
+| [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）、`NOPE002`（キャンセルを飲み込むcatch）、`NOPE003`（確認なしの `Value` 読み取り）: 報告する内容、重大度、抑制 |
 | [使用例](examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](performance.md) | head-to-headの数値の全体、ライブラリの選択以上に数値を変える設定、そしてBurst（型のみ） |
 | [CSharpFunctionalExtensionsのほうが適している場合](when-cfe-is-better.md) | CFEが同等以上であるすべての場合と、その数値 |

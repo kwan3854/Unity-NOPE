@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace NOPE.Analyzers
@@ -18,6 +19,9 @@ namespace NOPE.Analyzers
         /// <summary>Result&lt;T, E&gt;. The namespace is named like the type, so the name appears twice.</summary>
         private const string ResultMetadataName = "NOPE.Runtime.Core.Result.Result`2";
 
+        /// <summary>Maybe&lt;T&gt;, in the same assembly as Result.</summary>
+        private const string MaybeMetadataName = "NOPE.Runtime.Core.Maybe.Maybe`1";
+
         /// <summary>The definition of Result&lt;T, E&gt; in the referenced NOPE.Runtime, or null when the rules do not apply.</summary>
         public static INamedTypeSymbol FindResult(Compilation compilation)
         {
@@ -30,6 +34,20 @@ namespace NOPE.Analyzers
             }
 
             return null;
+        }
+
+        /// <summary>The definition of Maybe&lt;T&gt; in the assembly of <paramref name="result"/>, the definition <see cref="FindResult"/> found.</summary>
+        public static INamedTypeSymbol FindMaybe(INamedTypeSymbol result) => result.ContainingAssembly.GetTypeByMetadataName(MaybeMetadataName);
+
+        /// <summary>True when the compilation sees the namespace NUnit.Framework, from any assembly or its own source: test code.</summary>
+        public static bool IsTestCode(Compilation compilation)
+        {
+            foreach (var nunit in compilation.GlobalNamespace.GetMembers("NUnit"))
+            {
+                if (nunit is INamespaceSymbol nunitNamespace && nunitNamespace.GetMembers("Framework").Any(member => member is INamespaceSymbol)) return true;
+            }
+
+            return false;
         }
 
         /// <summary>

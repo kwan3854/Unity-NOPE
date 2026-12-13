@@ -3,6 +3,7 @@
     The Roslyn analyzers that ship inside the Unity package (#146):
       NOPE001  a Result is ignored
       NOPE002  a catch swallows cancellation after an await
+      NOPE003  Value or Error is read without a check
 
     The build output is committed as Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll, next to
     NOPE.Runtime.asmdef, so Unity passes it to NOPE.Runtime and to the assemblies that reference it. CI

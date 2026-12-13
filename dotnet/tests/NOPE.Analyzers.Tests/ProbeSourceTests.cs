@@ -32,6 +32,7 @@ namespace NOPE.Analyzers.Tests
 
             Assert.AreEqual(13, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
+            Assert.AreEqual(6, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
@@ -48,6 +49,7 @@ namespace NOPE.Analyzers.Tests
 
             Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
+            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 

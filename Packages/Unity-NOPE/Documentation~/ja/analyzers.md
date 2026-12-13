@@ -2,12 +2,13 @@
 
 <sub>[← ガイド](README.md) · [README](../../../../README-JP.md) · [English](../analyzers.md) · [한국어](../ko/analyzers.md) · **日本語** · [中文](../zh-CN/analyzers.md)</sub>
 
-パッケージには Roslyn アナライザーが 2 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。
+パッケージには Roslyn アナライザーが 3 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。
 
 | ルール | 既定 | 報告する内容 |
 |---|---|---|
 | `NOPE001` | Warning | 文が `Result<T, E>` を捨てていて、失敗が消えてしまう場合。結果が `Task`、`ValueTask`、`UniTask`、`Awaitable` の中にあっても、`await` の有無にかかわらず報告します。 |
 | `NOPE002` | オフ | `await` を含む `try` ブロックの後に `catch (Exception)` または型のない `catch` が続く場合。待機中の処理をキャンセルすると `OperationCanceledException` が投げられ、この catch はそれを通常の失敗と同じように処理します。 |
+| `NOPE003` | オフ | `Value` や `Error` を読む箇所で例外が起こりうる場合。呼び出しや `await` から得た `Result<T, E>` または `Maybe<T>` の `Value` を確認のない経路で読む場合、または状態が確実に逆である箇所で読む場合（`if (r.IsFailure)` の中の `Value`）。 |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -36,11 +37,22 @@ catch (Exception e) when (!(e is OperationCanceledException)) { return e.Message
 try { await LoadAsync(token); }
 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
 catch (Exception e) { return e.Message; }   // 問題なし: ここではタイムアウトを意図して失敗として扱う
+
+var level = await LoadLevelAsync(id);
+Show(level.Value);                  // NOPE003: ロードが失敗するとここで例外になる
+Show(Load(id).Value);               // NOPE003
+if (level.IsFailure) Log(level.Value);      // NOPE003: ここでは失敗
+
+if (level.IsFailure) return;
+Show(level.Value);                  // 問題なし: どの経路も確認している
+Show(found.HasValue ? found.Value : fallback);       // 問題なし
+if (Find(id).TryGetValue(out var item)) Show(item);  // 問題なし: 読み取り自体がない
 ```
 
 **意図的に報告しないもの。**
 
 - `NOPE001`: `_ = 呼び出し`、代入、`return`、引数、最後の呼び出しが別の値を返すチェーン（`Match`、`TryGetValue` など）。`mock.Verify(s => s.Save())` のように式ツリーになるラムダ: その場では何も実行されず、式ツリーの中では `_ =` がコンパイルできません。`Assert.Throws(() => Save())` のように NUnit がテストデリゲートとして受け取るラムダ。
+- `NOPE003` が追うのは、メソッドが呼び出しや `await` から得てローカル変数に置いた値と、その場で読む値（`Load(id).Value`）だけです。パラメーター、フィールド、プロパティ、配列、`foreach`、パターン、`out` 引数から来た値には触れません。呼び出し側やほかのメソッドが確認済みかもしれないからです。その値のほかの使い方はすべて確認として数えます。メソッドに渡す、`IsSuccess` を変数に読む、分解する、`Match` を呼ぶ、などです。ラムダやローカル関数がキャプチャするローカル変数、`finally` ブロックが使うローカル変数、`ref` ローカルが指すローカル変数は追いません。経路によって状態が食い違う場合（ある経路では成功、別の経路では失敗）は報告しません。`Success(...)` と `Result` に変換された値は成功、`Failure(...)`、`Result` に変換されたエラー、`Maybe<T>.None` は失敗として扱います。`Maybe<T>.From` と `Maybe` に変換された値は追いません。`null` からは空の `Maybe` ができますが、呼び出し側は `null` でないことを知っているかもしれないからです。式ツリーになるラムダは実行されないので対象外です。**テストコードは解析しません。** NUnit を参照するアセンブリ（Unity のテストアセンブリはそうです）では、`Assert.That(Load(id).Value, Is.EqualTo(level))` はテストが期待する値を書く方法であり、例外を投げる読み取りはそのテストを失敗させます。
 - `NOPE002`: `when` フィルターのある catch、すべての `OperationCanceledException` を受け取る句が前にある catch（フィルターのない `catch (OperationCanceledException)`、`catch (Exception e) when (e is OperationCanceledException)`、UniTask の `when (e.IsOperationCanceledException())`）、`catch (OperationCanceledException) when (token.IsCancellationRequested)` のように `CancellationToken` を見るフィルター付きの句が前にある catch（自分のキャンセルとタイムアウトを区別する一般的な書き方）、再スローする catch ブロック（`throw;`、`throw e;`、`OperationCanceledException` のスロー、`ExceptionDispatchInfo.Capture(e).Throw()`、ブロック内の `try`/`finally` の中でのスローも含む）、キャンセルを確認する catch ブロック（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask の `IsOperationCanceledException()`）、自身の `await` を持たない `try` ブロック、または UniTask の `SuppressCancellationThrow()`（キャンセルを値として返す）だけを await する `try` ブロック、`catch (IOException)` のようなより狭い catch。
 
 **既知の制限。**
@@ -48,6 +60,7 @@ catch (Exception e) { return e.Message; }   // 問題なし: ここではタイ�
 - `NOPE001` は、タスクが値のないタスクとして使われると結果を見失います。`Task t = SaveAsync(); await t;`、メソッド `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();` が該当します。別の値の中も見ません。タプル、配列、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>` が該当します。`Maybe<T>` と他のライブラリの結果型は対象外です。
 - `NOPE001` は、結果を持つタスクに対する `await Task.WhenAny(a, b);` を報告します。その文が最初に完了したタスクを捨てているためです。タスクを後で読む場合は `_ = await Task.WhenAny(a, b);` と書いてください。
 - `NOPE002` はすべての例外を受け取る catch だけを見ます。`catch (SystemException)` もキャンセルを握りつぶしますが、報告しません。条件は判定しません。`if (e is IOException) throw;` は再スローとして数えます。トークンを見るフィルターは信頼します。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。内側の `try` がキャンセルを自分で処理していても、その中の `await` は外側の `try` の `await` として数えます。
+- `NOPE003` は NOPE 自身のメソッドが何を返すかを知りません。`Result<int, string>.Success(1).Map(f).Value` もほかの呼び出しと同じく報告します。ほかのメソッドの中の確認は見えず、代わりにそこで追跡をやめます。`Validate(result)` の後では、`result` の読み取りを確認なしとして報告しません。変数に入れた確認（`var ok = r.IsSuccess; if (ok) ...`）も追跡を終わらせます。失敗である `default(Result<T, E>)` は追いません。
 
 **重大度。** `NOPE001` は警告です。Unity コンソールに表示され、それだけではコンパイルを止めません。
 
@@ -75,10 +88,18 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 
 `NOPE002` はオフです。オンにすると、`Assembly-CSharp` と NOPE を参照するすべてのアセンブリで、`await` の後の `catch (Exception)` ごとに報告するため、必要なプロジェクトだけがオンにします。ruleset では `<Rule Id="NOPE002" Action="Warning" />`、`.globalconfig` では `dotnet_diagnostic.NOPE002.severity = warning` です。`NOPE002` を名前で指定した行だけがこのルールをオンにします。`-warnaserror+`、`dotnet_analyzer_diagnostic.severity`、`dotnet_analyzer_diagnostic.category-<名前>.severity` は、どの値でもオンにしません。
 
+`NOPE003` も同じくオフで、同じ方法でオンにします。ruleset では `<Rule Id="NOPE003" Action="Warning" />`、`.globalconfig` では `dotnet_diagnostic.NOPE003.severity = warning` です。ルールが見ない方法でコードが結果の状態を知っていることもあるため、プロジェクトが選びます。Unity のコンソールは警告とエラーを表示し、`Info`（`suggestion`）は IDE にだけ表示されます。
+
+```ini
+is_global = true
+dotnet_diagnostic.NOPE002.severity = warning
+dotnet_diagnostic.NOPE003.severity = warning
+```
+
 - `Assets/Default.ruleset` はプロジェクトのすべてのアセンブリに適用されます。`.asmdef` の隣に置いた `.ruleset` ファイルはそのアセンブリに適用され、そこでは `Default.ruleset` の代わりになります。
 - `Assets/Default.globalconfig` もすべてのアセンブリに適用され、`.asmdef` の隣の `.globalconfig` がそのアセンブリで代わりになります。ruleset は `.globalconfig` の代わりにはならないので、1 つのルールは 2 つのファイルのどちらか一方にだけ書いてください。
 - `Action` は `Error`、`Warning`、`Info`、`Hidden`、`None`（オフ）のいずれかです。`.globalconfig` の値は `error`、`warning`、`suggestion`、`silent`、`none` です。
-- どちらのルールもカテゴリは `NOPE` です。`dotnet_analyzer_diagnostic.category-NOPE.severity` は `NOPE001` を設定し、他のカテゴリの行はこれらのルールに届きません。
-- `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。
+- すべてのルールのカテゴリは `NOPE` です。`dotnet_analyzer_diagnostic.category-NOPE.severity` は `NOPE001` を設定し、他のカテゴリの行はこれらのルールに届きません。
+- `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。`-warnaserror+:NOPE003` も同様です。
 
 **1 か所だけ抑制する。** 該当行を `#pragma warning disable NOPE001` で囲むか、メンバーに `[SuppressMessage("NOPE", "NOPE001")]` を付けます。`csc.rsp` の `-nowarn:NOPE001` はそのアセンブリでルールをオフにします。
