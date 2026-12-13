@@ -6,7 +6,7 @@
 
 | 指南 | 内容 |
 |---|---|
-| [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、可为 null 的引用类型、示例项目、在同一文件中使用 R3 |
+| [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、可为 null 的引用类型、示例（Samples）、在同一文件中使用 R3 |
 | [Result\<T, E\>](result.md) | 创建和组合 Result；`Bind`、`Map`、`Ensure`、`Tap`、`Match`、`Finally` 等；输出与解构；状态传递重载 |
 | [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查 |
 | [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |

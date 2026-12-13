@@ -6,7 +6,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 
 | Guide | What it covers |
 |---|---|
-| [Getting started](getting-started.md) | Installing (OpenUPM, a Git URL, a version tag), the defines `NOPE_UNITASK` and `NOPE_AWAITABLE`, stripped players, nullable reference types, the example project, R3 in the same file |
+| [Getting started](getting-started.md) | Installing (OpenUPM, a Git URL, a version tag), the defines `NOPE_UNITASK` and `NOPE_AWAITABLE`, stripped players, nullable reference types, the samples, R3 in the same file |
 | [Result\<T, E\>](result.md) | Creating and combining results; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` and the rest; printing and deconstructing; state-passing overloads |
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness |
 | [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |

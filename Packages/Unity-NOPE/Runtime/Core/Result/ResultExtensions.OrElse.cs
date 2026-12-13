@@ -98,12 +98,13 @@ namespace NOPE.Runtime.Core.Result
             Func<UniTask<Result<T, E>>> asyncFallbackFunc)
         {
             var result = await asyncResult;
-            return result.IsSuccess ? result : await asyncFallbackFunc();
+            if (result.IsSuccess) return result;
+            return await asyncFallbackFunc();
         }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template
-        // --- Awaitable Async Methods (OrElse) ---
+        // --- Awaitable-based Async Methods (OrElse) ---
 
         /// <summary>
         /// Returns the result if it is `Success`; otherwise calls the `fallbackFunc` and returns its result.

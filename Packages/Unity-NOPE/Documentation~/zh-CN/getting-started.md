@@ -55,18 +55,19 @@ NOPE 的公共 API 带有 nullable 注解。只有启用了可为 null 引用类
 
 编译器看不到的情况：`default(Result<T, E>)`是一个失败，其`Error`为`default(E)`，对引用类型而言为 null（[U-2](../../../../docs/design/05-unity-semantics.md)）；持有 null 成功值的`Result<string?, E>`在`GetValueOrDefault("x")`中返回 null。当`E`由 null 实参推断时（`result.Ensure(check, null)`），Roslyn 4.3 及以后报告接收者（CS8620）而不是 null（CS8625）。
 
-## 示例项目
+## 示例（Samples）
 
-本仓库包含一个演示NOPE库实际应用的Unity示例项目。使用示例项目的步骤:
+<a id="示例项目"></a>本包附带三个示例。导入方法：打开 **Window › Package Manager › Unity NOPE › Samples**，然后点击 **Import**。Unity 会把示例复制到 `Assets/Samples/Unity NOPE/<版本>/<示例>`，此后它就是你自己的代码。
 
-1. 克隆整个仓库:
-   ```bash
-   git clone https://github.com/kwan3854/Unity-NOPE.git
-   ```
-2. 在Unity中打开克隆的仓库（仓库本身就是一个Unity项目）。
-3. 在Unity编辑器中，导航并打开位于`Assets/NOPE_Examples/Scene/`的示例场景。
-4. 运行示例场景，体验NOPE库的各种功能。
-5. 学习`Assets/NOPE_Examples/Scripts/`中的示例代码。
+| 示例 | 展示内容 | 何时编译 |
+|---|---|---|
+| **Basics** | `Result` 管道、`Maybe`、解构，以及使用 `static` lambda 和仅在失败时运行的错误工厂的状态传递重载 | 安装了 NOPE 1.7.0 或更高版本时 |
+| **Async with UniTask** | 任务已完成时走快速路径的异步管道、作为状态传递的 `CancellationToken`、不会变成失败的取消 | 安装了 UniTask 并定义了 `NOPE_UNITASK` 时 |
+| **CSharpFunctionalExtensions interop** | 用于分步迁移的 `ToNope()` 和 `ToCfe()`（[见下文](#从-csharpfunctionalextensions-迁移)） | 始终编译：只能导入到已有 CSharpFunctionalExtensions 的项目中，否则项目会因 CS0246 无法编译 |
+
+Basics 和 Async with UniTask 带有 define constraint：在缺少所需内容时导入，它们什么也不编译，而不会破坏项目。每个示例都有 README。Basics 和 Async with UniTask 还有一个可以添加到 GameObject 上的组件，在 Play Mode 中会把它做的事输出到日志。
+
+如果你自己的代码位于程序集定义（asmdef）中并且定义了 `NOPE_UNITASK`，请像示例一样，在 `NOPE.Runtime` 之外再引用 `UniTask`。此时 NOPE 的部分重载会用到 UniTask 的类型，缺少该引用时，编译器会在 `Map`、`TryFind` 等调用上报告 CS0012。
 
 ## 从 CSharpFunctionalExtensions 迁移
 

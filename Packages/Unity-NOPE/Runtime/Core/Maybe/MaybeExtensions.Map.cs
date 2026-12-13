@@ -54,6 +54,7 @@ namespace NOPE.Runtime.Core.Maybe
         {
             if (!maybe._hasValue)
                 return default(Maybe<TNew>);
+
             var newValue = await asyncSelector(maybe._value);
             return Maybe<TNew>.From(newValue);
         }

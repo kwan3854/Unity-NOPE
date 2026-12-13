@@ -23,7 +23,7 @@ namespace NOPE.Runtime.Core.Result
         }
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
-        // --- UniTask --
+        // --- UniTask ---
 
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.

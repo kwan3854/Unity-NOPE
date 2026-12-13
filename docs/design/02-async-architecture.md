@@ -436,7 +436,8 @@ the shape of A-1's "For #101's generator", and `Backend.cs` is the one place for
 first output reproduces the hand-written code, drift included: the runtime diff is comments on directive lines,
 and the runtime DLLs of 15 define combinations are byte-identical before and after
 (`docs/design/experiments/issue101/`). The 16 places where the two copies had drifted apart are kept as
-`@uniTask` / `@awaitable` sections until #203 unifies them. CI runs `check` in the build job; CONTRIBUTING.md,
+`@uniTask` / `@awaitable` sections; #203 wrote each of them once for both backends, which changes the IL of four
+`MoveNext` bodies of the UniTask builds only (`docs/design/experiments/issue203/`). CI runs `check` in the build job; CONTRIBUTING.md,
 "Adding or changing an async overload", shows how to add one.
 
 Only the backend dimension is generated: each async shape of an operation is still written out in the template,
@@ -447,7 +448,9 @@ because the bodies differ per shape. A Roslyn source generator was rejected for 
 - The gates that read the runtime text would see none of it: `BuildRegions`, ApiCoverage, `baseline.json` and
   Stryker.
 
-The web-request adapter is the one async code still written by hand; `check` compares its two files (#206).
+Since #206 the web-request adapter is generated too: its template's `@condition NOPE_WEBREQUEST_SUPPORT` puts the
+module's symbol before the backend's condition in each generated `#if`, so no async code of the runtime is written by
+hand (`docs/design/experiments/issue206/`).
 
 ### A-10. Code size of async overloads on IL2CPP
 
