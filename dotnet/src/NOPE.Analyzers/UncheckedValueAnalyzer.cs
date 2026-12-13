@@ -26,10 +26,10 @@ namespace NOPE.Analyzers
     /// may have checked it); a read where the paths disagree (a success on one, a failure on another).
     /// A read in a lambda that becomes an expression tree is not reported either: it is never run.
     ///
-    /// Test code is not analyzed: a compilation that sees the namespace NUnit.Framework (a test assembly of
-    /// Unity's Test Framework, or a .NET test project). In a test a read that throws fails the test, and
-    /// that is how a test says what it expects: <c>Assert.That(Parse("1").Value, Is.EqualTo(1))</c>. NOPE's
-    /// own suite has 82 such reads (#84), all of them in assertions or in code that a test runs.
+    /// Test code is not analyzed (<see cref="TestCode"/>): a test class, or a test assembly of Unity's Test
+    /// Framework. In a test a read that throws fails the test, and that is how a test says what it expects:
+    /// <c>Assert.That(Parse("1").Value, Is.EqualTo(1))</c>. NOPE's own suite has 82 such reads (#84), all of them
+    /// in assertions or in code that a test runs.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
@@ -45,21 +45,23 @@ namespace NOPE.Analyzers
             context.RegisterCompilationStartAction(start =>
             {
                 var result = NopeRuntime.FindResult(start.Compilation);
-                if (result == null || NopeRuntime.IsTestCode(start.Compilation)) return;
+                if (result == null || TestCode.IsTestAssembly(start.Compilation)) return;
                 var types = new StateTypes(result, NopeRuntime.FindMaybe(result));
-                start.RegisterOperationBlockAction(block => Analyze(block, types));
+                var tests = new TestCode();
+                start.RegisterOperationBlockAction(block => Analyze(block, types, tests));
             });
         }
 
-        private static void Analyze(OperationBlockAnalysisContext context, StateTypes types)
+        private static void Analyze(OperationBlockAnalysisContext context, StateTypes types, TestCode tests)
         {
             foreach (var root in context.OperationBlocks)
             {
                 // A graph costs more than a walk of the operations: one is built only where a read is, and a
-                // lambda's or a local function's only where it holds one.
+                // lambda's or a local function's only where it holds one. Whether the code is a test is asked there too.
                 var scan = new Scan(types);
                 scan.Visit(root);
                 if (!scan.Reads) continue;
+                if (tests.Contains(context.OwningSymbol)) return;
                 scan.FindCaptured(root);
                 Analyze(context, context.GetControlFlowGraph(root), types, scan);
             }

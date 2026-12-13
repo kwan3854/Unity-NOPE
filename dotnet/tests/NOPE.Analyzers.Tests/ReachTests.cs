@@ -103,12 +103,16 @@ namespace NOPE.Runtime.Core.Result
         }
 
         [Test]
-        public void Reach_TestAssembly_RegistersNoUncheckedValueAction()
+        public void Reach_TestAssemblyOfUnity_RegistersNoUncheckedValueAction()
         {
-            // NOPE003 leaves test code alone (UncheckedValueAnalyzer): the other rules still apply there.
-            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+            // NOPE003 leaves a test assembly of Unity's Test Framework alone (TestCode): the other rules still apply there.
+            // A reference to NUnit alone is not one: in Unity every assembly sees NUnit.
+            var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit).Add(runner)).Actions();
+            var nunit = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
 
             Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", tests);
+            Assert.AreEqual("IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", nunit);
         }
 
         [Test]

@@ -656,57 +656,205 @@ public partial class Game
         }
 
         /// <summary>
-        /// Test code is not analyzed: in a test, a read that throws fails the test, which is how the test says
-        /// what it expects. A compilation is test code when it sees NUnit.Framework, from NUnit's assembly or
-        /// from another build of it (Unity's Test Framework brings its own).
+        /// Test code is not analyzed (TestCode): in a test, a read that throws fails the test, which is how the test
+        /// says what it expects. Each attribute that makes a method a test or a part of one makes its class a test
+        /// class, from NUnit's assembly or from another build of it (Unity's Test Framework brings its own), and every
+        /// member of that class is test code, the helpers and lambdas included.
         /// </summary>
-        [Test]
-        public void UncheckedValue_TestCode_IsNotAnalyzed()
+        [TestCase("NUnit.Framework.Test")]
+        [TestCase("NUnit.Framework.TestCase(1)")]
+        [TestCase("NUnit.Framework.TestCaseSource(\"Cases\")")]
+        [TestCase("NUnit.Framework.Theory")]
+        [TestCase("NUnit.Framework.SetUp")]
+        [TestCase("NUnit.Framework.TearDown")]
+        [TestCase("NUnit.Framework.OneTimeSetUp")]
+        [TestCase("NUnit.Framework.OneTimeTearDown")]
+        [TestCase("UnityEngine.TestTools.UnityTest")]
+        [TestCase("UnityEngine.TestTools.UnitySetUp")]
+        [TestCase("UnityEngine.TestTools.UnityTearDown")]
+        public void UncheckedValue_TestClass_IsNotAnalyzed(string attribute)
         {
-            const string tests = @"
-    void M()
+            AnalyzerCase.Of(World.With("") + @"
+public class Levels : Game
+{
+    [" + attribute + @"]
+    public void Loads(int level = 0)
     {
         var result = Save();
         NUnit.Framework.Assert.That(result.Value, NUnit.Framework.Is.EqualTo(1));
-        NUnit.Framework.Assert.That(Find().Value, NUnit.Framework.Is.EqualTo(1));
         NUnit.Framework.Assert.Throws<InvalidOperationException>(() => Log(Result<int, string>.Failure(""lost"").Value));
-    }";
+    }
 
-            AnalyzerCase.Of(World.With(tests)).Referencing(References.All.Add(References.NUnit)).Verify();
+    private int Helper() => Find().Value;
+
+    private void Local()
+    {
+        int Read() => Save().Value;
+        Func<int> read = () => Save().Value;
+    }
+
+    private sealed class Nested
+    {
+        int Read(Game game) => game.Save().Value;
+    }
+}
+" + UnityTestAttributes).Referencing(References.All.Add(References.NUnit)).Verify();
         }
 
+        /// <summary>A class that carries TestFixture or TestFixtureSource, or derives from a test class, is a test class without a test of its own.</summary>
         [Test]
-        public void UncheckedValue_TestCodeWithAnotherNUnitBuild_IsNotAnalyzed()
+        public void UncheckedValue_FixtureAndDerivedClass_AreNotAnalyzed()
         {
-            Check.Source(World.With(@"
-    void M()
-    {
-        var result = Save();
-        Log(result.Value);
-    }") + @"
+            AnalyzerCase.Of(World.With("") + @"
+[NUnit.Framework.TestFixture]
+public class Fixture : Game
+{
+    int Read() => Save().Value;
+}
+
+[NUnit.Framework.TestFixtureSource(""Sources"")]
+public class SourcedFixture : Game
+{
+    int Read() => Save().Value;
+}
+
+public abstract class TestBase<T> : Game
+{
+    [NUnit.Framework.SetUp]
+    public void Prepare() { }
+}
+
+public class Derived : TestBase<int>
+{
+    int Read() => Save().Value;
+}
+
+public class DerivedTwice : Derived
+{
+    int Read() => Save().Value;
+}
+
+public class CustomTestAttribute : NUnit.Framework.TestAttribute
+{
+}
+
+public class Custom : Game
+{
+    [CustomTest]
+    public void Run() => Log(Save().Value);
+}
+").Referencing(References.All.Add(References.NUnit)).Verify();
+        }
+
+        /// <summary>
+        /// Another build of NUnit counts as NUnit: the attributes are found by namespace and name, declared here in the
+        /// compilation's own source.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_TestClassWithAnotherNUnitBuild_IsNotAnalyzed()
+        {
+            Check.Source(World.With("") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Loads() => Log(Save().Value);
+}
+
 namespace NUnit.Framework
 {
-    public delegate void TestDelegate();
+    public sealed class TestAttribute : System.Attribute { }
 }
 ");
         }
 
-        /// <summary>Each declaration in a compilation of its own: only the namespace NUnit.Framework makes test code, not a type of that name.</summary>
-        [TestCase("namespace NUnit.Frameworks { public delegate void TestDelegate(); }")]
-        [TestCase("namespace Framework { public delegate void TestDelegate(); }")]
-        [TestCase("namespace Other.NUnit.Framework { public delegate void TestDelegate(); }")]
-        [TestCase("namespace NUnit { public class Framework { } }")]
-        [TestCase("namespace NUnit { }")]
-        [TestCase("public class NUnit { public class Framework { } }")]
-        public void UncheckedValue_ANamespaceThatOnlyLooksLikeNUnit_IsAnalyzed(string declaration)
+        /// <summary>
+        /// The regression of #84 in Unity: every assembly there sees NUnit (com.unity.ext.nunit is auto-referenced), so
+        /// NUnit alone does not make test code. A class without a test attribute is analyzed, in a compilation that
+        /// references NUnit and next to a test class; so is a class that only nests a test class.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_CodeThatOnlySeesNUnit_IsAnalyzed()
         {
-            Check.Source(World.With(@"
+            AnalyzerCase.Of(World.With(@"
     void M()
     {
         var result = Save();
         Log(result.Value); // expect NOPE003
-    }") + declaration + "\n");
+    }") + @"
+public class Levels : Game
+{
+    [NUnit.Framework.Test]
+    public void Loads() => Log(Save().Value);
+}
+
+public class Outer : Game
+{
+    int Read() => Save().Value; // expect NOPE003
+
+    [NUnit.Framework.TestFixture]
+    private sealed class Tests
+    {
+    }
+}
+
+public class Plain : Game
+{
+    [NUnit.Framework.Category(""Fast"")]
+    [Obsolete]
+    public void Run() => Log(Save().Value); // expect NOPE003
+}
+").Referencing(References.All.Add(References.NUnit)).Verify();
         }
+
+        /// <summary>Each declaration in a compilation of its own: an attribute of the same name elsewhere does not make a test.</summary>
+        [TestCase("namespace NUnit.Frameworks { public sealed class TestAttribute : System.Attribute { } }", "NUnit.Frameworks.Test")]
+        [TestCase("namespace Framework { public sealed class TestAttribute : System.Attribute { } }", "Framework.Test")]
+        [TestCase("namespace Other.NUnit.Framework { public sealed class TestAttribute : System.Attribute { } }", "Other.NUnit.Framework.Test")]
+        [TestCase("namespace NUnit { public class Framework { public sealed class TestAttribute : System.Attribute { } } }", "NUnit.Framework.Test")]
+        [TestCase("namespace NUnit.Framework { public sealed class FactAttribute : System.Attribute { } }", "NUnit.Framework.Fact")]
+        [TestCase("namespace UnityEngine.TestTools { public sealed class TestAttribute : System.Attribute { } }", "UnityEngine.TestTools.Test")]
+        [TestCase("namespace UnityEngine { public sealed class UnityTestAttribute : System.Attribute { } }", "UnityEngine.UnityTest")]
+        [TestCase("namespace Other.UnityEngine.TestTools { public sealed class UnityTestAttribute : System.Attribute { } }", "Other.UnityEngine.TestTools.UnityTest")]
+        public void UncheckedValue_AnAttributeThatOnlyLooksLikeATest_IsAnalyzed(string declaration, string attribute)
+        {
+            Check.Source(World.With("") + @"
+public class Levels : Game
+{
+    [" + attribute + @"]
+    public void Loads() => Log(Save().Value); // expect NOPE003
+}
+" + declaration + "\n");
+        }
+
+        /// <summary>
+        /// A compilation that references UnityEngine.TestRunner is a test assembly of Unity's Test Framework (no other
+        /// assembly references it: it is not auto-referenced), and all of it is test code. An assembly of another name is not.
+        /// </summary>
+        [TestCase("UnityEngine.TestRunner", false)]
+        [TestCase("UnityEditor.TestRunner", true)]
+        [TestCase("UnityEngine.TestRunner.Extras", true)]
+        public void UncheckedValue_TestAssemblyOfUnity_IsNotAnalyzed(string referenced, bool analyzed)
+        {
+            var runner = Probe.Image(AnalyzerCase.Empty().Named(referenced).File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
+            var expect = analyzed ? " // expect NOPE003" : "";
+
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        var result = Save();
+        Log(result.Value);" + expect + @"
+    }")).Referencing(References.All.Add(runner)).Verify();
+        }
+
+        /// <summary>The Unity attributes of the tests above, as UnityEngine.TestRunner declares them; NUnit's come from its assembly.</summary>
+        private const string UnityTestAttributes = @"
+namespace UnityEngine.TestTools
+{
+    public sealed class UnityTestAttribute : System.Attribute { }
+    public sealed class UnitySetUpAttribute : System.Attribute { }
+    public sealed class UnityTearDownAttribute : System.Attribute { }
+}
+";
 
         [Test]
         public void UncheckedValue_ReadThatIsNeverRun_IsNotReported()
@@ -871,6 +1019,55 @@ namespace NUnit.Framework
     {
         Maybe<int> found;
         while ((found = Find()).HasValue) Log(found.Value);
+    }");
+        }
+
+        /// <summary>
+        /// An assignment whose value the code goes on to use is a use of the local, as the local itself in that
+        /// place would be: matched by a pattern, kept in a check, passed to a method, the receiver of a call.
+        /// Each of these is silent without the assignment too (<c>var result = Save(); if (IsGood(result)) …</c>).
+        /// </summary>
+        [Test]
+        public void UncheckedValue_AssignmentUsedAsAValue_IsAUseOfTheLocal()
+        {
+            Check.Members(@"
+    bool IsGood(Result<int, string> result) => throw null;
+
+    void A()
+    {
+        Result<int, string> result;
+        if ((result = Save()) is { IsSuccess: true }) Log(result.Value);
+    }
+
+    void B()
+    {
+        Result<int, string> result;
+        while ((result = Save()) is { IsSuccess: true }) Log(result.Value);
+    }
+
+    void C()
+    {
+        Maybe<int> found;
+        if ((found = Find()) is { HasValue: true }) Log(found.Value);
+    }
+
+    void D()
+    {
+        Result<int, string> result;
+        var ok = (result = Save()).IsSuccess;
+        if (ok) Log(result.Value);
+    }
+
+    void E()
+    {
+        Result<int, string> result;
+        if (IsGood(result = Save())) Log(result.Value);
+    }
+
+    void F()
+    {
+        Result<int, string> result;
+        if ((result = Save()).Match(value => true, error => false)) Log(result.Value);
     }");
         }
     }
