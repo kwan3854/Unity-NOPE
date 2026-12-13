@@ -137,7 +137,7 @@ NOPE は、IL2CPP での Unity のデフォルトである Minimal では小さ�
 <table>
 <tr>
 <td width="50%" valign="top"><b><code>Result&lt;T, E&gt;</code></b><br>成功、または自分で決めた型のエラー。<code>Bind</code>、<code>Map</code>、<code>Ensure</code>、<code>Tap</code>、<code>Match</code>、<code>Combine</code> などでつなげます。<a href="Packages/Unity-NOPE/Documentation~/ja/result.md">ガイド</a></td>
-<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br><code>null</code> を使わない値または値なし: LINQ、コレクションヘルパー、破棄された Unity オブジェクトを値なしとして扱う機能。<a href="Packages/Unity-NOPE/Documentation~/ja/maybe.md">ガイド</a></td>
+<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br><code>null</code> を使わない値または値なし: LINQ、コレクションヘルパー、破棄された Unity オブジェクトを値なしとして扱う機能、Inspector のフィールド用の <code>SerializableMaybe&lt;T&gt;</code>。<a href="Packages/Unity-NOPE/Documentation~/ja/maybe.md">ガイド</a></td>
 </tr>
 <tr>
 <td valign="top"><b>同期と非同期</b><br>UniTask や Unity 6 の <code>Awaitable</code> の上で同じ演算子。同期と非同期のステップをどう組み合わせてもかまいません。<a href="Packages/Unity-NOPE/Documentation~/ja/async.md">ガイド</a></td>

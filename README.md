@@ -135,7 +135,7 @@ NOPE is smaller at Minimal, Unity's default for IL2CPP, and larger at High. <a i
 <table>
 <tr>
 <td width="50%" valign="top"><b><code>Result&lt;T, E&gt;</code></b><br>Success or an error of your type, chained with <code>Bind</code>, <code>Map</code>, <code>Ensure</code>, <code>Tap</code>, <code>Match</code>, <code>Combine</code> and more. <a href="Packages/Unity-NOPE/Documentation~/result.md">Guide</a></td>
-<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br>A value or none, without <code>null</code>: LINQ, collection helpers, and destroyed Unity objects as none. <a href="Packages/Unity-NOPE/Documentation~/maybe.md">Guide</a></td>
+<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br>A value or none, without <code>null</code>: LINQ, collection helpers, destroyed Unity objects as none, and <code>SerializableMaybe&lt;T&gt;</code> for Inspector fields. <a href="Packages/Unity-NOPE/Documentation~/maybe.md">Guide</a></td>
 </tr>
 <tr>
 <td valign="top"><b>Sync and async</b><br>The same operators on UniTask or Unity 6 <code>Awaitable</code>, in every combination of synchronous and asynchronous steps. <a href="Packages/Unity-NOPE/Documentation~/async.md">Guide</a></td>

@@ -137,7 +137,7 @@ NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 �
 <table>
 <tr>
 <td width="50%" valign="top"><b><code>Result&lt;T, E&gt;</code></b><br>성공, 또는 직접 정한 타입의 오류. <code>Bind</code>, <code>Map</code>, <code>Ensure</code>, <code>Tap</code>, <code>Match</code>, <code>Combine</code> 등으로 연결합니다. <a href="Packages/Unity-NOPE/Documentation~/ko/result.md">가이드</a></td>
-<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br><code>null</code> 없는 값 또는 없음: LINQ, 컬렉션 헬퍼, 파괴된 Unity 오브젝트를 없음으로. <a href="Packages/Unity-NOPE/Documentation~/ko/maybe.md">가이드</a></td>
+<td width="50%" valign="top"><b><code>Maybe&lt;T&gt;</code></b><br><code>null</code> 없는 값 또는 없음: LINQ, 컬렉션 헬퍼, 파괴된 Unity 오브젝트를 없음으로, 인스펙터 필드용 <code>SerializableMaybe&lt;T&gt;</code>. <a href="Packages/Unity-NOPE/Documentation~/ko/maybe.md">가이드</a></td>
 </tr>
 <tr>
 <td valign="top"><b>동기와 비동기</b><br>UniTask나 Unity 6 <code>Awaitable</code> 위의 같은 연산자. 동기와 비동기 단계를 어떻게 섞어도 됩니다. <a href="Packages/Unity-NOPE/Documentation~/ko/async.md">가이드</a></td>

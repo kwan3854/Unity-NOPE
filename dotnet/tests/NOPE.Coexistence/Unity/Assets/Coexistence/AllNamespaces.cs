@@ -66,6 +66,8 @@ namespace Coexistence
             // Types and static members.
             _ = Maybe<int>.From(1);
             _ = Maybe<int>.FromAlive(1);
+            _ = new SerializableMaybe<int>(1).ToMaybe();
+            _ = SerializableMaybe<int>.None;
             _ = Result<int, string>.Success(1);
             _ = Result<int, string>.Failure("error");
             _ = Result.Of(() => 1, exception => exception.Message);

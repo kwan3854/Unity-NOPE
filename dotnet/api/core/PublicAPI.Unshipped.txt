@@ -1,0 +1,5 @@
+NOPE.Runtime.UnityKit.SerializableMaybe<T>
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe() -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe(T value) -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.ToMaybe() -> NOPE.Runtime.Core.Maybe.Maybe<T>
+static NOPE.Runtime.UnityKit.SerializableMaybe<T>.None.get -> NOPE.Runtime.UnityKit.SerializableMaybe<T>

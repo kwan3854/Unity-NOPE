@@ -8,7 +8,7 @@
 |---|---|
 | [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, 예제 프로젝트, 같은 파일의 R3 |
 | [Result\<T, E\>](result.md) | Result 생성과 결합; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` 등; 출력과 분해; 상태 전달 오버로드 |
-| [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
+| [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인, 인스펙터 필드(`SerializableMaybe<T>`) |
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
 | [분석기](analyzers.md) | `NOPE001`(버려진 Result)과 `NOPE002`(취소를 삼키는 catch): 보고하는 것, 심각도, 억제 |
@@ -63,6 +63,7 @@
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow** 등 (그리고 `NOPE.Runtime.UnityKit`에 있는, 선택해서 쓰는 Unity 생존 확인 확장 **WhereAlive**와 **TryGetAlive**)
 - state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)).
 - 컬렉션에서의 **TryFind**, **TryFirst**, **TryLast**, **Choose**.
+- **SerializableMaybe\<T\>** (`NOPE.Runtime.UnityKit`): 토글과 값으로 된 선택적 인스펙터 필드. **ToMaybe**로 읽습니다([인스펙터 필드](maybe.md#6-인스펙터-필드-serializablemaybet)).
 - LINQ 연산자: **Select**, **SelectMany**, **Where**.
 
 **Unity 어댑터** (`NOPE.Runtime.UnityKit`)

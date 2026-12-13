@@ -270,4 +270,36 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 - 생존 여부는 캐시 없이 호출할 때마다 확인하므로, `Object.Destroy(obj)`한 오브젝트는 현재 프레임 동안 살아 있고 다음 프레임에 `None`이 됩니다(`Object.DestroyImmediate(obj)`는 즉시 `None`이 됩니다).
 - 사용자의 `Equals(null)` 재정의를 호출하지 않고 `T : UnityEngine.Object`, 인터페이스, `object`에서 동작합니다.
 - `Maybe<T>.From`과 `Maybe<T>`의 동등성(`==`, `Equals`, `GetHashCode`)은 바뀌지 않습니다. `FromAlive`나 `WhereAlive`가 반환한 `Maybe<T>`에서는 동등성과 해시가 생존 여부를 따릅니다(`maybe.WhereAlive() == Maybe<T>.None`).
-- Unity 밖(`!UNITY_5_3_OR_NEWER`)에서는 null이 아닌 값을 모두 살아 있는 것으로 취급하며, 코어는 엔진에 의존하지 않습니다. NOPE의 런타임 소스를 `"noEngineReferences": true`인 사용자 Unity `.asmdef` 안에 넣는다면 `Maybe.Alive.cs`와 `MaybeAliveExtensions.cs`, 그리고 Unity 어댑터 `Runtime/Core/Unity/NopeJson.cs`와 `NopeWebRequest*.cs`도 빼세요(또는 `com.unity.modules.unitywebrequest`와 `com.unity.modules.jsonserialize`의 `versionDefines`를 지우세요). 어댑터는 그 모듈이 있으면 언제나 `UnityEngine`을 사용하기 때문입니다.
+- Unity 밖(`!UNITY_5_3_OR_NEWER`)에서는 null이 아닌 값을 모두 살아 있는 것으로 취급하며, 코어는 엔진에 의존하지 않습니다. NOPE의 런타임 소스를 `"noEngineReferences": true`인 사용자 Unity `.asmdef` 안에 넣는다면 `Maybe.Alive.cs`, `MaybeAliveExtensions.cs`, `SerializableMaybe.cs`, 그리고 Unity 어댑터 `Runtime/Core/Unity/NopeJson.cs`와 `NopeWebRequest*.cs`도 빼세요(또는 `com.unity.modules.unitywebrequest`와 `com.unity.modules.jsonserialize`의 `versionDefines`를 지우세요). 어댑터는 그 모듈이 있으면 언제나 `UnityEngine`을 사용하기 때문입니다.
+
+## 6) 인스펙터 필드: `SerializableMaybe<T>`
+
+Unity는 `Maybe<T>`를 직렬화하지 않습니다. 오버라이드나 대상처럼 인스펙터에서 정하는 선택적 필드에는 `SerializableMaybe<T>`(**`NOPE.Runtime.UnityKit`**)를 쓰고, 코드에서 읽는 곳에서 `ToMaybe()`를 호출하세요:
+
+```csharp
+using System.Collections.Generic;
+using NOPE.Runtime.Core.Maybe;
+using NOPE.Runtime.UnityKit;
+using UnityEngine;
+
+public sealed class Turret : MonoBehaviour
+{
+    [SerializeField] private SerializableMaybe<float> _rangeOverride; // 토글 꺼짐: 기본 사거리
+    [SerializeField] private SerializableMaybe<Transform> _target;    // 토글 켜짐, 할당 없음: None
+    [SerializeField] private List<SerializableMaybe<int>> _ammoPerWave;
+
+    private float Range => _rangeOverride.ToMaybe().GetValueOrDefault(10f);
+
+    private void Update()
+    {
+        if (_target.ToMaybe().TryGetValue(out var target))
+            transform.LookAt(target);
+    }
+}
+```
+
+- 인스펙터에는 토글과 값이 보이고, 토글이 꺼져 있는 동안 값은 비활성화됩니다. 드로어는 패키지의 Editor 어셈블리에 있으며(UI Toolkit과 IMGUI 인스펙터), 플레이어에는 들어가지 않습니다.
+- `ToMaybe()`는 토글이 꺼져 있으면 `None`이고, 켜져 있으면 `Maybe<T>.FromAlive(value)`입니다. 따라서 `null` 값과, 할당되지 않았거나 없어졌거나(missing) 파괴된 `UnityEngine.Object`는 `None`입니다. 할당은 없습니다. Unity 오브젝트라면 `FromAlive`처럼 메인 스레드에서 호출하세요.
+- Unity는 이 필드를 씬, 프리팹, ScriptableObject에 단독으로 또는 `List<T>` 안에 저장합니다. `T`는 Unity가 직렬화하는 타입이면 됩니다: `int`, `string`, 열거형, `UnityEngine.Object` 참조, `[Serializable]` 구조체와 클래스.
+- 토글이 꺼져 있어도 Unity는 값을 보관하므로, 토글을 다시 켜면 값이 돌아옵니다. Unity는 `null` 문자열을 `""`로 저장하며, `ToMaybe()`는 이를 값으로 돌려줍니다.
+- 코드에서는 `new SerializableMaybe<int>(5)`와 `SerializableMaybe<int>.None`(`default`와 같음)을 씁니다.

@@ -58,6 +58,7 @@ namespace NOPE.Tools.ApiCoverage
         {
             "Maybe/Maybe.Alive.cs",
             "Maybe/MaybeAliveExtensions.cs",
+            "Maybe/SerializableMaybe.cs", // [SerializeField] on the private fields (#85)
         };
 
         private static readonly Regex PublicModifier = new Regex(@"\bpublic\b", RegexOptions.Compiled);

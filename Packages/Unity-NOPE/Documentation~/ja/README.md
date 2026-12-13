@@ -8,7 +8,7 @@
 |---|---|
 | [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、サンプルプロジェクト、同じファイルでのR3 |
 | [Result\<T, E\>](result.md) | Resultの作成と結合、`Bind`・`Map`・`Ensure`・`Tap`・`Match`・`Finally` など、表示と分解、状態渡しのオーバーロード |
-| [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認 |
+| [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認、Inspectorのフィールド（`SerializableMaybe<T>`） |
 | [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
 | [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）と `NOPE002`（キャンセルを飲み込むcatch）: 報告する内容、重大度、抑制 |
@@ -63,6 +63,7 @@
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**など（さらに、`NOPE.Runtime.UnityKit`にあるオプトインのUnity生存確認拡張**WhereAlive**と**TryGetAlive**）
 - ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。
 - コレクションからの**TryFind**, **TryFirst**, **TryLast**, **Choose**。
+- **SerializableMaybe\<T\>**（`NOPE.Runtime.UnityKit`）：トグルと値からなる省略可能なInspectorのフィールド。**ToMaybe**で読みます（[Inspectorのフィールド](maybe.md#6-inspectorのフィールドserializablemaybet)）。
 - LINQ演算子: **Select**, **SelectMany**, **Where**。
 
 **Unityアダプター**（`NOPE.Runtime.UnityKit`）
