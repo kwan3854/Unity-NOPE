@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate
 fails, unless a maintainer approves it for the current head commit with both the label ratchet-loosening and a
-non-dismissed pull request review whose commit_id equals that head commit and whose body contains the exact line
+non-dismissed pull request review whose commit_id equals that head commit and whose first line is
 `Approve ratchet-loosening for <40-hex head sha>` (#161).
 
   check_ratchet.py --base-ref REF [--root DIR] [--allow-loosening WHY]
@@ -20,10 +20,10 @@ non-dismissed pull request review whose commit_id equals that head commit and wh
       origin develop; the working tree of --root is changed) and compares the merge with that tip. A loosening is
       allowed only when every PR of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now AND
       has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain, or admin permission on the
-      repository whose `commit_id` equals HEAD_SHA and whose body contains the exact line
-      `Approve ratchet-loosening for <40-hex HEAD_SHA>` outside HTML comments, fenced code blocks and indented code
-      blocks (#161). So any push changes HEAD_SHA and fails again while the merge still loosens a gate, until a
-      maintainer reviews the new head and submits a review with the exact approval line for that head. No extra API
+      repository whose `commit_id` equals HEAD_SHA and whose first line (split on LF only, stripping one trailing CR
+      and spaces, not indented 4+ spaces) is `Approve ratchet-loosening for <40-hex HEAD_SHA>` (#161). So any push
+      changes HEAD_SHA and fails again while the merge still loosens a gate, until a
+      maintainer reviews the new head and submits a review with that first line for the new head. No extra API
       calls are made when nothing is loosened or when the label is absent. The event, its PR, its labels and its merge
       commit do not matter: a re-run judges with today's labels, reviews and develop, and an event on a closed PR
       judges the open ones that share its head (.github/workflows/ratchet.yml).
@@ -937,53 +937,6 @@ REVIEW_APPROVAL_STATES = ("APPROVED", "COMMENTED")
 WRITER_PERMISSIONS = ("write", "maintain", "admin")
 
 
-def visible_review_lines(text_):
-    """Lines of a Markdown review body outside fenced code blocks, indented code blocks, and HTML comments (#161)."""
-    out = []
-    fence_char, fence_len = None, 0
-    in_html_comment = False
-    for raw_line in text_.splitlines():
-        if fence_char is not None:
-            stripped = raw_line.lstrip(" ")
-            if stripped.startswith(fence_char * fence_len) and not stripped.lstrip(fence_char).strip():
-                fence_char, fence_len = None, 0
-            continue
-        if in_html_comment:
-            end = raw_line.find("-->")
-            if end < 0:
-                continue
-            in_html_comment = False
-            rest = "\x00" + raw_line[end + 3:]
-        else:
-            if raw_line.startswith(("    ", "\t")):
-                continue
-            stripped = raw_line.lstrip(" ")
-            if stripped.startswith(("```", "~~~")):
-                ch = stripped[0]
-                n = len(stripped) - len(stripped.lstrip(ch))
-                if ch != "`" or "`" not in stripped[n:]:
-                    fence_char, fence_len = ch, n
-                    continue
-            rest = raw_line
-
-        parts = []
-        pos = 0
-        while True:
-            start = rest.find("<!--", pos)
-            if start < 0:
-                parts.append(rest[pos:])
-                break
-            parts.append(rest[pos:start])
-            parts.append("\x00")
-            end = rest.find("-->", start + 4)
-            if end < 0:
-                in_html_comment = True
-                break
-            pos = end + 3
-        out.append("".join(parts))
-    return out
-
-
 def gh_api(endpoint, paginate=False):
     """Calls `gh api [--paginate] <endpoint>` and returns stdout; raises CannotRead on failure."""
     cmd = ["gh", "api"] + (["--paginate"] if paginate else []) + [endpoint]
@@ -999,14 +952,19 @@ def approval_line_for(head_sha, label=LABEL):
 
 
 def review_body_approves(body, head_sha, label=LABEL):
-    """Whether a review body contains the exact case-sensitive approval line `Approve <label> for <40-hex head_sha>`
-    after trimming surrounding whitespace, outside HTML comments and fenced/indented code blocks (#161)."""
+    """Whether the first line of a review body is the exact case-sensitive approval line
+    `Approve <label> for <40-hex head_sha>` after splitting on LF only, stripping one trailing CR,
+    rejecting 4+ leading spaces (Markdown indented code block), and trimming spaces (#161)."""
     if not isinstance(body, str) or not body:
         return False
     if not isinstance(head_sha, str) or not COMMIT.fullmatch(head_sha):
         return False
-    expected = approval_line_for(head_sha, label)
-    return any(line.strip() == expected for line in visible_review_lines(body))
+    first = body.split("\n", 1)[0]
+    if first.endswith("\r"):
+        first = first[:-1]
+    if first.startswith("    "):
+        return False
+    return first.strip(" ") == approval_line_for(head_sha, label)
 
 
 def user_permission(repo, login):
@@ -1033,7 +991,7 @@ def check_review_approval(reviews_text, pr_number, head_sha, permission_of, labe
     """Decides whether PR #pr_number has a commit-bound approval review for `head_sha` (#161).
 
     Approval holds only when a non-dismissed review (state APPROVED or COMMENTED) has `commit_id == head_sha`,
-    its body contains the exact line `Approve <label> for <40-hex head_sha>` outside HTML comments and code blocks,
+    its first line is `Approve <label> for <40-hex head_sha>`,
     and its author has write, maintain, or admin permission on the repository.
 
     Returns (approved: bool, detail: str). Raises CannotRead on unreadable JSON or permission lookup errors.
@@ -1104,9 +1062,9 @@ def check_review_approval(reviews_text, pr_number, head_sha, permission_of, labe
     suffix = " ({})".format("; ".join(reasons)) if reasons else ""
     line_to_paste = approval_line_for(head_sha, label)
     return False, (
-        "PR #{} has no non-dismissed review by a maintainer (write/maintain/admin) on head {} containing "
-        "`{}`{}; review Ratchet's summary for head {} and submit a COMMENT or APPROVE review with the exact line "
-        "`{}`"
+        "PR #{} has no non-dismissed review by a maintainer (write/maintain/admin) on head {} whose first line is "
+        "`{}`{}; review Ratchet's summary for head {} and submit a COMMENT or APPROVE review with `{}` as its "
+        "first line"
     ).format(pr_number, head_sha[:12], line_to_paste, suffix, head_sha[:12], line_to_paste)
 
 
@@ -1265,14 +1223,14 @@ def main(argv=None, lookup=labelled_pr, approval=review_approval):
     elif unapproved_reasons and args.judge_head is not None:
         line_to_paste = approval_line_for(args.judge_head, LABEL)
         verdict = ("{} change(s) loosen a gate, and head {} has no commit-bound approval review ({}). "
-                   "Read the list below, submit a COMMENT or APPROVE review with the exact line `{}` on head {}, "
+                   "Read the list below, submit a COMMENT or APPROVE review with `{}` as its first line on head {}, "
                    "and keep {} on the PR (CONTRIBUTING.md).".format(
                        len(flags), args.judge_head[:12], "; ".join(unapproved_reasons), line_to_paste,
                        args.judge_head[:12], LABEL))
     elif unapproved_reasons and args.allow_if_merged_pr_labelled:
         verdict = ("{} change(s) loosen a gate, and the merged pull request has no commit-bound approval review ({}). "
-                   "Submit a review with the exact approval line on the merged PR and re-run this job, or revert the "
-                   "change (CONTRIBUTING.md).".format(len(flags), "; ".join(unapproved_reasons)))
+                   "Submit a review with the exact approval line as its first line on the merged PR and re-run this "
+                   "job, or revert the change (CONTRIBUTING.md).".format(len(flags), "; ".join(unapproved_reasons)))
     elif args.allow_if_merged_pr_labelled:
         verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} and a commit-bound review "
                    "brought them (CONTRIBUTING.md). Approval added to a merged pull request does not run this check "
@@ -1281,8 +1239,9 @@ def main(argv=None, lookup=labelled_pr, approval=review_approval):
         exact_hint = ("`{}`".format(approval_line_for(args.judge_head, LABEL))
                       if args.judge_head is not None else "`Approve {} for <40-hex head sha>`".format(LABEL))
         verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: read Ratchet's summary on the head "
-                   "commit, submit a COMMENT or APPROVE review with the exact line {}, and add the label {} on the pull "
-                   "request (CONTRIBUTING.md); either event runs this check again.".format(len(flags), exact_hint, LABEL))
+                   "commit, submit a COMMENT or APPROVE review with {} as its first line, and add the label {} on the "
+                   "pull request (CONTRIBUTING.md); either event runs this check again.".format(
+                       len(flags), exact_hint, LABEL))
     print("ratchet: " + verdict)
     write(args.summary, out + ["", verdict, ""] + ["- " + line for line in flags])
     return 0 if allowed else 1

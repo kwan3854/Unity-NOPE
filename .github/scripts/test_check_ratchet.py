@@ -1204,8 +1204,10 @@ class ReviewApprovalTests(unittest.TestCase):
                 for body in (
                     self.APPROVE_LINE,
                     "  " + self.APPROVE_LINE + "  ",
-                    "Checked the summary.\n\n" + self.APPROVE_LINE + "\n\nFloor change is intentional.",
-                    "<!-- note -->\n" + self.APPROVE_LINE,
+                    "   " + self.APPROVE_LINE,
+                    self.APPROVE_LINE + "\n\nFloor change is intentional.",
+                    self.APPROVE_LINE + "\r\nChecked the summary.\r\n> quote",
+                    self.APPROVE_LINE + "\n<!-- trailing comment -->\n```text\nnotes\n```",
                 ):
                     with self.subTest(state=state, perm=perm, body=body):
                         raw = json.dumps([self.review(state=state, body=body, login="maint")])
@@ -1249,7 +1251,8 @@ class ReviewApprovalTests(unittest.TestCase):
 
     def test_body_without_exact_approval_line_fails(self):
         # Reviewer's false approvals, short SHAs, another commit's SHA, wrong casing/extra text, quotes,
-        # HTML comments, fenced code blocks, and indented code blocks must all fail (#161 / #254 delta B1).
+        # HTML comments, fenced/indented code, second-position lines, Unicode line separators, and
+        # tab/lazy-blockquote/closing-fence/details edge cases (#161 / #254 delta reviews) must all fail.
         other_sha = "a" * 40
         bodies = (
             "",
@@ -1275,6 +1278,20 @@ class ReviewApprovalTests(unittest.TestCase):
             "- " + self.APPROVE_LINE,
             "    " + self.APPROVE_LINE,
             "\t" + self.APPROVE_LINE,
+            "  \t" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\t",
+            "\u200b" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u00a0",
+            # Second position / not the first line:
+            "\n" + self.APPROVE_LINE,
+            "\r\n" + self.APPROVE_LINE,
+            "Checked the summary.\n" + self.APPROVE_LINE,
+            "Checked the summary.\n\n" + self.APPROVE_LINE + "\n\nFloor change is intentional.",
+            "<!-- note -->\n" + self.APPROVE_LINE,
+            "> Ratchet asks for:\n" + self.APPROVE_LINE,
+            "```\n    ```\n" + self.APPROVE_LINE + "\n```",
+            "<details><summary>notes</summary>\n\n" + self.APPROVE_LINE + "\n</details>",
+            # HTML comments and code fences:
             "<!--\n" + self.APPROVE_LINE + "\n-->",
             "<!-- " + self.APPROVE_LINE + " -->",
             "<!--\n" + self.APPROVE_LINE,
@@ -1282,6 +1299,18 @@ class ReviewApprovalTests(unittest.TestCase):
             "<!-- x -->" + self.APPROVE_LINE,
             "```\n" + self.APPROVE_LINE + "\n```",
             "~~~\n" + self.APPROVE_LINE + "\n~~~",
+            # Unicode line separators, bare CR, VT, FF, and extra CR inside the first line (splitlines() hazards):
+            "    code\u2028" + self.APPROVE_LINE,
+            "> quote\u2028" + self.APPROVE_LINE,
+            "Do not paste\x85" + self.APPROVE_LINE,
+            self.APPROVE_LINE + "\u2028more",
+            self.APPROVE_LINE + "\u2029more",
+            self.APPROVE_LINE + "\x85more",
+            self.APPROVE_LINE + "\x0bmore",
+            self.APPROVE_LINE + "\x0cmore",
+            self.APPROVE_LINE + "\rmore",
+            self.APPROVE_LINE + "\r\r\nmore",
+            "\r" + self.APPROVE_LINE,
         )
         for body in bodies:
             with self.subTest(body=body):
