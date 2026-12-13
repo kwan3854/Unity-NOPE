@@ -163,7 +163,9 @@ namespace NOPE.Tools.Tests
 
         [TestCase("sample.cs")]
         [TestCase("Maybe/MaybeExtensions.TryGet.cs")]
+        [TestCase("Result/Maybe/Maybe.Alive.cs")]
         [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.TryGet.cs")]
+        [TestCase("/repo/Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs")]
         public void OfLines_RejectsUnityRegionInUnlistedFile(string fileName)
         {
             var source = "class C\n{\n#if UNITY_5_3_OR_NEWER\n    public static void UnlistedApi() { }\n#endif\n}";

@@ -88,6 +88,20 @@ FILES = {
     "dotnet/tests/unity-smoke-tests.json": json.dumps(SMOKE),
     "dotnet/tests/test-floors.json": json.dumps(FLOORS),
     "dotnet/build/BannedSymbols.txt": "T:System.Diagnostics.Stopwatch;no clocks\nT:System.Random;use Rng\n",
+    "dotnet/Directory.Build.props": (
+        "<Project>\n  <PropertyGroup>\n    <EnableNETAnalyzers>true</EnableNETAnalyzers>\n"
+        "    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.BannedApis.targets": (
+        "<Project>\n  <ItemGroup>\n"
+        '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+        '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />\n'
+        "  </ItemGroup>\n</Project>\n"
+    ),
+    "dotnet/build/NOPE.Suite.targets": '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n',
+    "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj": (
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+    ),
     ".editorconfig": EDITORCONFIG,
     REGRESSION_PATH: json.dumps(REGRESSION),
     PLAYER_FLOOR_PATH: json.dumps(PLAYER_FLOOR),
@@ -293,9 +307,12 @@ class LooseningTests(Repo):
                  '    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n  <ItemGroup>\n'
                  '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n  </ItemGroup>\n</Project>\n')
         self.write("dotnet/build/A.props", props)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n'
+                   '  <Import Project="../../build/A.props" />\n</Project>\n')
         git(self.root, "add", ".")
         git(self.root, "commit", "-q", "-m", "analyzer")
-        self.assertFlags([])  # adding the analyzer tightens
+        self.assertFlags([])  # committed baseline is clean
         self.write("dotnet/build/A.props", props.replace("<!-- RS0030 is an error in the suite -->",
                                                          "<!-- RS0030: a comment\n  over two lines -->"))
         self.assertFlags([])  # an XML comment is no switch
@@ -308,6 +325,138 @@ class LooseningTests(Repo):
             "dotnet/build/A.props: `<NoWarn>$(NoWarn);RS0030</NoWarn>` was added (it can switch the banned-API analyzer off)"])
         self.write("dotnet/build/A.props", props.replace(">true<", ">false<"))
         self.assertEqual(len(self.flags()), 2)
+
+    # #161 / #255 B1: build-file watch is derived from analyzed projects (no false positives on unrelated projects;
+    # fails closed if BannedSymbols.txt exists and no .csproj imports the analyzer).
+    def test_build_file_watch_is_scoped_to_analyzed_projects_and_fails_closed_when_empty(self):
+        self.write("dotnet/tools/Measure/Measure.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj", '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets", "<Project>\n</Project>\n")
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" /></Rules></RuleSet>\n')
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "unrelated projects")
+        self.assertFlags([])
+
+        # Edits to projects/targets/rulesets that do not reach BannedApiAnalyzers produce zero flags.
+        self.write("dotnet/tools/Measure/Measure.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n'
+                   '  <PropertyGroup Condition="\'$(TargetFramework)\' == \'net9.0\'">\n'
+                   '    <NoWarn>$(NoWarn);CA1062</NoWarn>\n  </PropertyGroup>\n</Project>\n')
+        self.write("dotnet/tools/FlavorTwins/FlavorTwins.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n'
+                   '    <ProjectReference Include="../../src/NOPE.Analyzers/NOPE.Analyzers.csproj" OutputItemType="Analyzer" />\n'
+                   '  </ItemGroup>\n</Project>\n')
+        self.write("dotnet/benchmarks/HeadToHead/Variants/HeadToHead.targets",
+                   '<Project>\n  <PropertyGroup Condition="\'$(H2HAdapters)\' == \'true\'" />\n</Project>\n')
+        self.write("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset",
+                   '<RuleSet Name="R" ToolsVersion="17.0"><Rules AnalyzerId="x"><Rule Id="NOPE001" Action="Warning" />'
+                   '<Rule Id="NOPE003" Action="Warning" /></Rules></RuleSet>\n')
+        self.assertFlags([])
+
+        # Fail closed (CannotRead) when BannedSymbols.txt exists in base but no .csproj imports the analyzer.
+        self.remove("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "empty analyzed set")
+        with self.assertRaises(cr.CannotRead):
+            self.flags()
+
+    # #161 / #255 B2 & B3: <Import, <Compile Include= outside suite scope, RunAnalyzersDuringBuild /
+    # EnableNETAnalyzers / TreatWarningsAsErrors=false, shadowing Directory.Build.props, and CDATA bypass.
+    def test_b2_b3_import_compile_outside_scope_and_cdata_vectors(self):
+        suite_targets = FILES["dotnet/build/NOPE.Suite.targets"]
+        csproj = FILES["dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"]
+        dir_props = FILES["dotnet/Directory.Build.props"]
+
+        # Reviewer B2 case 1: importing a non-standard .xml file with RunAnalyzers=false.
+        self.write("dotnet/build/NOPE.Suite.Local.xml", "<Project><PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup></Project>\n")
+        self.write("dotnet/build/NOPE.Suite.targets",
+                   suite_targets.replace("</Project>", '  <Import Project="NOPE.Suite.Local.xml" />\n</Project>'))
+        flags = self.flags()
+        self.assertTrue(any("<Import" in f and "NOPE.Suite.targets" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f and "NOPE.Suite.Local.xml" in f for f in flags), flags)
+
+        # Reviewer B2 case 2: <Compile Include= outside suite suppression scope (single-line and multi-line).
+        for snippet in (
+            '  <ItemGroup><Compile Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile\n    Include="$(MSBuildThisFileDirectory)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(UnknownDir)SuiteSuppressions.cs" /></ItemGroup>\n',
+            '  <ItemGroup><Compile Include="$(NopeTestsDir)Suite/../../Outside.cs" /></ItemGroup>\n',
+        ):
+            with self.subTest(compile_snippet=snippet.strip()):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write("dotnet/build/NOPE.Suite.targets", suite_targets.replace("</Project>", snippet + "</Project>"))
+                flags = self.flags()
+                self.assertTrue(any("outside the suite scope" in f for f in flags), flags)
+
+        # Legitimate <Compile Include= inside suite scope (Assets/Tests/Regression/ or dotnet/tests/) passes.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+                   csproj.replace("</Project>",
+                                  '  <ItemGroup><Compile Include="$(NopeTestsDir)Regression/NewCase.cs" /></ItemGroup>\n'
+                                  '  <ItemGroup><Compile Include="Shims/Extra.cs" /></ItemGroup>\n</Project>'))
+        self.assertFlags([])
+
+        # Analyzer switches (RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors=false) and shadowing Directory.Build.props.
+        for name, rel, content, needle in (
+            ("RunAnalyzersDuringBuild", "dotnet/Directory.Build.props",
+             dir_props.replace("</PropertyGroup>", "    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>\n  </PropertyGroup>"),
+             "RunAnalyzersDuringBuild"),
+            ("EnableNETAnalyzers=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><EnableNETAnalyzers>false</EnableNETAnalyzers></PropertyGroup>\n</Project>"),
+             "EnableNETAnalyzers"),
+            ("TreatWarningsAsErrors=false", "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><TreatWarningsAsErrors>false</TreatWarningsAsErrors></PropertyGroup>\n</Project>"),
+             "TreatWarningsAsErrors"),
+            ("empty shadowing Directory.Build.props", "dotnet/tests/Directory.Build.props",
+             "<Project />\n",
+             "shadow parent analyzer settings"),
+        ):
+            with self.subTest(case=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Reviewer B3 case: CDATA holding <!-- and --> cannot hide NoWarn / RunAnalyzers, and added <![CDATA[ is flagged.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props", dir_props.replace(
+            "</Project>",
+            "  <PropertyGroup>\n"
+            "    <NopeNoteA><![CDATA[<!--]]></NopeNoteA>\n"
+            "    <NoWarn>$(NoWarn);RS0030</NoWarn>\n"
+            "    <RunAnalyzers>false</RunAnalyzers>\n"
+            "    <NopeNoteB><![CDATA[-->]]></NopeNoteB>\n"
+            "  </PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("NoWarn" in f and "RS0030" in f for f in flags), flags)
+        self.assertTrue(any("RunAnalyzers" in f for f in flags), flags)
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+
+        # Even a benign added <![CDATA[ in a watched build file is flagged; a pre-existing <![CDATA[ in base is not.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.props",
+                   dir_props.replace("</Project>", "  <PropertyGroup><Note><![CDATA[benign]]></Note></PropertyGroup>\n</Project>\n"))
+        flags = self.flags()
+        self.assertTrue(any("<![CDATA[" in f for f in flags), flags)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "existing cdata")
+        self.assertFlags([])
+
+        # Unclosed CDATA or XML comment in a watched build file fails closed.
+        for bad in (
+            dir_props.replace("</Project>", "<Note><![CDATA[unclosed</Note></Project>\n"),
+            dir_props.replace("</Project>", "<!-- unclosed comment\n</Project>\n"),
+        ):
+            with self.subTest(bad=bad[-40:]):
+                self.write("dotnet/Directory.Build.props", bad)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
 
     # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
     def test_rs0030_build_file_vectors_are_each_flagged(self):
@@ -406,15 +555,16 @@ class LooseningTests(Repo):
         self.remove("dotnet/Directory.Build.rsp")
         self.assertFlags([])
 
-    # #150/#161: BuildRegions.UnityRegionAllowedFiles is watched by Ratchet.
+    # #150/#161: BuildRegions.UnityRegionAllowedFiles and its guards are watched by Ratchet.
     def test_unity_region_allowed_files_ratchet(self):
         build_regions = (
             "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
             '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
             '        {\n            "Maybe/Maybe.Alive.cs",\n            "Maybe/MaybeAliveExtensions.cs",\n        };\n'
-            "        private static readonly Regex PublicModifier = new Regex(\"x\");\n"
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
             "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
-            "        internal static bool IsUnityRegionAllowed(string name) => true;\n    }\n}\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
         )
         self.write(cr.BUILD_REGIONS, build_regions)
         git(self.root, "add", ".")
@@ -433,10 +583,13 @@ class LooseningTests(Repo):
         self.write(cr.BUILD_REGIONS, build_regions.replace('            "Maybe/MaybeAliveExtensions.cs",\n', ""))
         self.assertFlags([])
 
-        # Removing the IsUnityRegionAllowed or PublicModifier check fails closed (CannotRead).
+        # Removing or weakening IsUnityRegionAllowed or PublicModifier fails closed (CannotRead).
         for broken in (
             build_regions.replace("if (!IsUnityRegionAllowed(name) || ", "if ("),
             build_regions.replace("|| PublicModifier.IsMatch(name)", ""),
+            build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'),
+            build_regions.replace("return string.Equals(name, UnityRegionAllowedFiles[0]);", "return true;"),
+            build_regions.replace("string.Equals(name, UnityRegionAllowedFiles[0])", 'name.EndsWith("/" + UnityRegionAllowedFiles[0])'),
             build_regions.replace("UnityRegionAllowedFiles", "RenamedList"),
         ):
             with self.subTest(broken=broken[:80]):

@@ -856,6 +856,136 @@ def member_spans(text):
     return spans, lexer
 
 
+def _cs_string_value(tok):
+    """Unescaped text of a plain (non-interpolated, non-raw) C# string literal token."""
+    raw = tok.text
+    if raw.startswith('@"') and raw.endswith('"'):
+        return raw[2:-1].replace('""', '"')
+    if raw.startswith('"') and raw.endswith('"'):
+        body = raw[1:-1]
+        out, i, n = [], 0, len(body)
+        simple = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "r": "\r", "t": "\t", "0": "\0", "a": "\a", "b": "\b",
+                  "f": "\f", "v": "\v"}
+        while i < n:
+            if body[i] == "\\" and i + 1 < n and body[i + 1] in simple:
+                out.append(simple[body[i + 1]])
+                i += 2
+            else:
+                out.append(body[i])
+                i += 1
+        return "".join(out)
+    return tok.value
+
+
+def unity_region_allowed_files(text, where, check_guards=False):
+    """Set of paths in BuildRegions.UnityRegionAllowedFiles (#150/#161).
+
+    Raises ValueError if BuildRegions.cs cannot be lexed, UnityRegionAllowedFiles is missing or malformed, or
+    (when check_guards=True) the IsUnityRegionAllowed / PublicModifier guards are missing or weakened."""
+    try:
+        tokens, _ = lex(text)
+    except CsSyntaxError as e:
+        raise ValueError("{} cannot be read: {}".format(where, e))
+
+    idx = [k for k, t in enumerate(tokens) if t.kind == "ident" and t.text == "UnityRegionAllowedFiles"]
+    if not idx:
+        raise ValueError("{}: UnityRegionAllowedFiles declaration is missing".format(where))
+    k = idx[0] + 1
+    while k < len(tokens) and not tokens[k].is_("{"):
+        if tokens[k].is_(";"):
+            raise ValueError("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+        k += 1
+    if k >= len(tokens):
+        raise ValueError("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+    depth, k, entries = 1, k + 1, set()
+    while k < len(tokens) and depth > 0:
+        tok = tokens[k]
+        if tok.is_("{"):
+            depth += 1
+        elif tok.is_("}"):
+            depth -= 1
+        elif depth == 1:
+            if tok.kind == "string" and not tok.holes:
+                entries.add(tok.value)
+            elif not tok.is_(","):
+                raise ValueError("{}: unexpected token {!r} in UnityRegionAllowedFiles".format(where, tok.text))
+        k += 1
+    if depth != 0:
+        raise ValueError("{}: UnityRegionAllowedFiles initializer is not closed".format(where))
+
+    if check_guards:
+        _check_build_regions_guards(tokens, where)
+    return entries
+
+
+def _check_build_regions_guards(tokens, where):
+    """Verifies that BuildRegions.cs keeps both the PublicModifier and IsUnityRegionAllowed guards intact (#161)."""
+    # 1. PublicModifier must be initialized with the exact regex pattern \bpublic\b and called via .IsMatch(.
+    pub_decl = [k for k, t in enumerate(tokens)
+                if t.kind == "ident" and t.text == "PublicModifier" and k + 1 < len(tokens) and tokens[k + 1].is_("=")]
+    if not pub_decl:
+        raise ValueError("{}: PublicModifier declaration is missing".format(where))
+    j = pub_decl[0] + 2
+    pub_strings = []
+    while j < len(tokens) and not tokens[j].is_(";"):
+        if tokens[j].kind == "string" and not tokens[j].holes:
+            pub_strings.append(_cs_string_value(tokens[j]))
+        j += 1
+    if pub_strings != [r"\bpublic\b"]:
+        raise ValueError("{}: PublicModifier regex must be exactly \\bpublic\\b (got {!r})".format(where, pub_strings))
+    if not any(tokens[k].kind == "ident" and tokens[k].text == "PublicModifier"
+               and k + 3 < len(tokens) and tokens[k + 1].is_(".")
+               and tokens[k + 2].kind == "ident" and tokens[k + 2].text == "IsMatch"
+               and tokens[k + 3].is_("(") for k in range(len(tokens))):
+        raise ValueError("{}: PublicModifier.IsMatch(...) check is missing".format(where))
+
+    # 2. IsUnityRegionAllowed must be called as !IsUnityRegionAllowed(...) and defined using exact UnityRegionAllowedFiles matching.
+    if not any(tokens[k].is_("!") and k + 2 < len(tokens)
+               and tokens[k + 1].kind == "ident" and tokens[k + 1].text == "IsUnityRegionAllowed"
+               and tokens[k + 2].is_("(") for k in range(len(tokens))):
+        raise ValueError("{}: !IsUnityRegionAllowed(...) check is missing".format(where))
+    def_idx = [k for k, t in enumerate(tokens)
+               if t.kind == "ident" and t.text == "IsUnityRegionAllowed"
+               and k >= 1 and tokens[k - 1].kind == "ident" and tokens[k - 1].text == "bool"
+               and k + 1 < len(tokens) and tokens[k + 1].is_("(")]
+    if not def_idx:
+        raise ValueError("{}: IsUnityRegionAllowed method declaration is missing".format(where))
+    # Advance past parameter list (...) to body ({ ... } or => ... ;).
+    j = def_idx[0] + 1
+    pdepth = 0
+    while j < len(tokens):
+        if tokens[j].is_("("):
+            pdepth += 1
+        elif tokens[j].is_(")"):
+            pdepth -= 1
+            if pdepth == 0:
+                j += 1
+                break
+        j += 1
+    body_tokens = []
+    if j < len(tokens) and tokens[j].is_("{"):
+        bdepth = 1
+        j += 1
+        while j < len(tokens) and bdepth > 0:
+            if tokens[j].is_("{"):
+                bdepth += 1
+            elif tokens[j].is_("}"):
+                bdepth -= 1
+            if bdepth > 0:
+                body_tokens.append(tokens[j])
+            j += 1
+    elif j < len(tokens) and tokens[j].is_("=>"):
+        j += 1
+        while j < len(tokens) and not tokens[j].is_(";"):
+            body_tokens.append(tokens[j])
+            j += 1
+    body_idents = {t.text for t in body_tokens if t.kind == "ident"}
+    if "UnityRegionAllowedFiles" not in body_idents or "Equals" not in body_idents:
+        raise ValueError("{}: IsUnityRegionAllowed must match UnityRegionAllowedFiles with string.Equals".format(where))
+    if "EndsWith" in body_idents:
+        raise ValueError("{}: IsUnityRegionAllowed must not match allowlist entries by suffix (EndsWith)".format(where))
+
+
 def _utf16_pairs(text, pairs):
     """Converts Python code-point (start, end) spans into UTF-16 code-unit spans for .NET callers."""
     if not pairs or all(ord(ch) <= 0xFFFF for ch in text):

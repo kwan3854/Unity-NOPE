@@ -60,6 +60,8 @@ namespace NOPE.Tools.ApiCoverage
             "Maybe/MaybeAliveExtensions.cs",
         };
 
+        private const string RuntimeCorePrefix = "Packages/Unity-NOPE/Runtime/Core/";
+
         private static readonly Regex PublicModifier = new Regex(@"\bpublic\b", RegexOptions.Compiled);
 
         /// <summary>The region of every line; index 0 is line 1. A directive line belongs to the region it opens or closes.</summary>
@@ -150,11 +152,19 @@ namespace NOPE.Tools.ApiCoverage
         internal static bool IsUnityRegionAllowed(string name)
         {
             var normalized = (name ?? string.Empty).Replace('\\', '/');
+            var prefixIndex = normalized.LastIndexOf("/" + RuntimeCorePrefix, StringComparison.Ordinal);
+            if (prefixIndex >= 0)
+            {
+                normalized = normalized.Substring(prefixIndex + 1 + RuntimeCorePrefix.Length);
+            }
+            else if (normalized.StartsWith(RuntimeCorePrefix, StringComparison.Ordinal))
+            {
+                normalized = normalized.Substring(RuntimeCorePrefix.Length);
+            }
+
             for (var i = 0; i < UnityRegionAllowedFiles.Count; i++)
             {
-                var allowed = UnityRegionAllowedFiles[i];
-                if (string.Equals(normalized, allowed, StringComparison.Ordinal)
-                    || normalized.EndsWith("/" + allowed, StringComparison.Ordinal))
+                if (string.Equals(normalized, UnityRegionAllowedFiles[i], StringComparison.Ordinal))
                 {
                     return true;
                 }

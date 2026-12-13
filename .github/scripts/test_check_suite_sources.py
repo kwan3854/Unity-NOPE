@@ -1191,16 +1191,22 @@ class ExclusionTests(Repo):
                     self.assertIn("the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
                                   problems[0])
 
-    # #150/#161: #if UNITY_5_3_OR_NEWER in runtime files is allowed only for files in BuildRegions.UnityRegionAllowedFiles.
+    # #150/#161: #if UNITY_5_3_OR_NEWER in runtime files is allowed only for exact paths in
+    # BuildRegions.UnityRegionAllowedFiles, and never around public declarations.
     def test_unity_only_regions_must_be_allowlisted_in_build_regions(self):
         build_regions = (
             "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
             '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
-            '        {\n            "Maybe/Maybe.Alive.cs",\n        };\n    }\n}\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n        };\n'
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
         )
         self.add(c.BUILD_REGIONS, build_regions, meta=False)
         self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
-                 "#if UNITY_5_3_OR_NEWER\nnamespace N { internal static class A { } }\n#endif\n", meta=False)
+                 '#if UNITY_5_3_OR_NEWER\n// public comment\nnamespace N { internal static class A { const string S = "public"; } }\n#endif\n',
+                 meta=False)
         # Comment mentioning UNITY_5_3_OR_NEWER on a #if NOPE_UNITASK line is not a Unity region.
         self.add(self.RUNTIME, "#if NOPE_UNITASK // not UNITY_5_3_OR_NEWER\nnamespace N { }\n#endif\n", meta=False)
         problems, report = c.check_exclusions(self.root, "o/r", True)
@@ -1213,20 +1219,50 @@ class ExclusionTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
 
-        # An allowlisted Unity-only file still cannot use #line hidden or Stryker disable comments.
+        # Exact-path check: a file matching only by suffix (Result/Maybe/Maybe.Alive.cs) is rejected.
         self.add(self.RUNTIME, "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { internal static class B { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
+
+        # A public declaration inside #if UNITY_5_3_OR_NEWER fails even in an allowlisted file.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { public static class A { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("a `public` declaration inside `#if UNITY_5_3_OR_NEWER`", problems[0])
+
+        # An allowlisted Unity-only file still cannot use #line hidden or Stryker disable comments.
         self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
                  "#if UNITY_5_3_OR_NEWER\n// Stryker disable all\nnamespace N { }\n#endif\n", meta=False)
         problems = c.check_exclusions(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("a Stryker comment", problems[0])
 
-        # Unreadable BuildRegions.cs fails closed.
+        # Weakened or unreadable BuildRegions.cs fails closed.
         self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add(c.BUILD_REGIONS, build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'), meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("PublicModifier regex must be exactly", problems[0])
         self.add(c.BUILD_REGIONS, "namespace N { class BuildRegions { } }\n", meta=False)
         problems = c.check_exclusions(self.root, "o/r", True)[0]
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("UnityRegionAllowedFiles declaration not found", problems[0])
+        self.assertIn("UnityRegionAllowedFiles declaration is missing", problems[0])
+
+    # #255 B2: assembly-level SuppressMessage for RS0030 anywhere in tracked *.cs (even outside SUPPRESSION_SCOPE) fails Gate 7.
+    def test_suppress_message_for_rs0030_outside_suppression_scope_fails(self):
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void Ok() { }"))
+        self.add("dotnet/build/SuiteSuppressions.cs",
+                 'using System.Diagnostics.CodeAnalysis;\n'
+                 '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.Tests")]\n',
+                 meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("dotnet/build/SuiteSuppressions.cs:2: SuppressMessage", problems[0])
 
 
 class LinqTests(Repo):
