@@ -61,7 +61,8 @@ jobs:
         run: |
           pulls="$RUNNER_TEMP/pulls.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > "$pulls"
-          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago).
+          # The event's PR on its own as well, in case the list lags behind (a PR opened a moment ago). gate-prs fails
+          # when the file has no array of the listing (it printed nothing), only this PR.
           if [ -n "$PR_NUMBER" ]; then gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" >> "$pulls"; fi
           python3 .github/scripts/release.py gate-prs --head-sha "$HEAD_SHA" --repo "$GITHUB_REPOSITORY" \
             --pulls "$pulls" --github-output "$GITHUB_OUTPUT"

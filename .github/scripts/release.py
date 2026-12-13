@@ -1477,8 +1477,9 @@ GATE_IDENTITY = ["-c", "user.name=Package gate", "-c", "user.email=package-gate@
                  "-c", "commit.gpgsign=false"]
 
 
-def json_stream(text):
-    """Every JSON value in text, one after another (`gh api --paginate` prints one array per page).
+def json_pages(text):
+    """Every JSON value in text, one after another, as written: `gh api --paginate` prints one array per page, and the
+    workflow appends the event's PR, an object.
 
     Fails closed on a text with no value at all (#158 item 7): the API prints `[]` for no open PR, so an empty file
     means the listing printed nothing, and reading it as "no open PR" would skip the required checks."""
@@ -1494,7 +1495,12 @@ def json_stream(text):
             value, pos = dec.raw_decode(text, pos)
         except ValueError as e:
             raise GateError("the list of pull requests is not JSON: {}".format(e))
-        out.extend(value if isinstance(value, list) else [value])
+        out.append(value)
+
+
+def json_stream(text):
+    """The values of json_pages, each page's array flattened: the pull requests one after another."""
+    return [item for value in json_pages(text) for item in (value if isinstance(value, list) else [value])]
 
 
 def gate_prs(pulls, head_sha, repo):
@@ -1523,8 +1529,19 @@ def gate_prs(pulls, head_sha, repo):
     return out
 
 
+NO_LIST = ("the list of pull requests has no list of the open pull requests, only {} pull request(s) fetched on "
+           "their own: `gh api --paginate .../pulls?state=open` prints a list ([] when none is open), so its answer "
+           "is missing and the other open PRs on the commit would not be judged")
+
+
 def cmd_gate_prs(args):
-    prs = gate_prs(json_stream(Path(args.pulls).read_text(encoding="utf-8")), args.head_sha, args.repo)
+    pages = json_pages(Path(args.pulls).read_text(encoding="utf-8"))
+    prs = gate_prs([pr for page in pages for pr in (page if isinstance(page, list) else [page])], args.head_sha,
+                   args.repo)
+    if not any(isinstance(page, list) for page in pages):  # after gate_prs: an error object keeps its own message
+        # The review of #240: a listing that printed nothing (exit 0) plus the PR the workflow appends is not empty,
+        # but it is not the list of open PRs either (fails closed).
+        raise GateError(NO_LIST.format(len(pages)))
     for pr in prs:
         print("PR #{}: {} -> {}{}, labels {}".format(
             pr["number"], pr["head_ref"], pr["base"], " (fork)" if pr["fork"] else "", pr["labels"]))
@@ -1635,6 +1652,17 @@ def gate_dry_run(title):
     return failed
 
 
+def is_gate_prs_output(prs):
+    """Whether prs is what gate-prs writes: a list of {number, base, head_ref, fork, labels} with a whole number (not a
+    JSON true or false), a gate base, a branch name, a fork flag and label names. As check_ratchet.py's read_prs does
+    for Ratchet (the review of #243): the producer's checks are not enough for the consumer."""
+    return isinstance(prs, list) and all(
+        isinstance(p, dict) and {"number", "base", "head_ref", "fork", "labels"} <= set(p)
+        and isinstance(p["number"], int) and not isinstance(p["number"], bool)
+        and p["base"] in GATE_BASES and isinstance(p["head_ref"], str) and isinstance(p["fork"], bool)
+        and isinstance(p["labels"], list) and all(isinstance(label, str) for label in p["labels"]) for p in prs)
+
+
 def cmd_gate(args):
     """Run one Package gate check for the run's commit (push / dispatch) and for every open PR on it.
 
@@ -1642,8 +1670,9 @@ def cmd_gate(args):
     """
     try:
         prs = json.loads(args.prs)
-        assert isinstance(prs, list) and all({"number", "base", "head_ref", "fork", "labels"} <= set(p) for p in prs)
-    except (ValueError, AssertionError):
+    except ValueError:
+        prs = None
+    if not is_gate_prs_output(prs):
         raise GateError("--prs is not the list that gate-prs writes (got {!r}); the job that lists the open PRs "
                         "did not finish".format(args.prs[:200]))
     if git("status", "--porcelain").strip():
