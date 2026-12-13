@@ -14,6 +14,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1077,7 +1078,7 @@ class SinceTests(unittest.TestCase):
                 self.addCleanup(shutil.rmtree, out)
                 args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=aa, quick=False,
                                  variants="Baseline,Candidate", launcher=None)
-                with mock.patch.object(P, "player_process", process), \
+                with mock.patch.object(P, "player_process", process), with_display(), \
                         mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
                     self.assertEqual(P.run(args), 0)
                 env = R.load(os.path.join(out, "environment.json"))
@@ -1950,7 +1951,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_the_players_run_under_xvfb(self):
         """#192: every player runs a few frames before it quits, and a Linux player that runs frames needs an X display
-        even with -nographics."""
+        even with -nographics. #298: players.py run starts them under xvfb-run itself, as the scheduled nightly runs
+        them (with the default branch's workflow, which passes no --launcher), so this step passes none either."""
         job = self.jobs["players"]
         steps = job.split("      - name: ")
         display = [st for st in steps if st.startswith("A virtual X display for the players")]
@@ -1958,7 +1960,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)", display[0])
         run = [st for st in steps if st.startswith("Run the players")]
         self.assertEqual(len(run), 1)
-        self.assertIn('--launcher "xvfb-run --auto-servernum"', run[0])
+        command = run[0].split("run: |", 1)[1]
+        self.assertIn('"$SUITE_DIR/tools/players.py" run --config "$CONFIG"', command)
+        self.assertNotIn("--launcher", command)
         self.assertLess(job.index("A virtual X display for the players"), job.index("Run the players"))
 
     def test_only_the_scheduled_nightly_can_write_to_the_issue(self):
@@ -2075,6 +2079,18 @@ class WorkflowTests(unittest.TestCase):
 
 
 
+# player_launcher's view of the machine (#298): Linux without an X display but with xvfb-run, as a GitHub runner is;
+# and one with a display, where the players start as they are.
+HEADLESS_LINUX = {"platform": "linux", "environ": {}, "which": lambda name: "/usr/bin/" + name}
+DISPLAY_MACHINE = dict(HEADLESS_LINUX, environ={"DISPLAY": ":0"})
+
+
+def with_display():
+    """players.py run on a machine with an X display, so its default launcher (#298) is none: tests that look at other
+    things than the launcher run the same on a headless Linux machine, with or without xvfb-run."""
+    return mock.patch.dict(os.environ, {"DISPLAY": ":0"})
+
+
 def player_builds(test, config="mono"):
     """A builds folder as players.py build leaves it, for run(): both variants' build.txt, executable and variant DLL."""
     builds = tempfile.mkdtemp(prefix="players-builds-")
@@ -2095,12 +2111,15 @@ class FrameSlicedRunTests(unittest.TestCase):
     """#86 phase 2 (PR #205 reviews): the frame-sliced mode is opt-in. The nightly's run passes no -regressionFrames to
     any process, and a run with --frames passes it to every one, the candidate's `since` process included."""
 
-    def run_players(self, frames=None, launcher=None):
+    def run_players(self, frames=None, launcher=None, machine=None):
+        """players.py run with fake players; `machine` is player_launcher's view of it ({platform, environ, which}),
+        a machine with an X display by default."""
         builds = player_builds(self)
         _, config = since_player_run(self)
         out = tempfile.mkdtemp(prefix="players-run-")
         self.addCleanup(shutil.rmtree, out)
         commands = []
+        real = P.player_launcher
 
         def process(cmd, log, out_file, timeout=None):
             commands.append(cmd)
@@ -2109,6 +2128,7 @@ class FrameSlicedRunTests(unittest.TestCase):
         args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=False, quick=False,
                          variants="Baseline,Candidate", launcher=launcher)
         with mock.patch.object(P, "player_process", process), \
+                mock.patch.object(P, "player_launcher", lambda text: real(text, **(machine or DISPLAY_MACHINE))), \
                 mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
             self.assertEqual(P.run(args) if frames is None else P.run(args, frames=frames), 0)
         return commands, R.load(os.path.join(out, "environment.json"))
@@ -2141,6 +2161,68 @@ class FrameSlicedRunTests(unittest.TestCase):
             self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
             self.assertTrue(cmd[2].endswith("regression.x86_64"))
         self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+
+    def test_the_nightly_without_a_launcher_runs_every_player_under_xvfb_on_linux_without_a_display(self):
+        """#298: the scheduled nightly runs develop's players.py with main's workflow, whose run step passes no
+        --launcher; without an X display every player crashed in its first frame, after its output."""
+        commands, env = self.run_players(machine=HEADLESS_LINUX)
+        self.assertEqual(len(commands), 3 + 8)
+        for cmd in commands:
+            self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+            self.assertTrue(cmd[2].endswith("regression.x86_64"))
+        self.assertEqual(env["launcher"], "xvfb-run --auto-servernum")
+        # An X display, or another platform: the players start as they are.
+        for machine in (DISPLAY_MACHINE, dict(HEADLESS_LINUX, platform="darwin"),
+                        dict(HEADLESS_LINUX, platform="win32")):
+            with self.subTest(machine=machine["platform"]):
+                commands, env = self.run_players(machine=machine)
+                for cmd in commands:
+                    self.assertTrue(cmd[0].endswith("regression.x86_64"))
+                self.assertIsNone(env["launcher"])
+        # --launcher wins.
+        commands, env = self.run_players(launcher="docker run --rm IMAGE", machine=HEADLESS_LINUX)
+        for cmd in commands:
+            self.assertEqual(cmd[:3], ["docker", "run", "--rm"])
+        self.assertEqual(env["launcher"], "docker run --rm IMAGE")
+        commands, env = self.run_players(launcher="xvfb-run -a -s '-screen 0 640x480x24'", machine=HEADLESS_LINUX)
+        self.assertEqual(commands[0][:4], ["xvfb-run", "-a", "-s", "-screen 0 640x480x24"])
+        self.assertEqual(env["launcher"], "xvfb-run -a -s '-screen 0 640x480x24'")
+
+    def test_linux_without_a_display_or_xvfb_run_is_refused_before_any_player_starts(self):
+        builds = player_builds(self)
+        _, config = since_player_run(self)
+        out = os.path.join(tempfile.mkdtemp(prefix="players-run-"), "run")
+        self.addCleanup(shutil.rmtree, os.path.dirname(out))
+        real = P.player_launcher
+        machine = dict(HEADLESS_LINUX, which=lambda name: None)
+        with mock.patch.object(P, "player_process") as process, \
+                mock.patch.object(P, "player_launcher", lambda text: real(text, **machine)), \
+                mock.patch.object(P.rg, "load_baseline", return_value=config), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, mock.patch("sys.stderr"):
+            self.assertEqual(P.main(["run", "--config", "mono", "--builds", builds, "--out", out, "--passes", "1"]), 1)
+        self.assertIn("::error title=Benchmark players::a Linux player runs frames before it quits (#192) and needs an "
+                      "X display for them, but there is no DISPLAY and no xvfb-run", stdout.getvalue())
+        process.assert_not_called()
+        self.assertFalse(os.path.exists(out))
+        with self.assertRaises(R.GateError):
+            real(None, **machine)
+        # A launcher of one's own needs no xvfb-run.
+        self.assertEqual(real("my-display-wrapper --x", **machine), ["my-display-wrapper", "--x"])
+
+    def test_the_default_launcher(self):
+        found = lambda name: "/usr/bin/" + name  # noqa: E731
+        self.assertEqual(P.player_launcher(None, "linux", {}, found), ["xvfb-run", "--auto-servernum"])
+        self.assertEqual(P.player_launcher("", "linux", {"DISPLAY": ""}, found), ["xvfb-run", "--auto-servernum"])
+        self.assertEqual(P.player_launcher("   ", "linux", {}, found), ["xvfb-run", "--auto-servernum"])
+        self.assertEqual(P.player_launcher(None, "linux", {"DISPLAY": ":0"}, found), [])
+        self.assertEqual(P.player_launcher(None, "darwin", {}, found), [])
+        self.assertEqual(P.player_launcher(None, "win32", {}, found), [])
+        self.assertEqual(P.player_launcher("xvfb-run -a -s '-screen 0 640x480x24'", "darwin", {}, found),
+                         ["xvfb-run", "-a", "-s", "-screen 0 640x480x24"])
+        self.assertEqual(P.player_launcher("docker run IMAGE", "linux", {}, lambda name: None),
+                         ["docker", "run", "IMAGE"])
+        with self.assertRaises(R.GateError):
+            P.player_launcher("xvfb-run 'unterminated", "linux", {}, found)
 
     def test_the_command_line_has_no_frames_unless_given_and_refuses_fewer_than_one(self):
         seen = []
@@ -2307,6 +2389,8 @@ class FrameSlicedReportTests(unittest.TestCase):
 
 IL2CPP_CRASH = "Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20"
 MONO_CRASH = "Got a SIGSEGV while executing native code. This usually indicates"
+# A Mono player of the nightly of #298, which ran its frames without an X display.
+MONO_NO_DISPLAY_CRASH = "Caught fatal signal - signo:11 code:1 errno:0 addr:(nil)"
 
 
 def player_log_text(role, mode, crash=None, before_output=False):
@@ -2340,7 +2424,7 @@ class ShutdownCrashTests(unittest.TestCase):
         return path
 
     def test_the_crash_line_and_whether_it_comes_after_the_output(self):
-        for crash in (IL2CPP_CRASH, MONO_CRASH):
+        for crash in (IL2CPP_CRASH, MONO_CRASH, MONO_NO_DISPLAY_CRASH):
             for mode in ("verify", "mixed"):
                 with self.subTest(crash=crash, mode=mode):
                     after = self.log(player_log_text("candidate", mode, crash))
@@ -2359,7 +2443,7 @@ class ShutdownCrashTests(unittest.TestCase):
 
     def test_the_pattern_is_the_head_to_head_suites(self):
         src = read(os.path.join(R.SUITE, "..", "HeadToHead", "tools", "headtohead.py"))
-        self.assertIn('PLAYER_CRASH = re.compile(r"{}")'.format(P.SHUTDOWN_CRASH.pattern), src)
+        self.assertIn("\nPLAYER_CRASH = P.SHUTDOWN_CRASH\n", src)
 
     def player(self, crash, code, before_output=False):
         """A command line that behaves like a player: it writes its log (-logFile), with the crash line after its output
@@ -2416,6 +2500,55 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertEqual(P.crash_words(False), "crashed before its output was complete")
         self.assertEqual(P.crash_words(None), "crashed")
 
+    @unittest.skipUnless(os.name == "posix", "POSIX process groups")
+    def test_a_timed_out_player_kills_its_whole_process_group(self):
+        """#298 review: on POSIX, a timed-out player_process must kill the whole process group (wrapper, background
+        Xvfb, a SIGTERM-ignoring player and its child) via SIGTERM -> grace -> SIGKILL, with the same timeout error."""
+        child_code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+        player_code = (
+            "import os, signal, subprocess, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "c = subprocess.Popen([sys.executable, '-c', sys.argv[2]])\n"
+            "with open(sys.argv[1], 'a', encoding='utf-8') as fh:\n"
+            "    fh.write('player={}\\nchild={}\\n'.format(os.getpid(), c.pid))\n"
+            "time.sleep(60)\n"
+        )
+        wrapper_code = (
+            "import os, subprocess, sys\n"
+            "xvfb = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "with open(sys.argv[1], 'a', encoding='utf-8') as fh:\n"
+            "    fh.write('wrapper={}\\nxvfb={}\\n'.format(os.getpid(), xvfb.pid))\n"
+            "sys.exit(subprocess.call(sys.argv[2:]))\n"
+        )
+        for wrapped, expected_roles in ((True, {"wrapper", "xvfb", "player", "child"}), (False, {"player", "child"})):
+            with self.subTest(wrapped=wrapped):
+                d = self.folder()
+                pids_path = os.path.join(d, "pids.txt")
+                log = os.path.join(d, "run.log")
+                out_file = os.path.join(d, "verify-baseline.json")
+                player_cmd = [sys.executable, "-c", player_code, pids_path, child_code]
+                cmd = [sys.executable, "-c", wrapper_code, pids_path] + player_cmd if wrapped else player_cmd
+                pids = {}
+                try:
+                    with mock.patch.object(P, "TIMEOUT_GRACE_S", 0.2), mock.patch("sys.stdout"):
+                        with self.assertRaises(R.GateError) as e:
+                            P.player_process(cmd, log, out_file, timeout=1.5)
+                    self.assertEqual(str(e.exception), "verify-baseline.json did not finish within 1.5 s")
+                    with open(pids_path, encoding="utf-8") as fh:
+                        for line in fh:
+                            role, _, pid = line.strip().partition("=")
+                            pids[role] = int(pid)
+                    self.assertEqual(set(pids), expected_roles)
+                    for role, pid in pids.items():
+                        with self.assertRaises(ProcessLookupError, msg="{} (pid {}) survived timeout".format(role, pid)):
+                            os.kill(pid, 0)
+                finally:
+                    for pid in pids.values():
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+
     def run_players(self, behaviour):
         """players.py run with fake players: behaviour[file] = (crash line, before_output, exit code[, wrote]) for the
         processes that crash; the others write a clean log. Each writes its file unless wrote is False. Returns
@@ -2442,7 +2575,7 @@ class ShutdownCrashTests(unittest.TestCase):
         args = mock.Mock(config="mono", passes=1, builds=builds, out=out, aa=False, quick=False,
                          variants="Baseline,Candidate", launcher=None)
         error = None
-        with mock.patch.object(P, "player_process", process), \
+        with mock.patch.object(P, "player_process", process), with_display(), \
                 mock.patch.object(P.rg, "load_baseline", return_value=config), mock.patch("sys.stdout"):
             try:
                 self.assertEqual(P.run(args), 0)
@@ -2483,6 +2616,18 @@ class ShutdownCrashTests(unittest.TestCase):
         self.assertEqual(env["modes"], {"verify": "done", "mixed": "failed"})
         self.assertEqual(env["shutdown_crashes"], [{"file": mixed, "exit": -11, "line": IL2CPP_CRASH,
                                                      "after_output": True}])
+
+    def test_the_nightly_of_298_fails_and_names_the_mono_players_crash(self):
+        # Both players wrote their complete verify file and crashed in their first frame without an X display (exit
+        # -11); the Mono player's log had only Unity's line. The run still fails: only a crash with exit 0 goes on.
+        env, run_log, launched, error = self.run_players({"verify-baseline.json": (MONO_NO_DISPLAY_CRASH, False, -11)})
+        self.assertIsInstance(error, P.PlayerExited)
+        self.assertEqual(launched, ["verify-baseline.json"])
+        self.assertEqual(env["modes"], {"verify": "failed", "mixed": "pending"})
+        self.assertEqual(env["shutdown_crashes"], [{"file": "verify-baseline.json", "exit": -11,
+                                                     "line": MONO_NO_DISPLAY_CRASH, "after_output": True}])
+        self.assertIn("verify-baseline.json: the player crashed while it shut down, after its output (exit -11): {} "
+                      "(#192)".format(MONO_NO_DISPLAY_CRASH), run_log)
 
     def test_the_report_names_the_crash_that_stopped_a_run(self):
         run = PlayerRun(self)
