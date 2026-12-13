@@ -1,16 +1,17 @@
-// What the Unity job of the package's samples checks once the project compiled (#216, #108,
+// What the Unity job of the package's samples checks once the project compiled (#216, #108, #88,
 // .github/workflows/unity-samples.yml). Before the run, .github/scripts/prepare_sample_project.py copies every sample
 // from Packages/Unity-NOPE/Samples~ to Assets/Samples, where the Package Manager imports it, and the netstandard2.0
 // CSharpFunctionalExtensions.dll of the version dotnet/migration pins to Assets/Plugins. The job runs twice: with
-// UniTask and NOPE_UNITASK (as this project is committed), and without both.
+// UniTask, NOPE_UNITASK, VContainer and MessagePipe (as this project is committed), and without them (plain).
 //
 // A compiler error stops the run before these tests (the job also reads the Editor log). They check what compiled:
 // that Unity built each sample's assembly from its asmdef, with the references the asmdef names, exactly in the
-// configurations whose dependencies the sample has (the define constraints of Basics and Async with UniTask), and
-// that the CSharpFunctionalExtensions sample's Task bridge is in it exactly when NOPE_UNITASK is defined. They find
-// the samples by name instead of referencing them, so an asmdef that Unity skips fails here with a message. The tests
-// that run the samples (SampleBehaviourTests, EditorUniTask/AsyncSampleTests) reference them: a skipped sample shows
-// there as CS0246 in the Editor log.
+// configurations whose dependencies the sample has (the define constraints of Basics, Async with UniTask, NOPE with
+// VContainer, and NOPE with MessagePipe), and that the CSharpFunctionalExtensions sample's Task bridge is in it
+// exactly when NOPE_UNITASK is defined. They find the samples by name instead of referencing them, so an asmdef that
+// Unity skips fails here with a message. The tests that run the samples (SampleBehaviourTests,
+// EditorUniTask/AsyncSampleTests, EditorVContainer/VContainerSampleTests, EditorMessagePipe/MessagePipeSampleTests)
+// reference them: a skipped sample shows there as CS0246 in the Editor log.
 using System;
 using System.IO;
 using System.Linq;
@@ -24,9 +25,13 @@ namespace NOPE.Migration.SampleChecks
     {
         private const string Basics = "NOPE.Samples.Basics";
         private const string AsyncUniTask = "NOPE.Samples.AsyncUniTask";
+        private const string VContainerSample = "NOPE.Samples.VContainer";
+        private const string MessagePipeSample = "NOPE.Samples.MessagePipe";
         private const string CfeSample = "NOPE.Samples.CSharpFunctionalExtensionsInterop";
         private const string Cfe = "CSharpFunctionalExtensions";
         private const string UniTask = "UniTask";
+        private const string VContainer = "VContainer";
+        private const string MessagePipe = "MessagePipe";
 
         // Not a constant: one of the branches below would be unreachable code (CS0162).
 #if NOPE_UNITASK
@@ -34,21 +39,37 @@ namespace NOPE.Migration.SampleChecks
 #else
         private static readonly bool WithUniTask = false;
 #endif
+#if VCONTAINER_INSTALLED
+        private static readonly bool WithVContainer = true;
+#else
+        private static readonly bool WithVContainer = false;
+#endif
+#if MESSAGEPIPE_INSTALLED
+        private static readonly bool WithMessagePipe = true;
+#else
+        private static readonly bool WithMessagePipe = false;
+#endif
 
         /// <summary>What each sample's asmdef promises: when it compiles, what it references, what it defines.</summary>
-        private static (bool built, string[] references, string precompiled, string versionDefine) Expected(string sample)
+        private static (bool built, string[] references, string precompiled, string[] versionDefines) Expected(string sample)
         {
             switch (sample)
             {
                 // Basics names UniTask too: with NOPE_UNITASK, NOPE's overloads mention UniTask, and the compiler
                 // needs its assembly to choose among them (CS0012). Without UniTask, Unity drops the reference.
                 case Basics:
-                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, null, "NOPE_1_7_OR_NEWER");
+                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, null, new[] { "NOPE_1_7_OR_NEWER" });
                 case AsyncUniTask:
-                    return (WithUniTask, new[] { "NOPE.Runtime", UniTask }, null, "NOPE_INSTALLED");
+                    return (WithUniTask, new[] { "NOPE.Runtime", UniTask }, null, new[] { "NOPE_INSTALLED" });
+                case VContainerSample:
+                    return (WithVContainer, WithUniTask ? new[] { "NOPE.Runtime", UniTask, VContainer } : new[] { "NOPE.Runtime", VContainer },
+                        null, new[] { "NOPE_1_7_OR_NEWER", "VCONTAINER_INSTALLED" });
+                case MessagePipeSample:
+                    return (WithUniTask && WithMessagePipe, new[] { "NOPE.Runtime", UniTask, MessagePipe },
+                        null, new[] { "NOPE_INSTALLED", "MESSAGEPIPE_INSTALLED" });
                 case CfeSample:
                     // No define constraint (#87, D-C): CSharpFunctionalExtensions comes as a DLL, not a package.
-                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, Cfe + ".dll", null);
+                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, Cfe + ".dll", Array.Empty<string>());
                 default:
                     throw new ArgumentException(sample);
             }
@@ -56,10 +77,12 @@ namespace NOPE.Migration.SampleChecks
 
         [TestCase(Basics)]
         [TestCase(AsyncUniTask)]
+        [TestCase(VContainerSample)]
+        [TestCase(MessagePipeSample)]
         [TestCase(CfeSample)]
         public void Unity_CompilesEachSample_FromItsAsmdef_ExactlyWhenItsDependenciesAreThere(string sample)
         {
-            var (built, expectedReferences, precompiled, versionDefine) = Expected(sample);
+            var (built, expectedReferences, precompiled, versionDefines) = Expected(sample);
             var asmdefs = Directory.GetFiles("Assets/Samples", sample + ".asmdef", SearchOption.AllDirectories);
             Assert.That(asmdefs, Has.Length.EqualTo(1), "the imported asmdef of " + sample);
             var compiled = CompilationPipeline.GetAssemblies(AssembliesType.Editor).SingleOrDefault(a => a.name == sample);
@@ -89,8 +112,8 @@ namespace NOPE.Migration.SampleChecks
                 Assert.That(compiled.compiledAssemblyReferences.Select(Slashes),
                     Has.Some.EndsWith("Assets/Plugins/" + precompiled), "precompiledReferences: " + precompiled);
             Assert.That(compiled.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined");
-            if (versionDefine != null)
-                Assert.That(compiled.defines, Does.Contain(versionDefine), "the version define of com.kwanjoong.nope");
+            foreach (var versionDefine in versionDefines)
+                Assert.That(compiled.defines, Does.Contain(versionDefine), "the version define " + versionDefine);
 
             Assert.That(player, Is.Not.Null, sample + " is not compiled into players (an Editor-only asmdef?)");
             Assert.That(player.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined in players");

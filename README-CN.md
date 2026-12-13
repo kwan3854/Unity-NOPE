@@ -94,6 +94,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 |---|---|---|
 | Basics | `Result` 管道、`Maybe`、解构、不分配内存的状态传递重载 | 仅 NOPE |
 | Async with UniTask | 走快速路径的异步管道、作为状态传递的 `CancellationToken`、与失败区分开的取消 | UniTask 和 `NOPE_UNITASK` |
+| NOPE with VContainer | 返回 `Result<T, E>` 的服务与通过 `LifetimeScope` 注入的 `IStartable` 展示器 | VContainer |
+| NOPE with MessagePipe | 返回 `UniTask<Result<T, E>>` 的异步请求处理器、`Match` 订阅者、与失败区分开的取消 | UniTask、`NOPE_UNITASK`、MessagePipe |
 | CSharpFunctionalExtensions interop | 用于分步迁移的 `ToNope()` 和 `ToCfe()` | CSharpFunctionalExtensions |
 
 ## 性能

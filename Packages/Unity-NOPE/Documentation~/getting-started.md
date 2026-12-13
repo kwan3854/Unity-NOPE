@@ -41,15 +41,17 @@ NOPE has no package dependencies and needs no `link.xml` or `[Preserve]`. CI ([C
 
 ## Samples
 
-<a id="example-project"></a>The package comes with three samples. To import one, open **Window › Package Manager › Unity NOPE › Samples** and press **Import**. Unity copies it to `Assets/Samples/Unity NOPE/<version>/<sample>`, and from then on it is your code.
+<a id="example-project"></a>The package comes with five samples. To import one, open **Window › Package Manager › Unity NOPE › Samples** and press **Import**. Unity copies it to `Assets/Samples/Unity NOPE/<version>/<sample>`, and from then on it is your code.
 
 | Sample | What it shows | It compiles when |
 |---|---|---|
 | **Basics** | A `Result` pipeline, `Maybe`, deconstruction, and the state-passing overloads with `static` lambdas and error factories that run only on failure | NOPE 1.7.0 or newer is installed |
 | **Async with UniTask** | An async pipeline that takes the fast path when its tasks have already completed, a `CancellationToken` passed as the state, and a cancellation that does not become a failure | UniTask is installed and `NOPE_UNITASK` is defined |
+| **NOPE with VContainer** | A service returning `Result<T, E>` and an `IStartable` presenter wired through `LifetimeScope`, keeping errors as values across the DI boundary | NOPE 1.7.0 or newer and VContainer (`jp.hadashikick.vcontainer`) are installed |
+| **NOPE with MessagePipe** | An async request handler returning `UniTask<Result<T, E>>`, a subscriber consuming published results with `Match`, and cancellation kept apart from failure | UniTask, `NOPE_UNITASK` and MessagePipe (`com.cysharp.messagepipe`) are present |
 | **CSharpFunctionalExtensions interop** | `ToNope()` and `ToCfe()`, for a migration in steps ([below](#migrating-from-csharpfunctionalextensions)) | always: import it only into a project that has CSharpFunctionalExtensions, or the project stops compiling with CS0246 |
 
-Basics and Async with UniTask have define constraints: imported without what they need, they compile to nothing instead of breaking the project. Each sample has a README. Basics and Async with UniTask also have a component to add to a GameObject; in Play Mode it logs what it does.
+Every sample except CSharpFunctionalExtensions interop has define constraints: imported without what it needs, it compiles to nothing instead of breaking the project. Each sample has a README, and the runnable samples include a component to add to a GameObject that logs what it does in Play Mode.
 
 If your own code is in an assembly definition and you define `NOPE_UNITASK`, reference `UniTask` next to `NOPE.Runtime`, as the samples do. Some of NOPE's overloads then use UniTask types, and without the reference the compiler reports CS0012 on calls such as `Map` or `TryFind`.
 

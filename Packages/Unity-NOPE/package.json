@@ -35,6 +35,16 @@
       "path": "Samples~/AsyncUniTask"
     },
     {
+      "displayName": "NOPE with VContainer",
+      "description": "A service that returns Result<T, E> and an IStartable presenter wired through VContainer's LifetimeScope, keeping domain errors as values across the DI boundary with static lambdas and state. Needs NOPE 1.7.0 or newer and VContainer (jp.hadashikick.vcontainer); without them it compiles to nothing (define constraint).",
+      "path": "Samples~/VContainer"
+    },
+    {
+      "displayName": "NOPE with MessagePipe",
+      "description": "An async MessagePipe request handler returning UniTask<Result<T, E>>, a subscriber handling published Result payloads with Match, and cancellation rethrown so it stays apart from failure (#106). Needs UniTask, NOPE_UNITASK and MessagePipe (com.cysharp.messagepipe); without them it compiles to nothing (define constraint).",
+      "path": "Samples~/MessagePipe"
+    },
+    {
       "displayName": "CSharpFunctionalExtensions interop",
       "description": "Import only into a project that already has CSharpFunctionalExtensions: without it, compilation fails with CS0246 until you delete the imported folder (Assets/Samples/Unity NOPE/<version>/CSharpFunctionalExtensions interop). ToNope() for Result<T, E>, Result<T>, UnitResult<E>, Result and Maybe<T>, back with ToCfe(), ToCfeResult() or ToCfeUnitResult(), and Task to UniTask with NOPE_UNITASK, for a migration from CSharpFunctionalExtensions. Unlike the other samples it has no define constraint: CSharpFunctionalExtensions comes as a DLL, not a package, so no version define can detect it.",
       "path": "Samples~/CSharpFunctionalExtensionsInterop"

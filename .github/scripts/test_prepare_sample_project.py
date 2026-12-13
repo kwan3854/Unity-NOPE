@@ -38,7 +38,8 @@ class Repo:
         for project in ("Sample", "Sample.Plain"):
             self.lock(project, "3.7.0", HASH)
         self.catalogue("3.7.0", hashlib.sha256(DLL).hexdigest(), HASH)
-        self.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11"}})
+        self.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0"}})
+        self.write_json(p.COEXISTENCE_MANIFEST, {"dependencies": {p.MESSAGEPIPE: "1.8.2"}})
         self.write_json(p.PACKAGE + "/package.json", {
             "name": "com.kwanjoong.nope", "version": "1.7.0", "displayName": "Unity NOPE",
             "samples": [{"displayName": "Basics", "path": "Samples~/Basics"},
@@ -49,7 +50,8 @@ class Repo:
         self.write(p.PACKAGE + "/Samples~/Basics/Basics.cs", "// basics\n")
         self.write(p.PACKAGE + "/Samples~/README.md", "a file of Samples~, not a sample\n")
         self.write_json(p.PROJECT + "/Packages/manifest.json", {
-            "dependencies": {"com.kwanjoong.nope": "file:../../../../Packages/Unity-NOPE", p.UNITASK: "2.5.11",
+            "dependencies": {"com.kwanjoong.nope": "file:../../../../Packages/Unity-NOPE",
+                             p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0", p.MESSAGEPIPE: "1.8.2",
                              "com.unity.test-framework": "1.6.0"}})
         self.write(p.PROJECT + "/ProjectSettings/ProjectSettings.asset", SETTINGS)
         self.restored("packages", "3.7.0", HASH, DLL)
@@ -127,10 +129,11 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"), SETTINGS)
         self.assertIn("SHA-256 {} as {} pins".format(hashlib.sha256(DLL).hexdigest(), p.CATALOGUE), "\n".join(notes))
 
-    def test_plain_removes_unitask_and_its_define(self):
+    def test_plain_removes_optional_packages_and_unitask_define(self):
         self.repo.prepare("plain")
         manifest = json.loads(self.repo.read(p.PROJECT + "/Packages/manifest.json"))
-        self.assertNotIn(p.UNITASK, manifest["dependencies"])
+        for pkg in p.OPTIONAL_PACKAGES:
+            self.assertNotIn(pkg, manifest["dependencies"])
         self.assertIn("com.unity.test-framework", manifest["dependencies"])
         self.assertEqual(self.repo.read(p.PROJECT + "/ProjectSettings/ProjectSettings.asset"),
                          SETTINGS.replace("  scriptingDefineSymbols:\n    Standalone: NOPE_UNITASK\n",
@@ -198,9 +201,14 @@ class PrepareTests(unittest.TestCase):
         self.repo.write("dotnet/migration/Directory.Packages.props", "<Project />\n")
         self.assertIn("no <CfeVersion>", self.problem())
 
-    def test_unitask_must_be_the_version_of_the_main_project(self):
-        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.10"}})
-        self.assertIn("com.cysharp.unitask 2.5.11, the main project (Packages/manifest.json) 2.5.10", self.problem("plain"))
+    def test_optional_packages_must_match_the_reference_manifests(self):
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.10", p.VCONTAINER: "1.19.0"}})
+        self.assertIn("com.cysharp.unitask 2.5.11, Packages/manifest.json has 2.5.10", self.problem("plain"))
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.18.0"}})
+        self.assertIn("jp.hadashikick.vcontainer 1.19.0, Packages/manifest.json has 1.18.0", self.problem("plain"))
+        self.repo.write_json("Packages/manifest.json", {"dependencies": {p.UNITASK: "2.5.11", p.VCONTAINER: "1.19.0"}})
+        self.repo.write_json(p.COEXISTENCE_MANIFEST, {"dependencies": {p.MESSAGEPIPE: "1.8.1"}})
+        self.assertIn("com.cysharp.messagepipe 1.8.2, {} has 1.8.1".format(p.COEXISTENCE_MANIFEST), self.problem("plain"))
 
     def test_every_folder_of_samples_needs_one_entry_and_every_entry_a_folder(self):
         basics = {"displayName": "Basics", "path": "Samples~/Basics"}
@@ -258,7 +266,11 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(p.scripting_defines(settings)[1], {"Standalone": [p.DEFINE]})
         self.assertEqual(p.scripting_defines(p.set_defines(settings, "plain"))[1], {})
         manifest = p.read_json(REPO, p.PROJECT + "/Packages/manifest.json")["dependencies"]
-        self.assertEqual(manifest[p.UNITASK], p.read_json(REPO, p.MAIN_MANIFEST)["dependencies"][p.UNITASK])
+        main_deps = p.read_json(REPO, p.MAIN_MANIFEST)["dependencies"]
+        coexistence_deps = p.read_json(REPO, p.COEXISTENCE_MANIFEST)["dependencies"]
+        self.assertEqual(manifest[p.UNITASK], main_deps[p.UNITASK])
+        self.assertEqual(manifest[p.VCONTAINER], main_deps[p.VCONTAINER])
+        self.assertEqual(manifest[p.MESSAGEPIPE], coexistence_deps[p.MESSAGEPIPE])
         self.assertEqual(manifest["com.kwanjoong.nope"], "file:../../../../Packages/Unity-NOPE")
         self.assertTrue(os.path.isfile(os.path.normpath(os.path.join(
             REPO, p.PROJECT, "Packages", manifest["com.kwanjoong.nope"][len("file:"):], "package.json"))))
@@ -267,7 +279,8 @@ class RepositoryTests(unittest.TestCase):
         project = os.path.join(REPO, p.PROJECT)
         destinations = p.sample_destinations(REPO, project)
         self.assertEqual(sorted(path for path, _ in destinations),
-                         ["Samples~/AsyncUniTask", "Samples~/Basics", p.CFE_SAMPLE])
+                         ["Samples~/AsyncUniTask", "Samples~/Basics", p.CFE_SAMPLE,
+                          "Samples~/MessagePipe", "Samples~/VContainer"])
         for _, destination in destinations:
             self.assertEqual(os.path.dirname(os.path.dirname(destination)), os.path.join(project, "Assets", "Samples", "Unity NOPE"))
 

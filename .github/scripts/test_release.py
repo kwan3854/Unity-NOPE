@@ -753,7 +753,7 @@ class SamplesTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
 
     def test_the_repository_package_passes(self):
-        """The package of this repository: three samples, each with its folder (run from the repository root)."""
+        """The package of this repository: five samples, each with its folder (run from the repository root)."""
         root = Path(__file__).resolve().parents[2]
         old = os.getcwd()
         os.chdir(root)
@@ -762,7 +762,8 @@ class SamplesTests(unittest.TestCase):
             self.assertEqual(r.check_samples(files), [])
             listed = [s["path"] for s in json.loads((root / r.PACKAGE_JSON).read_text(encoding="utf-8"))["samples"]]
             self.assertEqual(sorted(listed), ["Samples~/AsyncUniTask", "Samples~/Basics",
-                                              "Samples~/CSharpFunctionalExtensionsInterop"])
+                                              "Samples~/CSharpFunctionalExtensionsInterop",
+                                              "Samples~/MessagePipe", "Samples~/VContainer"])
         finally:
             os.chdir(old)
 
