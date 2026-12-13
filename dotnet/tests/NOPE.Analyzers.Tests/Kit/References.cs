@@ -23,6 +23,9 @@ namespace NOPE.Analyzers.Tests.Kit
         /// <summary>The stub that declares UnityEngine.Awaitable.</summary>
         public static readonly MetadataReference Unity = InOutput("UnityEngine.Stubs.dll");
 
+        /// <summary>The doubles of Unity's built-in modules that the Unity adapters use (UnityWebRequest, JsonUtility).</summary>
+        public static readonly MetadataReference ModuleDoubles = InOutput("UnityEngine.ModuleDoubles.dll");
+
         /// <summary>NUnit, the netstandard2.0 build these tests run on: for code under analysis that is a test itself.</summary>
         public static readonly MetadataReference NUnit = InOutput("nunit.framework.dll");
 

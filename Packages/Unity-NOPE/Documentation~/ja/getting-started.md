@@ -39,6 +39,21 @@
 
 NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7ではMonoが削除されています。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
+### Null許容参照型
+
+NOPEの公開APIにはnullable注釈が付いています。注釈が意味を持つのは、Null許容参照型を有効にしたコード（ファイルの`#nullable enable`、または`csc.rsp`の`-nullable:enable`）だけで、有効にしていないコードではコンパイラが無視します。どちらの場合も実行時の動作は変わらず、どの呼び出しも別のオーバーロードにバインドされることはありません。
+
+| API | 注釈 | nullableを有効にしたコードでは |
+|---|---|---|
+| `Maybe<T>.From`、`T`からの変換、`Or(fallbackValue)`、`Maybe.FromAlive` | `T?`を受け取る | nullを受け取ると`None`になります。`Value`は`T`で、`HasValue`の確認後はnullではありません |
+| `TryGetValue`、`TryGetError`、`TryGetAlive` | `[MaybeNullWhen(false)] out T` | 呼び出しが`true`を返した側ではout値はnullではありません |
+| `GetValueOrDefault(defaultValue = default)` | `T?`を返す、`[NotNullIfNotNull]` | nullでない既定値を渡せばnullではなく、渡さなければnullの可能性があります（使うとCS8602） |
+| `Deconstruct` | `out T? value`、`out E? error` | ない側は`default`です。`isSuccess`や`hasValue`を確認してから`!`か`Value`を使ってください |
+| `Success(value)`、`Failure(error)`、`Ensure(…, error)`などその他の演算子 | `T`と`E`のまま | nullでない`T`や`E`にnullを渡すと警告します（CS8625、CS8604）。nullが正しい値なら`Result<string?, E>`と書いてください |
+| `Value`、`Error` | `T`、`E` | nullでない型引数ではnullではなく、`IsSuccess`の後に追加の確認は要りません |
+
+コンパイラが見ないもの：`default(Result<T, E>)`は`Error`が`default(E)`の失敗で、参照型ならnullです（[U-2](../../../../docs/design/05-unity-semantics.md)）。nullの成功値を持つ`Result<string?, E>`は`GetValueOrDefault("x")`でnullを返します。Roslyn 4.3（Unity 2022.3から6000.3まで）も5.6（Unity 7）も、`Result<T, E>`への暗黙の変換を通るnullには警告しません。`E`がnullの引数から推論される場合（`result.Ensure(check, null)`）、Roslyn 4.3以降はnull（CS8625）ではなくレシーバー（CS8620）を報告します。
+
 ## サンプルプロジェクト
 
 このリポジトリには、NOPEライブラリの実際の使い方を示すサンプルUnityプロジェクトが含まれています。サンプルプロジェクトの使い方:
