@@ -4237,7 +4237,7 @@ def size_expected_ids(cfg, config):
 
 
 # What a player prints when it crashes, exit code 0 or not (#192, #298): players.py's pattern, IL2CPP's signal handler,
-# Mono's, and the line of a Mono player that crashed in its first frame without an X display.
+# Mono's, and the line of a Mono player that crashed without an X display.
 PLAYER_CRASH = P.SHUTDOWN_CRASH
 
 
