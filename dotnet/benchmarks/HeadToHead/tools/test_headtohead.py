@@ -1090,6 +1090,78 @@ class PlayerTablesTests(unittest.TestCase):
                          sorted(r["id"] for f in FULL["families"] for r in f["rows"] if r.get("define") == "H2H_AWAITABLE"))
 
 
+class CfeLatestTests(unittest.TestCase):
+    """#213: cfe-latest against a mocked NuGet. Exit 0: the pin is NuGet's newest stable version; 1: it is not; 2:
+    NuGet could not be read or named no stable version, which the release tooling reports as unknown, never a pass.
+    Before #213 a NuGet error was a traceback with exit 1, the same exit as a newer version."""
+
+    CFG = {"cfe": {"package": "CSharpFunctionalExtensions", "version": "3.7.0"}}
+    URL = "https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/index.json"
+
+    def cfe_latest(self, answer):
+        def urlopen(url, timeout):
+            self.assertEqual((url, timeout), (self.URL, 30))
+            if isinstance(answer, BaseException):
+                raise answer
+            return io.BytesIO(answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+        with mock.patch.object(H, "load_catalogue", return_value=self.CFG), \
+                mock.patch.object(H.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = H.main(["cfe-latest"])
+        return code, out.getvalue()
+
+    def test_current_and_newer(self):
+        self.assertEqual(self.cfe_latest({"versions": ["3.6.0", "3.7.0", "3.8.0-preview.1"]}),
+                         (0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n"))
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.10.0", "3.9.0", "4.0.0-rc.1"]}),
+                         (1, "CFE on NuGet: 3.10.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_versions_must_be_a_list_of_version_strings(self):
+        # The review of #246: a dict or a string of versions iterated too, non-strings were skipped, int() took "+3",
+        # "3_8", a trailing newline and non-ASCII digits, and JSON nested too deeply escaped as RecursionError (exit 1).
+        cases = {"a dict": {"versions": {"3.7.0": "anything"}}, "a string": {"versions": "3"},
+                 "non-strings": {"versions": [123, None, "3.7.0"]}, "a newline": {"versions": ["3.7.0", "3.8.0\n"]},
+                 "a plus": {"versions": ["3.7.0", "+3.8.0"]}, "an underscore": {"versions": ["3.7.0", "3_8.0"]},
+                 "Arabic-Indic digits": {"versions": ["3.7.0", "\u0663.\u0668.\u0660"]},
+                 "a space": {"versions": ["3.7.0", " 3.8.0"]}, "one number": {"versions": ["3"]},
+                 # A million levels: RecursionError on Python 3.12 (recursion limit) and 3.15 (C stack guard) alike.
+                 "nested too deeply": b'{"versions": ' + b"[" * 1000000 + b"]" * 1000000 + b"}"}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.7.0.1", "4.0.0-rc.1"]}),  # NuGet's 4-part versions
+                         (1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_nuget_out_of_reach_or_unreadable_is_unknown(self):
+        import http.client
+        import socket
+        import urllib.error
+        http_error = urllib.error.HTTPError(self.URL, 503, "Service Unavailable", {}, None)
+        self.addCleanup(http_error.close)  # a file-like object: -W error::ResourceWarning
+        cases = {"no network": urllib.error.URLError("[Errno 8] nodename nor servname provided, or not known"),
+                 "a timeout": socket.timeout("timed out"),
+                 "an HTTP error": http_error,
+                 "a cut connection": http.client.IncompleteRead(b"{"),
+                 "not JSON": b"<html>maintenance</html>",
+                 "no versions": {"data": []},
+                 "not an object": ["3.7.0"],
+                 "no stable version": {"versions": ["3.8.0-rc.1"]},
+                 "an empty list": {"versions": []},
+                 "not X.Y.Z": {"versions": ["latest"]}}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertTrue(out.endswith("); pinned: 3.7.0\n"), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+
+
 class PlayerBuildTests(unittest.TestCase):
     """players-setup's CFE DLL, the post-build check, players-run's plan."""
 

@@ -95,7 +95,9 @@ jobs:
     # player benchmarks allow it (#97; players.py release-check on the merge, CONTRIBUTING.md release step 0: a full
     # nightly and pre-release run of benchmark-players.yml that measured the files it releases passed, and the
     # nightly's tracking issue is closed). Only a release/v* PR into main runs that check; every other PR is judged as
-    # before. When the players pass later, re-run this job.
+    # before. When the players pass later, re-run this job. A release PR also states whether the head-to-head suite's
+    # CFE pin is current (release.py cfe-check, NuGet: a notice, or a warning when not current or unknown; never a
+    # failure, #213).
     # Labels skip-changelog and released-changelog-edit relax them (as the API has them, see above).
     needs: prs
     name: >-
