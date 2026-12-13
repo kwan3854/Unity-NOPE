@@ -1,11 +1,13 @@
 # The code-size and stripped-player gate (#83; dotnet/benchmarks/HeadToHead/README.md, "The code-size gate").
 #
 # Builds the head-to-head suite's size configurations base, nope and both as IL2CPP players at Managed Stripping Level
-# Minimal and High, and nope's project as Mono players at Disabled, Minimal and High. NOPE is held as a game installs
+# Minimal and High, and the stripped players' project full (both, with its rows on Awaitable and NOPE's Unity adapters;
+# #224) as Mono players at Disabled, Minimal and High and as an IL2CPP player at High. NOPE is held as a game installs
 # it (its package, a link.xml that never names it), and every player runs each row it builds once, frame-sliced:
-# every scenario, through NOPE's synchronous and UniTask APIs (the size builds hold no Awaitable row). The job
-# "Code size and stripped players" then fails when:
-# - a player fails, or a family's checksum differs between two players;
+# every scenario, through NOPE's synchronous and UniTask APIs, and in full's players through Awaitable too (the size
+# builds hold no Awaitable row). full's players also run NOPE's Unity adapters once (NopeJson, NopeWebRequest). The
+# job "Code size and stripped players" then fails when:
+# - a player fails, an adapter returns what it should not, or a family's checksum differs between two players;
 # - what nope or both adds over base (sections or code, Minimal or High) is more than 10% above its reference in
 #   docs/testing/code-size-budget.json, or the reference is more than 2% above it;
 # - a size file has a problem: a linker file that names NOPE, a player whose assemblies show no stripping (High
@@ -13,6 +15,10 @@
 #   of fewer rows than the budget's.
 # A pull request that means NOPE's code to grow raises the reference (headtohead.py sizes-gate --write), which the
 # Ratchet check passes only with the maintainer's label ratchet-loosening.
+#
+# A push run that judged and failed opens or updates the tracking issue of develop, and a pull request's failure names
+# develop's last push run that built the players (#224: strict up-to-date checks are off on develop, so two pull
+# requests that each pass can together put it over the budget).
 #
 # Runs on every pull request into develop, every push to develop, and on dispatch. The job changes decides whether
 # anything is built (headtohead.py gate-changes: a pull request's own changes, a push's), so the required check is
@@ -201,11 +207,13 @@ jobs:
           retention-days: 90
 
   mono-players:
-    # nope's size project (NOPE as its package, a link.xml that never names it) built as Mono players at every managed
-    # stripping level (RegressionPlayerBuild.cs's mono-stripping-<level>), each run once by stripped-measure.
-    # CSharpFunctionalExtensions 3.7.0 throws in such players at Minimal and High
-    # (docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt).
-    name: Code size, Mono players at every stripping level
+    # The stripped players (#83, #224): full's project (headtohead.py FULL_CONFIG: both's, with its rows on Awaitable and
+    # NOPE's Unity adapters; NOPE as its package, a link.xml that never names it) built as Mono players at every managed
+    # stripping level (RegressionPlayerBuild.cs's mono-stripping-<level>) and as an IL2CPP player at High (the size
+    # builds' il2cpp-size-high), each run once by stripped-measure, and once in the adapters mode. Nothing measures
+    # full against base: the budget stays the size configurations'. CSharpFunctionalExtensions 3.7.0 throws in such Mono
+    # players at Minimal and High (docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt).
+    name: Code size, stripped players (Mono at every level, IL2CPP at High)
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' && needs.changes.outputs.unity == 'true' }}
     runs-on: ubuntu-latest
@@ -217,10 +225,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 9.0.x
-      - name: Generate nope's Unity project
+      - name: Generate full's Unity project
         id: setup
         run: >-
-          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config nope
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-setup --config full
           --unity-version "$UNITY_VERSION" --github-output "$GITHUB_OUTPUT"
       - name: Pull the Editor image (three tries; Docker Hub sometimes answers 5xx)
         env:
@@ -289,6 +297,25 @@ jobs:
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
           versioning: None
           allowDirtyBuild: true
+      - name: Build an IL2CPP player at Managed Stripping Level High
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/il2cpp-high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+          versioning: None
+          allowDirtyBuild: true
       - name: A virtual X display for the smoke runs
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Check the builds and run each once
@@ -300,9 +327,9 @@ jobs:
         if: always()
         run: |
           mkdir -p artifacts/code-size/builds
-          for level in disabled minimal high; do
-            for f in benchmarks/HeadToHead/obj/Sizes/Builds/mono-$level/StandaloneLinux64/*/build.txt; do
-              [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/nope-mono-$level.txt"
+          for build in mono-disabled mono-minimal mono-high il2cpp-high; do
+            for f in benchmarks/HeadToHead/obj/Sizes/Builds/$build/StandaloneLinux64/*/build.txt; do
+              [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/full-$build.txt"
             done
           done
           true
@@ -327,7 +354,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # the run's artifacts, of every attempt (attempt_artifacts.py)
+      actions: read # the run's artifacts, of every attempt (attempt_artifacts.py); develop's push runs (gate-develop)
+      issues: read # the tracking issue of develop's push runs (gate-develop)
     env:
       CHANGES: ${{ needs.changes.result }}
       RUN: ${{ needs.changes.outputs.run }}
@@ -394,10 +422,18 @@ jobs:
           python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate "${files[@]}" --summary "$GITHUB_STEP_SUMMARY" \
             --tables artifacts/code-size/gate.json --markdown artifacts/code-size/gate.md || status=1
           if [ "$SIZES" != "success" ] || [ "$MONO" != "success" ]; then
-            echo "::error title=Code size and stripped players::the IL2CPP players ended with $SIZES and the Mono players with $MONO; after a fix, or for a flaky build, re-run the failed jobs (the verdict reads the files of the jobs that passed from their attempt)"
+            echo "::error title=Code size and stripped players::the IL2CPP size players ended with $SIZES and the stripped players with $MONO; after a fix, or for a flaky build, re-run the failed jobs (the verdict reads the files of the jobs that passed from their attempt)"
             status=1
           fi
           exit "$status"
+      - name: Where develop stands (a failed pull request)
+        # #224: strict up-to-date checks are off on develop, so develop can be over the budget before this pull request.
+        # The failure then names develop's last push run that built the players, and the open tracking issue.
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.what.outputs.judge == 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-develop --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload the verdict
         if: ${{ always() && steps.what.outputs.judge == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -408,3 +444,72 @@ jobs:
             dotnet/artifacts/code-size/gate.md
           if-no-files-found: warn
           retention-days: 90
+
+  tracking-issue:
+    # A push to develop that the gate judged (#224; Opus N5 of #222). Strict up-to-date checks are off on develop, so
+    # two pull requests that each passed can together put it over the budget, and the push run of the second merge
+    # fails. A failure opens one issue, or comments on the open one; a pass comments on the open one, which a person
+    # closes. A push that changed no input of the gate judged nothing and says nothing. The only job of this workflow
+    # with issues: write.
+    name: Tracking issue
+    needs: [changes, verdict]
+    if: ${{ always() && github.event_name == 'push' && (needs.changes.result != 'success' || needs.changes.outputs.run == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read # the verdict's tables, of the attempt that judged (attempt_artifacts.py)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: The verdict's tables, from the newest attempt that has them
+        # None (a build failed before the gate wrote them) only leaves the issue without the gate's lines.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B ../.github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$H2H_HEAD_SHA" --slot code-size-verdict --flat
+          --out artifacts/code-size/verdict
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.verdict.result == 'success' && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-tracking-issue --status "$STATUS"
+          --tables artifacts/code-size/verdict/gate.json --run-url "$RUN_URL" --sha "$GITHUB_SHA"
+
+  tracking-issue-dry-run:
+    # A dispatch: what a push run would do with the issue, read-only (--dry-run, and no issues: write).
+    name: Tracking issue (dry run)
+    needs: [changes, verdict]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: The verdict's tables, from the newest attempt that has them
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B ../.github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$H2H_HEAD_SHA" --slot code-size-verdict --flat
+          --out artifacts/code-size/verdict
+      - name: What a push run would do
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.verdict.result == 'success' && 'passed' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 -B benchmarks/HeadToHead/tools/headtohead.py gate-tracking-issue --status "$STATUS"
+          --tables artifacts/code-size/verdict/gate.json --run-url "$RUN_URL" --sha "$GITHUB_SHA" --dry-run

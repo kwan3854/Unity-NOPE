@@ -278,7 +278,7 @@ class CodeSizeWorkflowTests(unittest.TestCase):
         self.assertEqual(self.values[("verdict", "if")], "${{ always() }}")
         self.assertIn("    needs: [changes, sizes, mono-players]\n", self.text)
         names = {job: v for (job, key), v in self.values.items() if key == "name" and job != "verdict"}
-        self.assertEqual(set(names), {"changes", "sizes", "mono-players"})
+        self.assertEqual(set(names), {"changes", "sizes", "mono-players", "tracking-issue", "tracking-issue-dry-run"})
         for job, name in names.items():
             self.assertNotIn(CODE_SIZE, name, job)
         self.assertNotIn(("changes", "if"), self.values)  # what decides never skips
@@ -300,6 +300,38 @@ class CodeSizeWorkflowTests(unittest.TestCase):
                         self.assertEqual(bool(gh_eval(condition(self.values[(job, "if")]), ctx)),
                                          run == "true" and unity == "true")
 
+    def test_a_push_the_gate_judged_updates_the_tracking_issue_and_a_dispatch_only_says_what_it_would_do(self):
+        # #224: a push run that built (or whose job that decides failed) opens or comments on the issue; a push that
+        # changed no input judged nothing; a pull request never touches the issue; a dispatch runs the dry run.
+        for event in ("push", "pull_request", "workflow_dispatch"):
+            for result in ("success", "failure"):
+                for run in ("true", "false", None):
+                    ctx = {"github": {"event_name": event},
+                           "needs": {"changes": {"result": result, "outputs": {"run": run}}}}
+                    with self.subTest(event=event, result=result, run=run):
+                        self.assertEqual(bool(gh_eval(condition(self.values[("tracking-issue", "if")]), ctx)),
+                                         event == "push" and (result != "success" or run == "true"))
+                        self.assertEqual(bool(gh_eval(condition(self.values[("tracking-issue-dry-run", "if")]), ctx)),
+                                         event == "workflow_dispatch")
+        for job, dry in (("tracking-issue", False), ("tracking-issue-dry-run", True)):
+            steps = job_steps(self.text, job)
+            self.assertIn("    needs: [changes, verdict]\n", self.text.split("\n  {}:\n".format(job))[1])
+            fetch = next(s for s in steps if "attempt_artifacts.py" in (s.get("run") or ""))
+            self.assertIn("--slot code-size-verdict --flat --out artifacts/code-size/verdict", fetch["run"])
+            self.assertIn('--head-sha "$H2H_HEAD_SHA"', fetch["run"])
+            post = next(s for s in steps if "gate-tracking-issue" in (s.get("run") or ""))
+            self.assertIn("--tables artifacts/code-size/verdict/gate.json", post["run"])
+            self.assertEqual(post["run"].endswith("--dry-run"), dry, job)
+            self.assertEqual(post["env"]["STATUS"], "${{ needs.verdict.result == 'success' && 'passed' || 'failed' }}")
+        # A failed pull request names develop's last push run that built (gate-develop), and never fails for it.
+        step = next(s for s in self.verdict_steps() if "gate-develop" in (s.get("run") or ""))
+        self.assertEqual(condition(step["if"]).strip(),
+                         "failure() && github.event_name == 'pull_request' && steps.what.outputs.judge == 'true'")
+        self.assertIn("continue-on-error: true", self.text.split("Where develop stands")[1].split("run:")[0])
+
+    def verdict_steps(self):
+        return job_steps(self.text, "verdict")
+
     def test_the_verdict_reads_each_jobs_newest_attempt_and_the_secrets_stay_with_unity(self):
         # #224, #193: "Re-run failed jobs" keeps the jobs that passed, and their artifacts stay those of the attempt
         # that ran them; the verdict takes each slot's newest attempt (attempt_artifacts.py), never this attempt's alone.
@@ -309,13 +341,17 @@ class CodeSizeWorkflowTests(unittest.TestCase):
         self.assertEqual(len(uploads), 3, uploads)
         for name in uploads:
             self.assertTrue(name.endswith("-attempt${{ github.run_attempt }}"), name)
-        # Only the verdict lists the run's artifacts: actions: read, nothing written.
-        self.assertEqual(self.text.count("actions: read"), 1)
+        # Only the verdict and the two tracking jobs list the run's artifacts (actions: read); only the push run's
+        # tracking job writes, and only issues.
+        self.assertEqual(self.text.count("actions: read"), 3)
         self.assertIn("    permissions:\n      contents: read\n      actions: read", self.text.split("\n  verdict:\n")[1])
-        # The two IL2CPP builds, the three Mono builds and the check that tells whether the secrets are there.
+        self.assertEqual(re.findall(r"^ +[a-z-]+: write$", self.text, re.MULTILINE), ["      issues: write"])
+        self.assertIn("      issues: write\n", self.text.split("\n  tracking-issue:\n")[1].split("\n  tracking-issue-dry-run:")[0])
+        # The two IL2CPP size builds, the stripped players' three Mono builds and IL2CPP build (#224), and the check that
+        # tells whether the secrets are there.
         for secret in ("UNITY_LICENSE", "UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL"):
-            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 6, secret)
-        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 5)
+            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 7, secret)
+        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 6)
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
@@ -400,7 +436,7 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         for judge in ("false", "", None):
             self.assertFalse(gate_eval(gate["if"], {"steps": {"what": {"outputs": {"judge": judge}}}}))
         for rel in ("run/code-size-sizes-base-attempt1/sizes-base.json",
-                    "run/code-size-mono-players-attempt1/stripped-nope.json"):
+                    "run/code-size-mono-players-attempt1/stripped-full.json"):
             (self.root / "artifacts" / "code-size" / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.root / "artifacts" / "code-size" / rel).write_text("{}")
         env = dict(self.files(), SIZES="success", MONO="success", STUB_EXIT="0")
@@ -408,7 +444,7 @@ class CodeSizeVerdictShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         args = Path(env["STUB_ARGS"]).read_text().split("\n")
         self.assertEqual(args[:3], ["sizes-gate", "artifacts/code-size/run/code-size-sizes-base-attempt1/sizes-base.json",
-                                    "artifacts/code-size/run/code-size-mono-players-attempt1/stripped-nope.json"])
+                                    "artifacts/code-size/run/code-size-mono-players-attempt1/stripped-full.json"])
 
     def test_the_files_step_reads_the_build_jobs_slots_of_this_run_and_commit(self):
         files = step(self.verdict, "The build jobs' files")

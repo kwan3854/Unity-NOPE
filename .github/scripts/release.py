@@ -743,11 +743,10 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # PreserveAttribute), a type implementing IUnityLinkerProcessor (it hands the linker more link.xml files at build
 # time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
-LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
-                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
-                "RuntimeInitializeOnLoadMethod")
-LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
-LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+# cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
+LINKER_ROOTS = cs_source.LINKER_ROOTS
+LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
+LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES
 
 
 def has_extension(path, extension):
@@ -827,17 +826,16 @@ def check_linker_roots(files):
         if not has_extension(f, ".cs"):
             continue
         try:
-            tokens, lexer = cs_source.lex(Path(f).read_text(encoding="utf-8-sig"))
+            found = cs_source.linker_roots(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError) as e:
             errors.append("cannot read '{}': {}".format(f, e))
             continue
         except cs_source.CsSyntaxError as e:
             errors.append("cannot read '{}' for linker attributes: {}".format(f, e))
             continue
-        for tok in cs_source.all_tokens(tokens):
-            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES:
-                errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
-                    f, lexer.line(tok.start), tok.text))
+        for line, name in found:
+            errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
+                f, line, name))
     return errors
 
 
