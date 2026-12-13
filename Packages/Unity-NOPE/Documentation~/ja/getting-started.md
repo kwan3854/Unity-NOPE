@@ -35,6 +35,8 @@
 
 **Player Settings › Other Settings › Scripting Define Symbols** で、出荷するすべてのビルドターゲットに定義してください（[理由](async.md#nope_unitask-または-nope_awaitable)）。両方を定義することもできますが、その場合 `async` ラムダに明示的な戻り値の型が必要になることがあります（[両方を定義する場合](async.md#両方を定義する場合)）。
 
+この設定はエディターが確認します。スクリプトの読み込み時と、ビルドターゲットを切り替えた後に、UniTask がインストールされているのにアクティブなビルドターゲットにどちらのシンボルも定義されていない場合、または `NOPE_UNITASK` か `NOPE_AWAITABLE` がほかのビルドターゲットにだけ定義されている場合、NOPE は警告を1回出します。この確認はエディター専用のアセンブリ `NOPE.Editor` にあり、プレイヤーには何も追加しません。あるビルドターゲットで無効にするには、そのターゲットに `NOPE_NO_SETUP_WARNING` を定義してください。
+
 ### ストリッピングされたプレイヤー
 
 NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7ではMonoが削除されています。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。

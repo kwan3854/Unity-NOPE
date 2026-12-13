@@ -7,7 +7,7 @@
 **`NOPE_UNITASK`**を定義すると、Map/Bindなどに`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`オーバーロードが追加されます。  
 **`NOPE_AWAITABLE`**（Unity6+）を定義すると、`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`オーバーロードが追加されます。
 
-スクリプトシンボルはビルドターゲットごとに保存されます（Player Settings → *Other Settings* → *Scripting Define Symbols*）。Standaloneで`NOPE_UNITASK`を定義したプロジェクトは、Androidに切り替えると非同期オーバーロードを失い、ビルドが非同期呼び出しのコンパイルエラーで止まります。リリースするすべてのビルドターゲットでシンボルを定義してください（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。
+スクリプトシンボルはビルドターゲットごとに保存されます（Player Settings → *Other Settings* → *Scripting Define Symbols*）。Standaloneで`NOPE_UNITASK`を定義したプロジェクトは、Androidに切り替えると非同期オーバーロードを失い、ビルドが非同期呼び出しのコンパイルエラーで止まります。リリースするすべてのビルドターゲットでシンボルを定義してください（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。ほかのビルドターゲットに定義されているシンボルがアクティブなビルドターゲットにない場合は、エディターが警告します（[定義シンボル](getting-started.md#定義シンボル)）。
 
 ## 両方を定義する場合
 

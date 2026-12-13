@@ -7,7 +7,7 @@
 如果定义了**`NOPE_UNITASK`**，我们会为Map/Bind等方法添加`UniTask<Result<T,E>>` / `UniTask<Maybe<T>>`重载。  
 如果定义了**`NOPE_AWAITABLE`**(Unity6+)，我们会添加`Awaitable<Result<T,E>>` / `Awaitable<Maybe<T>>`重载。
 
-脚本定义符号是按构建目标分别保存的（Player Settings → *Other Settings* → *Scripting Define Symbols*）。在 Standalone 上定义了 `NOPE_UNITASK` 的项目，切换到 Android 后会失去异步重载，构建会因异步调用处的编译错误而停止。请为你发布的每个构建目标都定义该符号（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。
+脚本定义符号是按构建目标分别保存的（Player Settings → *Other Settings* → *Scripting Define Symbols*）。在 Standalone 上定义了 `NOPE_UNITASK` 的项目，切换到 Android 后会失去异步重载，构建会因异步调用处的编译错误而停止。请为你发布的每个构建目标都定义该符号（[K-1](../../../../docs/design/03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)）。如果其他构建目标定义了某个符号而当前构建目标没有，编辑器会发出警告（[定义符号](getting-started.md#定义符号)）。
 
 ## 同时定义两个符号
 
