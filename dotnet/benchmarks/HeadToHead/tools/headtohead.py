@@ -4637,6 +4637,53 @@ ADAPTER_CHECKS = {
 }
 
 
+# What NOPE's Unity adapters allocate in a release player (Scenarios/Nope/NopeAdapters.cs, Allocation, #164), in the
+# order the player measures them: (id, what one unit is, the row by hand it compares with or None, what it does). The
+# allocation suite cannot measure a request in Unity, which completes over frames; this table is where Unity's numbers
+# are. Advisory (B-6): reported in the gate's job summary and never gated. A row the player could not measure says why.
+ADAPTER_ALLOCATION = (
+    ("frames", "frame", None, "a frame of the player loop, no request"),
+    ("hand.text", "request", None, "by hand: UnityWebRequest.Get, SendWebRequest, downloadHandler.text, Dispose"),
+    ("hand.bytes", "request", None, "by hand: the same with downloadHandler.data"),
+    ("hand.sent", "request", None, "by hand: UnityWebRequest.Get, SendWebRequest, Dispose"),
+    ("hand.refused", "request", None, "by hand: a request to a refused port, its error and responseCode read"),
+    ("unitask.text", "request", "hand.text", "NopeWebRequest.GetTextUniTask"),
+    ("unitask.bytes", "request", "hand.bytes", "NopeWebRequest.GetBytesUniTask"),
+    ("unitask.send", "request", "hand.sent", "NopeWebRequest.SendUniTask, the request the caller's"),
+    ("unitask.refused", "request", "hand.refused", "NopeWebRequest.GetTextUniTask to a refused port"),
+    ("awaitable.text", "request", "hand.text", "NopeWebRequest.GetTextAwaitable"),
+    ("awaitable.bytes", "request", "hand.bytes", "NopeWebRequest.GetBytesAwaitable"),
+    ("awaitable.send", "request", "hand.sent", "NopeWebRequest.SendAwaitable, the request the caller's"),
+    ("awaitable.refused", "request", "hand.refused", "NopeWebRequest.GetTextAwaitable to a refused port"),
+    ("hand.error", "read", None, "by hand: error and responseCode of a refused request that has finished"),
+    ("toresult.succeeded", "read", None, "ToResult() of a request that succeeded"),
+    ("toresult.failed", "read", "hand.error", "ToResult() of a refused request"),
+)
+
+
+def adapter_allocation(data):
+    """The rows of ADAPTER_ALLOCATION in an adapters file: ({id: {growth, count, frames, collections} or {failed}},
+    problems). Every row, in order, each "growth count frames collections" (whole numbers, count above 0) or "failed: "
+    and why; anything else is a problem of the player, not a number to report."""
+    want = [a[0] for a in ADAPTER_ALLOCATION]
+    rows = data.get("allocation")
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if [r.get("id") for r in rows] != want:
+        return {}, ["measured the allocation rows {}, not {}".format([r.get("id") for r in rows], want)]
+    out, problems = {}, []
+    for r in rows:
+        v = r.get("value")
+        if isinstance(v, str) and v.startswith("failed: "):
+            out[r["id"]] = {"failed": v[len("failed: "):]}
+            continue
+        parts = v.split(" ") if isinstance(v, str) else []
+        if len(parts) != 4 or not all(re.fullmatch(r"-?[0-9]+", x) for x in parts) or int(parts[1]) <= 0:
+            problems.append("the allocation row {} is {!r}, not growth, count, frames and collections".format(r["id"], v))
+            continue
+        out[r["id"]] = dict(zip(("growth", "count", "frames", "collections"), map(int, parts)))
+    return out, problems
+
+
 def size_adapters(variant_dir, facts, out, level, launcher, backend, build_config):
     """Runs a stripped player of full once in the head-to-head players' adapters mode (Player/HeadToHeadPlayer.cs,
     #224): it must be the build of its level and backend (its runtime facts), return what ADAPTER_CHECKS holds for each
@@ -4671,9 +4718,10 @@ def size_adapters(variant_dir, facts, out, level, launcher, backend, build_confi
     frames = data.get("frames")
     if not (R.is_int(frames) and frames > 0):
         problems.append("ran in {!r} frames: the requests did not wait for the player loop".format(frames))
-    problems += player_log_problems(player_log)
+    allocation, wrong = adapter_allocation(data)
+    problems += wrong + player_log_problems(player_log)
     return {"ok": not problems, "file": name, "checks": len(rows), "frames": frames, "seconds": round(seconds, 1),
-            "problems": problems}
+            "allocation": allocation, "problems": problems}
 
 
 def stripped_player(cfg, args, record, out, launcher, label, level, backend, build_config, checks):
@@ -5538,7 +5586,7 @@ def gate_tables(records, stripped, budget):
             "players": [dict({k: (p["smoke"].get(k) if k in ("ok", "rows", "problems") else p[k])
                               for k in ("player", "level", "config", "rows", "nope_bytes", "ok", "problems")},
                              adapters=None if p["adapters"] is None else {
-                                 k: p["adapters"].get(k) for k in ("ok", "checks", "problems")})
+                                 k: p["adapters"].get(k) for k in ("ok", "checks", "allocation", "problems")})
                         for p in players],
             "breakdown": {delta_name(a, b): {level: gate_breakdown(records, a, b, level) for level in SIZE_LEVELS}
                           for a, b in GATE_DELTAS}}
@@ -5625,6 +5673,7 @@ def gate_markdown(t, heading="##"):
             "not run" if a is None else "{} checks, each as it should".format(a.get("checks")) if a.get("ok")
             else "**failed**: " + "; ".join(a.get("problems") or [])))
     lines.append("")
+    lines += adapter_allocation_markdown(t["players"], heading)
     for name, levels in t["breakdown"].items():
         for level, b in levels.items():
             if not any(r["verdict"] != "ok" for r in t["rows"] if r["delta"] == name and r["level"] == level):
@@ -5635,6 +5684,45 @@ def gate_markdown(t, heading="##"):
                       "", "Generated C++: " + (", ".join("{} {}".format(n, fmt_size(v, True)) for n, v in b["cpp"])
                                                or "no assembly differs") + ".", ""]
     return "\n".join(lines)
+
+
+def adapter_allocation_cell(rows, row_id, unit, by_hand):
+    """One player's number of one row: bytes per unit, and how much more than its row by hand (None: none)."""
+    r = rows.get(row_id)
+    if r is None:
+        return "not measured"
+    if "failed" in r:
+        return "failed: " + r["failed"]
+    text = "{:,.1f} B/{}".format(r["growth"] / r["count"], unit)
+    if r["collections"]:
+        text += " ({} collections: not reliable)".format(r["collections"])
+    hand = rows.get(by_hand) if by_hand else None
+    if hand is not None and "failed" not in hand:
+        text += " ({:+,.1f} B over {})".format(r["growth"] / r["count"] - hand["growth"] / hand["count"], by_hand)
+    return text
+
+
+def adapter_allocation_markdown(players, heading):
+    """The table of what NOPE's Unity adapters allocate in each player that ran them (ADAPTER_ALLOCATION, #164)."""
+    measured = [p for p in players if p.get("adapters") and p["adapters"].get("allocation")]
+    if not measured:
+        return []
+    lines = ["{}# What NOPE's Unity adapters allocate (advisory)".format(heading), "",
+             "Measured in the players above after their checks (#164), not gated. The managed heap's growth with the "
+             "collector off (GarbageCollector.GCMode Manual, as the head-to-head players measure B/op), over a second "
+             "phase of 4,096 requests (or 16 MB of growth, or 1,048,576 reads; the first phase refills what the last "
+             "collection freed), 32 requests at a time, the player loop running until each has completed. A warm-up "
+             "that is not recorded (hand.error, hand.text) grows the heap and the collector's tables first, so that no "
+             "row pays for it. A request is file:// of 44 bytes, or a loopback port nothing listens on. The heap grows "
+             "in 4 KB blocks, a byte per request over 4,096 requests. Each adapter's row is compared with the same "
+             "request by hand: what it allocates "
+             "above that is its own. A row counts the frames its requests took; the row frames is a frame alone.", "",
+             "| Row | What | " + " | ".join("{} {}".format(p["player"], p["level"].capitalize()) for p in measured) + " |",
+             "|---|---|" + "---|" * len(measured)]
+    for row_id, unit, by_hand, what in ADAPTER_ALLOCATION:
+        lines.append("| {} | {} | {} |".format(row_id, what, " | ".join(
+            adapter_allocation_cell(p["adapters"]["allocation"], row_id, unit, by_hand) for p in measured)))
+    return lines + [""]
 
 
 def gate_inputs(paths):

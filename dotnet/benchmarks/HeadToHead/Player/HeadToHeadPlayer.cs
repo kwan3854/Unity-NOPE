@@ -16,7 +16,9 @@
 // adapters once each (Scenarios/Nope/NopeAdapters.cs, NOPE.HeadToHead.Adapters.Run: NopeJson, NopeWebRequest on
 // UniTask and on Awaitable), frames running until each request has completed. Each check writes one line, its id and
 // what it returned; tools/headtohead.py ADAPTER_CHECKS holds what each must return. A variant without that type (built
-// without H2H_ADAPTERS) fails the run.
+// without H2H_ADAPTERS) fails the run. Then NOPE.HeadToHead.Adapters.Allocation measures what a request allocates in
+// the player, by hand and through each adapter (#164): the array "allocation", which tools/headtohead.py
+// ADAPTER_ALLOCATION reads (advisory).
 //
 // A launch without -headToHeadMode does nothing here; a launch with it has no -regressionMode, so PlayerMain does
 // nothing either.
@@ -151,25 +153,41 @@ namespace NOPE.HeadToHead.Player
             if (variant == null) return;
 
             var lines = new List<string>();
-            var work = (IEnumerator)Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run").Invoke(null, new object[] { lines });
-            Drive("adapters", work, frames =>
+            var allocation = new List<string>();
+            var checks = (IEnumerator)Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run").Invoke(null, new object[] { lines });
+            var measures = (IEnumerator)Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Allocation").Invoke(null, new object[] { allocation });
+            Drive("adapters", Then(checks, measures), frames =>
             {
                 var w = RawResult.Begin("adapters", runtime);
                 RawResult.Describe(w, role, variant);
                 w.Value("frames", frames);
-                w.BeginArray("rows");
-                foreach (var line in lines)
-                {
-                    var tab = line.IndexOf('\t');
-                    if (tab < 0) throw new InvalidOperationException("an adapters line has no tab: " + line);
-                    w.BeginObject().Value("id", line.Substring(0, tab)).Value("value", line.Substring(tab + 1)).EndObject();
-                    Console.WriteLine(role + "\t" + line);
-                }
-
-                w.EndArray();
+                Lines(w, "rows", role, lines);
+                Lines(w, "allocation", role, allocation);
                 variant.RequireAlone();
                 Save(output, RawResult.End(w));
             });
+        }
+
+        /// <summary>Writes "id<TAB>value" lines as an array of {id, value}, and each to the console.</summary>
+        private static void Lines(JsonWriter w, string name, string role, List<string> lines)
+        {
+            w.BeginArray(name);
+            foreach (var line in lines)
+            {
+                var tab = line.IndexOf('\t');
+                if (tab < 0) throw new InvalidOperationException("an adapters line has no tab: " + line);
+                w.BeginObject().Value("id", line.Substring(0, tab)).Value("value", line.Substring(tab + 1)).EndObject();
+                Console.WriteLine(role + "\t" + line);
+            }
+
+            w.EndArray();
+        }
+
+        /// <summary>first, then second, one step per frame as Drive takes it.</summary>
+        private static IEnumerator Then(IEnumerator first, IEnumerator second)
+        {
+            while (first.MoveNext()) yield return first.Current;
+            while (second.MoveNext()) yield return second.Current;
         }
 
         private static MethodInfo Method(Assembly assembly, string type, string name)

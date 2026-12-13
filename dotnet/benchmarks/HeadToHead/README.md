@@ -509,6 +509,21 @@ stripping level and reads it back. The configuration's project defines come from
   port that nothing listens on (`ConnectionError`), so no network is needed, and each text is chained into `NopeJson`
   with `Bind` and `Map`. `stripped-measure` compares each value with `ADAPTER_CHECKS` (an error by its kind: its
   message is Unity's), in order, and refuses a run in no frame, of another player, or with a crash line.
+  - **What they allocate (#164).** The allocation suite measures calls that complete within one frame, so it measures
+    the requests on .NET only. After the checks, the same run measures them over frames
+    (`NopeAdapters.Allocation`): after a full collection `GarbageCollector.GCMode` is `Manual`, as the players measure
+    heap B/op (`FrameSliced`, GcOff), and the growth of `GC.GetTotalMemory(false)` over a second phase is divided by its
+    requests (the first phase refills what the collection freed). A phase ends after 4,096 requests (1,048,576 reads
+    of a finished request, 4,096 frames) or 16 MB of growth, which no request row reaches, 32 requests at a time, the
+    player loop running until each has completed. The heap grows in 4 KB blocks, a byte per request over 4,096
+    requests. The rows run after a warm-up that is not recorded (`hand.error` and `hand.text`, the most bytes and the
+    most requests): the heap starts small in the player, and the row that first grew it, and the collector's tables
+    with it, read 49 to 71 B per request too much (#281 review). Each adapter (`GetText`,
+    `GetBytes`, `Send` and a refused `GetText`, on UniTask and on Awaitable; `ToResult` of a finished request) has a
+    row by hand that makes the same request (`hand.*`), and the row `frames` is a frame alone. `ADAPTER_ALLOCATION`
+    holds the rows; the gate's job summary (and `gate.md`) shows each player's B per request and the difference with the row by hand.
+    Advisory (B-6): no number is gated, and a row that fails in the player says why there. A file without every row,
+    in order and well formed, is a problem of the player.
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"), once `sizes-publish` has
   put them on the page ("Publishing").
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add

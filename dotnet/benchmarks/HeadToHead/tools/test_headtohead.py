@@ -2595,7 +2595,8 @@ class SizeTests(unittest.TestCase):
         role = cmd[cmd.index("-headToHeadRole") + 1]
         return {"schema": 1, "mode": "adapters", "runtime": self.player_runtime(role, name), "role": role,
                 "variant": H.PROJECT_CONFIGS[role]["variant"], "source": "working tree", "frames": 12,
-                "rows": [{"id": i, "value": v} for i, v in H.ADAPTER_CHECKS.items()]}
+                "rows": [{"id": i, "value": v} for i, v in H.ADAPTER_CHECKS.items()],
+                "allocation": [{"id": a[0], "value": "8192 64 70 0"} for a in H.ADAPTER_ALLOCATION]}
 
     def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
                 started=None, keep_log=False, stripped=False, adapters=None):
@@ -3528,6 +3529,20 @@ class SizeTests(unittest.TestCase):
         player = read(os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"), False)
         self.assertIn('else if (mode == "adapters") Adapters(', player)
         self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run")', player)
+        # #164: the allocation rows are ADAPTER_ALLOCATION's, in its order, and run after the checks.
+        ids = re.search(r"string\[\] RowIds =\s*\{(.*?)\};", src, re.S).group(1)
+        self.assertEqual(re.findall(r'"([a-z.]+)"', ids), [a[0] for a in H.ADAPTER_ALLOCATION])
+        rows = re.search(r"enum Row\s*\{(.*?)\}", src, re.S).group(1)
+        self.assertEqual([r.strip().replace("UniTask", "unitask.").replace("Awaitable", "awaitable.").replace(
+            "Hand", "hand.").replace("ToResult", "toresult.").lower() for r in rows.split(",") if r.strip()],
+            [a[0] for a in H.ADAPTER_ALLOCATION])
+        self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Allocation")', player)
+        self.assertIn('Drive("adapters", Then(checks, measures)', player)
+        self.assertIn('Lines(w, "allocation", role, allocation);', player)
+        for a in H.ADAPTER_ALLOCATION:
+            self.assertIn(a[1], ("frame", "request", "read"))
+            self.assertTrue(a[2] is None or a[2].startswith("hand."), a)
+            self.assertEqual(a[2] is None, a[0].startswith("hand.") or a[0] in ("frames", "toresult.succeeded"), a)
         # Only full's evaluation sets H2HAdapters, and with it H2HPlayer (the rows on Awaitable).
         props = {}
         with mock.patch.object(P, "evaluate", side_effect=lambda project, p=(), plugins=(): props.setdefault(
@@ -3635,6 +3650,38 @@ class SizeTests(unittest.TestCase):
         r = self.measure("full", builds, project, stripped=True, adapters=exited)[1]
         self.assertEqual(r["problems"], ["IL2CPP high: NOPE's Unity adapters: the player exited with 1 writing "
                                          "adapters-full-high.json:"])
+        # #164: the allocation rows, each measured or failed in the player (advisory); a file without them all, in
+        # order, or with a row that is neither is a problem of the player.
+        alloc = [a[0] for a in H.ADAPTER_ALLOCATION]
+
+        def allocation(data, name):
+            if name == "adapters-full-high.json":
+                data["allocation"][6]["value"] = "failed: InvalidOperationException: unitask.bytes: a request did not "
+                data["allocation"][6]["value"] += "end as the row means"
+            elif name == "adapters-full-mono-minimal.json":
+                data.pop("allocation")
+            elif name == "adapters-full-mono-high.json":
+                data["allocation"][1]["value"] = "8192 0 70 0"
+                data["allocation"][2]["value"] = "8192 64 70"
+                data["allocation"][3]["value"] = None
+            elif name == "adapters-full-mono-disabled.json":
+                data["allocation"].reverse()
+        r = self.measure("full", builds, project, stripped=True, adapters=allocation)[1]
+        self.assertEqual(r["problems"], [
+            "disabled: NOPE's Unity adapters: measured the allocation rows {}, not {}".format(alloc[::-1], alloc),
+            "minimal: NOPE's Unity adapters: measured the allocation rows [], not {}".format(alloc),
+            "high: NOPE's Unity adapters: the allocation row hand.text is '8192 0 70 0', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.bytes is '8192 64 70', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.sent is None, not growth, count, frames and "
+            "collections"])
+        il2cpp = r["il2cpp_levels"]["high"]["adapters"]
+        self.assertTrue(il2cpp["ok"])
+        self.assertEqual(il2cpp["allocation"]["unitask.bytes"], {
+            "failed": "InvalidOperationException: unitask.bytes: a request did not end as the row means"})
+        self.assertEqual(il2cpp["allocation"]["frames"], {"growth": 8192, "count": 64, "frames": 70, "collections": 0})
+        self.assertEqual(list(il2cpp["allocation"]), alloc)
         # The project's checks are sizes-measure's: its manifest, its lock, its linker files.
         os.remove(os.path.join(project, "Assets", "link.xml"))
         r = self.measure("full", builds, project, stripped=True)[1]
@@ -3679,7 +3726,17 @@ class SizeTests(unittest.TestCase):
             return {"build": dict(v["build"], scripting_backend=backend, managed_stripping=level.capitalize()),
                     "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5},
                     "smoke": dict(copy.deepcopy(v["smoke"]), rows=len(H.size_expected_ids(FULL, "full"))),
-                    "adapters": {"ok": True, "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": []}}
+                    "adapters": {"ok": True, "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": [],
+                                 "allocation": allocation(backend)}}
+
+        def allocation(backend):
+            rows = {a[0]: {"growth": 6400, "count": 64, "frames": 130, "collections": 0} for a in H.ADAPTER_ALLOCATION}
+            rows["frames"] = {"growth": 0, "count": 4096, "frames": 4096, "collections": 0}
+            rows["unitask.text"] = dict(rows["unitask.text"], growth=9632)
+            if backend == "IL2CPP":
+                rows["toresult.failed"] = {"failed": "InvalidOperationException: no"}
+                rows["awaitable.send"] = dict(rows["awaitable.send"], collections=2)
+            return rows
         return dict(r, kind=H.STRIPPED_KIND, config="full", what=H.FULL_CONFIG["what"], backend="Mono",
                     rows=["H2H_AWAITABLE"], levels={lv: player("Mono", lv, n) for lv, n in zip(H.STRIPPED_LEVELS, nope)},
                     il2cpp_levels={"high": player("IL2CPP", "high", il2cpp)})
@@ -3852,6 +3909,22 @@ class SizeTests(unittest.TestCase):
         self.assertIn("::error title=Code size and stripped players::full Mono high: the smoke run failed", out)
         self.assertIn("| Mono | High | full | 3 | 4 B | **failed**: the player exited with 134 | 10 checks, each as it "
                       "should |", out)
+        # #164: what the adapters allocate in each player that ran them, against the same request by hand (advisory).
+        self.assertIn("# What NOPE's Unity adapters allocate (advisory)", out)
+        self.assertIn("| Row | What | Mono Disabled | Mono Minimal | Mono High | IL2CPP High |\n|---|---|---|---|---|---|",
+                      out)
+        self.assertIn("| frames | a frame of the player loop, no request | 0.0 B/frame | 0.0 B/frame | 0.0 B/frame | "
+                      "0.0 B/frame |", out)
+        self.assertIn("| hand.text | by hand: UnityWebRequest.Get, SendWebRequest, downloadHandler.text, Dispose | "
+                      "100.0 B/request | 100.0 B/request | 100.0 B/request | 100.0 B/request |", out)
+        self.assertIn("| unitask.text | NopeWebRequest.GetTextUniTask | 150.5 B/request (+50.5 B over hand.text) | ", out)
+        self.assertIn("| awaitable.send | NopeWebRequest.SendAwaitable, the request the caller's | 100.0 B/request "
+                      "(+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over "
+                      "hand.sent) | 100.0 B/request (2 collections: not reliable) (+0.0 B over hand.sent) |", out)
+        self.assertIn("| toresult.failed | ToResult() of a refused request | 100.0 B/read (+0.0 B over hand.error) | "
+                      "100.0 B/read (+0.0 B over hand.error) | 100.0 B/read (+0.0 B over hand.error) | failed: "
+                      "InvalidOperationException: no |", out)
+        self.assertNotIn("::error title=Code size and stripped players::full IL2CPP high: NOPE's Unity adapters", out)
         other = self.stripped()
         other["levels"]["minimal"]["smoke"]["checksums"]["P.enum"] = 13
         other["il2cpp_levels"]["high"]["smoke"]["checksums"]["A.completed"] = 14
