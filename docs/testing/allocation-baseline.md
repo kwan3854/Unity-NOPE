@@ -84,10 +84,10 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | Unity 6000.0 Mono | Awaitable API, completed inputs | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 6000.0 Mono | Unity adapters: NopeError | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 16 |
 | Unity 6000.0 Mono | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 7 |
-| Unity 6000.0 Mono (debug C#) | Synchronous API | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 4a7a82b1 | 2026-12-13 | 260 |
-| Unity 6000.0 Mono (debug C#) | UniTask API, completed inputs | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 4a7a82b1 | 2026-12-13 | 312 |
-| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeError | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 4a7a82b1 | 2026-12-13 | 16 |
-| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 4a7a82b1 | 2026-12-13 | 7 |
+| Unity 6000.0 Mono (debug C#) | Synchronous API | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 86ce719f | 2026-12-13 | 260 |
+| Unity 6000.0 Mono (debug C#) | UniTask API, completed inputs | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 86ce719f | 2026-12-13 | 312 |
+| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeError | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 86ce719f | 2026-12-13 | 16 |
+| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 86ce719f | 2026-12-13 | 7 |
 | Unity 7000.0 alpha CoreCLR | Synchronous API | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 173 |
 | Unity 7000.0 alpha CoreCLR | UniTask API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 7000.0 alpha CoreCLR | Awaitable API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
@@ -109,7 +109,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.Equals(object)` | another type | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | null | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.Equals(object)` | Maybe<Unit>, a boxed Maybe | 0 | 0 | – | – | 0 | – | – | |
-| `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `Maybe<T>.From(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.From(T)` | a null reference | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.FromAlive(T)` | a nullable value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -131,7 +131,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Equality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | 0 | – | – | |
-| `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `Maybe<T>.op_Implicit(T)` | a value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | equal | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | different | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Maybe<T>.op_Inequality(Maybe<T>, Maybe<T>)` | Maybe<Unit>, equal | 0 | 0 | – | – | 0 | – | – | |
@@ -141,37 +141,37 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | a reference | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(Maybe<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, the call alone | 56 | 56 | 56 | 56 | 64 | 56 | 56 | the lazy sequence |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, enumerated | 88 | 88 | 88 | 88 | 96 | 88 | 88 | the lazy sequence and the enumerator of the array |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, the call alone | 72 | 72 | 72 | 72 | 80 | 72 | 72 | the lazy sequence |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, enumerated | 104 | 104 | 104 | 104 | 112 | 104 | 104 | the lazy sequence and the enumerator of the array |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 52 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 60 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 52 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 60 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 52 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 60 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an array | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T>; the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a List<T> | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 72 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 32 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 80 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 40 | 40 | 40 | 40 | 40 | 40 | 40 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | – | – | – | |
-| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | – | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | 0 | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | none, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | value | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Deconstruct(Maybe<T>, out bool, out T)` | none | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, Func<TOriginal, TNew>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a reference state | 0 | 0 | – | – | – | – | – | |
-| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a ValueTuple state | 0 | 0 | – | – | – | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a reference state | 0 | 0 | – | – | 0 | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | value, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, TNew>)` | none, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -194,9 +194,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.ToResultWith(Maybe<T>, TState, Func<TState, E>)` | none, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeExtensions.TryGetValue(Maybe<T>, out T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.TryGetValue(Maybe<T>, out T)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Maybe<T>, Func<T, TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Execute(Maybe<T>, Action<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -210,7 +210,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.Or(Maybe<T>, Maybe<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(Maybe<T>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(Maybe<T>, T)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(Maybe<T>, T)` | none | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeUtilExtensions.Or(Maybe<T>, T)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, bool>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -386,31 +386,31 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `(input: an array of three completed UniTask<Result<int, string>>)` | created and read | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
 | `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 148 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
 | `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
 | `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | 240 | 104 | 112 | the List<T> of the results and the enumerator of the array |
 | `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>)` | an array with two values | 104 | 104 | 120 | 120 | 264 | 104 | 112 | the List<T> of the results and the enumerator of the array |
 | `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, TResult>)` | an array with two values | 104 | 104 | 120 | 120 | 272 | 104 | 112 | the List<T> of the results and the enumerator of the array |
 | `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | 296 | 104 | 112 | the List<T> of the results and the enumerator of the array |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 156 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 136 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 136 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 180 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 212 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 160 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 192 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 192 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 188 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 184 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 144 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 144 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 188 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 240 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 200 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 200 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 216 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 176 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 176 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 124 | 0 | 0 | |
+| `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
-| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 180 | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
 | `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
@@ -418,11 +418,11 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 116 | 0 | 0 | |
+| `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 96 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 96 | 0 | 0 | |
-| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | value | 0 | 0 | 0 | 0 | – | 0 | 0 | |
+| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 172 | 0 | 0 | |
+| `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 96 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 96 | 0 | 0 | |
@@ -458,25 +458,25 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Tap(UniTask<Maybe<T>>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | value | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
 | `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | none | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 220 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(Maybe<T>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Maybe<T>, Func<T, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | 140 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 292 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 272 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 272 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 132 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 112 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 112 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 140 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 164 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 164 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 188 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 196 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 220 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
 | `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
@@ -497,7 +497,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | value | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | 140 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | none | 0 | 0 | 0 | 0 | 88 | 0 | 0 | |
