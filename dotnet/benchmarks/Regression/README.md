@@ -674,8 +674,9 @@ the heap growth of verify; ns/op the fastest process of mixed mode):
 | A1, A4 | 0 B/op, 168.6 and 78.1 ns | 0 B/op, 168.7 and 78.1 ns | 0 B/op | 0 B/op, 0.99 and 1.00 |
 | the other rows of mixed mode | | median 0.999 of the tight loop (0.989 to 1.119) | | median 1.001 (0.957 to 1.011) |
 
-In one frame, A2 and A3 measured UniTask's allocation (about 660 and 300 ns of every operation) as much as NOPE's
-code, and a slowdown of NOPE's code showed as a smaller ratio. The runner was a Xeon Platinum 8573C (IL2CPP) and an AMD
+In one frame, A2 and A3 measured UniTask's allocation too (about 660 and 300 ns of every operation, 31% and 27% of
+their frame-sliced time), so a slowdown of NOPE's code showed as a smaller ratio: 15% of A2's frame-sliced time is
+11.4% of its tight-loop time. The runner was a Xeon Platinum 8573C (IL2CPP) and an AMD
 EPYC 9V74 (Mono); a second frame-sliced pass on the same runner gave the same figures (A2 2,134 ns, A3 1,116 ns; the
 other rows 0.993 to 1.115). One row of IL2CPP moved by more than 1.2%: P1.closure, which allocates a closure per call,
 1.119 (360 against 322 ns; 1.115 in the second pass, 1.118 at 4,096 per frame), so the floor is measured in the mode the

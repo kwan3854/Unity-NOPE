@@ -145,10 +145,11 @@ MEASURED_ASSEMBLY_KEY = "NopeMeasuredAssembly"
 # The operations per frame of every player run (#202): players.py run's default, so that every workflow that runs it,
 # the scheduled nightly's (the default branch's file, against develop) among them, runs the mode the floor describes.
 # In one frame, UniTask's async runners never go back to their pool on IL2CPP (positioning.md 8.2, trap 2): A2 and A3
-# then measured a new runner per suspended method and per operation (about 2 and 0.9 kB/op) and about twice their
-# time, which halves any slowdown of NOPE in them. Frame-sliced, the player loop runs between slices and the runners
-# return as in a game. 65,536 operations make a 10 ms round of A2 one slice, and the shortest rows several slices of a
-# few milliseconds, so what a frame boundary costs them stays small (README, "Frame-sliced mode"). The noise floor
+# then measured a new runner per suspended method and per operation (about 2 and 0.9 kB/op) and 27 to 31% more time,
+# a cost of UniTask's that makes a slowdown of NOPE in them a smaller ratio (run 49089834997: 15% of A2's frame-sliced
+# time is 11.4% of its tight-loop time). Frame-sliced, the player loop runs between slices and the runners
+# return as in a game. At 65,536 operations per slice the other rows moved by a median of 0.999 (IL2CPP) and 1.001
+# (Mono) against the tight loop; smaller slices moved them more (README, "Frame-sliced mode"). The noise floor
 # describes this mode (each entry's frame_slice_ops): a floor of another mode never makes the time gate blocking.
 FRAMES = 65536
 
