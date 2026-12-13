@@ -2542,6 +2542,21 @@ class RepeatedSectionTests(unittest.TestCase):
                     self.assertIn("::error title=Release rules::CHANGELOG has more than one '## {}' section (2 of "
                                   "them)".format(name), out)
 
+    def test_prepare_refuses_to_repeat_a_draft_section(self):
+        # The review of #247: a draft '## [1.4.2]' (no link, not on main) passed the check of the CHANGELOG as it is,
+        # and prepare --version 1.4.2 wrote a second [1.4.2] above it. prepare now checks what it would write too.
+        log = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n").replace(
+            "## [1.4.1]", "## [1.4.2] - 2026-12-20\n### Fixed\n- A draft.\n\n## [1.4.1]", 1)
+        self.assertEqual(r.repeated_section_problems(log), [])
+        with TempRepo() as repo:
+            repo.write(r.CHANGELOG, log)
+            repo.commit("a draft [1.4.2]")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("after this release, CHANGELOG has more than one '## [1.4.2]' section (2 of them)", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
+
     def test_prepare_refuses_a_changelog_with_a_repeated_section(self):
         log = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n").replace(
             "## [1.4.0]", "## [Unreleased]\n### Added\n- Forgotten.\n\n## [1.4.0]", 1)
@@ -2969,6 +2984,56 @@ class CfePinTests(unittest.TestCase):
                 state, line = self.status(result)
                 self.assertEqual(state, "unknown", line)
                 self.assertIn(detail, line)
+
+    def test_the_versions_in_the_line_are_numbers(self):
+        # Item 3 of the review of #246: any token read as a version, so "unknown" with exit 1 read as "not current".
+        for result in ((1, "CFE on NuGet: unknown; pinned: 3.7.0\n"), (1, "CFE on NuGet: 3.8.0x; pinned: 3.7.0\n"),
+                       (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0x\n"), (1, "CFE on NuGet: 3.8; pinned: v3.7.0\n"),
+                       (0, "CFE on NuGet: latest; pinned: latest\n")):
+            with self.subTest(result=result):
+                self.assertEqual(self.status(result)[0], "unknown")
+        self.assertEqual(self.status((1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update ...)\n"))[0], "not current")
+        self.assertEqual(self.status((0, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0.1\n"))[0], "current")
+
+    def test_no_path_exits_non_zero(self):
+        # Item 1 of the review of #246: output that is not UTF-8, an exception while running or reading the tool, and a
+        # summary or output file that cannot be written made cfe-check exit 1. Each is now unknown or a warning, exit 0.
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path(r.CFE_TOOL).parent.mkdir(parents=True)
+                Path(r.CFE_TOOL).write_text("import sys\nsys.stdout.buffer.write(b'bad \\xff\\xfe bytes\\n')\nsys.exit(1)\n",
+                                            encoding="utf-8")
+                code, out = r.cfe_latest_run()
+                self.assertEqual((code, out), (1, "bad \ufffd\ufffd bytes\n"))
+                state, line = r.cfe_pin_status()
+                self.assertEqual(state, "unknown")
+                self.assertIn("(exit 1: bad \\ufffd\\ufffd bytes)", line)  # ASCII, for the annotation in any locale
+                code, out = quiet(r.main, ["cfe-check"])
+                self.assertEqual(code, 0, out)
+                self.assertTrue(out.startswith("::warning title=CFE pin::Whether the CFE pin is current is unknown"), out)
+            finally:
+                os.chdir(old)
+        for failure in (RuntimeError("boom"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+                        MemoryError()):
+            with self.subTest(failure=failure), mock.patch.object(r, "cfe_latest_run", side_effect=failure):
+                state, line = r.cfe_pin_status()
+                self.assertEqual(state, "unknown")
+                self.assertIn("cfe-check failed ({}".format(type(failure).__name__), line)
+                code, out = quiet(r.main, ["cfe-check"])
+                self.assertEqual(code, 0, out)
+        with mock.patch.object(r, "cfe_judge", side_effect=IndexError("parse")):
+            self.assertEqual(r.cfe_pin_status()[0], "unknown")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "cfe_latest_run", return_value=self.CURRENT):
+            missing = str(Path(tmp) / "no-such-dir" / "file")
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": missing}):
+                code, out = quiet(r.main, ["cfe-check", "--summary", "--github-output", missing])
+            self.assertEqual(code, 0, out)
+            self.assertIn("::notice title=CFE pin::The CFE pin is current", out)
+            self.assertIn("::warning title=CFE pin::cannot write the job summary (", out)
+            self.assertIn("::warning title=CFE pin::cannot write --github-output (", out)
+            self.assertFalse(Path(missing).parent.exists())
 
     def test_the_command_warns_and_never_fails(self):
         for result, level, state in ((self.CURRENT, "notice", "current"), (self.NEWER, "warning", "not current"),

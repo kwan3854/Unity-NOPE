@@ -2427,9 +2427,16 @@ def cfe_latest(args):
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
             versions = json.load(r)["versions"]
-        stable = [v for v in versions if isinstance(v, str) and "-" not in v]
-        newest = max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))  # ValueError: none, or not X.Y.Z
-    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:  # URLError and timeouts: OSError
+        # The review of #246: a dict or a string iterates too, and int() takes "+3", "3_8", " 3\n" and non-ASCII digits.
+        if not isinstance(versions, list) or not all(isinstance(v, str) for v in versions):
+            raise TypeError("versions is not a list of strings")
+        stable = [v for v in versions if "-" not in v]
+        odd = [v for v in stable if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", v)]  # [0-9]: ASCII digits only
+        if odd:
+            raise ValueError("not a version: {!r}".format(odd[0]))
+        newest = max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))  # ValueError: no stable version
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException) as e:
+        # URLError and timeouts are OSError; RecursionError: JSON nested too deeply.
         print("CFE on NuGet: unknown ({} could not be read: {}: {}); pinned: {}".format(
             url, type(e).__name__, str(e).splitlines()[0][:200] if str(e) else "", pinned))
         return 2

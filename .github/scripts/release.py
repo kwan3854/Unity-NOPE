@@ -1357,7 +1357,8 @@ def player_benchmarks(against="HEAD", repo=None):
 
 # ---------------------------------------------------------------------------- the CFE pin (#213)
 
-CFE_LINE_RE = re.compile(r"^CFE on NuGet: (?P<newest>[^\s;]+); pinned: (?P<pinned>[^\s;]+)")
+CFE_VERSION = r"[0-9]+(?:\.[0-9]+)+"
+CFE_LINE_RE = re.compile(r"^CFE on NuGet: (?P<newest>{0}); pinned: (?P<pinned>{0})(?=\s|$)".format(CFE_VERSION))
 CFE_MOVE = ('moving the pin needs new published runs (dotnet/benchmarks/HeadToHead/README.md, "A new CFE version")')
 
 
@@ -1367,11 +1368,18 @@ def cfe_latest_run():
     if not os.path.exists(CFE_TOOL):
         return None, "{} is missing".format(CFE_TOOL)
     try:
+        # errors="replace": bytes that are not UTF-8 are output to judge (unknown), not a crash (the review of #246).
         r = subprocess.run([sys.executable, "-B", CFE_TOOL, "cfe-latest"], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=120)
+                           stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, str(e)
     return r.returncode, r.stdout
+
+
+def ascii_line(text, limit=300):
+    """text on one line, at most `limit` characters, non-ASCII escaped: an annotation and GITHUB_OUTPUT print it in
+    any locale."""
+    return " ".join(str(text).split())[:limit].encode("ascii", "backslashreplace").decode("ascii")
 
 
 def cfe_pin_status():
@@ -1381,7 +1389,16 @@ def cfe_pin_status():
     too heavy for release time), it warns. A result that is not exactly 'current' or 'not current' (NuGet
     unreachable, a crash, a missing tool, output that does not say both versions) is 'unknown', never a pass.
     """
-    code, out = cfe_latest_run()
+    try:
+        return cfe_judge(*cfe_latest_run())
+    except Exception as e:  # any failure of the run or of reading it is "unknown", never a crash (the review of #246)
+        return "unknown", ("Whether the CFE pin is current is unknown: cfe-check failed ({}: {}). This does not block "
+                           "the release; run `python3 -B {} cfe-latest` again before merging.".format(
+                               type(e).__name__, ascii_line(e), CFE_TOOL))
+
+
+def cfe_judge(code, out):
+    """cfe_pin_status for one result of cfe_latest_run: (exit code or None, output)."""
     lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
     found = [m for m in map(CFE_LINE_RE.match, lines) if m]
     m = found[-1] if len(found) == 1 else None
@@ -1392,7 +1409,7 @@ def cfe_pin_status():
         return "not current", ("The CFE pin is not current: NuGet's newest stable CSharpFunctionalExtensions is {}, the "
                                "head-to-head suite pins {} (headtohead.py cfe-latest). This does not block the release; "
                                "{}.".format(m.group("newest"), m.group("pinned"), CFE_MOVE))
-    detail = lines[-1][:300] if lines else "no output"
+    detail = ascii_line(lines[-1]) if lines else "no output"
     return "unknown", ("Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell ({}{}). This "
                        "does not block the release; run `python3 -B {} cfe-latest` again before merging.".format(
                            "" if code is None else "exit {}: ".format(code), detail, CFE_TOOL))
@@ -1402,14 +1419,23 @@ def cmd_cfe_check(args):
     """Say whether the CFE pin is current: an annotation (a notice when it is, else a warning), the job summary with
     --summary, and cfe_state= / cfe= with --github-output (the release PR's body). Exits 0: it never blocks (#213)."""
     state, line = cfe_pin_status()
-    line = " ".join(line.split())  # one line, for the annotation and GITHUB_OUTPUT
+    line = ascii_line(line, limit=2000)  # one line, for the annotation and GITHUB_OUTPUT
     gh_annotation("notice" if state == "current" else "warning", "CFE pin", line)
+    # A file that cannot be written is a warning, never an exit 1 (the review of #246): without cfe= in GITHUB_OUTPUT,
+    # Prepare release writes "unknown" into the release PR's body.
+    writes = []
     if args.summary and os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            f.write("### CFE pin: {}\n\n{}\n\n".format(state, line))
+        writes.append(("the job summary", os.environ["GITHUB_STEP_SUMMARY"],
+                       "### CFE pin: {}\n\n{}\n\n".format(state, line)))
     if args.github_output:
-        with open(args.github_output, "a", encoding="utf-8") as f:
-            f.write("cfe_state={}\ncfe={}\n".format(state, line))
+        writes.append(("--github-output", args.github_output, "cfe_state={}\ncfe={}\n".format(state, line)))
+    for what, path, text in writes:
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            gh_annotation("warning", "CFE pin",
+                          "cannot write {} ({}): {}".format(what, ascii_line(path), ascii_line(e)))
     return 0
 
 
@@ -1468,6 +1494,10 @@ def cmd_prepare(args):
     links = link_block_problems(new_log)  # same rule as Release rules on every PR, the release PR included
     if links:
         raise GateError("after this release, " + links[0])
+    # A draft '## [<version>]' that the CHANGELOG already had becomes a second one (the review of #247).
+    repeated = repeated_section_problems(new_log)
+    if repeated:
+        raise GateError("after this release, " + repeated[0])
     print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
     if args.skip_player_benchmarks:
         # A plain line, not an annotation: the tooling dry run of every PR passes the flag.

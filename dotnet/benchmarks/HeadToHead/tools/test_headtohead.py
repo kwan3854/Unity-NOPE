@@ -1117,6 +1117,26 @@ class CfeLatestTests(unittest.TestCase):
                          (1, "CFE on NuGet: 3.10.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
                              "cfe-pin)\n"))
 
+    def test_versions_must_be_a_list_of_version_strings(self):
+        # The review of #246: a dict or a string of versions iterated too, non-strings were skipped, int() took "+3",
+        # "3_8", a trailing newline and non-ASCII digits, and JSON nested too deeply escaped as RecursionError (exit 1).
+        cases = {"a dict": {"versions": {"3.7.0": "anything"}}, "a string": {"versions": "3"},
+                 "non-strings": {"versions": [123, None, "3.7.0"]}, "a newline": {"versions": ["3.7.0", "3.8.0\n"]},
+                 "a plus": {"versions": ["3.7.0", "+3.8.0"]}, "an underscore": {"versions": ["3.7.0", "3_8.0"]},
+                 "Arabic-Indic digits": {"versions": ["3.7.0", "\u0663.\u0668.\u0660"]},
+                 "a space": {"versions": ["3.7.0", " 3.8.0"]}, "one number": {"versions": ["3"]},
+                 # A million levels: RecursionError on Python 3.12 (recursion limit) and 3.15 (C stack guard) alike.
+                 "nested too deeply": b'{"versions": ' + b"[" * 1000000 + b"]" * 1000000 + b"}"}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.7.0.1", "4.0.0-rc.1"]}),  # NuGet's 4-part versions
+                         (1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
     def test_nuget_out_of_reach_or_unreadable_is_unknown(self):
         import http.client
         import socket
