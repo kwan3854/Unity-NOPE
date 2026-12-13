@@ -29,7 +29,7 @@ allocates more, or less, fails a test and has to change this file in the same co
 - **Unity 6000.0 Mono (debug C#)** is the same Mono editor compiled without C# optimizations
   (`-debugCodeOptimization` and `NOPE_DEBUG_CODE`, matching an Editor in Debug mode, development players and
   the debug CI job, #162). Without `-optimize+`, the C# compiler emits every `async` state machine as a heap
-  class instead of a struct (88–560 B per call on completed UniTask overloads that enter an `async` method,
+  class instead of a struct (104–560 B per call on completed UniTask overloads that enter an `async` method,
   while synchronous methods and overloads on the synchronous fast path of #82 stay 0 B). The debug job asserts
   whether each case allocates, as this column says; the bytes are recorded, not asserted. Optimized builds
   (Release code optimization, non-development players) allocate 0 B on all of those paths.
