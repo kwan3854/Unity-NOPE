@@ -91,3 +91,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 With `NOPE_UNITASK`, every handler runs where the awaited task completes ([returning to the main thread](when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread)). The rule for each overload: [behavior contract, A6a](../../../docs/testing/behavior-contract.md#asynchronous-overloads).
+
+## Exceptions: one instance per failure
+
+When a task faults, its `async` method or NOPE's asynchronous operator captures the exception with `ExceptionDispatchInfo`, and awaiting the task rethrows it. On IL2CPP, every such rethrow of the same instance makes its stack trace longer, without bound. Do not keep one exception in a field and throw it on every failure: create one per failure, or return an error value with `Result<T, E>`. [Performance](performance.md#reusing-one-exception-on-il2cpp) has the numbers.

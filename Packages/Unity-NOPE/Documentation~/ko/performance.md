@@ -73,6 +73,10 @@ NOPE는 Minimal에서 더 작고 High에서 더 큽니다. 두 수준 모두에�
 - **`Awaitable`에는 할당 없는 빠른 경로가 없습니다.** `Awaitable<T>`에는 완료된 값을 만드는 공개 팩토리가 없으므로, NOPE의 `Awaitable` 오버로드는 평범한 `async` 메서드로 남으며, UniTask 백엔드처럼 모든 단계가 이미 완료되었을 때 그 작업을 건너뛸 수 없습니다([A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). 호출당 비용이 중요하면 UniTask 백엔드를 쓰거나, 경계에서 `awaitable.AsUniTask()`를 쓰세요.
 - **Debug 모드의 Code Optimization과 개발 빌드(최적화 없는 C#).** 에디터의 **Code Optimization**이 **Debug**로 설정되어 있거나(에디터 상태 표시줄 오른쪽의 벌레 아이콘이나 *Preferences > General > Code Optimization On Startup*에서 전환) 개발 플레이어 빌드에서는 C#이 최적화 없이 컴파일됩니다. 이때 `async` 상태 머신에 진입하는 완료된 UniTask 오버로드에서 호출당 88~560 B가 할당됩니다(동기 메서드와 빠른 경로 UniTask 오버로드는 0 B 유지). 최적화된 빌드(Release 코드 최적화, 비개발 플레이어)에서는 이 모든 경로가 0 B를 할당하므로([할당 기준선](../../../../docs/testing/allocation-baseline.md)), 할당을 프로파일링하기 전에 Release로 전환하세요.
 
+## IL2CPP에서 예외 인스턴스 재사용
+
+IL2CPP에서는 같은 예외 인스턴스를 `ExceptionDispatchInfo`로 캡처해 다시 던질 때마다 런타임이 그 다시 던지기의 프레임을 인스턴스에 덧붙이므로, `StackTrace`가 끝없이 길어집니다. 예외가 지나가는 모든 `async` 메서드, UniTask, `Awaitable`, 그리고 NOPE의 비동기 연산자가 그렇게 합니다. #157에서 한 인스턴스를 500번 다시 던지자 Unity 6000.0.85f2 IL2CPP 플레이어에서 `StackTrace`가 5,379자에서 2,728,921자로 늘었고(살아 있는 힙 +7.84 MB), 예외를 재사용하던 테스트 클래스는 Unity 7000.0.0a23(알파) IL2CPP에서 21초 만에 8 GB에 이르렀습니다. 그러니 예외 하나를 필드에 두고 실패할 때마다 던지지 마세요. 실패마다 새로 만들거나 오류 값을 반환하세요. `Result<T, E>`가 바로 그 용도입니다.
+
 ## Burst
 
 **타입은 되고, 연산자는 안 됩니다.**

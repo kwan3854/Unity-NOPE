@@ -73,6 +73,10 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 - **`Awaitable`には割り当てのない高速パスがありません。** `Awaitable<T>`には完了済みの値を作る公開ファクトリがないため、NOPEの`Awaitable`オーバーロードは普通の`async`メソッドのままで、UniTaskバックエンドのように、すべてのステップが完了済みのときにその処理を省くことができません（[A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。呼び出しごとのコストが重要なら、UniTaskバックエンドを使うか、境界で`awaitable.AsUniTask()`を使ってください。
 - **DebugモードのCode Optimizationと開発ビルド（最適化なしのC#）。** エディタの**Code Optimization**が**Debug**のとき（エディタのステータスバー右端の虫アイコン、または*Preferences > General > Code Optimization On Startup*で切り替え）や開発プレイヤービルドでは、C#が最適化なしでコンパイルされ、`async`ステートマシンに入る完了済みUniTaskオーバーロードで呼び出し1回あたり88〜560 Bの割り当てが見込まれます（同期メソッドと高速パスのUniTaskオーバーロードは0 Bのまま）。最適化されたビルド（Releaseのコード最適化、非開発プレイヤー）ではこれらの経路はいずれも0 Bです（[割り当てベースライン](../../../../docs/testing/allocation-baseline.md)）。割り当てをプロファイルする前にReleaseへ切り替えてください。
 
+## IL2CPPでの例外インスタンスの再利用
+
+IL2CPPでは、同じ例外インスタンスを`ExceptionDispatchInfo`でキャプチャして再スローするたびに、ランタイムがその再スローのフレームをインスタンスに追加するため、`StackTrace`が際限なく伸びます。例外が通過するすべての`async`メソッド、UniTask、`Awaitable`、そしてNOPEの非同期演算子がそうします。#157では、1つのインスタンスを500回再スローすると、Unity 6000.0.85f2 IL2CPPプレイヤーで`StackTrace`が5,379文字から2,728,921文字に増え（生存ヒープ+7.84 MB）、例外を使い回していたテストクラスはUnity 7000.0.0a23（アルファ版）IL2CPPで21秒で8 GBに達しました。例外を1つフィールドに置いて失敗のたびにスローするのはやめてください。失敗ごとに新しく作るか、エラー値を返してください。`Result<T, E>`はそのためのものです。
+
 ## Burst
 
 **型は使え、演算子は使えません。**

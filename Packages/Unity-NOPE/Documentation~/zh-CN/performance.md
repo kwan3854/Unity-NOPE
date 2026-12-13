@@ -73,6 +73,10 @@ NOPE 在 Minimal 下更小，在 High 下更大。在这两个级别下，每个
 - **`Awaitable` 没有无分配的快速路径。** `Awaitable<T>` 没有创建已完成值的公开工厂，所以 NOPE 的 `Awaitable` 重载仍是普通的 `async` 方法，无法像 UniTask 后端那样在每一步都已完成时跳过这部分工作（[A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。如果在意每次调用的开销，请使用 UniTask 后端，或在边界处使用 `awaitable.AsUniTask()`。
 - **Debug 模式的 Code Optimization 与开发构建（未优化的 C#）。** 当编辑器的 **Code Optimization** 设为 **Debug**（可通过编辑器状态栏右侧的虫子图标，或在 *Preferences > General > Code Optimization On Startup* 中切换），以及在开发播放器构建中，C# 均以未优化方式编译：进入 `async` 状态机的已完成 UniTask 重载每次调用预计分配 88–560 B（同步方法和走快速路径的 UniTask 重载仍为 0 B）。优化后的构建（Release 代码优化、非开发播放器）在这些路径上均分配 0 B（[分配基线](../../../../docs/testing/allocation-baseline.md)）；在分析内存分配前请切换到 Release。
 
+## 在 IL2CPP 上重复使用同一个异常实例
+
+在 IL2CPP 上，同一个异常实例每被 `ExceptionDispatchInfo` 捕获并重新抛出一次，运行时都会把这次重新抛出的帧追加到该实例上，它的 `StackTrace` 会无限增长。异常经过的每个 `async` 方法、UniTask、`Awaitable` 以及 NOPE 的异步运算符都会这样做。在 #157 中，把一个实例重新抛出 500 次后，在 Unity 6000.0.85f2 IL2CPP 播放器上它的 `StackTrace` 从 5,379 个字符增长到 2,728,921 个字符（存活堆 +7.84 MB），而一个重复使用异常的测试类在 Unity 7000.0.0a23（alpha 版）IL2CPP 上 21 秒内达到 8 GB。因此不要把一个异常放在字段里、每次失败都抛出它：请为每次失败新建一个，或者返回错误值，这正是 `Result<T, E>` 的用途。
+
 ## Burst
 
 **类型可以，运算符不行。**
