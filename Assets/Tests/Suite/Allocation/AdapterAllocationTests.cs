@@ -129,7 +129,7 @@ namespace NOPE.Tests.Suite.Allocation
                     .Note("what JsonUtility allocates (the row in parentheses)")
                     .Differs(On.Unity, DoubleParses)
                     .Bytes(784, "a text after a byte order mark", () => Keep(NopeJson.FromJsonOverwrite(LevelJsonAfterAByteOrderMark, Target)))
-                    .Note("the text without the mark, then what JsonUtility allocates (in Unity only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation)")
+                    .Note("the text without the mark, then what JsonUtility allocates (expected in Unity: only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation)")
                     .Zero("white space", () => Keep(NopeJson.FromJsonOverwrite("   ", Target)))
                     .NotMeasured("invalid JSON", InvalidJson)
                     .NotMeasured("a null object", Throws));

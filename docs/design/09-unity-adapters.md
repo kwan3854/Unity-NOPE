@@ -210,7 +210,7 @@ JSON:
   `.github/workflows/code-size.yml`), though an isolated adapters-only delta for the UniTask flavor has not been
   measured separately. Still unmeasured: mobile (iOS, Android) and WebGL — including whether *Strip Engine Code*
   removes the native `UnityWebRequest` and `JSONSerialize` engine modules there while `NOPE.Runtime` refers to
-  them; mobile and WebGL builds are tracked in #214 (not yet landed).
+  them; tracked in #278.
 - **Module detection** with `versionDefines`, as UniTask does for `UNITASK_WEBREQUEST_SUPPORT`:
   `com.unity.modules.unitywebrequest` → `NOPE_WEBREQUEST_SUPPORT`, `com.unity.modules.jsonserialize` →
   `NOPE_JSONSERIALIZE_SUPPORT`. A project that disabled a module keeps compiling; it has no adapter for it.
