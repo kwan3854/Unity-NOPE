@@ -755,5 +755,49 @@ namespace NUnit.Framework
         return read(Find());
     }");
         }
+
+        /// <summary>An assignment behind a condition that is the constant false never runs: it does not reach the read after it.</summary>
+        [Test]
+        public void UncheckedValue_AssignmentThatNeverRuns_IsNotFollowed()
+        {
+            Check.Members(@"
+    int A()
+    {
+        var result = Result<int, string>.Success(1);
+        if (false) result = Save();
+        return result.Value;
+    }
+
+    int B()
+    {
+        const bool debug = false;
+        var found = Maybe<int>.From(1);
+        if (debug) found = Find();
+        return found.Value;
+    }
+
+    int C()
+    {
+        var result = Result<int, string>.Success(1);
+        while (false) result = Save();
+        return result.Value;
+    }");
+        }
+
+        /// <summary>
+        /// A read of Value through the type does not compile (CS0120) and has no instance: it is not reported, the
+        /// rule does not break on it, and it reports the rest.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_ReadWithoutAnInstance_IsNotReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    void M()
+    {
+        Log(Result<int, string>.Value);
+        var result = Save();
+        Log(result.Value); // expect NOPE003
+    }")).NotCompiling().Verify();
+        }
     }
 }

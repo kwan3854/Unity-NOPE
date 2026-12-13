@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -231,9 +232,8 @@ namespace NOPE.Analyzers
             /// <summary>Finds the locals that a lambda or a local function uses from outside it.</summary>
             public void FindCaptured(IOperation root)
             {
-                foreach (var operation in root.DescendantsAndSelf())
+                foreach (var reference in root.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
                 {
-                    if (!(operation is ILocalReferenceOperation reference)) continue;
                     var function = Enclosing(reference);
                     if (function != null && !SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, SymbolOf(function))) Captured.Add(reference.Local);
                 }

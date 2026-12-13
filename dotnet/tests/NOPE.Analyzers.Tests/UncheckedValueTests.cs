@@ -58,6 +58,15 @@ namespace NOPE.Analyzers.Tests
         var total = Save()
             .Map(x => x * 2)
             .Value; // expect NOPE003
+    }
+
+    Result<int, string> Keep(Result<int, string> kept) => kept;
+
+    void H()
+    {
+        var result = Save();
+        Log(Keep(result).Value); // expect NOPE003
+        Log(result.Value);
     }");
         }
 
@@ -241,6 +250,23 @@ namespace NOPE.Analyzers.Tests
         var found = Find();
         if (found.HasValue != false) return;
         Log(found.Value); // expect NOPE003
+    }
+
+    void L()
+    {
+        var result = Save();
+        switch (result.IsSuccess)
+        {
+            case false:
+                Log(result.Value); // expect NOPE003
+                break;
+        }
+    }
+
+    void M()
+    {
+        var result = Save();
+        Log(result.IsSuccess switch { true => 0, false => result.Value }); // expect NOPE003
     }");
         }
 
@@ -336,6 +362,28 @@ namespace NOPE.Analyzers.Tests
     {
         var result = mode switch { 0 => Save(), _ => SaveStatic() };
         Log(result.Error); // expect NOPE003
+    }
+
+    void Pair(int value, int other) { }
+    void Pass(Result<int, string> passed, int value) { }
+
+    void D(bool fast)
+    {
+        var result = Save();
+        Pair(result.Value, fast ? 1 : 2); // expect NOPE003
+    }
+
+    void E(bool fast)
+    {
+        var result = Save();
+        Pass(result, fast ? result.Value : 0); // expect NOPE003
+    }
+
+    void F(bool fast)
+    {
+        var result = Save();
+        Pass(result, fast ? 1 : 2);
+        Log(result.Value);
     }");
         }
 
@@ -511,6 +559,26 @@ namespace NOPE.Analyzers.Tests
         Log(result.Value); // expect NOPE003
         Log(result.Value);
         Log(result.Error); // expect NOPE003
+    }
+
+    void B()
+    {
+        var result = Save();
+        Log(result.Error); // expect NOPE003
+        Log(result.Value); // expect NOPE003
+    }");
+        }
+
+        /// <summary>nameof does not run: the name of the local is not a use of it.</summary>
+        [Test]
+        public void UncheckedValue_NameOfTheLocal_IsNotAUse()
+        {
+            Check.Members(@"
+    void A()
+    {
+        var result = Save();
+        Log(nameof(result));
+        Log(result.Value); // expect NOPE003
     }");
         }
 

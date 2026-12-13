@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -77,9 +78,8 @@ namespace NOPE.Analyzers
             {
                 foreach (var operation in Operations(block))
                 {
-                    foreach (var descendant in operation.DescendantsAndSelf())
+                    foreach (var capture in operation.DescendantsAndSelf().OfType<IFlowCaptureOperation>())
                     {
-                        if (!(descendant is IFlowCaptureOperation capture)) continue;
                         if (!definitions.TryGetValue(capture.Id, out var list)) definitions.Add(capture.Id, list = new List<IFlowCaptureOperation>());
                         list.Add(capture);
                     }
@@ -144,11 +144,15 @@ namespace NOPE.Analyzers
             return _reads;
         }
 
-        /// <summary>Joins <paramref name="state"/> into the entry of the branch's destination, and notes when that changed it.</summary>
+        /// <summary>
+        /// Joins <paramref name="state"/> into the entry of the branch's destination, and notes when that changed it.
+        /// A block the graph marks unreachable (behind a condition that is the constant false) gets nothing: what it
+        /// assigns does not reach the blocks after it.
+        /// </summary>
         private void Flow(ControlFlowBranch branch, byte[] state, byte[][] entries)
         {
             var destination = branch?.Destination;
-            if (destination == null) return;
+            if (destination == null || !destination.IsReachable) return;
 
             var entry = entries[destination.Ordinal];
             if (entry == null)
@@ -198,7 +202,7 @@ namespace NOPE.Analyzers
         private void Walk(IOperation operation, byte[] state)
         {
             if (operation == null || operation.ConstantValue.HasValue) return;
-            int slot;
+            var slot = 0; // set by Slot before each use
             switch (operation)
             {
                 case ISimpleAssignmentOperation assignment when !assignment.IsRef && Slot(assignment.Target, out slot):
