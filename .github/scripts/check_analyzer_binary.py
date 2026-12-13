@@ -147,7 +147,8 @@ class _Scalars:
 
     It reads block sequences ("- A", also "- - A") and flow sequences ("[A, [B]]") nested at any depth and
     over several lines, and leaves out comments: a '#' at the start of a line or after a space, outside a
-    quoted string. A quote opens a string only at the start of a scalar, as in YAML ("don't" is plain).
+    quoted string. A quote opens a string only at the start of a scalar, as in YAML ("don't" is plain), also
+    after an anchor or a tag ('&a "x"', '!!str "x"'). Inside single quotes, '' is a quote of the string (#271).
     """
 
     def __init__(self):
@@ -170,11 +171,15 @@ class _Scalars:
                     self.current += line[i + 1]
                     i += 2
                     continue
+                if self.quote == "'" and ch == "'" and line[i + 1:i + 2] == "'":
+                    self.current += "'"
+                    i += 2
+                    continue
                 if ch == self.quote:
                     self.quote = None
             elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
                 break
-            elif ch in "'\"" and not self.current.strip():
+            elif ch in "'\"" and self._at_start():
                 self.quote = ch
                 self.current += ch
             elif ch in "[],":
@@ -189,6 +194,10 @@ class _Scalars:
             self.current += " "
         else:
             self.end()
+
+    def _at_start(self):
+        """True at the start of a scalar: nothing written yet but its anchor and its tag."""
+        return all(word[0] in "&!" for word in self.current.split())
 
     def end(self):
         if self.current.strip():
@@ -221,6 +230,8 @@ def declared_labels(meta):
                 if depth < indent or (depth == indent and not re.match(r"-(\s|$)", stripped)):
                     break
             scalars.feed(follow)
+        # A flow sequence or a quoted string left open at the end of the file still holds what was read (#271).
+        scalars.end()
         labels += scalars.items
     return labels
 

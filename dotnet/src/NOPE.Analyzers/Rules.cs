@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace NOPE.Analyzers
 {
-    /// <summary>The diagnostics of this assembly. AnalyzerReleases.Unshipped.md lists the same ids and severities.</summary>
+    /// <summary>The diagnostics of this assembly. AnalyzerReleases.Shipped.md lists the same ids and severities (release 1.6.0).</summary>
     internal static class Rules
     {
         /// <summary>
@@ -51,7 +51,7 @@ namespace NOPE.Analyzers
             Category,
             SwallowedCancellationSeverity,
             isEnabledByDefault: SwallowedCancellationEnabledByDefault,
-            description: "A catch of System.Exception, or a catch without a type, follows a try block that awaits. Cancelling an awaited operation throws OperationCanceledException, which this catch handles like any failure. Let cancellation pass: catch OperationCanceledException in an earlier clause, exclude it with a filter, or rethrow.",
+            description: "A catch of System.Exception or System.SystemException, or a catch without a type, follows a try block that awaits. Cancelling an awaited operation throws OperationCanceledException, which this catch handles like any failure. Let cancellation pass: catch OperationCanceledException in an earlier clause, exclude it with a filter, or rethrow.",
             helpLinkUri: HelpLink);
     }
 }

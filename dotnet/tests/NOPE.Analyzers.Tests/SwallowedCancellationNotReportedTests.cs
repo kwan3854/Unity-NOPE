@@ -193,6 +193,20 @@ namespace NOPE.Analyzers.Tests
         try { await WorkTask(); }
         catch (OperationCanceledException e) when (token.Equals(e.CancellationToken)) { }
         catch (Exception) { }
+    }
+
+    async Task H()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals(token)) { }
+        catch (Exception) { }
+    }
+
+    async Task I()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken == tokenSource.Token) { }
+        catch (Exception) { }
     }");
         }
 
@@ -709,7 +723,8 @@ namespace NOPE.Analyzers.Tests
         /// <summary>
         /// An await in a nested try statement that keeps the cancellation is not an await of the outer try
         /// block: no cancellation of it leaves the nested statement (#165). Its clauses are judged on their
-        /// own (SwallowedCancellationTests.NestedTry_TheNestedCatchOfEverythingIsReported).
+        /// own (SwallowedCancellationTests.NestedTry_TheNestedCatchOfEverythingIsReported). An earlier clause
+        /// for a type that no cancellation is never sees one, whatever it does (D, E: review of #271).
         /// </summary>
         [Test]
         public void SwallowedCancellation_AwaitInANestedTryThatKeepsTheCancellation_IsNotAnAwaitOfTheOuterTry()
@@ -749,6 +764,28 @@ namespace NOPE.Analyzers.Tests
             Work();
         }
         catch (Exception) { }
+    }
+
+    async Task D()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (System.IO.IOException) { throw; }
+            catch (OperationCanceledException) { return; }
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    async Task E()
+    {
+        try
+        {
+            try { await WorkTask(); }
+            catch (TimeoutException) { if (token.IsCancellationRequested) return; Log(""timeout""); }
+            catch (OperationCanceledException) { }
+        }
+        catch { }
     }");
         }
 

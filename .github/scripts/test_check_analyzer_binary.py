@@ -220,7 +220,14 @@ class StrayTests(unittest.TestCase):
                                 ('labels:\n- - "Roslyn\\x41nalyzer"\n', 'escape'),
                                 ('"labels": ["Roslyn\\x41nalyzer"]\n', 'escape'),
                                 ("'labels':\n- \"R\\x6fslynAnalyzer\"\n", 'escape'),
-                                ('name: &n "Roslyn\\x41nalyzer"\nlabels: [*n]\n', 'alias')):
+                                ('name: &n "Roslyn\\x41nalyzer"\nlabels: [*n]\n', 'alias'),
+                                # The review of #271: a doubled quote in a single-quoted label, an anchor before a
+                                # quoted label, a tag before one, and a flow sequence the file ends in.
+                                ("labels: ['a'' #', \"Roslyn\\x41nalyzer\"]\n", 'escape'),
+                                ("labels: ['a'']',\n  \"Roslyn\\x41nalyzer\"]\n", 'escape'),
+                                ('labels: [&a "foo #", "Roslyn\\x41nalyzer"]\n', 'escape'),
+                                ('labels: [!!str "foo #", "Roslyn\\x41nalyzer"]\n', 'escape'),
+                                ('labels: [A,\n  "Roslyn\\x41nalyzer"', 'escape')):
             self.write("Runtime/Result.cs.meta", "fileFormatVersion: 2\nguid: {}\n{}".format("a" * 32, labels).encode())
             problems = self.problems()
             self.assertEqual(1, len(problems), (labels, problems))
@@ -246,6 +253,9 @@ class StrayTests(unittest.TestCase):
         self.assertEqual(["A"], c.declared_labels("  labels:\n  - A\n\n  # a comment\n  next: 1\n  - B\n"))
         self.assertEqual(["A#B"], c.declared_labels("labels: A#B\nother: C\n"))
         self.assertEqual(['"say \\"hi\\", x"'], c.declared_labels('labels: ["say \\"hi\\", x"]\n'))
+        self.assertEqual(["'a'' #'", "b"], c.declared_labels("labels: ['a'' #', b] # c\n"))
+        self.assertEqual(['&x "y #"', "!t 'z'"], c.declared_labels('labels: [&x "y #", !t \'z\']\n'))
+        self.assertEqual(["A", '"B'], c.declared_labels('labels: [A, "B'))
 
     def test_other_keys_and_spellings_are_fine(self):
         # Not a label: another key that ends in "labels", a value of another key that mentions labels, an importer

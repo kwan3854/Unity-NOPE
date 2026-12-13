@@ -619,6 +619,94 @@ namespace Cysharp.Threading.Tasks
     }");
         }
 
+        /// <summary>
+        /// An earlier filter that compares the exception's token with no token of the caller does not let
+        /// cancellation pass: <c>Equals(object)</c> with a null or a string is false for every token, and
+        /// <c>CancellationToken.None</c> or <c>default</c> is the token of no source, so the caller's own
+        /// cancellation never carries it (review of #271). Both the direct form and the pattern-variable form.
+        /// </summary>
+        [Test]
+        public void SwallowedCancellation_EarlierFilterComparingTheTokenWithNoTokenOfTheCaller_DoesNotHelp()
+        {
+            Check.Members(@"
+    async Task A()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals(null)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task B()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals(""wrong"")) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task C()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(null)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task D()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(""wrong"")) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task E()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals((object)token)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task F()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken == CancellationToken.None) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task G()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (default == e.CancellationToken) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task H()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken == (default(CancellationToken))) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task I()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (CancellationToken.None.Equals(e.CancellationToken)) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task J()
+    {
+        try { await WorkTask(); }
+        catch (Exception e) when (e is OperationCanceledException c && c.CancellationToken.Equals((CancellationToken.None))) { }
+        catch (Exception) { } // expect NOPE002
+    }
+
+    async Task K()
+    {
+        try { await WorkTask(); }
+        catch (OperationCanceledException e) when (e.CancellationToken.Equals(default)) { }
+        catch (Exception) { } // expect NOPE002
+    }");
+        }
+
         /// <summary>A clause for another exception type never sees a cancellation, whatever its filter asks.</summary>
         [Test]
         public void SwallowedCancellation_EarlierNarrowClauseWithACancellationFilter_DoesNotHelp()

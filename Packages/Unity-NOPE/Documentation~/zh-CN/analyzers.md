@@ -41,7 +41,7 @@ catch (Exception e) { return e.Message; }   // 没问题：这里有意把超时
 **有意不报告的情况。**
 
 - `NOPE001`：`_ = 调用`、赋值、`return`、参数，以及最后一个调用返回其他值的链（`Match`、`TryGetValue` 等）。会变成表达式树的 lambda，例如 `mock.Verify(s => s.Save())`：那里什么都不会执行，而且表达式树里的 `_ =` 无法编译。NUnit 作为测试委托接收的 lambda，例如 `Assert.Throws(() => Save())`。
-- `NOPE002`：带任何 `when` 筛选器的 catch。前面已有接收调用方自身取消的子句的 catch：不带筛选器的 `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`，或带有对该取消为真的筛选器的同类子句。这样的筛选器是 `e is OperationCanceledException`、UniTask 的 `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（任何令牌皆可：`source.Token`、`GetToken()`）、`e.CancellationToken == token`、包含其中之一的 `||`，或连接两个的 `&&`；这是区分自身取消与超时的常见写法。重新抛出的 catch 块（`throw;`、`throw e;`、抛出 `OperationCanceledException`、`ExceptionDispatchInfo.Capture(e).Throw()`，也包括块内 `try`/`finally` 中的抛出）；检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`）。自身没有 `await` 的 `try` 块，或其 await 只有 UniTask 的 `SuppressCancellationThrow()`（它把取消作为值返回）、或只位于留住取消的内层 `try` 中的 `try` 块：内层 `try` 的某个子句接收取消，且该子句和它之前的子句都不重新抛出、也不检查取消时，取消就留在那里。更窄的 catch，例如 `catch (IOException)`。
+- `NOPE002`：带任何 `when` 筛选器的 catch。前面已有接收调用方自身取消的子句的 catch：不带筛选器的 `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`，或带有对该取消为真的筛选器的同类子句。这样的筛选器是 `e is OperationCanceledException`、UniTask 的 `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（任何令牌皆可：`source.Token`、`GetToken()`）、`e.CancellationToken == token` 或 `e.CancellationToken.Equals(token)`（与 `CancellationToken.None` 或 `default` 的比较除外：没有任何源会取消它们）、包含其中之一的 `||`，或连接两个的 `&&`；这是区分自身取消与超时的常见写法。重新抛出的 catch 块（`throw;`、`throw e;`、抛出 `OperationCanceledException`、`ExceptionDispatchInfo.Capture(e).Throw()`，也包括块内 `try`/`finally` 中的抛出）；检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`、UniTask 的 `status.IsCanceled()`）。自身没有 `await` 的 `try` 块，或其 await 只有 UniTask 的 `SuppressCancellationThrow()`（它把取消作为值返回）、或只位于留住取消的内层 `try` 中的 `try` 块：内层 `try` 的某个子句接收取消，且该子句和它之前可能捕获取消的子句都不重新抛出、也不检查取消时，取消就留在那里（之前的 `catch (IOException) { throw; }` 不算）。更窄的 catch，例如 `catch (IOException)`。
 
 **已知的局限。**
 
@@ -49,8 +49,8 @@ catch (Exception e) { return e.Message; }   // 没问题：这里有意把超时
 - 对于结果任务，`NOPE001` 会报告 `await Task.WhenAny(a, b);`，因为这条语句丢弃了最先完成的任务。如果之后会读取这些任务，请写成 `_ = await Task.WhenAny(a, b);`。
 - `NOPE001` 看不到通过函数指针（`delegate*<Result<T, E>>`，unsafe 代码）进行的调用：分析器所基于的 Roslyn 3.8 没有表示这种调用的 operation。
 - `NOPE002` 不判断条件：`if (e is IOException) throw;` 算作重新抛出，但取消不会通过这个 `if`。看起来一样的 `return e is IOException ? 0 : throw e;` 会把每个取消都传出去。要区分两者，就得针对取消计算条件，而这条规则不这样做。
-- `NOPE002` 不知道哪个令牌属于调用方。在 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 之后，其他令牌的取消会到达捕获所有异常的 catch，而不会被报告；对经由链接令牌源（linked token source）传来的取消，`when (e.CancellationToken == token)` 为假。
-- 对于它读不懂的筛选器，`NOPE002` 会像在对调用方取消为假的筛选器（`when (!token.IsCancellationRequested)`，处理超时的子句）之后一样，报告其后捕获所有异常的 catch：`when (IsMine(e))`、`when (token.IsCancellationRequested == true)`、`when (Equals(e.CancellationToken, token))`。如果这样的筛选器确实接收调用方的取消，请在该处抑制报告。
+- `NOPE002` 不知道哪个令牌属于调用方。在 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 之后，其他令牌的取消会到达捕获所有异常的 catch，而不会被报告；对经由链接令牌源（linked token source）传来的取消，`when (e.CancellationToken == token)` 为假。它也不检查筛选器比较的是哪个异常的令牌：`when (other.CancellationToken == token)` 中的 `other` 即使不是所捕获的异常，也同样算数。
+- 对于它读不懂的筛选器，`NOPE002` 会像在对调用方取消为假的筛选器（`when (!token.IsCancellationRequested)`，处理超时的子句）之后一样，报告其后捕获所有异常的 catch：`when (IsMine(e))`、`when (token.IsCancellationRequested == true)`、`when (Equals(e.CancellationToken, token))`、`when (e.CancellationToken.Equals((object)token))`。如果这样的筛选器确实接收调用方的取消，请在该处抑制报告。
 
 **严重级别。** `NOPE001` 是警告：Unity 控制台会显示它，它本身不会让编译停止。
 

@@ -129,18 +129,31 @@ namespace NOPE.Analyzers
         /// <summary>
         /// True when the try statement keeps the caller's own cancellations of its try block: one of its
         /// clauses takes them (<see cref="TakesCancellation"/>), and neither that clause nor one before it
-        /// rethrows or looks at cancellation. A clause before it may take some cancellations (a
-        /// <c>catch (TaskCanceledException) { throw; }</c>) and pass them on.
+        /// that may catch a cancellation rethrows or looks at cancellation. A clause before it may take some
+        /// cancellations (a <c>catch (TaskCanceledException) { throw; }</c>) and pass them on; a clause for a
+        /// type that no cancellation is (<c>catch (IOException) { throw; }</c>) passes none on (#271).
         /// </summary>
         private static bool KeepsCancellation(TryStatementSyntax nested, SemanticModel model, CancellationToken cancellation)
         {
             foreach (var clause in nested.Catches)
             {
+                if (!MayCatchCancellation(clause, model, cancellation)) continue;
                 if (Rethrows(clause, model, cancellation) || LooksAtCancellation(clause.Block, model, cancellation)) return false;
                 if (TakesCancellation(clause, model, cancellation)) return true;
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// True for a clause that can catch an OperationCanceledException: one without a type, or for the
+        /// exception, a type derived from it or a base of it.
+        /// </summary>
+        private static bool MayCatchCancellation(CatchClauseSyntax clause, SemanticModel model, CancellationToken cancellation)
+        {
+            if (clause.Declaration == null) return true;
+            var type = model.GetTypeInfo(clause.Declaration.Type, cancellation).Type;
+            return IsCancellationException(type) || IsBaseOfCancellation(type);
         }
 
         /// <summary>UniTask's <c>SuppressCancellationThrow()</c>: awaited, it returns whether the task was cancelled.</summary>
@@ -175,8 +188,10 @@ namespace NOPE.Analyzers
         /// <item>a read of <c>IsCancellationRequested</c> on a CancellationToken or its source, wherever the
         /// token comes from (<c>token</c>, <c>source.Token</c>, <c>GetToken()</c>): the caller's own
         /// cancellation comes with its token cancelled;</item>
-        /// <item>a comparison of the exception's token with a token, with <c>==</c> or <c>Equals</c>
-        /// (<c>e.CancellationToken == token</c>): the caller's own cancellation carries its token;</item>
+        /// <item>a comparison of the exception's token with a token, with <c>==</c> or
+        /// <c>Equals(CancellationToken)</c> (<c>e.CancellationToken == token</c>): the caller's own
+        /// cancellation carries its token. Not with <c>CancellationToken.None</c> or <c>default</c>, which
+        /// no source cancels;</item>
         /// <item>an <c>||</c> with such a test on one side, and an <c>&amp;&amp;</c> with one on both sides.</item>
         /// </list>
         /// Any other filter, a negation among them (<c>!token.IsCancellationRequested</c>), may be false for
@@ -195,7 +210,7 @@ namespace NOPE.Analyzers
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression):
                     return IsCaught(binary.Left, caught) && IsCancellationItself(TypeNamedBy(binary.Right, model, cancellation));
                 case BinaryExpressionSyntax equal when equal.IsKind(SyntaxKind.EqualsExpression):
-                    return IsTokenOfACancellation(equal.Left, model, cancellation) || IsTokenOfACancellation(equal.Right, model, cancellation);
+                    return ComparesTheTokenOfACancellation(equal.Left, equal.Right, model, cancellation);
                 case IsPatternExpressionSyntax pattern:
                     return IsCaught(pattern.Expression, caught) && MatchesEveryCancellation(pattern.Pattern, model, cancellation);
                 case InvocationExpressionSyntax invocation:
@@ -215,14 +230,44 @@ namespace NOPE.Analyzers
                 && IsCancellationItself(property.ContainingType);
         }
 
-        /// <summary><c>a.Equals(b)</c> of a CancellationToken, where <c>a</c> or <c>b</c> is the token of an OperationCanceledException.</summary>
+        /// <summary>
+        /// <c>a.Equals(b)</c> of a CancellationToken with a CancellationToken, where <c>a</c> or <c>b</c> is
+        /// the token of an OperationCanceledException and the other is not a token that no source cancels.
+        /// Only <c>Equals(CancellationToken)</c>: <c>Equals(object)</c> is false for a null or a string, and
+        /// the rule does not judge what an object argument holds (#271).
+        /// </summary>
         private static bool IsEqualsOfATokenOfACancellation(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken cancellation)
         {
             return invocation.Expression is MemberAccessExpressionSyntax access
+                && invocation.ArgumentList.Arguments.Count == 1
                 && model.GetSymbolInfo(invocation, cancellation).Symbol is IMethodSymbol method
                 && method.Name == "Equals"
-                && IsNamed(method.ContainingType, "CancellationToken", "System", "Threading")
-                && (IsTokenOfACancellation(access.Expression, model, cancellation) || IsTokenOfACancellation(invocation.ArgumentList.Arguments[0].Expression, model, cancellation));
+                && method.Parameters.Length == 1
+                && IsToken(method.Parameters[0].Type)
+                && IsToken(method.ContainingType)
+                && ComparesTheTokenOfACancellation(access.Expression, invocation.ArgumentList.Arguments[0].Expression, model, cancellation);
+        }
+
+        /// <summary>
+        /// Two tokens compared, one of them the token of an OperationCanceledException and the other not
+        /// <c>CancellationToken.None</c> or <c>default</c>: no source cancels those, so the caller's
+        /// cancellation never carries one (#271).
+        /// </summary>
+        private static bool ComparesTheTokenOfACancellation(ExpressionSyntax left, ExpressionSyntax right, SemanticModel model, CancellationToken cancellation)
+        {
+            return IsTokenOfACancellation(left, model, cancellation) && !IsNoToken(right, model, cancellation)
+                || IsTokenOfACancellation(right, model, cancellation) && !IsNoToken(left, model, cancellation);
+        }
+
+        /// <summary><c>CancellationToken.None</c>, <c>default</c> or <c>default(CancellationToken)</c>.</summary>
+        private static bool IsNoToken(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellation)
+        {
+            while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
+            return expression.IsKind(SyntaxKind.DefaultLiteralExpression)
+                || expression is DefaultExpressionSyntax
+                || model.GetSymbolInfo(expression, cancellation).Symbol is IPropertySymbol property
+                && property.Name == "None"
+                && IsToken(property.ContainingType);
         }
 
         /// <summary>
@@ -417,8 +462,10 @@ namespace NOPE.Analyzers
 
         private static bool IsTokenOrSource(INamedTypeSymbol type)
         {
-            return IsNamed(type, "CancellationToken", "System", "Threading") || IsNamed(type, "CancellationTokenSource", "System", "Threading");
+            return IsToken(type) || IsNamed(type, "CancellationTokenSource", "System", "Threading");
         }
+
+        private static bool IsToken(ITypeSymbol type) => IsNamed(type, "CancellationToken", "System", "Threading");
 
         private static bool IsNamed(ITypeSymbol type, string name, params string[] containingNamespace)
         {
