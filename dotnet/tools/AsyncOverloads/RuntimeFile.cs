@@ -8,10 +8,10 @@ namespace NOPE.Tools.AsyncOverloads
 {
     /// <summary>
     /// A runtime source file and its generated regions. A generated block is an <c>#if</c> whose line ends with the
-    /// marker comment (<see cref="Marker"/>), up to its <c>#endif</c>. Generated blocks come in pairs, UniTask then
-    /// Awaitable, separated by one blank line; the first pair holds the backends' <c>using</c> directives and each
-    /// further pair the k-th <c>@block</c> of the file's template. Everything outside the generated blocks is
-    /// hand-written and is never changed.
+    /// marker comment (<see cref="Marker(string)"/>), up to its <c>#endif</c>. Generated blocks come in pairs, UniTask then
+    /// Awaitable, separated by one blank line; the first pair holds the backends' <c>using</c> directives, and each further
+    /// pair the <c>@block</c> of the file's template whose name its markers end with (<c>#Map</c>), wherever it stands
+    /// (#273). Everything outside the generated blocks is hand-written and is never changed.
     /// </summary>
     internal static class RuntimeFile
     {
@@ -36,8 +36,26 @@ namespace NOPE.Tools.AsyncOverloads
         /// </summary>
         private static readonly Regex Directive = new Regex(@"^#\s*(?<keyword>if|elif|endif)(?![A-Za-z0-9_])(?<rest>.*)$", RegexOptions.Compiled);
 
-        /// <summary>The marker comment of the blocks generated from the template at <paramref name="templatePath"/> (relative to Templates/).</summary>
+        /// <summary>
+        /// The marker comment of the <c>using</c> pair of the file whose template is at <paramref name="templatePath"/>
+        /// (relative to Templates/).
+        /// </summary>
         public static string Marker(string templatePath) => MarkerPrefix + templatePath;
+
+        /// <summary>The marker comment of the pair that the template's <c>@block</c> <paramref name="blockName"/> fills (#273).</summary>
+        public static string Marker(string templatePath, string blockName) => MarkerPrefix + templatePath + "#" + blockName;
+
+        /// <summary>
+        /// What a marker names after <see cref="MarkerPrefix"/>: the template's path and, after a '#', the block's name (null
+        /// for the <c>using</c> pair). False for a damaged name: an empty one, or one that is not an identifier.
+        /// </summary>
+        public static bool TryReadMarker(string afterPrefix, out string templatePath, out string blockName)
+        {
+            var hash = afterPrefix.IndexOf('#', StringComparison.Ordinal);
+            templatePath = hash < 0 ? afterPrefix : afterPrefix.Substring(0, hash);
+            blockName = hash < 0 ? null : afterPrefix.Substring(hash + 1);
+            return blockName == null || Template.BlockName.IsMatch(blockName);
+        }
 
         /// <summary>
         /// Reads the generated blocks and the hand-written backend <c>#if</c>s of a file (text with LF line ends).
@@ -51,6 +69,7 @@ namespace NOPE.Tools.AsyncOverloads
             var layout = new Layout(lines);
             var stack = new Stack<bool>(); // one entry per open #if: whether it opens a generated block
             var blockStart = -1;
+            string blockName = null;
             for (var i = 0; i < lines.Length; i++)
             {
                 var definition = Definition.Match(lines[i].Trim());
@@ -74,9 +93,12 @@ namespace NOPE.Tools.AsyncOverloads
                     var inGenerated = stack.Contains(true);
                     if (trailing.Contains(ToolName, StringComparison.Ordinal))
                     {
-                        if (!isIf || !trailing.StartsWith(MarkerPrefix, StringComparison.Ordinal))
+                        string markedTemplate = null;
+                        string markedBlock = null;
+                        if (!isIf || !trailing.StartsWith(MarkerPrefix, StringComparison.Ordinal) || !TryReadMarker(trailing.Substring(MarkerPrefix.Length), out markedTemplate, out markedBlock))
                         {
-                            layout.Problems.Add(At(name, i, "a damaged marker '" + trailing + "'; a generated block opens with '#if <condition> " + MarkerPrefix + "<template>'"));
+                            layout.Problems.Add(At(name, i, "a damaged marker '" + trailing + "'; a generated block opens with '#if <condition> " + MarkerPrefix
+                                + "<template>#<block>', the using pair with '#if <condition> " + MarkerPrefix + "<template>'"));
                         }
                         else if (inGenerated || stack.Count > 0)
                         {
@@ -95,15 +117,19 @@ namespace NOPE.Tools.AsyncOverloads
                                         : "a generated block in a file without a template: add Templates/" + expectedTemplatePath + ", or remove the marker"));
                             }
                         }
-                        else if (trailing.Substring(MarkerPrefix.Length) != templatePath)
+                        else if (markedTemplate != templatePath)
                         {
-                            layout.Problems.Add(At(name, i, "the marker names Templates/" + trailing.Substring(MarkerPrefix.Length) + "; this file's template is Templates/" + templatePath));
+                            layout.Problems.Add(At(name, i, "the marker names Templates/" + markedTemplate + "; this file's template is Templates/" + templatePath));
                         }
 
                         if (isIf)
                         {
                             stack.Push(stack.Count == 0);
-                            if (stack.Count == 1) blockStart = i;
+                            if (stack.Count == 1)
+                            {
+                                blockStart = i;
+                                blockName = markedBlock;
+                            }
                         }
 
                         continue;
@@ -133,8 +159,9 @@ namespace NOPE.Tools.AsyncOverloads
 
                     if (stack.Pop() && stack.Count == 0)
                     {
-                        layout.Blocks.Add(new Range(blockStart, i));
+                        layout.Blocks.Add(new Range(blockStart, i, blockName));
                         blockStart = -1;
+                        blockName = null;
                     }
                 }
             }
@@ -155,8 +182,23 @@ namespace NOPE.Tools.AsyncOverloads
                 {
                     layout.Problems.Add(At(name, first.End + 1, "the generated block of line " + (first.Start + 1) + " and the one of line " + (second.Start + 1) + " are not a pair: a pair is UniTask then Awaitable, separated by one blank line (a marker was removed, duplicated or moved)"));
                 }
+                else if (first.Name != second.Name)
+                {
+                    layout.Problems.Add(At(name, second.Start, "the two blocks of a pair name different blocks: " + Named(first.Name) + " on line " + (first.Start + 1) + ", " + Named(second.Name)
+                        + " here. Both markers of a pair end with the name of the same @block"));
+                }
+                else if (b == 0 && first.Name != null)
+                {
+                    layout.Problems.Add(At(name, first.Start, "the first pair holds the using directives and fills no @block, so its markers end with the template's path,"
+                        + " without '#" + first.Name + "'"));
+                }
+                else if (b > 0 && first.Name == null)
+                {
+                    layout.Problems.Add(At(name, first.Start, "a pair whose markers name no block: after the template's path they end with '#' and the name of the @block"
+                        + " that fills the pair, such as '#Map' for '@block Map' (#273). Only the first pair, the using pair, names none"));
+                }
 
-                layout.Pairs.Add(new Range(first.Start, second.End));
+                layout.Pairs.Add(new Range(first.Start, second.End, first.Name));
             }
 
             return layout;
@@ -164,21 +206,47 @@ namespace NOPE.Tools.AsyncOverloads
 
         /// <summary>
         /// The file as the template generates it, with LF line ends. Throws <see cref="TemplateException"/> when the
-        /// template cannot be expanded; problems of the file itself are in <paramref name="layout"/>. Each block opens
-        /// with <see cref="Template.ConditionOf"/> its backend. <paramref name="backends"/> replaces
+        /// template cannot be expanded; problems of the file itself are in <paramref name="layout"/>. Each pair is filled
+        /// with the <c>@block</c> its markers name, so the pairs may stand in any order; null, with the problems added, when
+        /// a pair names a block the template does not have, two pairs name the same block, or a block has no pair. Each
+        /// block opens with <see cref="Template.ConditionOf"/> its backend. <paramref name="backends"/> replaces
         /// <see cref="Backend.All"/> (tests).
         /// </summary>
         public static string Generate(Layout layout, Template template, string templatePath, string name, List<string> problems, IReadOnlyList<Backend> backends = null)
         {
             backends ??= Backend.All;
-            if (layout.Pairs.Count != template.BlockCount + 1)
+            var found = new Dictionary<string, int>(StringComparer.Ordinal); // block name -> line of its pair
+            var matched = true;
+            for (var p = 1; p < layout.Pairs.Count; p++)
             {
-                problems.Add(name + ": " + layout.Pairs.Count + " pair(s) of generated blocks, but " + template.Name + " has " + template.BlockCount
-                    + " @block(s) plus the using pair: the template no longer matches the file's layout (add or remove a @block, or the marked #if blocks in the file)");
-                return null;
+                var pair = layout.Pairs[p];
+                if (template.IndexOf(pair.Name) < 0)
+                {
+                    problems.Add(At(name, pair.Start, "the pair names @block " + pair.Name + ", which " + template.Name + " does not have (its blocks: "
+                        + string.Join(", ", template.BlockNames) + "). Rename the markers to the block whose overloads go here, or add the @block to the template"));
+                    matched = false;
+                }
+                else if (found.TryGetValue(pair.Name, out var other))
+                {
+                    problems.Add(At(name, pair.Start, "a second pair of @block " + pair.Name + " (the first on line " + (other + 1) + "): each @block fills one pair"));
+                    matched = false;
+                }
+                else
+                {
+                    found[pair.Name] = pair.Start;
+                }
             }
 
-            var marker = Marker(templatePath);
+            foreach (var blockName in template.BlockNames)
+            {
+                if (found.ContainsKey(blockName)) continue;
+                problems.Add(name + ": no pair of @block " + blockName + " of " + template.Name + ". Add a marked pair where its overloads go, whose markers end with '#"
+                    + blockName + "' (dotnet/tools/AsyncOverloads/README.md, \"Adding an operation\"), or remove the @block");
+                matched = false;
+            }
+
+            if (!matched) return null;
+
             var output = new StringBuilder();
             var next = 0;
             for (var p = 0; p < layout.Pairs.Count; p++)
@@ -189,8 +257,8 @@ namespace NOPE.Tools.AsyncOverloads
                 {
                     var backend = backends[b];
                     if (b > 0) output.Append('\n');
-                    output.Append("#if ").Append(template.ConditionOf(backend)).Append(' ').Append(marker).Append('\n');
-                    var body = p == 0 ? new List<string> { "using " + backend.UsingNamespace + ";" } : template.Expand(p - 1, backend);
+                    output.Append("#if ").Append(template.ConditionOf(backend)).Append(' ').Append(p == 0 ? Marker(templatePath) : Marker(templatePath, pair.Name)).Append('\n');
+                    var body = p == 0 ? new List<string> { "using " + backend.UsingNamespace + ";" } : template.Expand(template.IndexOf(pair.Name), backend);
                     foreach (var line in body) output.Append(line).Append('\n');
                     output.Append("#endif");
                     if (b < backends.Count - 1) output.Append('\n');
@@ -238,18 +306,24 @@ namespace NOPE.Tools.AsyncOverloads
 
         private static string At(string name, int index, string message) => name + "(" + (index + 1) + "): " + message;
 
-        /// <summary>Lines (0-based, inclusive) of one generated block or pair.</summary>
+        private static string Named(string blockName) => blockName == null ? "none" : "'" + blockName + "'";
+
+        /// <summary>Lines (0-based, inclusive) of one generated block or pair, and the @block its markers name (null for none).</summary>
         internal readonly struct Range
         {
-            public Range(int start, int end)
+            public Range(int start, int end, string name = null)
             {
                 Start = start;
                 End = end;
+                Name = name;
             }
 
             public int Start { get; }
 
             public int End { get; }
+
+            /// <summary>The name after the '#' of the marker (#273); null for the using pair.</summary>
+            public string Name { get; }
         }
 
         /// <summary>A hand-written <c>#if</c> or <c>#elif</c> whose condition names a backend.</summary>

@@ -266,7 +266,7 @@ Maybe<Transform> live = await FindTargetAsync().WhereAlive();
 ```
 
 注意:
-- **メインスレッド:** `UnityEngine.Object`を扱うときは（ほかの`UnityEngine.Object`へのアクセスと同じく）`FromAlive`、`WhereAlive`、`TryGetAlive`をUnityのメインスレッドで呼び出してください。Unityエディタ（6000.0と6000.3で確認）では、`GameObject`や`Transform`のようなスクリプトではない破棄済みオブジェクトに対して、Unityの`== null`チェックがメインスレッドの外で`InvalidOperationException`を投げます。非同期の`WhereAlive()`はスレッドを切り替え**ません**: レシーバーを完了したスレッドで生存を確認するので、上流のタスクがバックグラウンドスレッドで完了する場合は、`WhereAlive()`を呼ぶ前にメインスレッドに戻ってください。
+- **メインスレッド:** `UnityEngine.Object`を扱うときは（ほかの`UnityEngine.Object`へのアクセスと同じく）`FromAlive`、`WhereAlive`、`TryGetAlive`をUnityのメインスレッドで呼び出してください。Unityエディタ（6000.0と6000.3で確認）では、`GameObject`や`Transform`のようなスクリプトではない破棄済みオブジェクトに対して、Unityの`== null`チェックがメインスレッドの外で`InvalidOperationException`を投げます。非同期の`WhereAlive()`はスレッドの切り替えを**追加しません**: `await`の後のコードが再開される場所で生存を確認します。UniTaskでは、レシーバーを完了したスレッドです。`Awaitable`では、Unityがレシーバーによって決めます: `AwaitableCompletionSource`はそれを完了したスレッドで再開し、`async Awaitable`メソッドはそのメソッドを開始した種類のスレッドで再開します。つまり、メインスレッドで開始したなら、どのスレッドで終わってもメインスレッドで再開します。レシーバーがバックグラウンドスレッドで再開しうる場合は、`WhereAlive()`を呼ぶ前にメインスレッドに戻ってください。
 - 生存はキャッシュせずに呼び出しのたびに確認するので、`Object.Destroy(obj)`したオブジェクトは現在のフレームの間は生きており、次のフレームで`None`になります（`Object.DestroyImmediate(obj)`はすぐに`None`になります）。
 - ユーザーの`Equals(null)`のオーバーライドを呼び出さずに、`T : UnityEngine.Object`、インターフェース、`object`で動作します。
 - `Maybe<T>.From`と`Maybe<T>`の等価性（`==`、`Equals`、`GetHashCode`）は変わりません。`FromAlive`か`WhereAlive`が返した`Maybe<T>`では、等価性とハッシュが生存に従います（`maybe.WhereAlive() == Maybe<T>.None`）。

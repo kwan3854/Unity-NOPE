@@ -573,6 +573,7 @@ namespace NOPE.Tools.Tests
             // AL01-AL09: issue #72 (the class alloc).
             // KW01-KW28: issue #147 (Unity adapters). KW29-KW34: review of PR #151.
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
+            // SF07, SF08: issue #286 (the rethrows of FailedBeforeSuspension that grew one exception's stack trace).
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
             // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
@@ -607,7 +608,7 @@ namespace NOPE.Tools.Tests
                     "KW11", "KW12", "KW13", "KW14", "KW15", "KW16", "KW17", "KW18", "KW19", "KW20",
                     "KW21", "KW22", "KW23", "KW24", "KW25", "KW26", "KW27", "KW28", "KW29", "KW30",
                     "KW31", "KW32", "KW33", "KW34",
-                    "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
+                    "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "SF07", "SF08", "AL10", "AL11",
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
                     "SP01", "SP02", "SP03", "SP04", "SP05", "SP06", "SP07", "SP08", "SP09", "SP10",

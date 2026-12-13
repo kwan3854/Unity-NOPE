@@ -33,7 +33,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TResult>);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template#SyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -86,7 +86,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template#SyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -142,7 +142,7 @@ namespace NOPE.Runtime.Core.Maybe
         // ========================
         // 2) this UniTask<Maybe<T>>
         // ========================
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template#AsyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
@@ -216,7 +216,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.SelectMany.template#AsyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>

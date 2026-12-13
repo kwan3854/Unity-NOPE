@@ -245,7 +245,7 @@ namespace NOPE.Runtime.UnityKit
 }
 #endif
 
-#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template#Requests
 namespace NOPE.Runtime.UnityKit
 {
     public static partial class NopeWebRequest
@@ -305,7 +305,7 @@ namespace NOPE.Runtime.UnityKit
 }
 #endif
 
-#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template#Requests
 namespace NOPE.Runtime.UnityKit
 {
     public static partial class NopeWebRequest

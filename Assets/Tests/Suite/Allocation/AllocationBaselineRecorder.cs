@@ -11,7 +11,7 @@ namespace NOPE.Tests.Suite.Allocation
     [SetUpFixture]
     public sealed class AllocationBaselineRecorder
     {
-        /// <summary>"Unity 6000.0 Mono", "Unity 6000.0 IL2CPP", "Unity 7000.0 alpha CoreCLR": editor and player share a column.</summary>
+        /// <summary>"Unity 6000.0 Mono", "Unity 6000.0 Mono (debug C#)", "Unity 6000.0 IL2CPP", "Unity 7000.0 alpha CoreCLR": editor and player share a column.</summary>
         public static string Column
         {
             get
@@ -28,6 +28,7 @@ namespace NOPE.Tests.Suite.Allocation
                     case On.CoreClrEditor:
                     case On.CoreClrPlayer:
                         return name + " CoreCLR";
+                    case On.MonoDebug: return name + " Mono (debug C#)";
                     default: return name + " Mono";
                 }
             }
@@ -45,6 +46,7 @@ namespace NOPE.Tests.Suite.Allocation
                     case On.CoreClrEditor:
                     case On.CoreClrPlayer:
                         backend = "CoreCLR"; break;
+                    case On.MonoDebug: backend = "Mono (debug C#)"; break;
                     default: backend = "Mono"; break;
                 }
 
