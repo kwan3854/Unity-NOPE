@@ -11,10 +11,7 @@
         {
             return await finalFunc(result);
         }
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@awaitable
 
-@end
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.

@@ -1,0 +1,25 @@
+{
+    "name": "NOPE.Samples.Basics",
+    "rootNamespace": "NOPE.Samples.Basics",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "NOPE_1_7_OR_NEWER"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.kwanjoong.nope",
+            "expression": "1.7.0",
+            "define": "NOPE_1_7_OR_NEWER"
+        }
+    ],
+    "noEngineReferences": false
+}

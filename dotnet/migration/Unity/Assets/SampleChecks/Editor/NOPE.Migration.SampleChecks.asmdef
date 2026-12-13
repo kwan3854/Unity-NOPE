@@ -3,7 +3,10 @@
     "rootNamespace": "NOPE.Migration.SampleChecks",
     "references": [
         "UnityEngine.TestRunner",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "NOPE.Runtime",
+        "UniTask",
+        "NOPE.Samples.Basics"
     ],
     "includePlatforms": [
         "Editor"
