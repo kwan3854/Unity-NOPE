@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Fixed
+- The docs of the async `WhereAlive` of the `Awaitable` flavor said that it checks liveness on the thread that completes the receiver. That holds for UniTask and for an `Awaitable` of an `AwaitableCompletionSource`; an `Awaitable` returned by an `async Awaitable` method resumes on the kind of thread that started that method, so on the main thread when it was started there. The XML docs and the Maybe guide now say so (#160). The behaviour is unchanged.
 
 ## [1.7.0] - 2026-12-12
 ### Added
