@@ -7,7 +7,7 @@
 | 规则 | 默认 | 报告的内容 |
 |---|---|---|
 | `NOPE001` | Warning | 语句丢弃了 `Result<T, E>`，失败会因此消失。结果包在 `Task`、`ValueTask`、`UniTask` 或 `Awaitable` 中时同样报告，无论是否 `await`。 |
-| `NOPE002` | 关闭 | 含有 `await` 的 `try` 块后面跟着 `catch (Exception)` 或不带类型的 `catch`。取消被等待的操作会抛出 `OperationCanceledException`，而这个 catch 把它当作普通失败处理。 |
+| `NOPE002` | 关闭 | 含有 `await` 的 `try` 块后面跟着 `catch (Exception)`、`catch (SystemException)` 或不带类型的 `catch`。取消被等待的操作会抛出 `OperationCanceledException`，而这个 catch 把它当作普通失败处理。 |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -41,13 +41,16 @@ catch (Exception e) { return e.Message; }   // 没问题：这里有意把超时
 **有意不报告的情况。**
 
 - `NOPE001`：`_ = 调用`、赋值、`return`、参数，以及最后一个调用返回其他值的链（`Match`、`TryGetValue` 等）。会变成表达式树的 lambda，例如 `mock.Verify(s => s.Save())`：那里什么都不会执行，而且表达式树里的 `_ =` 无法编译。NUnit 作为测试委托接收的 lambda，例如 `Assert.Throws(() => Save())`。
-- `NOPE002`：带任何 `when` 筛选器的 catch；前面已有接收所有 `OperationCanceledException` 的子句的 catch（不带筛选器的 `catch (OperationCanceledException)`、`catch (Exception e) when (e is OperationCanceledException)`，或 UniTask 的 `when (e.IsOperationCanceledException())`）；前面有 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 这类查看 `CancellationToken` 的筛选器子句的 catch（这是区分自身取消与超时的常见写法）；重新抛出的 catch 块（`throw;`、`throw e;`、抛出 `OperationCanceledException`、`ExceptionDispatchInfo.Capture(e).Throw()`，也包括块内 `try`/`finally` 中的抛出）；检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`）；自身没有 `await`，或只 await UniTask 的 `SuppressCancellationThrow()`（它把取消作为值返回）的 `try` 块；更窄的 catch，例如 `catch (IOException)`。
+- `NOPE002`：带任何 `when` 筛选器的 catch。前面已有接收调用方自身取消的子句的 catch：不带筛选器的 `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`，或带有对该取消为真的筛选器的同类子句。这样的筛选器是 `e is OperationCanceledException`、UniTask 的 `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（任何令牌皆可：`source.Token`、`GetToken()`）、`e.CancellationToken == token`、包含其中之一的 `||`，或连接两个的 `&&`；这是区分自身取消与超时的常见写法。重新抛出的 catch 块（`throw;`、`throw e;`、抛出 `OperationCanceledException`、`ExceptionDispatchInfo.Capture(e).Throw()`，也包括块内 `try`/`finally` 中的抛出）；检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`）。自身没有 `await` 的 `try` 块，或其 await 只有 UniTask 的 `SuppressCancellationThrow()`（它把取消作为值返回）、或只位于留住取消的内层 `try` 中的 `try` 块：内层 `try` 的某个子句接收取消，且该子句和它之前的子句都不重新抛出、也不检查取消时，取消就留在那里。更窄的 catch，例如 `catch (IOException)`。
 
 **已知的局限。**
 
 - 任务一旦被当作不带值的任务使用，`NOPE001` 就看不到结果了：`Task t = SaveAsync(); await t;`、方法 `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();`。它也不查看其他值的内部：元组、数组、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>`。`Maybe<T>` 和其他库的结果类型不在范围内。
 - 对于结果任务，`NOPE001` 会报告 `await Task.WhenAny(a, b);`，因为这条语句丢弃了最先完成的任务。如果之后会读取这些任务，请写成 `_ = await Task.WhenAny(a, b);`。
-- `NOPE002` 只看捕获所有异常的 catch：`catch (SystemException)` 同样会吞掉取消，但不会被报告。它不判断条件：`if (e is IOException) throw;` 算作重新抛出。它信任查看令牌的筛选器：在 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 之后，其他令牌的取消会到达捕获所有异常的 catch，而不会被报告。即使内层 `try` 自己处理了取消，其中的 `await` 仍算作外层 `try` 的 `await`。
+- `NOPE001` 看不到通过函数指针（`delegate*<Result<T, E>>`，unsafe 代码）进行的调用：分析器所基于的 Roslyn 3.8 没有表示这种调用的 operation。
+- `NOPE002` 不判断条件：`if (e is IOException) throw;` 算作重新抛出，但取消不会通过这个 `if`。看起来一样的 `return e is IOException ? 0 : throw e;` 会把每个取消都传出去。要区分两者，就得针对取消计算条件，而这条规则不这样做。
+- `NOPE002` 不知道哪个令牌属于调用方。在 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 之后，其他令牌的取消会到达捕获所有异常的 catch，而不会被报告；对经由链接令牌源（linked token source）传来的取消，`when (e.CancellationToken == token)` 为假。
+- 对于它读不懂的筛选器，`NOPE002` 会像在对调用方取消为假的筛选器（`when (!token.IsCancellationRequested)`，处理超时的子句）之后一样，报告其后捕获所有异常的 catch：`when (IsMine(e))`、`when (token.IsCancellationRequested == true)`、`when (Equals(e.CancellationToken, token))`。如果这样的筛选器确实接收调用方的取消，请在该处抑制报告。
 
 **严重级别。** `NOPE001` 是警告：Unity 控制台会显示它，它本身不会让编译停止。
 
@@ -76,7 +79,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 `NOPE002` 默认关闭。打开后，它会报告 `Assembly-CSharp` 和所有引用 NOPE 的程序集中 `await` 之后的每个 `catch (Exception)`，所以由需要它的项目自行打开：在 ruleset 中写 `<Rule Id="NOPE002" Action="Warning" />`，或在 `.globalconfig` 中写 `dotnet_diagnostic.NOPE002.severity = warning`。只有指名 `NOPE002` 的那一行才会打开它。`-warnaserror+`、`dotnet_analyzer_diagnostic.severity` 和 `dotnet_analyzer_diagnostic.category-<名称>.severity` 无论设成什么值都不会打开它。
 
 - `Assets/Default.ruleset` 作用于项目的所有程序集。放在 `.asmdef` 旁边的 `.ruleset` 文件作用于该程序集，并在该程序集中取代 `Default.ruleset`。
-- `Assets/Default.globalconfig` 同样作用于所有程序集，`.asmdef` 旁边的 `.globalconfig` 会在该程序集中取代它。ruleset 不会取代 `.globalconfig`，所以一条规则只写在两个文件中的一个里。
+- `Assets/Default.globalconfig` 同样作用于所有程序集，`.asmdef` 旁边的 `.globalconfig` 会在该程序集中取代它。ruleset 不会取代 `.globalconfig`，所以一条规则只写在两个文件中的一个里。`Assets/Default.globalconfig` 是在 Unity 6000.0 和 Unity 7 alpha 上测得的，在 Unity 2022.3 上未经验证；CI 在 2022.3 上验证的是 `.asmdef` 旁边的 `.globalconfig`。
 - `Action` 可以是 `Error`、`Warning`、`Info`、`Hidden` 或 `None`（关闭）。`.globalconfig` 中的值是 `error`、`warning`、`suggestion`、`silent` 和 `none`。
 - 两条规则的类别都是 `NOPE`。`dotnet_analyzer_diagnostic.category-NOPE.severity` 设置 `NOPE001`；针对其他类别的行不会影响这两条规则。
 - 在用 `-warnaserror+` 编译的程序集中，同一个 `csc.rsp` 里的 `-warnaserror-:NOPE001` 让 `NOPE001` 保持为警告。`-warnaserror+:NOPE002` 指名了规则，所以会把它作为错误打开。

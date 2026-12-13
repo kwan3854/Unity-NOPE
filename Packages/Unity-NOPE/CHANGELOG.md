@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Changed
+- `NOPE002`, which stays off unless a project turns it on, judges more precisely what reaches the catch of everything (#165). It reports `catch (SystemException)` too, which swallows cancellation as `catch (Exception)` does. It trusts an earlier `when` filter when the filter is true for the caller's own cancellation, on a clause for `Exception`, `SystemException` or without a type as well as on one for `OperationCanceledException`: `catch (Exception) when (token.IsCancellationRequested) { return; }` before the catch of everything is no longer reported, and neither is a filter on a token that a method returns (`GetToken().IsCancellationRequested`). A filter that may be false for that cancellation no longer counts, and the catch of everything after it is reported: a negated one (`when (!token.IsCancellationRequested)`, a clause for timeouts), an `&&` with another condition, and a filter the rule cannot read (`when (IsMine(token))`). An `await` inside a nested `try` that keeps the cancellation no longer counts for the outer `try`, and a catch block that asks the awaited task whether it was cancelled (`task.IsCanceled`, `TaskStatus.Canceled`, `UniTaskStatus.Canceled`) looks at cancellation. A project that turned the rule on can see new reports in those places, and fewer in others. The analyzer guide lists what it still does not judge.
 
 ## [1.7.0] - 2026-12-12
 ### Added

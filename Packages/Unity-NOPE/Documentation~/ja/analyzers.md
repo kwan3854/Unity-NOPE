@@ -7,7 +7,7 @@
 | ルール | 既定 | 報告する内容 |
 |---|---|---|
 | `NOPE001` | Warning | 文が `Result<T, E>` を捨てていて、失敗が消えてしまう場合。結果が `Task`、`ValueTask`、`UniTask`、`Awaitable` の中にあっても、`await` の有無にかかわらず報告します。 |
-| `NOPE002` | オフ | `await` を含む `try` ブロックの後に `catch (Exception)` または型のない `catch` が続く場合。待機中の処理をキャンセルすると `OperationCanceledException` が投げられ、この catch はそれを通常の失敗と同じように処理します。 |
+| `NOPE002` | オフ | `await` を含む `try` ブロックの後に `catch (Exception)`、`catch (SystemException)` または型のない `catch` が続く場合。待機中の処理をキャンセルすると `OperationCanceledException` が投げられ、この catch はそれを通常の失敗と同じように処理します。 |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -41,13 +41,16 @@ catch (Exception e) { return e.Message; }   // 問題なし: ここではタイ�
 **意図的に報告しないもの。**
 
 - `NOPE001`: `_ = 呼び出し`、代入、`return`、引数、最後の呼び出しが別の値を返すチェーン（`Match`、`TryGetValue` など）。`mock.Verify(s => s.Save())` のように式ツリーになるラムダ: その場では何も実行されず、式ツリーの中では `_ =` がコンパイルできません。`Assert.Throws(() => Save())` のように NUnit がテストデリゲートとして受け取るラムダ。
-- `NOPE002`: `when` フィルターのある catch、すべての `OperationCanceledException` を受け取る句が前にある catch（フィルターのない `catch (OperationCanceledException)`、`catch (Exception e) when (e is OperationCanceledException)`、UniTask の `when (e.IsOperationCanceledException())`）、`catch (OperationCanceledException) when (token.IsCancellationRequested)` のように `CancellationToken` を見るフィルター付きの句が前にある catch（自分のキャンセルとタイムアウトを区別する一般的な書き方）、再スローする catch ブロック（`throw;`、`throw e;`、`OperationCanceledException` のスロー、`ExceptionDispatchInfo.Capture(e).Throw()`、ブロック内の `try`/`finally` の中でのスローも含む）、キャンセルを確認する catch ブロック（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask の `IsOperationCanceledException()`）、自身の `await` を持たない `try` ブロック、または UniTask の `SuppressCancellationThrow()`（キャンセルを値として返す）だけを await する `try` ブロック、`catch (IOException)` のようなより狭い catch。
+- `NOPE002`: `when` フィルターのある catch。呼び出し側自身のキャンセルを受け取る句が前にある catch：フィルターのない `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`、またはそのキャンセルに対して真になるフィルター付きの同じ句。そのようなフィルターは `e is OperationCanceledException`、UniTask の `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（どのトークンでも：`source.Token`、`GetToken()`）、`e.CancellationToken == token`、これらのどれかを含む `||`、2 つをつないだ `&&` で、自分のキャンセルとタイムアウトを区別する一般的な書き方です。再スローする catch ブロック（`throw;`、`throw e;`、`OperationCanceledException` のスロー、`ExceptionDispatchInfo.Capture(e).Throw()`、ブロック内の `try`/`finally` の中でのスローも含む）、キャンセルを確認する catch ブロック（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask の `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`）。自身の `await` を持たない `try` ブロック、または await が UniTask の `SuppressCancellationThrow()`（キャンセルを値として返す）だけか、キャンセルを留める内側の `try` の中にしかない `try` ブロック。内側の `try` は、その句の 1 つがキャンセルを受け取り、その句もそれより前の句も再スローもキャンセルの確認もしないとき、キャンセルを留めます。`catch (IOException)` のようなより狭い catch。
 
 **既知の制限。**
 
 - `NOPE001` は、タスクが値のないタスクとして使われると結果を見失います。`Task t = SaveAsync(); await t;`、メソッド `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();` が該当します。別の値の中も見ません。タプル、配列、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>` が該当します。`Maybe<T>` と他のライブラリの結果型は対象外です。
 - `NOPE001` は、結果を持つタスクに対する `await Task.WhenAny(a, b);` を報告します。その文が最初に完了したタスクを捨てているためです。タスクを後で読む場合は `_ = await Task.WhenAny(a, b);` と書いてください。
-- `NOPE002` はすべての例外を受け取る catch だけを見ます。`catch (SystemException)` もキャンセルを握りつぶしますが、報告しません。条件は判定しません。`if (e is IOException) throw;` は再スローとして数えます。トークンを見るフィルターは信頼します。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。内側の `try` がキャンセルを自分で処理していても、その中の `await` は外側の `try` の `await` として数えます。
+- `NOPE001` は関数ポインター（`delegate*<Result<T, E>>`、unsafe コード）を通した呼び出しを見ません。アナライザーがビルドの基準にしている Roslyn 3.8 には、その呼び出しを表す operation がありません。
+- `NOPE002` は条件を判定しません。`if (e is IOException) throw;` は再スローとして数えますが、キャンセルはこの `if` を通りません。見た目が同じ `return e is IOException ? 0 : throw e;` はすべてのキャンセルをそのまま渡します。両者を区別するにはキャンセルについて条件を評価する必要があり、このルールはそれをしません。
+- `NOPE002` はどのトークンが呼び出し側のものかを知りません。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。リンクされたトークンソース（linked token source）を経由したキャンセルでは、`when (e.CancellationToken == token)` は偽になります。
+- `NOPE002` は、読めないフィルターの後のすべての例外を受け取る catch を、呼び出し側のキャンセルに対して偽になるフィルター（`when (!token.IsCancellationRequested)`、タイムアウト用の句）の後と同じように報告します：`when (IsMine(e))`、`when (token.IsCancellationRequested == true)`、`when (Equals(e.CancellationToken, token))`。そのようなフィルターが呼び出し側のキャンセルを受け取るなら、その場所で報告を抑制してください。
 
 **重大度。** `NOPE001` は警告です。Unity コンソールに表示され、それだけではコンパイルを止めません。
 
@@ -76,7 +79,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 `NOPE002` はオフです。オンにすると、`Assembly-CSharp` と NOPE を参照するすべてのアセンブリで、`await` の後の `catch (Exception)` ごとに報告するため、必要なプロジェクトだけがオンにします。ruleset では `<Rule Id="NOPE002" Action="Warning" />`、`.globalconfig` では `dotnet_diagnostic.NOPE002.severity = warning` です。`NOPE002` を名前で指定した行だけがこのルールをオンにします。`-warnaserror+`、`dotnet_analyzer_diagnostic.severity`、`dotnet_analyzer_diagnostic.category-<名前>.severity` は、どの値でもオンにしません。
 
 - `Assets/Default.ruleset` はプロジェクトのすべてのアセンブリに適用されます。`.asmdef` の隣に置いた `.ruleset` ファイルはそのアセンブリに適用され、そこでは `Default.ruleset` の代わりになります。
-- `Assets/Default.globalconfig` もすべてのアセンブリに適用され、`.asmdef` の隣の `.globalconfig` がそのアセンブリで代わりになります。ruleset は `.globalconfig` の代わりにはならないので、1 つのルールは 2 つのファイルのどちらか一方にだけ書いてください。
+- `Assets/Default.globalconfig` もすべてのアセンブリに適用され、`.asmdef` の隣の `.globalconfig` がそのアセンブリで代わりになります。ruleset は `.globalconfig` の代わりにはならないので、1 つのルールは 2 つのファイルのどちらか一方にだけ書いてください。`Assets/Default.globalconfig` は Unity 6000.0 と Unity 7 アルファで計測したもので、Unity 2022.3 では確認していません。2022.3 で CI が確認しているのは `.asmdef` の隣の `.globalconfig` です。
 - `Action` は `Error`、`Warning`、`Info`、`Hidden`、`None`（オフ）のいずれかです。`.globalconfig` の値は `error`、`warning`、`suggestion`、`silent`、`none` です。
 - どちらのルールもカテゴリは `NOPE` です。`dotnet_analyzer_diagnostic.category-NOPE.severity` は `NOPE001` を設定し、他のカテゴリの行はこれらのルールに届きません。
 - `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。

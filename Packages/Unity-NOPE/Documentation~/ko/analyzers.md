@@ -7,7 +7,7 @@
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
 | `NOPE001` | Warning | 문장이 `Result<T, E>`를 버려서 실패가 사라지는 경우. 결과가 `Task`, `ValueTask`, `UniTask`, `Awaitable` 안에 있어도, `await` 여부와 관계없이 보고합니다. |
-| `NOPE002` | 꺼짐 | `await`가 있는 `try` 블록 뒤에 `catch (Exception)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
+| `NOPE002` | 꺼짐 | `await`가 있는 `try` 블록 뒤에 `catch (Exception)`, `catch (SystemException)` 또는 타입 없는 `catch`가 오는 경우. 작업을 취소하면 `OperationCanceledException`이 발생하는데, 이 catch가 그것을 일반 실패처럼 처리합니다. |
 
 ```csharp
 Save(data);                         // NOPE001
@@ -41,13 +41,16 @@ catch (Exception e) { return e.Message; }   // 괜찮음: 여기서는 타임아
 **일부러 보고하지 않는 것.**
 
 - `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). `mock.Verify(s => s.Save())`처럼 식 트리가 되는 람다: 그 자리에서는 아무것도 실행되지 않고, 식 트리 안에서는 `_ =`가 컴파일되지 않습니다. `Assert.Throws(() => Save())`처럼 NUnit이 테스트 대리자로 받는 람다.
-- `NOPE002`: `when` 필터가 있는 catch, 앞에 모든 `OperationCanceledException`을 받는 절이 있는 catch(필터 없는 `catch (OperationCanceledException)`, `catch (Exception e) when (e is OperationCanceledException)`, UniTask의 `when (e.IsOperationCanceledException())`), 앞에 `catch (OperationCanceledException) when (token.IsCancellationRequested)`처럼 `CancellationToken`을 보는 필터가 달린 절이 있는 catch(자기 취소와 타임아웃을 구별하는 흔한 방법), 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`), 자체 `await`가 없거나 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)만 await하는 `try` 블록, `catch (IOException)`처럼 더 좁은 catch.
+- `NOPE002`: `when` 필터가 있는 catch. 앞에 호출자 자신의 취소를 받는 절이 있는 catch: 필터 없는 `catch (OperationCanceledException)`, `catch (SystemException)`, `catch (Exception)`, `catch`, 또는 그 취소에 대해 참인 필터가 달린 같은 절. 그런 필터는 `e is OperationCanceledException`, UniTask의 `e.IsOperationCanceledException()`, `token.IsCancellationRequested`(어느 토큰이든: `source.Token`, `GetToken()`), `e.CancellationToken == token`, 이 중 하나를 포함한 `||`, 두 개를 묶은 `&&`이며, 자기 취소와 타임아웃을 구별하는 흔한 방법입니다. 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`, `task.IsCanceled`, `TaskStatus.Canceled`, `UniTaskStatus.Canceled`). 자체 `await`가 없는 `try` 블록, 또는 await가 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)뿐이거나 취소를 붙잡아 두는 안쪽 `try` 안에만 있는 `try` 블록. 안쪽 `try`는 그 안의 한 절이 취소를 받고, 그 절도 앞선 절도 다시 던지거나 취소를 확인하지 않을 때 취소를 붙잡아 둡니다. `catch (IOException)`처럼 더 좁은 catch.
 
 **알려진 한계.**
 
 - `NOPE001`은 태스크가 값 없는 태스크로 쓰이면 결과를 놓칩니다. `Task t = SaveAsync(); await t;`, 메서드 `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`가 그렇습니다. 다른 값 안도 보지 않습니다. 튜플, 배열, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, `Maybe<Result<T, E>>`가 그렇습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
 - `NOPE001`은 결과를 담은 태스크들에 대한 `await Task.WhenAny(a, b);`를 보고합니다. 그 문장이 먼저 끝난 태스크를 버리기 때문입니다. 태스크를 나중에 읽는다면 `_ = await Task.WhenAny(a, b);`로 쓰세요.
-- `NOPE002`는 모든 예외를 받는 catch만 봅니다. `catch (SystemException)`도 취소를 삼키지만 보고하지 않습니다. 조건은 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 칩니다. 토큰을 보는 필터는 믿습니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 안쪽 `try`가 취소를 직접 처리해도 그 안의 `await`는 바깥 `try`의 `await`로 칩니다.
+- `NOPE001`은 함수 포인터(`delegate*<Result<T, E>>`, unsafe 코드)를 통한 호출을 보지 못합니다. 분석기가 기준으로 삼는 Roslyn 3.8에는 그 호출에 해당하는 operation이 없습니다.
+- `NOPE002`는 조건을 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 치지만, 취소는 이 `if`를 통과하지 못합니다. 생김새가 같은 `return e is IOException ? 0 : throw e;`는 모든 취소를 그대로 넘깁니다. 둘을 구별하려면 취소에 대해 조건을 계산해야 하는데, 이 규칙은 그렇게 하지 않습니다.
+- `NOPE002`는 어느 토큰이 호출자의 것인지 모릅니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 연결된 토큰 소스(linked token source)를 거친 취소에는 `when (e.CancellationToken == token)`이 거짓입니다.
+- `NOPE002`는 읽을 수 없는 필터 뒤의 모든 예외를 받는 catch를, 호출자의 취소에 대해 거짓인 필터(`when (!token.IsCancellationRequested)`, 타임아웃용 절) 뒤에서처럼 보고합니다: `when (IsMine(e))`, `when (token.IsCancellationRequested == true)`, `when (Equals(e.CancellationToken, token))`. 그런 필터가 호출자의 취소를 받는다면 그 자리에서 보고를 억제하세요.
 
 **심각도.** `NOPE001`은 경고입니다. Unity 콘솔에 표시되며, 그것만으로는 컴파일을 멈추지 않습니다.
 
@@ -76,7 +79,7 @@ dotnet_diagnostic.NOPE001.severity = suggestion
 `NOPE002`는 꺼져 있습니다. 켜면 `Assembly-CSharp`와 NOPE를 참조하는 모든 어셈블리에서 `await` 뒤의 `catch (Exception)`마다 보고하므로, 원하는 프로젝트만 켭니다. ruleset에서는 `<Rule Id="NOPE002" Action="Warning" />`, `.globalconfig`에서는 `dotnet_diagnostic.NOPE002.severity = warning`입니다. `NOPE002`를 이름으로 지정한 줄만 이 규칙을 켭니다. `-warnaserror+`, `dotnet_analyzer_diagnostic.severity`, `dotnet_analyzer_diagnostic.category-<이름>.severity`는 어떤 값이든 이 규칙을 켜지 않습니다.
 
 - `Assets/Default.ruleset`은 프로젝트의 모든 어셈블리에 적용됩니다. `.asmdef` 옆의 `.ruleset` 파일은 그 어셈블리에 적용되며, 그 어셈블리에서는 `Default.ruleset`을 대신합니다.
-- `Assets/Default.globalconfig`도 모든 어셈블리에 적용되며, `.asmdef` 옆의 `.globalconfig`가 그 어셈블리에서 이를 대신합니다. ruleset은 `.globalconfig`를 대신하지 않으므로, 한 규칙은 두 파일 중 한 곳에만 쓰세요.
+- `Assets/Default.globalconfig`도 모든 어셈블리에 적용되며, `.asmdef` 옆의 `.globalconfig`가 그 어셈블리에서 이를 대신합니다. ruleset은 `.globalconfig`를 대신하지 않으므로, 한 규칙은 두 파일 중 한 곳에만 쓰세요. `Assets/Default.globalconfig`는 Unity 6000.0과 Unity 7 알파에서 측정했고, Unity 2022.3에서는 확인되지 않았습니다. 2022.3에서 CI가 확인하는 것은 `.asmdef` 옆의 `.globalconfig`입니다.
 - `Action`은 `Error`, `Warning`, `Info`, `Hidden`, `None`(끔) 중 하나입니다. `.globalconfig`의 값은 `error`, `warning`, `suggestion`, `silent`, `none`입니다.
 - 두 규칙의 범주는 `NOPE`입니다. `dotnet_analyzer_diagnostic.category-NOPE.severity`는 `NOPE001`을 설정하고, 다른 범주에 대한 줄은 이 규칙들에 닿지 않습니다.
 - `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다.
