@@ -85,7 +85,7 @@ namespace NOPE.Tests.Suite.Allocation
 
 #if NOPE_JSONSERIALIZE_SUPPORT
         private const string LevelJson = "{\"level\":5,\"score\":12}";
-        private const string LevelJsonAfterAByteOrderMark = "﻿{\"level\":5,\"score\":12}";
+        private const string LevelJsonAfterAByteOrderMark = "\uFEFF{\"level\":5,\"score\":12}";
         private const string InvalidJson =
             "JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson";
 
@@ -128,6 +128,8 @@ namespace NOPE.Tests.Suite.Allocation
                     .Bytes(712, "two int fields", () => Keep(NopeJson.FromJsonOverwrite(LevelJson, Target)))
                     .Note("what JsonUtility allocates (the row in parentheses)")
                     .Differs(On.Unity, DoubleParses)
+                    .Bytes(784, "a text after a byte order mark", () => Keep(NopeJson.FromJsonOverwrite(LevelJsonAfterAByteOrderMark, Target)))
+                    .Note("the text without the mark, then what JsonUtility allocates (expected in Unity: only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation)")
                     .Zero("white space", () => Keep(NopeJson.FromJsonOverwrite("   ", Target)))
                     .NotMeasured("invalid JSON", InvalidJson)
                     .NotMeasured("a null object", Throws));
