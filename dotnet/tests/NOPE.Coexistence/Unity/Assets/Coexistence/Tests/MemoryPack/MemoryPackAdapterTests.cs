@@ -425,8 +425,9 @@ namespace Coexistence.Tests.MemoryPack
         }
 
         [Test]
-        public void CorruptedPayloads_ThrowOrPreserveInvariants()
+        public void CorruptedAndTruncatedPayloads_ThrowMemoryPackSerializationException()
         {
+            // Invalid tag bytes and empty buffers for reference-containing Result and Maybe.
             Assert.Throws<MemoryPackSerializationException>(() =>
                 MemoryPackSerializer.Deserialize<Result<string, string>>(Array.Empty<byte>()));
             Assert.Throws<MemoryPackSerializationException>(() =>
@@ -441,10 +442,43 @@ namespace Coexistence.Tests.MemoryPack
             Assert.Throws<MemoryPackSerializationException>(() =>
                 MemoryPackSerializer.Deserialize<Maybe<string>>(new byte[] { 255 }));
 
-            // Crafted tag=1 followed by null string (-1): Maybe<T>.From(null) preserves the non-null invariant.
-            var craftedNullSome = new byte[] { 1, 0xFF, 0xFF, 0xFF, 0xFF };
-            var deserialized = MemoryPackSerializer.Deserialize<Maybe<string>>(craftedNullSome);
-            Assert.That(deserialized.HasNoValue, Is.True);
+            // Corrupt Maybe: tag 1 (Some) followed by null string (-1) is never written by the serializer and must throw.
+            var corruptNullSome = new byte[] { 1, 0xFF, 0xFF, 0xFF, 0xFF };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Maybe<string>>(corruptNullSome));
+
+            // Truncated payloads for Result, Maybe, and collections.
+            var truncatedResultString = new byte[] { 1, 0xF5, 0xFF, 0xFF, 0xFF, 0x0A, 0x00, 0x00, 0x00, (byte)'h', (byte)'e' };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Result<string, string>>(truncatedResultString));
+
+            var truncatedResultFailureString = new byte[] { 0, 0xFB, 0xFF, 0xFF, 0xFF, 0x04, 0x00, 0x00, 0x00, (byte)'b' };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Result<string, string>>(truncatedResultFailureString));
+
+            var truncatedResultInt = new byte[] { 1, 0x2A, 0x00 };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Result<int, string>>(truncatedResultInt));
+
+            var truncatedResultTagOnly = new byte[] { 1 };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Result<string, string>>(truncatedResultTagOnly));
+
+            var truncatedMaybeTagOnly = new byte[] { 1 };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Maybe<string>>(truncatedMaybeTagOnly));
+
+            var truncatedUnmanagedResult = new byte[Unsafe.SizeOf<Result<int, SampleErrorCode>>() - 1];
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Result<int, SampleErrorCode>>(truncatedUnmanagedResult));
+
+            var truncatedUnmanagedMaybe = new byte[Unsafe.SizeOf<Maybe<int>>() - 1];
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<Maybe<int>>(truncatedUnmanagedMaybe));
+
+            var truncatedList = new byte[] { 2, 0, 0, 0, 1, 0x2A, 0, 0, 0 };
+            Assert.Throws<MemoryPackSerializationException>(() =>
+                MemoryPackSerializer.Deserialize<List<Result<int, string>>>(truncatedList));
         }
 
         [Test]

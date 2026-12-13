@@ -75,6 +75,32 @@ MANIFEST = {
     }
 }
 
+MEMORYPACK_ASMDEF = {
+    "name": "NOPE.MemoryPack",
+    "versionDefines": [
+        {"name": "com.cysharp.memorypack", "expression": "1.21.0", "define": "NOPE_MEMORYPACK_INTEGRATION"}
+    ],
+}
+
+MEMORYPACK_FLOOR_PROPS = """<Project>
+  <ItemGroup>
+    <PackageVersion Update="MemoryPack" Version="1.21.0" />
+  </ItemGroup>
+</Project>
+"""
+
+MEMORYPACK_FLOOR_LOCK = {
+    "version": 2,
+    "dependencies": {
+        ".NETStandard,Version=v2.1": {
+            "MemoryPack": {"resolved": "1.21.0", "contentHash": "hash-1210"},
+        },
+        "net8.0": {
+            "MemoryPack": {"resolved": "1.21.0", "contentHash": "hash-1210"},
+        },
+    },
+}
+
 
 class CheckCoexistenceTests(unittest.TestCase):
     def setUp(self):
@@ -89,6 +115,9 @@ class CheckCoexistenceTests(unittest.TestCase):
         self.write(cc.PACKAGES_PROPS, PROPS)
         self.write(cc.COEXISTENCE_MANIFEST, json.dumps(MANIFEST))
         self.write(cc.MAIN_MANIFEST, json.dumps({"dependencies": {"com.cysharp.unitask": "2.5.11"}}))
+        self.write(cc.MEMORYPACK_ASMDEF, json.dumps(MEMORYPACK_ASMDEF))
+        self.write(cc.MEMORYPACK_FLOOR_PROPS, MEMORYPACK_FLOOR_PROPS)
+        self.write(cc.MEMORYPACK_FLOOR_LOCK, json.dumps(MEMORYPACK_FLOOR_LOCK))
 
     def tearDown(self):
         self.dir.cleanup()
@@ -190,6 +219,16 @@ class CheckCoexistenceTests(unittest.TestCase):
     def test_a_unitask_other_than_the_main_projects_fails(self):
         self.manifest(**{"com.cysharp.unitask": "2.5.10"})
         self.assert_one_problem("com.cysharp.unitask is 2.5.10", "but 2.5.11 in Packages/manifest.json")
+
+    def test_memorypack_floor_mismatch_fails(self):
+        self.write(cc.MEMORYPACK_FLOOR_PROPS, MEMORYPACK_FLOOR_PROPS.replace("1.21.0", "1.22.0"))
+        self.assert_one_problem("MemoryPack floor is ['1.22.0']", "expected 1.21.0")
+
+    def test_memorypack_floor_lock_mismatch_fails(self):
+        bad_lock = json.loads(json.dumps(MEMORYPACK_FLOOR_LOCK))
+        bad_lock["dependencies"]["net8.0"]["MemoryPack"]["resolved"] = "1.22.0"
+        self.write(cc.MEMORYPACK_FLOOR_LOCK, json.dumps(bad_lock))
+        self.assert_one_problem("resolves MemoryPack as", "expected 1.21.0")
 
     def test_main_prints_and_returns_one_on_a_problem(self):
         self.manifest(**{"com.cysharp.r3": "1.3.0"})

@@ -72,6 +72,5 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 
 **MemoryPack adapter** (`NOPE.MemoryPack`, optional when `com.cysharp.memorypack` is installed)
 - **NopeMemoryPack**: **RegisterResult\<T, TError\>**, **RegisterMaybe\<T\>** (explicit IL2CPP-safe registration).
-- **ResultFormatter\<T, TError\>**, **MaybeFormatter\<T\>**.
 
 > For the complete list, see the `.cs` files in `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`.

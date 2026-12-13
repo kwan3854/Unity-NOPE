@@ -22,10 +22,10 @@ var restored = MemoryPackSerializer.Deserialize<Result<string, string>>(bytes);
 
 ## 安装与程序集引用
 
-- **安装 MemoryPack。** 按照 MemoryPack 的 Unity 安装说明，安装 `MemoryPack` NuGet 包（提供 `MemoryPack.Core.dll` 和 `MemoryPack.Generator.dll`）以及 `com.cysharp.memorypack` UPM 包（`>= 1.21.0`）。
-- **无需脚本定义符号。** `NOPE.MemoryPack.asmdef` 使用针对 `com.cysharp.memorypack`（`1.21.0`）的 `versionDefines` 与 `defineConstraints: ["NOPE_MEMORYPACK_INTEGRATION"]`。未安装 MemoryPack 的项目可以无错误编译，且不包含任何 `NOPE.MemoryPack` 代码（0 字节）。
+- **安装 MemoryPack。** 同时安装 `MemoryPack` NuGet 包（提供 `MemoryPack.Core.dll` 和 `MemoryPack.Generator.dll`）与 `com.cysharp.memorypack` UPM 包（`>= 1.21.0`）。仅安装 NuGet 包而未安装 `com.cysharp.memorypack` 时，`NOPE.MemoryPack` 会静默不参与编译；关闭 `MemoryPack.Core.dll` 的 *Auto Reference* 会导致 `CS0246` 编译错误。
+- **无需脚本定义符号。** `NOPE.MemoryPack.asmdef` 使用针对 `com.cysharp.memorypack`（`1.21.0`）的 `versionDefines` 与 `defineConstraints: ["NOPE_MEMORYPACK_INTEGRATION"]`。未安装 MemoryPack 的项目可以无错误编译，且不包含 `NOPE.MemoryPack` 程序集。
 - **程序集引用。** `NOPE.MemoryPack` 启用了 `autoReferenced: true`，`Assembly-CSharp` 会自动引用它。在自定义 `.asmdef` 中，将 `"NOPE.MemoryPack"` 添加到 `references`。
-- **无需 `link.xml` 或 `[Preserve]`。** 显式静态注册即可在 IL2CPP 的 *High* 托管代码裁剪下保留所有已注册的格式化器，无需任何链接器根。
+- **无需 `link.xml` 或 `[Preserve]`。** 显式静态注册即可在 IL2CPP 下保留所有已注册的格式化器，无需任何链接器根。
 
 ## IL2CPP 安全的显式注册
 
@@ -33,12 +33,14 @@ var restored = MemoryPackSerializer.Deserialize<Result<string, string>>(bytes);
 
 | API | 注册内容 |
 |---|---|
-| `NopeMemoryPack.RegisterResult<T, TError>()` | `ResultFormatter<T, TError>`、`ArrayFormatter<Result<T, TError>>`、`ListFormatter<Result<T, TError>>` |
-| `NopeMemoryPack.RegisterMaybe<T>()` | `MaybeFormatter<T>`、`ArrayFormatter<Maybe<T>>`、`ListFormatter<Maybe<T>>` |
+| `NopeMemoryPack.RegisterResult<T, TError>()` | `Result<T, TError>` 元素格式化器，以及 `ArrayFormatter<Result<T, TError>>`、`ListFormatter<Result<T, TError>>` |
+| `NopeMemoryPack.RegisterMaybe<T>()` | `Maybe<T>` 元素格式化器，以及 `ArrayFormatter<Maybe<T>>`、`ListFormatter<Maybe<T>>` |
 
-注册是幂等的，重复调用零分配。`NOPE.MemoryPack` 刻意**不**提供基于 `RegisterGenericType` 的自动注册辅助方法：`MemoryPackFormatterProvider.RegisterGenericType` 在运行时依赖 `MakeGenericType` 与 `Activator.CreateInstance`，在编辑器（JIT）中能运行，但在 IL2CPP 播放器中遇到值类型参数或结构体集合格式化器（`Result` 与 `Maybe` 均为结构体）时会失败。
+注册是幂等的，重复调用零分配。`NOPE.MemoryPack` 刻意只提供显式静态注册（不使用反射，不提供 `RegisterGenericType` / `MakeGenericType` 辅助方法），以避免在编辑器中通过却在 IL2CPP 播放器中失败的遗漏注册。
 
-如果在 `[MemoryPackable]` 类型之外独立序列化 `Dictionary<TKey, Result<T, TError>>` 等集合，请直接注册对应的 MemoryPack 集合格式化器（例如 `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`）。作为 `[MemoryPackable]` 成员的集合会由 `MemoryPack.Generator` 自动注册。
+- **嵌套 NOPE 类型**（`Result<Maybe<T>, TError>`、`Maybe<Result<T, TError>>`）需要同时注册内层与外层的封闭类型。
+- **集合中的非托管类型**（`List<Result<int, MyError>>`、`Dictionary<string, Maybe<int>>`）在 IL2CPP 播放器中同样需要调用 `RegisterResult`/`RegisterMaybe`，尽管顶层、数组和 `[MemoryPackable]` 成员序列化无需注册即可工作。
+- **`[MemoryPackable]` 类型之外的独立字典等集合**需要直接注册 MemoryPack 的集合格式化器（例如 `MemoryPackFormatterProvider.Register(new DictionaryFormatter<string, Result<string, string>>())`）。作为 `[MemoryPackable]` 成员的集合会由 `MemoryPack.Generator` 自动注册。
 
 ## `[MemoryPackable]` 成员与 `VersionTolerant`
 
@@ -71,17 +73,17 @@ public sealed partial class SaveEnvelope
 
 - **`Result<T, TError>`**：1 字节标签（`0` = 失败，`1` = 成功），紧跟序列化的错误或值负载（**负载 + 1 字节**）。`default(Result<T, TError>)` 是失败，序列化为标签 `0` 加 `default(TError)`。
 - **`Maybe<T>`**：1 字节标签（`0` = `None`，**共 1 字节**；`1` = `Some` 加序列化的值负载，**负载 + 1 字节**）。
-- 其他标签字节会抛出 `MemoryPackSerializationException`。
+- 其他标签字节、截断的负载，或 `Maybe<T>` 标签 `1` 后跟 `null` 值都会抛出 `MemoryPackSerializationException`。
 
 ### 非托管类型（`T` 与 `TError` 均不含引用）
 
-MemoryPack 在顶层 `MemoryPackSerializer.Serialize`/`Deserialize`、数组写入器以及源生成的 `[MemoryPackable]` 成员中，对所有非托管结构体都直接按原生内存布局（`Unsafe.SizeOf<T>()`）拷贝而不调用自定义格式化器（与 `Nullable<T>` 和 `ValueTuple` 规则一致）。参照 MemoryPack 自带的 `NullableFormatter<T>`，`ResultFormatter<T, TError>` 和 `MaybeFormatter<T>` 对非托管实例化也委托给 `DangerousWriteUnmanaged` / `DangerousReadUnmanaged`，以确保 `netstandard2.1` 下的 `List<T>` 与 `Dictionary<string, T>` 与顶层字节完全一致且兼容 IL2CPP。
+MemoryPack 在顶层 `MemoryPackSerializer.Serialize`/`Deserialize`、数组写入器以及源生成的 `[MemoryPackable]` 成员中，对所有非托管结构体都直接按原生内存布局（`Unsafe.SizeOf<T>()`）拷贝而不调用自定义格式化器（与 `Nullable<T>` 和 `ValueTuple` 规则一致）。参照 MemoryPack 自带的 `NullableFormatter<T>`，内部格式化器对非托管实例化也委托给 `DangerousWriteUnmanaged` / `DangerousReadUnmanaged`，以确保 `netstandard2.1` 下的 `List<T>` 与 `Dictionary<string, T>` 与顶层字节完全一致且兼容 IL2CPP。由于非托管 `Result` 与 `Maybe` 按原始内存拷贝，损坏的状态字节不会被检测到（MemoryPack 本身已建议不要反序列化不受信任的输入）。
 
-因此，非托管实例化的序列化大小为 `Unsafe.SizeOf<T>()`，**而非**负载 + 1 字节。在 .NET 9.0.3（Arm64）、Unity 6000.0.85f2 Mono（Arm64）与 Unity 6000.0.85f2 IL2CPP（Arm64，High 裁剪）上实测，三个运行时的大小、字段偏移与黄金字节完全一致：
+因此，非托管实例化的序列化大小为 `Unsafe.SizeOf<T>()`，**而非**负载 + 1 字节。下表每一行均在 64 位运行时（.NET 8、.NET 9、Unity Mono 与 Unity IL2CPP；32 位目标尚未测量）通过 [`MemoryPackLayoutProbeTests.cs`](../../../../dotnet/tests/NOPE.Coexistence/Unity/Assets/Coexistence/Tests/MemoryPack/MemoryPackLayoutProbeTests.cs) 断言大小与偏移，并通过 [`MemoryPackGoldenBytesTests.cs`](../../../../dotnet/tests/NOPE.Coexistence/Unity/Assets/Coexistence/Tests/MemoryPack/MemoryPackGoldenBytesTests.cs) 对照已提交的 .NET 黄金字节文件进行验证：
 
-| 类型 | `Unsafe.SizeOf` | 实测字段偏移 (`Unsafe.ByteOffset`) | 跨运行时黄金字节 (.NET → Unity Mono & IL2CPP) |
+| 类型 | `Unsafe.SizeOf` | 已验证字段偏移 (`Unsafe.ByteOffset`) | 跨运行时黄金字节 (.NET → Unity Mono & IL2CPP) |
 |---|---|---|---|
-| `Result<int, SampleErrorCode>` | 12 B | `_value@0`, `IsSuccess@4`, `_error@8` | 一致 |
+| `Result<int, MyError>` | 12 B | `_value@0`, `IsSuccess@4`, `_error@8` | 一致 |
 | `Result<long, byte>` | 16 B | `_value@0`, `IsSuccess@8`, `_error@9` | 一致 |
 | `Maybe<int>` | 8 B | `_hasValue@0`, `_value@4` | 一致 |
 | `Maybe<byte>` | 2 B | `_hasValue@0`, `_value@1` | 一致 |

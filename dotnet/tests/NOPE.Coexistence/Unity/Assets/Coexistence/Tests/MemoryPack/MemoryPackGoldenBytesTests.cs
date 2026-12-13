@@ -21,8 +21,10 @@ namespace Coexistence.Tests.MemoryPack
         public void RegisterFormatters()
         {
             NopeMemoryPack.RegisterResult<int, SampleErrorCode>();
+            NopeMemoryPack.RegisterResult<long, byte>();
             NopeMemoryPack.RegisterResult<string, string>();
             NopeMemoryPack.RegisterMaybe<int>();
+            NopeMemoryPack.RegisterMaybe<byte>();
             NopeMemoryPack.RegisterMaybe<string>();
         }
 
@@ -47,6 +49,9 @@ namespace Coexistence.Tests.MemoryPack
             AssertGolden("result_int_enum_success", Result<int, SampleErrorCode>.Success(42));
             AssertGolden("result_int_enum_failure", Result<int, SampleErrorCode>.Failure(SampleErrorCode.Timeout));
             AssertGolden("result_int_enum_default", default(Result<int, SampleErrorCode>));
+            AssertGolden("result_long_byte_success", Result<long, byte>.Success(0x0102030405060708L));
+            AssertGolden("result_long_byte_failure", Result<long, byte>.Failure(0x5A));
+            AssertGolden("result_long_byte_default", default(Result<long, byte>));
         }
 
         [Test]
@@ -54,6 +59,8 @@ namespace Coexistence.Tests.MemoryPack
         {
             AssertGolden("maybe_int_some", Maybe<int>.From(42));
             AssertGolden("maybe_int_none", Maybe<int>.None);
+            AssertGolden("maybe_byte_some", Maybe<byte>.From(0x5A));
+            AssertGolden("maybe_byte_none", Maybe<byte>.None);
         }
 
         private static void AssertGolden<T>(string name, T expected)

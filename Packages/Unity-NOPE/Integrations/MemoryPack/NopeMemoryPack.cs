@@ -22,7 +22,7 @@ namespace NOPE.MemoryPack
     public static class NopeMemoryPack
     {
         /// <summary>
-        /// Registers <see cref="ResultFormatter{T, TError}"/>, <see cref="ArrayFormatter{T}"/>, and
+        /// Registers the <see cref="Result{T, E}"/> formatter, <see cref="ArrayFormatter{T}"/>, and
         /// <see cref="ListFormatter{T}"/> for <see cref="Result{T, E}"/>.
         /// </summary>
         /// <typeparam name="T">The success value type.</typeparam>
@@ -35,7 +35,7 @@ namespace NOPE.MemoryPack
         }
 
         /// <summary>
-        /// Registers <see cref="MaybeFormatter{T}"/>, <see cref="ArrayFormatter{T}"/>, and
+        /// Registers the <see cref="Maybe{T}"/> formatter, <see cref="ArrayFormatter{T}"/>, and
         /// <see cref="ListFormatter{T}"/> for <see cref="Maybe{T}"/>.
         /// </summary>
         /// <typeparam name="T">The optional value type.</typeparam>

@@ -24,7 +24,7 @@ namespace NOPE.MemoryPack
     /// </para>
     /// </remarks>
     /// <typeparam name="T">The optional value type.</typeparam>
-    public sealed class MaybeFormatter<T> : MemoryPackFormatter<Maybe<T>>
+    internal sealed class MaybeFormatter<T> : MemoryPackFormatter<Maybe<T>>
     {
         private const byte NoneTag = 0;
         private const byte SomeTag = 1;
@@ -81,7 +81,14 @@ namespace NOPE.MemoryPack
             }
             else if (tag == SomeTag)
             {
-                value = Maybe<T>.From(reader.ReadValue<T>());
+                var item = reader.ReadValue<T>();
+                if (item == null)
+                {
+                    MemoryPackSerializationException.ThrowMessage(
+                        "Invalid Maybe: tag 1 (Some) with a null value.");
+                }
+
+                value = Maybe<T>.From(item);
             }
             else
             {

@@ -31,17 +31,24 @@ namespace Coexistence.Tests.MemoryPack
             var mInt = MeasureMaybe("Maybe<int>", 0x11223344);
             var mByte = MeasureMaybe("Maybe<byte>", (byte)0x5A);
 
-            // Verify every field offset was uniquely identified and fits inside Unsafe.SizeOf.
-            Assert.That(rIntEnum.ValueOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(rIntEnum.IsSuccessOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(rIntEnum.ErrorOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(rLongByte.ValueOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(rLongByte.IsSuccessOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(rLongByte.ErrorOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(mInt.HasValueOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(mInt.ValueOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(mByte.HasValueOffset, Is.GreaterThanOrEqualTo(0));
-            Assert.That(mByte.ValueOffset, Is.GreaterThanOrEqualTo(0));
+            // Enforce the documented 64-bit layout table on every runtime (.NET 8, .NET 9, Unity Mono, Unity IL2CPP).
+            Assert.That(rIntEnum.Size, Is.EqualTo(12), "Result<int, SampleErrorCode> SizeOf");
+            Assert.That(rIntEnum.ValueOffset, Is.EqualTo(0), "Result<int, SampleErrorCode> _value offset");
+            Assert.That(rIntEnum.IsSuccessOffset, Is.EqualTo(4), "Result<int, SampleErrorCode> IsSuccess offset");
+            Assert.That(rIntEnum.ErrorOffset, Is.EqualTo(8), "Result<int, SampleErrorCode> _error offset");
+
+            Assert.That(rLongByte.Size, Is.EqualTo(16), "Result<long, byte> SizeOf");
+            Assert.That(rLongByte.ValueOffset, Is.EqualTo(0), "Result<long, byte> _value offset");
+            Assert.That(rLongByte.IsSuccessOffset, Is.EqualTo(8), "Result<long, byte> IsSuccess offset");
+            Assert.That(rLongByte.ErrorOffset, Is.EqualTo(9), "Result<long, byte> _error offset");
+
+            Assert.That(mInt.Size, Is.EqualTo(8), "Maybe<int> SizeOf");
+            Assert.That(mInt.HasValueOffset, Is.EqualTo(0), "Maybe<int> _hasValue offset");
+            Assert.That(mInt.ValueOffset, Is.EqualTo(4), "Maybe<int> _value offset");
+
+            Assert.That(mByte.Size, Is.EqualTo(2), "Maybe<byte> SizeOf");
+            Assert.That(mByte.HasValueOffset, Is.EqualTo(0), "Maybe<byte> _hasValue offset");
+            Assert.That(mByte.ValueOffset, Is.EqualTo(1), "Maybe<byte> _value offset");
         }
 
         private static ResultLayout MeasureResult<T, TError>(string name, T valueSentinel, TError errorSentinel)

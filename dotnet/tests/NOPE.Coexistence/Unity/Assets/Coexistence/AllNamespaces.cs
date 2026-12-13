@@ -140,8 +140,6 @@ namespace Coexistence
             // MemoryPack adapter (NOPE.MemoryPack)
             NopeMemoryPack.RegisterResult<int, string>();
             NopeMemoryPack.RegisterMaybe<int>();
-            _ = new ResultFormatter<int, string>();
-            _ = new MaybeFormatter<int>();
         }
 
 #if NOPE_UNITASK

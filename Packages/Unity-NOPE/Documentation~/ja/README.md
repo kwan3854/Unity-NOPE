@@ -72,6 +72,5 @@
 
 **MemoryPackアダプター**（`NOPE.MemoryPack`、`com.cysharp.memorypack` 導入時に自動有効化）
 - **NopeMemoryPack**: **RegisterResult\<T, TError\>**、**RegisterMaybe\<T\>**（明示的な IL2CPP 安全登録）。
-- **ResultFormatter\<T, TError\>**、**MaybeFormatter\<T\>**。
 
 > 完全なリストについては、`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`の`.cs`ファイルを参照してください。

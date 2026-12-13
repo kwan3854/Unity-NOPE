@@ -72,6 +72,5 @@
 
 **MemoryPack 适配器**（`NOPE.MemoryPack`，安装 `com.cysharp.memorypack` 时自动编译）
 - **NopeMemoryPack**：**RegisterResult\<T, TError\>**、**RegisterMaybe\<T\>**（显式 IL2CPP 安全注册）
-- **ResultFormatter\<T, TError\>**、**MaybeFormatter\<T\>**
 
 > 完整API列表请查看`NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`中的源代码文件

@@ -28,7 +28,7 @@ namespace NOPE.MemoryPack
     /// </remarks>
     /// <typeparam name="T">The success value type.</typeparam>
     /// <typeparam name="TError">The failure error type.</typeparam>
-    public sealed class ResultFormatter<T, TError> : MemoryPackFormatter<Result<T, TError>>
+    internal sealed class ResultFormatter<T, TError> : MemoryPackFormatter<Result<T, TError>>
     {
         private const byte FailureTag = 0;
         private const byte SuccessTag = 1;
