@@ -69,7 +69,7 @@ return Result<int?, string>.Success(null);   // 没问题：类型表明 null �
 
 - 任务一旦被当作不带值的任务使用，`NOPE001` 就看不到结果了：`Task t = SaveAsync(); await t;`、方法 `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();`。它也不查看其他值的内部：元组、数组、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>`。`Maybe<T>` 和其他库的结果类型不在范围内。
 - 对于结果任务，`NOPE001` 会报告 `await Task.WhenAny(a, b);`，因为这条语句丢弃了最先完成的任务。如果之后会读取这些任务，请写成 `_ = await Task.WhenAny(a, b);`。
-- `NOPE006` 读取的是编译器选中的重载，所以同一行在没有 `NOPE_UNITASK` 和 `NOPE_AWAITABLE` 的构建中会被报告，在有其中之一的构建中不会。各平台 define 不同的项目只会在部分构建中看到报告。在调用处创建的委托（`new Action<T>(async x => ...)` 或强制转换）在每个构建中都会被报告。调用之前存入局部变量或字段的 lambda 不会被跟踪。
+- `NOPE006` 读取的是编译器选中的重载，所以同一行在没有 `NOPE_UNITASK` 和 `NOPE_AWAITABLE` 的构建中会被报告，在有其中之一的构建中不会。各平台 define 不同的项目只会在部分构建中看到报告。在调用处创建的委托（`new Action<T>(async x => ...)` 或强制转换）在每个构建中都会被报告。调用之前存入局部变量或字段的 lambda 不会被跟踪。此规则认识的任务类型是 .NET（`Task`、`ValueTask`）、UniTask（`UniTask`、`UniTaskVoid`）和 Unity（`Awaitable`）的类型；项目自己定义的类任务类型不会被报告。
 - `NOPE007` 只看创建这个值的表达式：结果数组（`new Result<T, E>[n]`）、从未赋值的字段，以及由 `Result` 填入的泛型方法中的 `default(T)` 都不会被报告。
 - `NOPE008` 只看常量 `null`：存有 `null` 的变量不会被报告。
 - `NOPE002` 只看捕获所有异常的 catch：`catch (SystemException)` 同样会吞掉取消，但不会被报告。它不判断条件：`if (e is IOException) throw;` 算作重新抛出。它信任查看令牌的筛选器：在 `catch (OperationCanceledException) when (token.IsCancellationRequested)` 之后，其他令牌的取消会到达捕获所有异常的 catch，而不会被报告。即使内层 `try` 自己处理了取消，其中的 `await` 仍算作外层 `try` 的 `await`。

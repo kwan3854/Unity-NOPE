@@ -69,7 +69,7 @@ return Result<int?, string>.Success(null);   // 問題なし: 型が null を意
 
 - `NOPE001` は、タスクが値のないタスクとして使われると結果を見失います。`Task t = SaveAsync(); await t;`、メソッド `Task Run() => SaveAsync();`、`Func<Task> f = () => SaveAsync();`、`await SaveUniTask().AsUniTask();` が該当します。別の値の中も見ません。タプル、配列、`Task.WhenAll(...)`、`SuppressCancellationThrow()`、`Maybe<Result<T, E>>` が該当します。`Maybe<T>` と他のライブラリの結果型は対象外です。
 - `NOPE001` は、結果を持つタスクに対する `await Task.WhenAny(a, b);` を報告します。その文が最初に完了したタスクを捨てているためです。タスクを後で読む場合は `_ = await Task.WhenAny(a, b);` と書いてください。
-- `NOPE006` はコンパイラーが選んだオーバーロードを読みます。そのため同じ行が、`NOPE_UNITASK` と `NOPE_AWAITABLE` のないビルドでは報告され、どちらかがあるビルドでは報告されません。プラットフォームごとに define が違うプロジェクトでは、一部のビルドでだけ報告が出ます。呼び出し箇所で作ったデリゲート（`new Action<T>(async x => ...)` やキャスト）はどのビルドでも報告されます。呼び出しの前にローカル変数やフィールドに入れたラムダは追いません。
+- `NOPE006` はコンパイラーが選んだオーバーロードを読みます。そのため同じ行が、`NOPE_UNITASK` と `NOPE_AWAITABLE` のないビルドでは報告され、どちらかがあるビルドでは報告されません。プラットフォームごとに define が違うプロジェクトでは、一部のビルドでだけ報告が出ます。呼び出し箇所で作ったデリゲート（`new Action<T>(async x => ...)` やキャスト）はどのビルドでも報告されます。呼び出しの前にローカル変数やフィールドに入れたラムダは追いません。このルールが知っているタスク型は .NET（`Task`、`ValueTask`）、UniTask（`UniTask`、`UniTaskVoid`）、Unity（`Awaitable`）のものです。プロジェクト独自のタスク様の型は報告しません。
 - `NOPE007` は値を作る式だけを見ます。結果の配列（`new Result<T, E>[n]`）、代入されないフィールド、`Result` が入るジェネリックメソッドの `default(T)` は報告しません。
 - `NOPE008` は定数の `null` だけを見ます。`null` を持つ変数は報告しません。
 - `NOPE002` はすべての例外を受け取る catch だけを見ます。`catch (SystemException)` もキャンセルを握りつぶしますが、報告しません。条件は判定しません。`if (e is IOException) throw;` は再スローとして数えます。トークンを見るフィルターは信頼します。`catch (OperationCanceledException) when (token.IsCancellationRequested)` の後では、ほかのトークンのキャンセルは報告なしにすべての例外を受け取る catch に届きます。内側の `try` がキャンセルを自分で処理していても、その中の `await` は外側の `try` の `await` として数えます。

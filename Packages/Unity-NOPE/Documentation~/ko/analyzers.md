@@ -69,7 +69,7 @@ return Result<int?, string>.Success(null);   // 괜찮음: 타입이 null을 의
 
 - `NOPE001`은 태스크가 값 없는 태스크로 쓰이면 결과를 놓칩니다. `Task t = SaveAsync(); await t;`, 메서드 `Task Run() => SaveAsync();`, `Func<Task> f = () => SaveAsync();`, `await SaveUniTask().AsUniTask();`가 그렇습니다. 다른 값 안도 보지 않습니다. 튜플, 배열, `Task.WhenAll(...)`, `SuppressCancellationThrow()`, `Maybe<Result<T, E>>`가 그렇습니다. `Maybe<T>`와 다른 라이브러리의 결과 타입은 대상이 아닙니다.
 - `NOPE001`은 결과를 담은 태스크들에 대한 `await Task.WhenAny(a, b);`를 보고합니다. 그 문장이 먼저 끝난 태스크를 버리기 때문입니다. 태스크를 나중에 읽는다면 `_ = await Task.WhenAny(a, b);`로 쓰세요.
-- `NOPE006`은 컴파일러가 고른 오버로드를 읽습니다. 그래서 같은 줄이 `NOPE_UNITASK`와 `NOPE_AWAITABLE`이 없는 빌드에서는 보고되고, 둘 중 하나가 있는 빌드에서는 보고되지 않습니다. 플랫폼마다 define이 다른 프로젝트는 일부 빌드에서만 이 보고를 봅니다. 호출 자리에서 만든 델리게이트(`new Action<T>(async x => ...)`나 캐스트)는 모든 빌드에서 보고됩니다. 호출 전에 지역 변수나 필드에 담은 람다는 따라가지 않습니다.
+- `NOPE006`은 컴파일러가 고른 오버로드를 읽습니다. 그래서 같은 줄이 `NOPE_UNITASK`와 `NOPE_AWAITABLE`이 없는 빌드에서는 보고되고, 둘 중 하나가 있는 빌드에서는 보고되지 않습니다. 플랫폼마다 define이 다른 프로젝트는 일부 빌드에서만 이 보고를 봅니다. 호출 자리에서 만든 델리게이트(`new Action<T>(async x => ...)`나 캐스트)는 모든 빌드에서 보고됩니다. 호출 전에 지역 변수나 필드에 담은 람다는 따라가지 않습니다. 이 규칙이 아는 태스크 타입은 .NET(`Task`, `ValueTask`), UniTask(`UniTask`, `UniTaskVoid`), Unity(`Awaitable`)의 것이며, 프로젝트가 직접 만든 태스크 형식 타입은 보고하지 않습니다.
 - `NOPE007`은 값을 만드는 식만 봅니다. 결과의 배열(`new Result<T, E>[n]`), 대입되지 않는 필드, `Result`가 채워지는 제네릭 메서드의 `default(T)`는 보고하지 않습니다.
 - `NOPE008`은 상수 `null`만 봅니다. `null`을 담은 변수는 보고하지 않습니다.
 - `NOPE002`는 모든 예외를 받는 catch만 봅니다. `catch (SystemException)`도 취소를 삼키지만 보고하지 않습니다. 조건은 판단하지 않습니다. `if (e is IOException) throw;`는 다시 던지는 것으로 칩니다. 토큰을 보는 필터는 믿습니다. `catch (OperationCanceledException) when (token.IsCancellationRequested)` 뒤에서는 다른 토큰의 취소가 보고 없이 모든 예외를 받는 catch에 도달합니다. 안쪽 `try`가 취소를 직접 처리해도 그 안의 `await`는 바깥 `try`의 `await`로 칩니다.
