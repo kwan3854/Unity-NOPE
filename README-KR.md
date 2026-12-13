@@ -140,7 +140,7 @@ CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IE
 <sub>Unity 6000.0.85f2, IL2CPP, Release, Faster runtime, Linux x64(ELF64). 라이브러리가 없는 같은 플레이어와 비교한 섹션 바이트, NOPE는 UniTask 백엔드. 1 MB = 1,000,000 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>과 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48895969474">48895969474</a>. <a href="docs/benchmarks/head-to-head.md#code-size-on-unity-6000085f2-linux-elf64-what-each-library-adds-to-an-il2cpp-player">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#what-each-library-adds-to-an-il2cpp-player">표로 보는 숫자</a></sub>
 </p>
 
-NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 큽니다. <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다: IL2CPP 코드 생성, `IEquatable<T>`, `Awaitable`에 대한 [성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항).
+NOPE는 IL2CPP의 Unity 기본값인 Minimal에서 더 작고, High에서 더 큽니다. <a id="성능-참고-사항"></a>라이브러리보다 설정이 더 중요합니다: IL2CPP 코드 생성, `IEquatable<T>`, `Awaitable`에 대한 [성능 참고 사항](Packages/Unity-NOPE/Documentation~/ko/performance.md#성능-참고-사항). 비관리 타입 인수를 쓰면 `Result<T, E>`와 `Maybe<T>`는 [Burst](Packages/Unity-NOPE/Documentation~/ko/performance.md#burst)에서 데이터로 컴파일되지만, 연산자는 델리게이트를 받으므로 안 됩니다.
 
 ## 기능 개요
 
@@ -205,7 +205,7 @@ _ = Save(data);   // 괜찮음: 명시적으로 버림
 | <a id="unity-어댑터-unitywebrequest와-jsonutility"></a>[Unity 어댑터](Packages/Unity-NOPE/Documentation~/ko/unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 Result로 |
 | [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`과 `NOPE002`가 보고하는 것과 건너뛰는 것, 심각도, 억제 |
 | <a id="간단한-이전--이후-비교"></a><a id="nope-없이"></a><a id="nope-사용"></a><a id="사용-예제"></a>[예제](Packages/Unity-NOPE/Documentation~/ko/examples.md) | 이전과 이후, 그리고 짧은 레시피 |
-| [성능](Packages/Unity-NOPE/Documentation~/ko/performance.md) | head-to-head 숫자 전체, 그리고 라이브러리보다 중요한 설정 |
+| [성능](Packages/Unity-NOPE/Documentation~/ko/performance.md) | head-to-head 숫자 전체, 라이브러리보다 중요한 설정, 그리고 Burst(타입만) |
 | [CFE가 더 나은 경우](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md) | 위의 각 경우와 그 숫자 |
 | [CFE에서 옮겨 오기](Packages/Unity-NOPE/Documentation~/migrating-from-csharpfunctionalextensions.md) (영어) | CFE의 각 메서드 계열이 NOPE에서 무엇이 되는지, 동작 차이 |
 | <a id="api-참조"></a>[모든 가이드와 API 한눈에 보기](Packages/Unity-NOPE/Documentation~/ko/README.md) | 목차, 기능 목록, API 참조 |

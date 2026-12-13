@@ -655,11 +655,17 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   What an external bridge cannot change is `Maybe<T>.From` itself or the fields of `Maybe<T>` / `Result<T, E>`
   for Unity serialisation (section 2.3). **Verdict: an opening for core-type design, not for distribution.**
 - **Burst** (`results/burst-check-6000.0.85f2.md`, Burst 1.8.30, round 1 `04779a1`; rerun with #90 and #91): code that constructs,
-  branches on and reads a `Result<int, MyEnum>` compiles, including `TryGetValue` and `GetValueOrDefault` (#91), and so do
-  `Deconstruct` and positional patterns of `Result` and `Maybe` (#90). NOPE's operators do not
-  (`BC1016: The managed function ... is not supported`, because they take delegates). The struct-functor
-  prototype compiles. **Verdict: the types are Burst-compatible data; a Burst operator set is possible but
-  is the only place where struct functors earn their cost.**
+  branches on and reads a `Result<int, MyEnum>` or `Maybe<int>` compiles, including `TryGetValue`,
+  `GetValueOrDefault` (#91), and `Deconstruct` / positional patterns (#90); `Assets/Tests/Burst` (#93) also tests
+  `Result<float, MyStruct>` and `TryGetError`. NOPE's operators do not (`BC1016: The managed function ... is not
+  supported`, because they take delegates). The struct-functor prototype compiles. **Verdict: the types are
+  Burst-compatible data; a Burst operator set is possible but is the only place where struct functors earn their
+  cost.**
+  **Decision (#93):** type-level compatibility is documented in `Packages/Unity-NOPE/Documentation~/performance.md#burst`
+  and kept verified in Unity CI by `Assets/Tests/Burst` (`NOPE.Tests.Burst`, with `CompileSynchronously = true` and a
+  `[BurstDiscard]` probe; the shipped package `Packages/Unity-NOPE` does not depend on `com.unity.burst`).
+  Burst-compatible operators (built on the struct-functor prototype in `Scenarios/NopePrototypes.cs`) are **not**
+  part of the core API and will be added **only on request, in their own separate assembly**.
 
 ### 4.8 Where CFE is as good or better
 
@@ -807,7 +813,7 @@ Before ranking candidate differentiators, separate what was measured or probed f
 | Thesis | Verdict | Why |
 |---|---|---|
 | Delegate-free struct-functor overloads as a general API ("inline everywhere") | **Rejected** | They help only where a JIT can devirtualise and inline: 4.6 ns against 12.2 ns on .NET 9, 6.4 ns against 11.7 ns on Unity 7 CoreCLR. Even there the JIT inlines a delegate by itself when its call site sees a single lambda. On the Unity 6 Mono player (79.4 against 73.7 ns), Unity 6 IL2CPP (28.3 against 28.6 ns) and Unity 7 IL2CPP (23.3 against 24.8 ns) they are not faster than a cached delegate. They need explicit type arguments at every call, cannot take a lambda, and add a generic parameter per call site on IL2CPP |
-| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst 1.8.30 (round 1 `04779a1`) compiles code that builds and reads a `Result<int, MyEnum>`. The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; document the type-level compatibility, test it (#93), and add operators only on request |
+| "Burst-compatible" as a headline | **Narrowed** | The types already are: Burst compiles code that builds, branches on and reads `Result<int, MyEnum>`, `Result<float, MyStruct>` and `Maybe<int>` (`TryGetValue`, `Deconstruct`, `GetValueOrDefault` included). The operators are not (`BC1016`, delegates), and only struct functors would fix that. Demand for railway pipelines inside Burst jobs is unproven; type-level compatibility is documented and tested in CI (#93), and **Burst operators are added only on request, in their own separate assembly** |
 | "Faster than CFE" as a headline on CoreCLR or as a 25x headline for Unity 7 | **Rejected as a headline** | On CoreCLR the sync gap is 2 to 4 ns and CFE `Task` matches or edges NOPE on sync-completed async time (at 484 B). On Unity 7 IL2CPP the 23x Unity 6 IL2CPP async gap shrinks to 2.4x (`Task`) and 1.4x (`ValueTask`, 0 B sync-completed). The honest cross-version headline is **0 B allocation** (async, struct errors, state-passing), not a Unity 6 `Task` multiplier |
 | "Continues on the main thread" as a property of NOPE | **Rejected** | Measured in `ThreadAffinity.cs`: `AsUniTask()` captures the context (0/20 off-main), whereas a `UniTaskCompletionSource` completed on a worker thread or `SwitchToThreadPool()` leaves NOPE off the main thread in 20 of 20 runs. CFE with `DefaultConfigureAwait = true` returns in 0 of 20 |
 | "No Unity package can depend on CFE" as a distribution moat | **Rejected** | `unity/upm-bridge-check.sh` resolved, compiled and ran a UPM package depending on OpenUPM's `org.nuget.csharpfunctionalextensions` in both Unity 6000.0.85f2 and Unity 7000.0.0a23 with no `MSBU0006`/`MSBU0007` |

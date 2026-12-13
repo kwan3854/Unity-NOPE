@@ -65,3 +65,29 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 ```
 
 So you can seamlessly chain a synchronous step into an async step. Similarly, we have **asyncResult + sync transform** overloads.
+
+## Error handlers off the main thread (NOPE_AWAITABLE)
+
+NOPE does not switch threads for you. With `NOPE_AWAITABLE`, the error handler of a `*Safe` method or of `Result.Of` whose callback returns an `Awaitable` runs here (#196):
+
+| Method | The error handler runs |
+|---|---|
+| `MapSafe`, `BindSafe` | on the kind of thread, main or background, that started the call (with a pending `Awaitable<Result>` receiver: the kind on which the receiver resumed it) |
+| `TapSafe`, `Result.Of` | where the callback's `Awaitable` completes: on a worker thread when a worker completes its `AwaitableCompletionSource` |
+
+In both cases the code after `await` runs on the kind of thread that started the call. Most of the Unity API can only be called on the main thread and throws `UnityException` elsewhere, so keep Unity out of a `TapSafe` or `Result.Of` handler and use it after the `await`:
+
+```csharp
+// LoadOnWorker returns an Awaitable<string> that a worker thread may complete.
+var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // the handler may run on that worker
+var shown = text.TapError(error => label.text = error);        // the main thread again, if the call started there
+```
+
+Or make the callback an `async` method: Unity then runs the handler on the kind of thread that called the callback.
+
+```csharp
+Func<Awaitable<string>> load = async () => await LoadOnWorker();
+var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Message; });
+```
+
+With `NOPE_UNITASK`, every handler runs where the awaited task completes ([returning to the main thread](when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread)). The rule for each overload: [behavior contract, A6a](../../../docs/testing/behavior-contract.md#asynchronous-overloads).
