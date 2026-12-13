@@ -86,6 +86,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 两者都不定义时，使用同步 API。版本、同时定义两个符号、经过裁剪的播放器和示例（Samples），见[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md)。
 
+编辑器会检查这项设置：如果已安装 UniTask，但当前构建目标两个符号都没有定义，或者符号只为其他构建目标定义、没有为当前构建目标定义，NOPE 会输出一次警告（[详情](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md#定义符号)）。
+
 ## 示例（Samples）
 
 从 **Window › Package Manager › Unity NOPE › Samples** 导入（[详情](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md#示例samples)）。

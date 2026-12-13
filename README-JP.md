@@ -86,6 +86,8 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 
 どちらもなければ同期 API を使います。バージョン、両方を定義する場合、ストリッピングされたプレイヤー、サンプルは[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md)にあります。
 
+この設定はエディターが確認します: UniTask がインストールされているのにアクティブなビルドターゲットにどちらのシンボルも定義されていない場合、またはシンボルがほかのビルドターゲットにだけ定義されている場合、NOPE は警告を1回出します（[詳細](Packages/Unity-NOPE/Documentation~/ja/getting-started.md#定義シンボル)）。
+
 ## サンプル
 
 **Window › Package Manager › Unity NOPE › Samples** からインポートします（[詳細](Packages/Unity-NOPE/Documentation~/ja/getting-started.md#サンプル)）。

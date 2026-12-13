@@ -66,6 +66,8 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 这样你可以无缝地将同步步骤链接到异步步骤。类似地，我们也提供了**异步结果 + 同步转换**的重载。
 
+`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在这些形式中也接收 state，因此需要上下文的步骤（包括 `CancellationToken`）可以不用闭包传入它：[需要上下文的管道](result.md#6-需要上下文的管道)。
+
 ## 主线程之外的错误处理器（NOPE_AWAITABLE）
 
 NOPE不会替你切换线程。在`NOPE_AWAITABLE`下，回调返回`Awaitable`的`*Safe`方法和`Result.Of`的错误处理器在以下位置运行（#196）:
