@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="322" viewBox="0 0 720 322" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="t">What each library adds to a player</title>
+<desc id="d">minimal: NOPE +3268008 B, CFE +8167380 B; high: NOPE +542088 B, CFE +409496 B</desc>
+<text x="16.0" y="36.0" font-size="20" font-weight="600" fill="#e6edf3">What each library adds to a player</text>
+<text x="16.0" y="60.5" font-size="14.5" fill="#9198a1">Unity 6 IL2CPP, section bytes over a player without it</text>
+<text x="16.0" y="79.0" font-size="14.5" fill="#9198a1">Lower is better · each level on its own scale</text>
+<text x="16.0" y="106.5" font-size="17.5" font-weight="600" fill="#e6edf3">Minimal stripping</text>
+<text x="704.0" y="106.5" text-anchor="end"><tspan font-size="17.5" font-weight="600" fill="#e6edf3">NOPE adds 4.90 MB less</tspan></text>
+<text x="16.0" y="124.5" font-size="14" fill="#9198a1">Managed Stripping Level Minimal, Unity&#x27;s default for IL2CPP</text>
+<text x="70.0" y="146.5" font-size="17" text-anchor="end" fill="#9198a1">NOPE</text>
+<path d="M78.0,132.5h208.9a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-208.9z" fill="#a371f7"><title>NOPE: +3.27 MB</title></path>
+<text x="297.0" y="146.5" font-size="17" font-weight="600" fill="#e6edf3">+3.27 MB</text>
+<text x="70.0" y="166.5" font-size="17" text-anchor="end" fill="#9198a1">CFE</text>
+<path d="M78.0,152.5h528.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-528.1z" fill="#848d97"><title>CFE: +8.17 MB</title></path>
+<text x="616.2" y="166.5" font-size="17" fill="#e6edf3">+8.17 MB</text>
+<line x1="78.0" y1="129.5" x2="78.0" y2="171.5" stroke="#3d444d" stroke-width="1"/>
+<text x="16.0" y="200.0" font-size="17.5" font-weight="600" fill="#e6edf3">High stripping</text>
+<text x="704.0" y="200.0" text-anchor="end"><tspan font-size="17.5" font-weight="600" fill="#e6edf3">CFE adds 133 KB less</tspan></text>
+<text x="16.0" y="218.0" font-size="14" fill="#9198a1">Managed Stripping Level High, drawn to its own scale</text>
+<text x="70.0" y="240.0" font-size="17" text-anchor="end" fill="#9198a1">NOPE</text>
+<path d="M78.0,226.0h528.1a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-528.1z" fill="#a371f7"><title>NOPE: +542 KB</title></path>
+<text x="616.2" y="240.0" font-size="17" font-weight="600" fill="#e6edf3">+542 KB</text>
+<text x="70.0" y="260.0" font-size="17" text-anchor="end" fill="#9198a1">CFE</text>
+<path d="M78.0,246.0h398.0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-398.0z" fill="#848d97"><title>CFE: +409 KB</title></path>
+<text x="486.0" y="260.0" font-size="17" fill="#e6edf3">+409 KB</text>
+<line x1="78.0" y1="223.0" x2="78.0" y2="265.0" stroke="#3d444d" stroke-width="1"/>
+<line x1="16.0" y1="284.0" x2="704.0" y2="284.0" stroke="#3d444d" stroke-width="1"/>
+<text x="16.0" y="306.5" font-size="12.5" fill="#9198a1">Source: docs/benchmarks/head-to-head.md · 2026-12-11</text>
+</svg>

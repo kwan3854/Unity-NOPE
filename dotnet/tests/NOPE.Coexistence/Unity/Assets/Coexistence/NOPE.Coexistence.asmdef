@@ -1,0 +1,22 @@
+{
+    "name": "NOPE.Coexistence",
+    "rootNamespace": "Coexistence",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask",
+        "UniTask.Linq",
+        "R3.Unity",
+        "MessagePipe",
+        "MessagePipe.VContainer",
+        "VContainer"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

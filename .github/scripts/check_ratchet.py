@@ -10,6 +10,7 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
       The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
       pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
       read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
+      An empty FILE, text that is not JSON, or an entry that is not a pull request fails closed (exit 2, #237).
 
   check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--summary FILE]
       A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
@@ -66,7 +67,8 @@ A loosening is:
 
 What it cannot read fails closed (exit 2): a REF that does not resolve to a commit (a missing or empty
 --base-ref, a shallow checkout without the base), a gate file that is not valid JSON or has the wrong shape, a git
-error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes.
+error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes, a --pulls
+that is empty or is not a list of pull requests.
 
 Each loosening is an error (exit 1), unless:
   --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts).
@@ -829,7 +831,12 @@ def loosened(root, sha):
 # --- The open PRs on a commit, and a fresh merge -----------------------------------------------------------------
 
 def json_values(text_):
-    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page)."""
+    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page).
+
+    Fails closed on a text with no value at all (#237): the API prints [] when no PR is open, so an empty file means
+    the listing printed nothing, and reading it as "no open PR" would skip the required check."""
+    if not text_.strip():
+        raise CannotRead("the pull request list is empty: the API printed nothing, not even [] (no open PR)")
     decoder, k, values = json.JSONDecoder(), 0, []
     while True:
         while k < len(text_) and text_[k].isspace():
@@ -843,26 +850,39 @@ def json_values(text_):
         values.append(value)
 
 
+def is_pr_number(value):
+    """A whole number that is not a JSON true or false (bool is an int in Python, #237)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def open_prs(pulls_text, head_sha):
-    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning."""
+    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
+
+    Fails closed on an entry that is not a pull request as the API lists it (#237): no whole number, or labels that are
+    not a list of label objects with a name."""
     latest = {}
     for value in json_values(pulls_text):
         for pr in value if isinstance(value, list) else [value]:
-            if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
+            labels = pr.get("labels", [])
+            if not isinstance(labels, list) or not all(
+                    isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                raise CannotRead("the labels of #{} cannot be read: {!r}".format(pr["number"], labels)[:300])
             latest[pr["number"]] = pr
     out = []
     for number, pr in sorted(latest.items()):
         if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
                 and (pr.get("base") or {}).get("ref") == BASE_BRANCH):
-            out.append({"number": number, "labels": sorted(lab.get("name", "") for lab in pr.get("labels") or [])})
+            out.append({"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))})
     return out
 
 
 def read_prs(text_):
     prs = parse_json(text_ or "", "--prs")
     if not isinstance(prs, list) or not prs or not all(
-            isinstance(pr, dict) and isinstance(pr.get("number"), int) and isinstance(pr.get("labels"), list) for pr in prs):
+            isinstance(pr, dict) and is_pr_number(pr.get("number")) and isinstance(pr.get("labels"), list)
+            and all(isinstance(lab, str) for lab in pr["labels"]) for pr in prs):
         raise CannotRead("--prs is not a non-empty list that --list-prs writes: {!r}".format(text_)[:300])
     return prs
 

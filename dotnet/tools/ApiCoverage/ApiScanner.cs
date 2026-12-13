@@ -143,7 +143,7 @@ namespace NOPE.Tools.ApiCoverage
             return type.Namespace ?? string.Empty;
         }
 
-        private static IEnumerable<TypeDefinition> AllTypes(IEnumerable<TypeDefinition> types)
+        internal static IEnumerable<TypeDefinition> AllTypes(IEnumerable<TypeDefinition> types)
         {
             foreach (var type in types)
             {
@@ -152,7 +152,7 @@ namespace NOPE.Tools.ApiCoverage
             }
         }
 
-        private static bool IsVisible(TypeDefinition type)
+        internal static bool IsVisible(TypeDefinition type)
         {
             for (var t = type; t != null; t = t.DeclaringType)
             {
@@ -162,7 +162,7 @@ namespace NOPE.Tools.ApiCoverage
             return true;
         }
 
-        private static string ScopeOf(TypeReference type)
+        internal static string ScopeOf(TypeReference type)
         {
             if (type == null) return null;
             var element = type.GetElementType();
