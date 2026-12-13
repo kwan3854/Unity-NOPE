@@ -25,7 +25,7 @@ CFE 的异步 API 运行在每个 .NET 运行时都有的 `Task` 和 `ValueTask`
 
 ## 你的 lambda 会捕获变量
 
-这时两个库分配相同的闭包：每次购买都成功时，在 .NET 8.0.34 和 .NET 9.0.23 上每次购买各分配 152.094 B，在两个 Unity 6000.0.85f2 播放器（Linux x64）上各分配 325 B。在该场景中，NOPE 在 Mono 播放器（AMD EPYC 7763；[Mono 的行](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)）上的优势缩小到 CFE 耗时的 0.83×，CoreCLR 上的若干行没有超出离散度的差异。在同步代码中，`static` lambda 或[状态传递重载](result.md#6-需要上下文的管道)可以去掉闭包。1.7.0 的状态传递重载只支持同步，所以需要上下文的异步步骤仍会捕获它。
+这时两个库分配相同的闭包：每次购买都成功时，在 .NET 8.0.34 和 .NET 9.0.23 上每次购买各分配 152.094 B，在两个 Unity 6000.0.85f2 播放器（Linux x64）上各分配 325 B。在该场景中，NOPE 在 Mono 播放器（AMD EPYC 7763；[Mono 的行](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)）上的优势缩小到 CFE 耗时的 0.83×，CoreCLR 上的若干行没有超出离散度的差异。在同步代码中，`static` lambda 或[状态传递重载](result.md#6-需要上下文的管道)可以去掉闭包。1.7.0 的状态传递重载只支持同步；自 1.8.0 起，`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在异步步骤中也接收 state。
 
 ## 你用 *High* 剥离
 

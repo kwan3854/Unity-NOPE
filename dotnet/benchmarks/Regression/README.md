@@ -80,6 +80,7 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | C1 | Maybe to Result to Maybe to Result | yes | conversions |
 | A1, A2, A3 | async (UniTask): source completed, source pending, one real await mid-chain | yes | the async paths of #82 |
 | A4 | async MapSafe, source completed | yes | |
+| A5 | A1 with a CancellationToken that Bind, Ensure and Tap take as their state (`since` v1.8.0) | yes | the state-passing overloads of the async shapes (#105, #212): a token without a closure |
 | X1 | MapSafe, every call throws | no | **reported separately**: an exception's cost swamps the library's; isolated mode only |
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim, judged
@@ -129,14 +130,14 @@ run by the benchmark job only. When the release that has the API becomes the bas
 
 The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
 catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark, the
-compile symbols it needs (A1 to A4: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
+compile symbols it needs (A1 to A5: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
 measured anything else (the Baseline variant without the `since` scenarios): a scenario removed, renamed, repeated or
 added without its entry, an empty catalogue, a changed mark, kind, ops or order. Each verify file records its
 variant's whole catalogue in registration order, so a `since` scenario listed in the wrong place fails on its pull
-request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
+request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A5 from both variants, and that fails too.
 Since the list is in `baseline.json`, the ratchet sees a scenario leave or lose its mark.
 
-Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3) folds what the action
+Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3, A5) folds what the action
 wrote into its checksum: the action writes a static (S4: `World.Applied`) that the scenario resets when it starts.
 A `Tap` that skipped its action, or ran it twice, changes the checksum. M1.int's pipelines fail in every stage on
 some inputs, as S1.90's do: per 1,000 entities, 106 at `Validate`, 87 at `Bind`, 66 at `Ensure`.
@@ -568,6 +569,7 @@ configuration. Allocation is advisory (B-6).
 ```
 Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
 Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), off unless asked for
+Player/Runtime/PlayerExit.cs         how every process quits: a few frames after its file is written (#192)
 Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
 Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
 tools/players.py setup               generates the Unity project (git-ignored, Player/obj/Unity)
@@ -659,8 +661,24 @@ nightly's tight loop until the nightly switches modes (#202). For the same reaso
 advisory: no noise floor describes frame-sliced runs yet. The
 head-to-head players always run frame-sliced. A Linux player that runs frames
 needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
-(SIGSEGV, run 48651046428), so a frame-sliced run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
---auto-servernum"`). The default mode quits before the first frame and needs none.
+(SIGSEGV, run 48651046428), so a player run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
+--auto-servernum"`, as benchmark-players.yml runs it). Since #192 that holds for the tight loop too, which now runs a
+few frames before it quits (below).
+
+**How a player quits** (#192). The tight loop used to call `Application.Quit` in the frame that measured, before the
+player loop had run a frame, and about one process in twelve then crashed while the player shut down, after its file
+was complete: `Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20` (IL2CPP) or `Got a SIGSEGV while executing
+native code` (Mono), on a thread of `UnityPlayer.so` other than the main one, with the same frames every time. That was
+225 of 2,782 processes in the 58 runs of 2026-12-09 to 12-12 (IL2CPP Release 10.5%, Master 10.7%, Faster (smaller)
+builds 8.0%, Mono 4.7%), in both roles, in verify and mixed processes. The exit code was mostly 0, so most of those
+runs passed. The frame-sliced players, which quit from a coroutine after frames, never crashed. Now every process ends in
+`Player/Runtime/PlayerExit.cs`: its file is written as before, then the player loop runs ten frames in which nothing is
+measured, then the player quits with its code. `players.py run` still counts what the logs say: `environment.json`
+records `player_processes` and `shutdown_crashes` (each crash's file, exit code, line, and whether it came after the
+process's complete output: its last line of output and its file written; only such a crash is called one while it
+shut down), the report shows the count (a warning when there is one, a note when there is none), and a run that stops
+on an exit code other than 0, or on an exit 0 without its file, names the crash. Any exit code other than 0 still
+fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is retried.
 
 ### The report
 
@@ -792,8 +810,9 @@ no job of it is a pull request check:
   reaches `main` with a release; until then, dispatch the nightly suite on `develop`. On a failure, the job
   *Tracking issue* opens the issue "Nightly player benchmarks fail on develop (#97)" (labels `performance`,
   `area:ci`), or comments on it if it is open: one issue, never one per night. It does so whatever failed, the plan
-  or the CoreCLR job with no artifact included. A passing nightly comments on an open issue and leaves closing it to
-  a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
+  or the CoreCLR job with no artifact included, but not for a run cancelled by hand (#249). It lists the failed
+  gates of the tables of the commit it reports only: a table of an earlier attempt that measured another commit is
+  named, not read (#249). A passing nightly comments on an open issue and leaves closing it to a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
   renamed); an issue somebody else opens with that title is not it.
 - **Pre-release** (`workflow_dispatch`, suite `pre-release`, on `develop`): `il2cpp-master` and
   `il2cpp-smaller` (informational). The Unity 7 CoreCLR player runs on a workstation (above).
@@ -816,8 +835,8 @@ no job of it is a pull request check:
 - Re-runs (#193): *Re-run failed jobs* can pass. It does not run the CoreCLR job again when that passed, so a player
   job reads the CoreCLR artifact from the newest attempt of the run that has it, and the tracking issue reads each
   player's tables the same way (`.github/scripts/attempt_artifacts.py`). Every attempt of a run builds the same
-  commit; the script refuses an artifact of another run, head commit or later attempt, and the report refuses a
-  reference of another commit than the players'. The release check reads a run's final attempt only (below).
+  commit; the script refuses an artifact of another run, head commit or later attempt, or two of one name, and then
+  downloads nothing (#249), and the report refuses a reference of another commit than the players'. The release check reads a run's final attempt only (below).
 
 Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
 free; a private copy would pay for the Linux minutes):

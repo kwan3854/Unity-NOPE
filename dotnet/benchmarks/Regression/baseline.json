@@ -26,6 +26,7 @@
     "A2": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
     "A3": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
     "A4": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
+    "A5": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"], "since": "v1.8.0"},
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
   "allocation_ceilings": [],

@@ -859,9 +859,12 @@ def open_prs(pulls_text, head_sha):
     """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
 
     Fails closed on an entry that is not a pull request as the API lists it (#237): no whole number, or labels that are
-    not a list of label objects with a name."""
+    not a list of label objects with a name. And on a text without a list (the review of #240): the listing prints a
+    list, [] when no PR is open, so a listing that printed nothing plus the event's PR, which the workflow appends,
+    is not the list of open PRs."""
     latest = {}
-    for value in json_values(pulls_text):
+    values = json_values(pulls_text)
+    for value in values:
         for pr in value if isinstance(value, list) else [value]:
             if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
@@ -870,6 +873,10 @@ def open_prs(pulls_text, head_sha):
                     isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
                 raise CannotRead("the labels of #{} cannot be read: {!r}".format(pr["number"], labels)[:300])
             latest[pr["number"]] = pr
+    if not any(isinstance(value, list) for value in values):
+        raise CannotRead("the pull request list has no list of the open pull requests, only {} pull request(s) "
+                         "fetched on their own: the listing prints a list ([] when none is open), so its answer is "
+                         "missing".format(len(values)))
     out = []
     for number, pr in sorted(latest.items()):
         if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
