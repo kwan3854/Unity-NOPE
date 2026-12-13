@@ -785,11 +785,13 @@ def check_dependencies(data):
     return []
 
 
-def check_assembly_definitions(files):
+def check_assembly_definitions(files, linked=()):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
-    sources to one of the package's own assemblies (#83)."""
+    sources to one of the package's own assemblies (#83). A .meta in `linked` (symbolic_links), or one that is a link
+    or not a file where it is checked out, is not read, as in check_meta_files: its GUID is not the package's (#249)."""
     errors = []
+    linked = set(linked)
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
     asmdefs = [f for f in compiled if has_extension(f, ".asmdef")]
     asmrefs = [f for f in compiled if has_extension(f, ".asmref")]
@@ -805,8 +807,9 @@ def check_assembly_definitions(files):
             errors.append("'{}' is not an assembly definition with a name".format(f))
             continue
         own.add(data["name"])
-        meta = Path(f + ".meta")
-        m = GUID_RE.search(meta.read_text(encoding="utf-8", errors="replace")) if meta.exists() else None
+        meta = f + ".meta"
+        regular = meta not in linked and os.path.isfile(meta) and not os.path.islink(meta)
+        m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace")) if regular else None
         if m:
             own.add("GUID:" + m.group(1))
         parsed.append((f, data))
@@ -934,7 +937,7 @@ def cmd_package_check(args):
     errors += check_forbidden(files)
     regular = [f for f in files if f not in linked]
     errors += check_binaries(regular)
-    errors += check_assembly_definitions(regular)
+    errors += check_assembly_definitions(regular, linked)
     errors += check_linker_roots(regular)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
     if not args.skip_npm:

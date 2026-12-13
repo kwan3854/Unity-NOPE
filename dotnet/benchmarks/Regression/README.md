@@ -810,8 +810,9 @@ no job of it is a pull request check:
   reaches `main` with a release; until then, dispatch the nightly suite on `develop`. On a failure, the job
   *Tracking issue* opens the issue "Nightly player benchmarks fail on develop (#97)" (labels `performance`,
   `area:ci`), or comments on it if it is open: one issue, never one per night. It does so whatever failed, the plan
-  or the CoreCLR job with no artifact included. A passing nightly comments on an open issue and leaves closing it to
-  a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
+  or the CoreCLR job with no artifact included, but not for a run cancelled by hand (#249). It lists the failed
+  gates of the tables of the commit it reports only: a table of an earlier attempt that measured another commit is
+  named, not read (#249). A passing nightly comments on an open issue and leaves closing it to a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
   renamed); an issue somebody else opens with that title is not it.
 - **Pre-release** (`workflow_dispatch`, suite `pre-release`, on `develop`): `il2cpp-master` and
   `il2cpp-smaller` (informational). The Unity 7 CoreCLR player runs on a workstation (above).
@@ -834,8 +835,8 @@ no job of it is a pull request check:
 - Re-runs (#193): *Re-run failed jobs* can pass. It does not run the CoreCLR job again when that passed, so a player
   job reads the CoreCLR artifact from the newest attempt of the run that has it, and the tracking issue reads each
   player's tables the same way (`.github/scripts/attempt_artifacts.py`). Every attempt of a run builds the same
-  commit; the script refuses an artifact of another run, head commit or later attempt, and the report refuses a
-  reference of another commit than the players'. The release check reads a run's final attempt only (below).
+  commit; the script refuses an artifact of another run, head commit or later attempt, or two of one name, and then
+  downloads nothing (#249), and the report refuses a reference of another commit than the players'. The release check reads a run's final attempt only (below).
 
 Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
 free; a private copy would pay for the Linux minutes):

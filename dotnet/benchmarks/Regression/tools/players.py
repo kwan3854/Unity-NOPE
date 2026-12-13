@@ -1642,11 +1642,17 @@ def tracking_body(status, tables_dir, run_url, sha):
     if status == "failed":
         lines.append("The nightly player benchmarks failed on `develop` at {} ([run]({})).".format(sha[:12], run_url))
         lines.append("")
-        found = False
+        found, other = False, []
         # The tables of every player job (the artifacts, downloaded together); a missing folder has none.
         for path in sorted(glob.glob(os.path.join(tables_dir, "**", "players-*.json"), recursive=True)
                            if tables_dir else []):
             t = rg.load(path)
+            env = t.get("environment") if isinstance(t.get("environment"), dict) else {}
+            # Only this commit's (#249): after "Re-run all jobs" on a develop that moved, a player job that failed
+            # before uploading leaves the attempt before's table, of the commit before, as the newest of its slot.
+            if env.get("candidate_commit") != sha:
+                other.append("{} ({})".format(t.get("config"), str(env.get("candidate_commit") or "no commit")[:12]))
+                continue
             if t.get("blocking"):
                 found = True
                 lines.append("**{}**:".format(t.get("config")))
@@ -1655,6 +1661,10 @@ def tracking_body(status, tables_dir, run_url, sha):
         if not found:
             lines.append("No table names a failed gate: the plan, the CoreCLR reference, a build or a player run failed "
                          "before the gates (see the run's log).")
+            lines.append("")
+        if other:
+            lines.append("Not read, as tables of another commit than {} (an earlier attempt's): {}.".format(
+                sha[:12], ", ".join(other)))
             lines.append("")
         lines.append("A release waits until this issue is closed (CONTRIBUTING.md, release steps; "
                      "`players.py release-check`). Close it once the cause is fixed and a nightly has passed again.")

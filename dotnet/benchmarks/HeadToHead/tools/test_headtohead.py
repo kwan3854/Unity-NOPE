@@ -3363,12 +3363,32 @@ class SizeTests(unittest.TestCase):
                       "Assets/Regression/{}/HeadToHeadPlayer.cs".format(H.PLAYER_H2H_FOLDER)}
         found = {}
         for top in (os.path.join(H.SUITE, "Scenarios"), H.PLAYER_H2H_SRC, os.path.dirname(P.HARNESS_PROJECT), P.PLAYER_SRC):
-            for path in glob.glob(os.path.join(top, "**", "*.cs"), recursive=True):
+            # Any case of the extension, as size_source_problems and Unity take a script (A.CS is one; #249).
+            for path in sorted(glob.glob(os.path.join(glob.escape(top), "**", "*"), recursive=True)):
+                if not (os.path.isfile(path) and path.lower().endswith(".cs")):
+                    continue
                 with open(path, encoding="utf-8-sig") as fh:
                     for _, root in H.cs_source.linker_roots(fh.read()):
                         key = (copies.get(path, path), root)
                         found[key] = found.get(key, 0) + 1
         self.assertEqual(found, H.SIZE_LINKER_ROOTS)
+
+    def test_the_entry_point_check_reads_a_source_of_any_case(self):
+        # #249 (the review of #241): the check above globbed *.cs, which is case-sensitive, while size_source_problems
+        # and Unity take Extra.CS as a script; so a root in one was caught only by a size build. Here a copy of
+        # Scenarios/ with such a file must fail the check.
+        tmp = tempfile.mkdtemp(prefix="h2h-cs-case-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        shutil.copytree(os.path.join(H.SUITE, "Scenarios"), os.path.join(tmp, "Scenarios"))
+        with open(os.path.join(tmp, "Scenarios", "Extra.CS"), "w", encoding="utf-8") as fh:
+            fh.write("[UnityEngine.Scripting.Preserve] class Extra {}\n")
+        with mock.patch.object(H, "SUITE", tmp):
+            with self.assertRaises(AssertionError) as caught:
+                self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
+        self.assertIn("Extra.CS", str(caught.exception))
+        os.remove(os.path.join(tmp, "Scenarios", "Extra.CS"))
+        with mock.patch.object(H, "SUITE", tmp):  # the copy alone passes: only the planted file failed it
+            self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
 
     def test_the_high_players_must_have_stripped_nope_runtime(self):
         # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
@@ -4136,6 +4156,27 @@ class SizeTests(unittest.TestCase):
             self.assertFalse(H.gate_input(path), path)
         for p in H.GATE_INPUTS:
             self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_every_script_code_size_yml_runs_is_a_gate_input(self):
+        # #249 (the review of #235): the verdict runs .github/scripts/attempt_artifacts.py, which GATE_INPUTS did not
+        # list, so a PR that changed only that script skipped the builds and never ran the step that downloads them.
+        # Every repository script the workflow runs, and every script of .github/scripts that one imports, is an input.
+        with open(os.path.join(H.REPO, ".github", "workflows", "code-size.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        scripts = sorted(set(re.findall(r"(?:\.\./)?(\.github/scripts/[A-Za-z0-9_-]+\.py)", text)))
+        self.assertIn(".github/scripts/attempt_artifacts.py", scripts)
+        seen = set()
+        while scripts:
+            script = scripts.pop()
+            if script in seen:
+                continue
+            seen.add(script)
+            self.assertTrue(H.gate_input(script), script)
+            with open(os.path.join(H.REPO, script), encoding="utf-8") as fh:
+                for name in re.findall(r"^(?:import|from) ([A-Za-z0-9_]+)", fh.read(), re.MULTILINE):
+                    if os.path.exists(os.path.join(H.REPO, ".github", "scripts", name + ".py")):
+                        scripts.append(".github/scripts/{}.py".format(name))
+        self.assertFalse(H.gate_input(".github/scripts/test_attempt_artifacts.py"))
 
     def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
         # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
