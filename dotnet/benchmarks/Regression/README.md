@@ -80,6 +80,7 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | C1 | Maybe to Result to Maybe to Result | yes | conversions |
 | A1, A2, A3 | async (UniTask): source completed, source pending, one real await mid-chain | yes | the async paths of #82 |
 | A4 | async MapSafe, source completed | yes | |
+| A5 | A1 with a CancellationToken that Bind, Ensure and Tap take as their state (`since` v1.8.0) | yes | the state-passing overloads of the async shapes (#105, #212): a token without a closure |
 | X1 | MapSafe, every call throws | no | **reported separately**: an exception's cost swamps the library's; isolated mode only |
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim, judged
@@ -129,14 +130,14 @@ run by the benchmark job only. When the release that has the API becomes the bas
 
 The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
 catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark, the
-compile symbols it needs (A1 to A4: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
+compile symbols it needs (A1 to A5: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
 measured anything else (the Baseline variant without the `since` scenarios): a scenario removed, renamed, repeated or
 added without its entry, an empty catalogue, a changed mark, kind, ops or order. Each verify file records its
 variant's whole catalogue in registration order, so a `since` scenario listed in the wrong place fails on its pull
-request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
+request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A5 from both variants, and that fails too.
 Since the list is in `baseline.json`, the ratchet sees a scenario leave or lose its mark.
 
-Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3) folds what the action
+Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3, A5) folds what the action
 wrote into its checksum: the action writes a static (S4: `World.Applied`) that the scenario resets when it starts.
 A `Tap` that skipped its action, or ran it twice, changes the checksum. M1.int's pipelines fail in every stage on
 some inputs, as S1.90's do: per 1,000 entities, 106 at `Validate`, 87 at `Bind`, 66 at `Ensure`.

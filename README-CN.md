@@ -102,7 +102,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <sub>Unity 6000.0.85f2 IL2CPP 和 Mono 播放器：关闭回收器时堆的增长量；.NET 8.0.34 和 9.0.23：运行时统计的字节数。运行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>。<a href="docs/benchmarks/head-to-head.md">基准测试页面</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">表格形式的数字</a></sub>
 </p>
 
-CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会对没有实现 `IEquatable<E>` 的 struct 装箱。捕获局部变量的 lambda 在两个库中都会分配闭包（在两个播放器上 NOPE 为 325 B，CFE 为 360 B）；NOPE 的[状态传递重载](Packages/Unity-NOPE/Documentation~/zh-CN/result.md#6-需要上下文的管道)在同步代码中消除了这个闭包。每个公开成员的分配量见[分配基线](docs/testing/allocation-baseline.md)。
+CFE 在每个成功的步骤中都会把错误与 `default(E)` 比较，这会对没有实现 `IEquatable<E>` 的 struct 装箱。捕获局部变量的 lambda 在两个库中都会分配闭包（在两个播放器上 NOPE 为 325 B，CFE 为 360 B）；NOPE 的[状态传递重载](Packages/Unity-NOPE/Documentation~/zh-CN/result.md#6-需要上下文的管道)在同步代码和 `Result` 异步链中消除了这个闭包。每个公开成员的分配量见[分配基线](docs/testing/allocation-baseline.md)。
 
 ### 异步管道
 

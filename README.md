@@ -100,7 +100,7 @@ Every number here is from the [head-to-head benchmark page](docs/benchmarks/head
 <sub>Unity 6000.0.85f2 IL2CPP and Mono players: heap growth with the collector off; .NET 8.0.34 and 9.0.23: bytes the runtime counted. Runs <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md">Benchmark page</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">numbers as a table</a></sub>
 </p>
 
-CFE compares the error of every successful step with `default(E)`, which boxes a struct that does not implement `IEquatable<E>`. Lambdas that capture a local allocate a closure in both libraries (325 B for NOPE and 360 B for CFE on both players); NOPE's [state-passing overloads](Packages/Unity-NOPE/Documentation~/result.md#6-pipelines-that-need-context) remove it in synchronous code. The [allocation baseline](docs/testing/allocation-baseline.md) lists what every public member allocates.
+CFE compares the error of every successful step with `default(E)`, which boxes a struct that does not implement `IEquatable<E>`. Lambdas that capture a local allocate a closure in both libraries (325 B for NOPE and 360 B for CFE on both players); NOPE's [state-passing overloads](Packages/Unity-NOPE/Documentation~/result.md#6-pipelines-that-need-context) remove it in synchronous code and in `Result` async chains. The [allocation baseline](docs/testing/allocation-baseline.md) lists what every public member allocates.
 
 ### Async pipelines
 

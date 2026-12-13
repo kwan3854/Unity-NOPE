@@ -612,6 +612,13 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   are in the scenario's own file, which suggests that IL2CPP inlined the `[AggressiveInlining]` `Ensure` and `Bind`
   overloads it calls instead of emitting an instantiation for the value-type state. Unity 7 was not measured for
   #81.
+  1.8.0, #105 and #212 (`Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` in the three async shapes, 15 overloads
+  per backend, three of them in place of reserved ones): +139,228 B of sections (+84,316 B of code) at Minimal against
+  develop `18e9670`, which measures 2,123,441 B, the figure above to the byte (**6.56 %** of the 10 % budget), and
+  0 B at High; the package footprint grows by +139,368 B (+84,448 B of code) with UniTask, +255,408 B (+153,916 B)
+  with both backends. A synchronous fast path for `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback
+  that returns a task added +8,720 B more at Minimal; it was left out until numbers show that it pays. All the async shapes of the 17 operators would have added about +459,704 B (21.6 %), so the
+  other verbs wait for #238. Unity 7 was not measured.
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -898,6 +905,21 @@ rounds and one run over the whole list, minimum statistic. On IL2CPP the referen
 `static` lambdas and the `ValueTuple` state 0.98–1.03×, so #81's bounds (3× and 2.8×; 5 % and 20 %; 4× on Mono)
 hold there. CI's players cannot check them: the `since` scenarios are not timed, and its Linux IL2CPP player
 measures capturing at only 2.75–3.00× `static` lambdas (`P1`), so the 3× bound is not shown for that platform.
+
+Status (1.8.0, #105, #212): the async shapes are in for `Map`, `Bind`, `Tap`, `Ensure` and `Match` on `Result`, per
+backend: a plain receiver with a callback that returns a task, and a task receiver with a synchronous or an
+asynchronous callback. They replace the reserved `Map`, `Tap` and `Match` overloads with the same signatures; the
+other seven reserved overloads stay until #238 adds their shapes. A compile-and-run probe
+(`experiments/NopeAudit/probes/async-state`) shows that no call of NOPE's own API that compiles against 1.7.0 binds
+or runs differently, except that an untyped `null`, a `default` or a lambda that only throws, passed with a state to
+`Ensure` or to `Bind` with explicit type arguments, becomes CS0121 (`OrElse`, `Where`, `Check` and `Maybe`'s `Bind`
+follow with #238). A user's own extension method of one of the 12 shapes per backend that replaced no reserved
+overload loses positional calls to NOPE's overload without a diagnostic, as the synchronous helpers of #81 did; the
+1.8.0 entry of the changelog names the shapes and the remedies (behavior contract, section 10). The UniTask overloads
+with a task receiver take #82's fast path where their forms without a state do (a synchronous callback, and `Bind`
+with a binder that returns a task); `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback that
+returns a task are `async` methods, and a fast path for them waits for numbers. A pipeline that carries a
+`CancellationToken` through three steps allocates 0 B with completed sources (regression scenario A5).
 
 ### 7.2 Skip deliberately
 

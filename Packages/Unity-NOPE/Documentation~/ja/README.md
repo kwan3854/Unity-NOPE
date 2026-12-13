@@ -54,7 +54,7 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。 1.8.0から、**Map**、**Bind**、**Tap**、**Ensure**、**Match**は非同期パイプラインでもstateを受け取ります。
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 同期→非同期ブリッジング用のオーバーロード。
 

@@ -54,7 +54,7 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state。
 - **BindSafe**, **MapSafe**, **TapSafe**
 - 用于同步→异步桥接的重载
 

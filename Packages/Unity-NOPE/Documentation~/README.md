@@ -54,7 +54,7 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)).
+- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too.
 - **BindSafe**, **MapSafe**, **TapSafe**
 - Overloads for sync→async bridging.
 

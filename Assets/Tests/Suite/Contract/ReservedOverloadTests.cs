@@ -18,11 +18,12 @@ namespace NOPE.Tests.Suite.Contract
     /// <summary>
     /// The overloads reserved for #105 (behavior-contract.md, section 10). A state overload of #81 whose callback
     /// returns a type parameter or void would also take a callback that returns a task: Map would carry the task as
-    /// its value, Tap would drop it. For those 10 operators each backend has an overload with the callback type that
-    /// #105 will use, obsolete as an error, hidden from IntelliSense, and with a body that only throws, so such a call
-    /// does not compile (CS0619) and #105 can replace these methods without changing the binding of any call that
-    /// compiles. Only an obsolete member can call them; the tests below are obsolete for that reason, and each call is
-    /// wrapped in a delegate of the reserved overload's return type, so it pins the binding as well.
+    /// its value, Tap would drop it. For those 10 operators 1.7.0 gave each backend an overload with the callback type
+    /// that #105 would use, obsolete as an error, hidden from IntelliSense, and with a body that only throws, so such a
+    /// call does not compile (CS0619) and #105 can replace these methods without changing the binding of any call that
+    /// compiles. #105 replaced those of Map, Tap and Match of Result (1.8.0); the other 7 are still reserved, for the
+    /// follow-up of #105. Only an obsolete member can call them; the tests below are obsolete for that reason, and each
+    /// call is wrapped in a delegate of the reserved overload's return type, so it pins the binding as well.
     /// </summary>
     public sealed class ReservedOverloadTests
     {
@@ -38,8 +39,7 @@ namespace NOPE.Tests.Suite.Contract
         private static readonly string[] Operators =
         {
             "MaybeExtensions.Map", "MaybeExtensions.Match", "MaybeExtensions.Tap", "MaybeExtensions.ToResultWith",
-            "ResultExtensions.Finally", "ResultExtensions.Map", "ResultExtensions.MapError", "ResultExtensions.Match",
-            "ResultExtensions.Tap", "ResultExtensions.TapError",
+            "ResultExtensions.Finally", "ResultExtensions.MapError", "ResultExtensions.TapError",
         };
 
         private static void AssertReserved<T>(Func<T> call)
@@ -79,7 +79,7 @@ namespace NOPE.Tests.Suite.Contract
         private static bool IsUniTask(Type type) => type == typeof(UniTask) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(UniTask<>));
 
         [Test]
-        public void ReservedForIssue105_UniTask_AreTheTenOperators_ObsoleteAsErrors_AndHidden()
+        public void ReservedForIssue105_UniTask_AreTheSevenOperators_ObsoleteAsErrors_AndHidden()
         {
             AssertTheReservedOverloads(IsUniTask);
         }
@@ -88,9 +88,6 @@ namespace NOPE.Tests.Suite.Contract
         [Obsolete("Calls the overloads reserved for #105 on purpose; only an obsolete member can.")]
         public void ReservedForIssue105_UniTask_ACallbackThatReturnsATask_BindsTheReservedOverload_WhichThrows()
         {
-            AssertReserved<UniTask<Result<int, string>>>(() => Ok.Map(State, static (x, s) => UniTask.FromResult(x + 1)));
-            AssertReserved<UniTask<Result<int, string>>>(() => Ok.Tap(State, static (x, s) => UniTask.CompletedTask));
-            AssertReserved<UniTask<int>>(() => Ok.Match(State, static (x, s) => UniTask.FromResult(x), static (e, s) => UniTask.FromResult(0)));
             AssertReserved<UniTask<Result<int, int>>>(() => Ok.MapError(State, static (e, s) => UniTask.FromResult(e.Length)));
             AssertReserved<UniTask<int>>(() => Ok.Finally(State, static (r, s) => UniTask.FromResult(1)));
             AssertReserved<UniTask<Result<int, string>>>(() => Ok.TapError(State, static (e, s) => UniTask.CompletedTask));
@@ -105,7 +102,7 @@ namespace NOPE.Tests.Suite.Contract
         private static bool IsAwaitable(Type type) => type == typeof(Awaitable) || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Awaitable<>));
 
         [Test]
-        public void ReservedForIssue105_Awaitable_AreTheTenOperators_ObsoleteAsErrors_AndHidden()
+        public void ReservedForIssue105_Awaitable_AreTheSevenOperators_ObsoleteAsErrors_AndHidden()
         {
             AssertTheReservedOverloads(IsAwaitable);
         }
@@ -115,9 +112,6 @@ namespace NOPE.Tests.Suite.Contract
         public void ReservedForIssue105_Awaitable_ACallbackThatReturnsATask_BindsTheReservedOverload_WhichThrows()
         {
             // The callbacks never run: the reserved overloads throw before they could.
-            AssertReserved<Awaitable<Result<int, string>>>(() => Ok.Map(State, static (x, s) => (Awaitable<int>)null));
-            AssertReserved<Awaitable<Result<int, string>>>(() => Ok.Tap(State, static (x, s) => (Awaitable)null));
-            AssertReserved<Awaitable<int>>(() => Ok.Match(State, static (x, s) => (Awaitable<int>)null, static (e, s) => (Awaitable<int>)null));
             AssertReserved<Awaitable<Result<int, int>>>(() => Ok.MapError(State, static (e, s) => (Awaitable<int>)null));
             AssertReserved<Awaitable<int>>(() => Ok.Finally(State, static (r, s) => (Awaitable<int>)null));
             AssertReserved<Awaitable<Result<int, string>>>(() => Ok.TapError(State, static (e, s) => (Awaitable)null));

@@ -25,7 +25,7 @@ With `Result.Configuration.DefaultConfigureAwait = true`, CFE on `Task` resumed 
 
 ## Your lambdas capture
 
-Both libraries then allocate the same closure: 152.094 B per purchase each on .NET 8.0.34 and .NET 9.0.23, and 325 B each on both Unity 6000.0.85f2 players (Linux x64) when every purchase succeeds. In that scenario NOPE's lead narrows to 0.83× CFE's time on the Mono player (AMD EPYC 7763; [Mono rows](../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)), and several CoreCLR rows show no difference beyond the spread. In synchronous code, `static` lambdas or the [state-passing overloads](result.md#6-pipelines-that-need-context) remove the closure. The state-passing overloads are synchronous only in 1.7.0, so an async step that needs context still captures it.
+Both libraries then allocate the same closure: 152.094 B per purchase each on .NET 8.0.34 and .NET 9.0.23, and 325 B each on both Unity 6000.0.85f2 players (Linux x64) when every purchase succeeds. In that scenario NOPE's lead narrows to 0.83× CFE's time on the Mono player (AMD EPYC 7763; [Mono rows](../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)), and several CoreCLR rows show no difference beyond the spread. In synchronous code, `static` lambdas or the [state-passing overloads](result.md#6-pipelines-that-need-context) remove the closure. The state-passing overloads are synchronous only in 1.7.0; since 1.8.0 `Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` take a state in async steps too.
 
 ## You strip with *High*
 
