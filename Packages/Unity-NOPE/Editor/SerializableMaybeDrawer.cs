@@ -74,13 +74,13 @@ namespace NOPE.Editor
                     var prop = so.FindProperty(hasValuePath);
                     if (prop != null)
                     {
-                        field.SetEnabled(Enabled(prop));
+                        Sync(toggle, field, prop);
                     }
                 });
             }
             else
             {
-                row.TrackPropertyValue(hasValue, prop => field.SetEnabled(Enabled(prop)));
+                row.TrackPropertyValue(hasValue, prop => Sync(toggle, field, prop));
             }
             row.Add(field);
             return row;
@@ -133,5 +133,23 @@ namespace NOPE.Editor
 
         // With several objects selected, a mixed toggle leaves the value editable.
         private static bool Enabled(SerializedProperty hasValue) => hasValue.boolValue || hasValue.hasMultipleDifferentValues;
+
+        // The toggle's mixed state and the value's enabled state, from _hasValue. The toggle's binding shows the mixed
+        // state too, but Unity 2022.3 leaves it set when only a secondary target changes and target[0] does not; so the
+        // drawer sets it here, on every version. A toggle that stops being mixed also takes the value again: the binding
+        // does not write a value into a field that shows the mixed state, so the one it holds can be stale.
+        // IMGUI needs none of this: EditorGUI.PropertyField sets EditorGUI.showMixedValue from the property on every
+        // repaint.
+        private static void Sync(Toggle toggle, PropertyField field, SerializedProperty hasValue)
+        {
+            var mixed = hasValue.hasMultipleDifferentValues;
+            if (!mixed)
+            {
+                toggle.SetValueWithoutNotify(hasValue.boolValue);
+            }
+
+            toggle.showMixedValue = mixed;
+            field.SetEnabled(Enabled(hasValue));
+        }
     }
 }
