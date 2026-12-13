@@ -1,13 +1,13 @@
 name: Unity samples
 
-# The package's samples compiled by Unity (#216, #108, #88): every folder of Packages/Unity-NOPE/Samples~, imported as
-# the Package Manager imports it, compiled from its asmdef, which .NET does not read. Unity must resolve the references
-# each asmdef names (NOPE.Runtime, UniTask, VContainer and MessagePipe by name, the CSharpFunctionalExtensions interop
-# sample's precompiled CSharpFunctionalExtensions.dll), and its version defines and define constraints must build
-# Basics in both configurations and Async with UniTask, NOPE with VContainer, and NOPE with MessagePipe only when their
-# packages (and NOPE_UNITASK where required) are present. The project's EditMode checks also run the samples. .NET CI
-# compiles the C# of the interop sample in dotnet/migration as well. The project is dotnet/migration/Unity (its README
-# says how to run it locally).
+# The package's samples compiled by Unity (#216, #108, #88, #295): every folder of Packages/Unity-NOPE/Samples~,
+# imported as the Package Manager imports it, compiled from its asmdef, which .NET does not read. Unity must resolve the
+# references each asmdef names (NOPE.Runtime, UniTask, VContainer and MessagePipe by name, the CSharpFunctionalExtensions
+# interop sample's precompiled CSharpFunctionalExtensions.dll), and its version defines and define constraints must
+# build Basics in every configuration and Async with UniTask, NOPE with VContainer, and NOPE with MessagePipe only when
+# their packages, at the samples' minimum versions (and NOPE_UNITASK where required), are present. The project's
+# EditMode checks also run the samples. .NET CI compiles the C# of the interop sample in dotnet/migration as well. The
+# project is dotnet/migration/Unity (its README says how to run it locally).
 #
 # Path filter: only what the samples' compilation depends on (#216: the samples, the runtime's asmdefs, the CFE pin
 # of dotnet/migration), the inputs of the DLL's restore and checks (the lock files of dotnet/migration, the project
@@ -73,11 +73,20 @@ jobs:
           fi
 
   samples:
-    # Two configurations (#216, #108, #88): with UniTask, NOPE_UNITASK, VContainer and MessagePipe as the project is
-    # committed, and without them (plain). Without them, Async with UniTask, NOPE with VContainer and NOPE with
-    # MessagePipe are not compiled (their define constraints) and give no error, the interop sample's Task bridge
-    # compiles to nothing, and UniTask references are dropped without an error. One Unity version. Fails on a compiler
-    # error in the Editor log, on a warning in a sample's files (users copy them), when a sample's assembly is built or
+    # Four configurations of one project (#216, #108, #88, #295; prepare_sample_project.py sets them):
+    #   - unitask: UniTask, NOPE_UNITASK, VContainer and MessagePipe as the project is committed; every sample builds.
+    #   - plain: none of them. Async with UniTask, NOPE with VContainer and NOPE with MessagePipe are not compiled
+    #     (their define constraints) and give no error, the interop sample's Task bridge compiles to nothing, and
+    #     UniTask references are dropped without an error.
+    #   - awaitable: VContainer at the oldest version the sample accepts, NOPE_AWAITABLE, no UniTask: the VContainer
+    #     sample builds without its UniTask reference next to NOPE's Awaitable overloads.
+    #   - floors: MessagePipe at the oldest version its sample accepts, VContainer below the oldest its sample accepts
+    #     (1.6.0), UniTask and NOPE_UNITASK: the MessagePipe sample builds at its floor, the VContainer sample is left
+    #     out without an error. The floors are read from the samples' asmdefs, and the script fails every job when one
+    #     is not a version. MessagePipe below its floor is not a job of its own: its sample is left out by the same
+    #     kind of version define as VContainer's.
+    # One Unity version. Fails on a compiler error in the Editor log, on a warning in a sample's files (users copy
+    # them), when Unity resolved other package versions than the configuration's, when a sample's assembly is built or
     # not built against its configuration, or when the EditMode checks fail (dotnet/migration/Unity/Assets/SampleChecks).
     # No Library cache: the project imports in about a minute.
     name: Package samples (${{ matrix.config }}) — Unity 6000.0.85f2
@@ -88,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [unitask, plain]
+        config: [unitask, plain, awaitable, floors]
     env:
       PROJECT: dotnet/migration/Unity
       DOTNET_NOLOGO: true
@@ -138,18 +147,28 @@ jobs:
           --unity-job ci-samples-${{ matrix.config }}-6000.0.85f2
           --results-dir TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
 
+      - name: Unity resolved the configuration's package versions
+        # Unity writes Packages/packages-lock.json as it resolves the manifest: a configuration whose versions Unity
+        # did not install (another lock, a registry that served another version) would check the wrong thing.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: python3 -B .github/scripts/prepare_sample_project.py --resolved
+
       - name: No compiler error or sample warning in the Editor log, and the samples' assemblies as configured
         # The test step fails on a compiler error too; this names the errors, and fails even if a future runner or
         # Unity version stopped doing so.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         env:
-          BUILT: >-
-            NOPE.Samples.Basics NOPE.Samples.CSharpFunctionalExtensionsInterop
-            ${{ matrix.config == 'unitask' && 'NOPE.Samples.AsyncUniTask NOPE.Samples.VContainer NOPE.Samples.MessagePipe' || '' }}
-          NOT_BUILT: >-
-            ${{ matrix.config == 'plain' && 'NOPE.Samples.AsyncUniTask NOPE.Samples.VContainer NOPE.Samples.MessagePipe' || '' }}
+          CONFIG: ${{ matrix.config }}
         run: |
-          log="TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2/editmode.log"
+          # Basics and the interop sample build in every configuration; the others as their constraints say.
+          case "$CONFIG" in
+            unitask) built="AsyncUniTask VContainer MessagePipe"; not_built="" ;;
+            plain) built=""; not_built="AsyncUniTask VContainer MessagePipe" ;;
+            awaitable) built="VContainer"; not_built="AsyncUniTask MessagePipe" ;;
+            floors) built="AsyncUniTask MessagePipe"; not_built="VContainer" ;;
+            *) echo "::error title=Sample assembly::no list of the samples that $CONFIG builds"; exit 1 ;;
+          esac
+          log="TestResults/ci-samples-$CONFIG-6000.0.85f2/editmode.log"
           status=0
           if [ ! -s "$log" ]; then
             echo "::error title=Editor log::no Editor log at $log"
@@ -168,8 +187,8 @@ jobs:
               status=1
             fi
           fi
-          for name in $BUILT; do
-            dll="$PROJECT/Library/ScriptAssemblies/$name.dll"
+          for name in Basics CSharpFunctionalExtensionsInterop $built; do
+            dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.$name.dll"
             if [ -s "$dll" ]; then
               echo "$dll: $(stat -c %s "$dll") bytes"
             else
@@ -177,13 +196,13 @@ jobs:
               status=1
             fi
           done
-          for name in $NOT_BUILT; do
-            dll="$PROJECT/Library/ScriptAssemblies/$name.dll"
+          for name in $not_built; do
+            dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.$name.dll"
             if [ -e "$dll" ]; then
               echo "::error title=Sample assembly::Unity built $dll without the sample's dependencies"
               status=1
             else
-              echo "$name: not built (${{ matrix.config }}), as its define constraints require"
+              echo "NOPE.Samples.$name: not built ($CONFIG), as its define constraints require"
             fi
           done
           if [ "$status" = 0 ]; then
