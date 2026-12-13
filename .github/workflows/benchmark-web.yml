@@ -93,11 +93,12 @@ jobs:
             -regressionVariants H2HNope,H2HCfe
           versioning: None
           allowDirtyBuild: true
-      - name: Headless Chrome (Puppeteer and the Chrome for Testing it pins, from the lock file)
+      - name: Headless Chrome (Puppeteer from the lock file, Chrome for Testing verified against its pinned SHA-256)
         working-directory: dotnet/benchmarks/HeadToHead/tools/web
         run: |
           node --version
-          npm ci --no-audit --no-fund
+          PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts --no-audit --no-fund
+          node install-chrome.mjs --fresh
       - name: Run the players (the post-build check, then verify and mixed mode in the documented orders)
         id: run
         run: >-

@@ -5875,6 +5875,7 @@ class WorkstationPublishTests(unittest.TestCase):
             # (#219 review, N2).
             for role, gc in t["gc_off"].items():
                 gc["calibrated"] = False
+                gc["mode_applied"] = False
                 for c in gc["calibration"]:
                     c["b_op"] = None
             for f in t["families"]:
@@ -5897,8 +5898,8 @@ class WorkstationPublishTests(unittest.TestCase):
                      "Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
                      "throws), so its \"Heap B/op, GC off\" column is withheld.",
                      "in the Unity players its net8.0 asset",
-                     "- nope: gc_off.none not valid B/op (known: 0)", "**not calibrated: withheld**",
-                     "| withheld (calibration) |"):
+                     "- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).",
+                     "| not measured (the GC mode did not apply) |"):
             self.assertIn(want, text)
         # The job summary names the alpha as the page does (N4).
         self.assertTrue(H.player_markdown(read(first)).startswith(
@@ -6503,7 +6504,11 @@ class WebPlayerTests(unittest.TestCase):
         self.assertEqual(t["warnings"], [
             "the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed in every "
             "measurement): its Heap B/op column is not measured".format(role) for role in H.ROLES])
-        self.assertIn("| withheld (calibration) |", H.player_markdown(t))
+        md = H.player_markdown(t)
+        self.assertIn("| not measured (the GC mode did not apply) |", md)
+        self.assertIn("- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).", md)
+        self.assertNotIn("withheld (calibration)", md)
+        self.assertNotIn("not calibrated: withheld", md)
         pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
         pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
         pub.coreclr()
@@ -6580,6 +6585,97 @@ class WebPlayerTests(unittest.TestCase):
         run2 = pub.player("13", tweak=lambda run: web_run(run, version="160.0.8200.1"))
         with self.assertRaisesRegex(H.GateError, "the two runs differ in their browser"):
             pub.publish(run1, run2)
+
+    def test_the_header_names_each_measured_commits_package_version_from_its_package_json(self):
+        """#316 review: when two series measure different commits, the header names each commit's package version from
+        that commit's Packages/Unity-NOPE/package.json (falling back to the run's nope_version when git lacks it),
+        never attributing a 1.7.0 commit to CoreCLR's 1.6.0."""
+        repo = os.path.join(self.tmp, "repo")
+        pkg = os.path.join(repo, "Packages", "Unity-NOPE", "package.json")
+        os.makedirs(os.path.dirname(pkg))
+
+        def git(*args):
+            r = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, check=True)
+            return r.stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.6.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.6.0")
+        c1 = git("rev-parse", "HEAD")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.7.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.7.0")
+        c2 = git("rev-parse", "HEAD")
+
+        self.assertEqual(H.commit_package_version(c1, repo=repo), "1.6.0")
+        self.assertEqual(H.commit_package_version(c2, repo=repo), "1.7.0")
+        self.assertIsNone(H.commit_package_version("0" * 40, repo=repo))
+
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        # Rewrite CoreCLR committed tables to c1 (1.6.0) and publish WebGL at c2 (1.7.0, with a stale recorded
+        # nope_version to verify header() reads package.json at c2 rather than trusting CoreCLR's version or a stale field).
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, "coreclr-net9.0-{}.json".format(part))
+            d = read(p)
+            d["environment"]["commit"] = c1
+            d["environment"]["nope_version"] = "1.6.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        rp = os.path.join(pub.data, "coreclr-net9.0-runs.json")
+        rec = read(rp)
+        for entry in rec["runs"]:
+            entry["commit"] = c1
+        with open(rp, "w", encoding="utf-8") as fh:
+            H.dump(rec, fh)
+
+        def web_c2(run):
+            web_run(run)
+            run.env["commit"] = c2
+            run.env["nope_version"] = "0.0.0"
+
+        orig = H.commit_package_version
+        with mock.patch.object(H, "commit_package_version", side_effect=lambda c: orig(c, repo=repo)):
+            pub.publish(pub.player("11", tweak=web_c2), pub.player("13", tweak=web_c2))
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        text = read(pub.page, False)
+        want = ("- NOPE: the sources (working tree) of commit {} (package version 1.6.0: net9.0) and commit {} "
+                "(package version 1.7.0: Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59), "
+                "which also holds the suite.".format(c1[:12], c2[:12]))
+        self.assertIn(want, text)
+
+        # Shallow clone fallback (git lacks the commits): each commit still carries its own recorded nope_version.
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, self.SERIES + "-{}.json".format(part))
+            d = read(p)
+            d["environment"]["nope_version"] = "1.7.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        with mock.patch.object(H, "commit_package_version", return_value=None):
+            quiet(H.page, argparse.Namespace(check=False), pub.data, pub.page)
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        self.assertIn(want, read(pub.page, False))
+
+    def test_chrome_download_is_pinned_and_sha256_verified(self):
+        """#316 review: benchmark-web.yml runs with Unity secrets, so Chrome for Testing must not be downloaded
+        unverified by npm postinstall; npm ci runs with --ignore-scripts and install-chrome.mjs verifies the archive
+        against tools/web/chrome.json before unpacking."""
+        wf = read(os.path.join(H.REPO, ".github", "workflows", "benchmark-web.yml"), False)
+        self.assertIn("PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts --no-audit --no-fund", wf)
+        self.assertIn("node install-chrome.mjs --fresh", wf)
+        pin = read(os.path.join(H.WEB_DIR, "chrome.json"))
+        self.assertEqual(pin["version"], "159.0.8154.59")
+        self.assertRegex(pin["sha256"]["linux"], r"^[0-9a-f]{64}$")
+        installer = read(os.path.join(H.WEB_DIR, "install-chrome.mjs"), False)
+        self.assertIn("PUPPETEER_REVISIONS.chrome", installer)
+        self.assertIn("expectedHash:", installer)
+        self.assertIn("process.exit(1)", installer)
 
 
 class SourceTests(unittest.TestCase):

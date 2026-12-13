@@ -1943,6 +1943,53 @@ def by_kind(runs, kind):
     return {k: v for k, v in runs.items() if run_kind(v[0]) == kind}
 
 
+def commit_package_version(commit, repo=REPO):
+    """NOPE's package version from Packages/Unity-NOPE/package.json at commit, or None when git does not have it."""
+    if not is_text(commit):
+        return None
+    rel = os.path.relpath(PACKAGE_JSON, REPO).replace(os.sep, "/")
+    r = subprocess.run(["git", "-C", repo, "show", "{}:{}".format(commit, rel)], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        version = json.loads(r.stdout).get("version")
+    except ValueError:
+        return None
+    return version if is_text(version) else None
+
+
+def nope_commits_text(runs, sizes):
+    """Each measured commit with its package version (read from that commit's Packages/Unity-NOPE/package.json when git
+    has it, else from the run's recorded nope_version, which came from the same file) and, when more than one commit is
+    published, which series measured each."""
+    groups = collections.OrderedDict()
+    for name in runs:
+        t = runs[name][0]
+        full = measured_commit(t)
+        entry = groups.setdefault(full[:12], {"full": full, "recorded": None, "labels": []})
+        if entry["recorded"] is None and is_text(t["environment"].get("nope_version")):
+            entry["recorded"] = t["environment"]["nope_version"]
+        entry["labels"].append(runtime_label(t))
+    for s in sizes:
+        full = sizes_commit(s[0])
+        entry = groups.setdefault(full[:12], {"full": full, "recorded": None, "labels": []})
+        if entry["recorded"] is None and is_text(s[0]["environment"].get("nope_version")):
+            entry["recorded"] = s[0]["environment"]["nope_version"]
+        entry["labels"].append("code size" if len(sizes) == 1 else "code size ({})".format(size_place(s[0])))
+    parts = []
+    for short, entry in groups.items():
+        version = commit_package_version(entry["full"]) or entry["recorded"]
+        if len(groups) == 1:
+            parts.append("commit {} (package version {})".format(short, version) if version else "commit " + short)
+        else:
+            who = "; ".join(entry["labels"])
+            parts.append("commit {} (package version {}: {})".format(short, version, who) if version
+                         else "commit {} ({})".format(short, who))
+    if len(parts) <= 1:
+        return parts[0] if parts else ""
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 def header(runs, cfg, records=None, sizes=None):
     """The page's header. With no player series and no sizes it is the CoreCLR edition's header, unchanged; the players
     and the sizes (#86 phase 3) add what they measured, where, and their runs."""
@@ -1952,7 +1999,6 @@ def header(runs, cfg, records=None, sizes=None):
     sizes = sizes or []
     dates = sorted({t["environment"]["date"] for pair in runs.values() for t in pair}
                    | {t["environment"]["date"] for s in sizes for t in s[:2]})
-    commits = {measured_commit(runs[name][0])[:12] for name in runs} | {sizes_commit(s[0])[:12] for s in sizes}
     lines = [
         "# NOPE and CSharpFunctionalExtensions, head to head",
         "",
@@ -1963,8 +2009,8 @@ def header(runs, cfg, records=None, sizes=None):
         "([dotnet/benchmarks/HeadToHead](../../dotnet/benchmarks/HeadToHead/README.md)) in runs of {}.".format(
             " and ".join(dates)),
         "",
-        "- NOPE: the sources ({}) of commit {} (package version {}), which also holds the suite.".format(
-            first["nope_source"], ", ".join(sorted(commits)), first["nope_version"]),
+        "- NOPE: the sources ({}) of {}, which also holds the suite.".format(
+            first["nope_source"], nope_commits_text(runs, sizes)),
         "- CSharpFunctionalExtensions (CFE) {} by {}, {} license, <{}>; the {} asset of the NuGet package (content hash "
         "`{}`; `CSharpFunctionalExtensions.dll` SHA-256 `{}`){}.".format(
             cfe["version"], cfe["author"], cfe["license"], cfe["url"], first["cfe"]["asset"], cfe["content_hash"],
@@ -3965,10 +4011,10 @@ def web_size_lines(tables, heading="##", run2=None):
 
 def gc_off_text(m, calibrated):
     """A row's heap B/op with automatic collection off, or why there is none."""
-    if not calibrated:
-        return "withheld (calibration)"
     if not m["mode"]:
         return "not measured (the GC mode did not apply)"
+    if not calibrated:
+        return "withheld (calibration)"
     if m["collections"]:
         return "not valid ({} collection(s) ran)".format(m["collections"])
     if m.get("growth", 0) < 0:
@@ -3990,6 +4036,10 @@ def gc_off_lines(gc):
              "comparable with CoreCLR's B/op. A process's column is published only when all of its calibration "
              "allocations, of known size, read within {:g} B/op of it:".format(GC_OFF_TOLERANCE), ""]
     for role in ROLES:
+        if not gc[role].get("mode_applied", True):
+            lines.append("- {}: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).".format(
+                role))
+            continue
         cells = []
         for c in gc[role]["calibration"]:
             got = "not valid" if c["b_op"] is None else "{:g}".format(c["b_op"])

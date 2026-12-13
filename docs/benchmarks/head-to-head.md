@@ -4,7 +4,7 @@
 
 Measured by the head-to-head suite of #86 ([dotnet/benchmarks/HeadToHead](../../dotnet/benchmarks/HeadToHead/README.md)) in runs of 2026-12-11 and 2026-12-13.
 
-- NOPE: the sources (working tree) of commit 42a349a51963, 438f452e6540 (package version 1.6.0), which also holds the suite.
+- NOPE: the sources (working tree) of commit 438f452e6540 (package version 1.6.0: net8.0; net9.0; Unity 6000.0.85f2 IL2CPP, Linux x64; Unity 6000.0.85f2 Mono, Linux x64; code size) and commit 42a349a51963 (package version 1.7.0: Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59), which also holds the suite.
 - CSharpFunctionalExtensions (CFE) 3.7.0 by Vladimir Khorikov, MIT license, <https://github.com/vkhorikov/CSharpFunctionalExtensions>; the net8.0 asset of the NuGet package (content hash `eMZp8tc88O96eEFutiIskF3LE8lFY3fjbNRGfNa1ca0CD9sB8A00r5ltyYDih/7UFdJdVbhVq7tGeHI8xj6DlQ==`; `CSharpFunctionalExtensions.dll` SHA-256 `ae48cfff9ddc4e3ca9c5c8378805482055a821da9c9e7c5465b22398840db304`); in the Unity players its netstandard2.0 asset (SHA-256 `a0ed1c352b4d247eb4f8bfaf13c82a9afe4eec0a978c5edcffeb4b0ed918d3ca`); in the code size builds its netstandard2.0 asset (SHA-256 `a0ed1c352b4d247eb4f8bfaf13c82a9afe4eec0a978c5edcffeb4b0ed918d3ca`).
 - UniTask 2.5.10 (NOPE's async rows and the hand-written UniTask twins); in the Unity players 2.5.11, the version their project resolved; in the code size builds 2.5.11, the version their projects resolved.
 - Runtimes in this edition: CoreCLR net8.0 (.NET 8.0.34), net9.0 (.NET 9.0.23); Unity players: Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, Linux x64; Unity 6000.0.85f2 Mono player, Linux x64; Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, WebGL in headless Chrome for Testing 159.0.8154.59; code size: IL2CPP players at Managed Stripping Level Minimal and High of Unity 6000.0.85f2, Linux (ELF64) (section "Code size"). Not published here: each player build run at 1,024 operations per frame as well (players-frames); CFE's ValueTask rows in the players that load its netstandard2.0 asset (it has none); IL2CPP's Master configuration and code generation for size; players on any system but Linux x64 and WebGL in headless Chrome for Testing 159.0.8154.59. Pending (#221): the timed players on a macOS arm64 workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.
@@ -1019,8 +1019,8 @@ Heap growth is 0 B, or B/op when no collection ran while it was measured, or els
 
 Heap B/op, GC off (#86 phase 2b): heap growth per operation with automatic collection off (`GarbageCollector.GCMode = Manual`), frame-sliced, in each verify process after its other measurements: a full collection, a drain phase that refills the slots the collection freed, then the measured phase (Regression/Player/Runtime/FrameSliced.cs, GcOff). The used heap grows by whole 4 KB blocks, so a reading of the calibration sizes is good to about 1 B/op; the collector rounds a larger object up to its size class, and one over 2 KB takes whole blocks, so a row's reading can exceed what it allocates by more. These are the collector's bytes (Mono's and IL2CPP's 16-byte object headers, 16-byte granules), not comparable with CoreCLR's B/op. A process's column is published only when all of its calibration allocations, of known size, read within 1 B/op of it:
 
-- nope: gc_off.none not valid B/op (known: 0); gc_off.longs3 not valid B/op (known: 48); gc_off.refs3 not valid B/op (known: 48); gc_off.longs7x2 not valid B/op (known: 160); **not calibrated: withheld**.
-- cfe: gc_off.none not valid B/op (known: 0); gc_off.longs3 not valid B/op (known: 48); gc_off.refs3 not valid B/op (known: 48); gc_off.longs7x2 not valid B/op (known: 160); **not calibrated: withheld**.
+- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).
+- cfe: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).
 
 ### P.enum.mixed: Purchase, enum error, mixed outcomes
 
@@ -1028,12 +1028,12 @@ Find the item, check the level, check the gold, check the inventory, reserve a s
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 17.6 (min 11.6, ±34%) **wide**; catalogue order 17.6, reversed 17.5 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 17.7 (min 10.9, ±38%) **wide**; catalogue order 18.0, reversed 17.5 | the floor |
-| NOPE, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 102 (min 74.2, ±27%) **wide**, **orders**; catalogue order 117, reversed 87.4 | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 54.0 (min 37.8, ±30%) **wide**; catalogue order 57.9, reversed 50.4 | marked |
-| CFE, capturing lambdas | cfe | 21 collection(s) | withheld (calibration) | 183 (min 142, ±23%) **wide**, **orders**; catalogue order 210, reversed 156 | marked |
-| CFE, static lambdas | cfe | 3 collection(s) | withheld (calibration) | 146 (min 118, ±19%) | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 17.6 (min 11.6, ±34%) **wide**; catalogue order 17.6, reversed 17.5 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 17.7 (min 10.9, ±38%) **wide**; catalogue order 18.0, reversed 17.5 | the floor |
+| NOPE, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 102 (min 74.2, ±27%) **wide**, **orders**; catalogue order 117, reversed 87.4 | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 54.0 (min 37.8, ±30%) **wide**; catalogue order 57.9, reversed 50.4 | marked |
+| CFE, capturing lambdas | cfe | 21 collection(s) | not measured (the GC mode did not apply) | 183 (min 142, ±23%) **wide**, **orders**; catalogue order 210, reversed 156 | marked |
+| CFE, static lambdas | cfe | 3 collection(s) | not measured (the GC mode did not apply) | 146 (min 118, ±19%) | marked |
 
 ### P.enum.ok: Purchase, enum error, every purchase succeeds
 
@@ -1041,12 +1041,12 @@ The same flow over items the player can buy: all 1024 purchases succeed.
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 18.6 (min 11.7, ±37%) **wide**; catalogue order 18.7, reversed 18.4 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 18.6 (min 11.4, ±39%) **wide**; catalogue order 19.0, reversed 18.5 | the floor |
-| NOPE, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 106 (min 82.2, ±22%) **wide**; catalogue order 114, reversed 97.5 | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 58.5 (min 39.1, ±33%) **wide**; catalogue order 60.6, reversed 56.5 | marked |
-| CFE, capturing lambdas | cfe | 16 collection(s) | withheld (calibration) | 189 (min 153, ±19%) | marked |
-| CFE, static lambdas | cfe | 1 collection(s) | withheld (calibration) | 145 (min 116, ±20%) **wide**; catalogue order 142, reversed 147 | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 18.6 (min 11.7, ±37%) **wide**; catalogue order 18.7, reversed 18.4 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 18.6 (min 11.4, ±39%) **wide**; catalogue order 19.0, reversed 18.5 | the floor |
+| NOPE, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 106 (min 82.2, ±22%) **wide**; catalogue order 114, reversed 97.5 | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 58.5 (min 39.1, ±33%) **wide**; catalogue order 60.6, reversed 56.5 | marked |
+| CFE, capturing lambdas | cfe | 16 collection(s) | not measured (the GC mode did not apply) | 189 (min 153, ±19%) | marked |
+| CFE, static lambdas | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 145 (min 116, ±20%) **wide**; catalogue order 142, reversed 147 | marked |
 
 ### P.enum.fail: Purchase, enum error, every purchase fails at the first step
 
@@ -1054,12 +1054,12 @@ The same flow over ids that do not exist: all 1024 purchases fail at the first s
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 8.12 (min 6.25, ±23%) **wide**; catalogue order 8.14, reversed 8.08 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 8.06 (min 6.24, ±23%) **wide**; catalogue order 8.21, reversed 8.05 | the floor |
-| NOPE, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 74.8 (min 57.3, ±23%) **wide**; catalogue order 83.0, reversed 66.8 | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 24.9 (min 16.7, ±33%) **wide**; catalogue order 25.1, reversed 24.6 | marked |
-| CFE, capturing lambdas | cfe | 21 collection(s) | withheld (calibration) | 169 (min 129, ±24%) **wide**, **orders**; catalogue order 194, reversed 143 | marked |
-| CFE, static lambdas | cfe | 6 collection(s) | withheld (calibration) | 129 (min 96.0, ±25%) **wide**, **orders**; catalogue order 143, reversed 111 | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 8.12 (min 6.25, ±23%) **wide**; catalogue order 8.14, reversed 8.08 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 8.06 (min 6.24, ±23%) **wide**; catalogue order 8.21, reversed 8.05 | the floor |
+| NOPE, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 74.8 (min 57.3, ±23%) **wide**; catalogue order 83.0, reversed 66.8 | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 24.9 (min 16.7, ±33%) **wide**; catalogue order 25.1, reversed 24.6 | marked |
+| CFE, capturing lambdas | cfe | 21 collection(s) | not measured (the GC mode did not apply) | 169 (min 129, ±24%) **wide**, **orders**; catalogue order 194, reversed 143 | marked |
+| CFE, static lambdas | cfe | 6 collection(s) | not measured (the GC mode did not apply) | 129 (min 96.0, ±25%) **wide**, **orders**; catalogue order 143, reversed 111 | marked |
 
 ### P.string.mixed: Purchase, string error, mixed outcomes
 
@@ -1067,12 +1067,12 @@ The P.enum.mixed flow and outcomes with a string error message, CFE's default er
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 23.5 (min 14.9, ±37%) **wide**; catalogue order 24.0, reversed 23.0 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 23.6 (min 14.9, ±37%) **wide**; catalogue order 24.1, reversed 23.1 | the floor |
-| NOPE Result<T, string>, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 101 (min 74.6, ±26%) **wide**, **orders**; catalogue order 114, reversed 88.5 | marked |
-| NOPE Result<T, string>, static lambdas | nope | 1 collection(s) | withheld (calibration) | 57.7 (min 44.5, ±23%) **wide**; catalogue order 60.0, reversed 54.4 | marked |
-| CFE Result<T>, capturing lambdas | cfe | 16 collection(s) | withheld (calibration) | 148 (min 115, ±22%) **wide**, **orders**; catalogue order 170, reversed 124 | marked |
-| CFE Result<T>, static lambdas | cfe | 1 collection(s) | withheld (calibration) | 114 (min 87.6, ±23%) **wide**; catalogue order 121, reversed 103 | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 23.5 (min 14.9, ±37%) **wide**; catalogue order 24.0, reversed 23.0 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 23.6 (min 14.9, ±37%) **wide**; catalogue order 24.1, reversed 23.1 | the floor |
+| NOPE Result<T, string>, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 101 (min 74.6, ±26%) **wide**, **orders**; catalogue order 114, reversed 88.5 | marked |
+| NOPE Result<T, string>, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 57.7 (min 44.5, ±23%) **wide**; catalogue order 60.0, reversed 54.4 | marked |
+| CFE Result<T>, capturing lambdas | cfe | 16 collection(s) | not measured (the GC mode did not apply) | 148 (min 115, ±22%) **wide**, **orders**; catalogue order 170, reversed 124 | marked |
+| CFE Result<T>, static lambdas | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 114 (min 87.6, ±23%) **wide**; catalogue order 121, reversed 103 | marked |
 
 ### P.struct.mixed: Purchase, struct error without IEquatable, mixed outcomes
 
@@ -1082,12 +1082,12 @@ CFE's `Result<T, E>` checks a successful result's error against `default(E)` wit
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 17.8 (min 11.3, ±36%) **wide**; catalogue order 18.0, reversed 17.7 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 17.9 (min 11.3, ±37%) **wide**; catalogue order 18.5, reversed 17.7 | the floor |
-| NOPE, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 99.1 (min 73.5, ±26%) **wide**, **orders**; catalogue order 112, reversed 85.5 | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 55.6 (min 38.8, ±30%) **wide**; catalogue order 57.9, reversed 52.2 | marked |
-| CFE, capturing lambdas | cfe | 32 collection(s) | withheld (calibration) | 782 (min 571, ±27%) **wide**, **orders**; catalogue order 901, reversed 646 | marked |
-| CFE, static lambdas | cfe | 21 collection(s) | withheld (calibration) | 747 (min 569, ±24%) **wide**, **orders**; catalogue order 834, reversed 649 | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 17.8 (min 11.3, ±36%) **wide**; catalogue order 18.0, reversed 17.7 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 17.9 (min 11.3, ±37%) **wide**; catalogue order 18.5, reversed 17.7 | the floor |
+| NOPE, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 99.1 (min 73.5, ±26%) **wide**, **orders**; catalogue order 112, reversed 85.5 | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 55.6 (min 38.8, ±30%) **wide**; catalogue order 57.9, reversed 52.2 | marked |
+| CFE, capturing lambdas | cfe | 32 collection(s) | not measured (the GC mode did not apply) | 782 (min 571, ±27%) **wide**, **orders**; catalogue order 901, reversed 646 | marked |
+| CFE, static lambdas | cfe | 21 collection(s) | not measured (the GC mode did not apply) | 747 (min 569, ±24%) **wide**, **orders**; catalogue order 834, reversed 649 | marked |
 
 ### P.structeq.mixed: Purchase, struct error with IEquatable, mixed outcomes
 
@@ -1095,12 +1095,12 @@ The P.enum.mixed flow and outcomes with the same struct error implementing IEqua
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 18.0 (min 11.4, ±37%) **wide**; catalogue order 18.0, reversed 17.8 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 17.9 (min 11.4, ±37%) **wide**; catalogue order 18.6, reversed 17.8 | the floor |
-| NOPE, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 96.8 (min 73.5, ±24%) **wide**; catalogue order 108, reversed 86.5 | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 52.8 (min 39.5, ±25%) **wide**; catalogue order 53.7, reversed 52.8 | marked |
-| CFE, capturing lambdas | cfe | 21 collection(s) | withheld (calibration) | 196 (min 154, ±21%) **wide**, **orders**; catalogue order 226, reversed 168 | marked |
-| CFE, static lambdas | cfe | 4 collection(s) | withheld (calibration) | 150 (min 120, ±20%) | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 18.0 (min 11.4, ±37%) **wide**; catalogue order 18.0, reversed 17.8 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 17.9 (min 11.4, ±37%) **wide**; catalogue order 18.6, reversed 17.8 | the floor |
+| NOPE, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 96.8 (min 73.5, ±24%) **wide**; catalogue order 108, reversed 86.5 | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 52.8 (min 39.5, ±25%) **wide**; catalogue order 53.7, reversed 52.8 | marked |
+| CFE, capturing lambdas | cfe | 21 collection(s) | not measured (the GC mode did not apply) | 196 (min 154, ±21%) **wide**, **orders**; catalogue order 226, reversed 168 | marked |
+| CFE, static lambdas | cfe | 4 collection(s) | not measured (the GC mode did not apply) | 150 (min 120, ±20%) | marked |
 
 ### M.mixed: Optional lookup (Maybe), mixed outcomes
 
@@ -1110,12 +1110,12 @@ Both rows run the same four operators: `TryFind`, `Where`, `Map` and `GetValueOr
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written | nope | 1 collection(s) | withheld (calibration) | 16.7 (min 11.0, ±34%) **wide**; catalogue order 16.8, reversed 16.7 | the floor |
-| hand-written | cfe | 1 collection(s) | withheld (calibration) | 16.6 (min 10.2, ±38%) **wide**; catalogue order 17.1, reversed 16.4 | the floor |
-| NOPE, capturing lambdas | nope | 4 collection(s) | withheld (calibration) | 66.2 (min 53.8, ±19%) | marked |
-| NOPE, static lambdas | nope | 1 collection(s) | withheld (calibration) | 32.6 (min 23.6, ±28%) **wide**; catalogue order 32.9, reversed 32.6 | marked |
-| CFE, capturing lambdas | cfe | 11 collection(s) | withheld (calibration) | 101 (min 87.6, ±13%) | marked |
-| CFE, static lambdas | cfe | 1 collection(s) | withheld (calibration) | 75.7 (min 63.2, ±17%) | marked |
+| hand-written | nope | 1 collection(s) | not measured (the GC mode did not apply) | 16.7 (min 11.0, ±34%) **wide**; catalogue order 16.8, reversed 16.7 | the floor |
+| hand-written | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 16.6 (min 10.2, ±38%) **wide**; catalogue order 17.1, reversed 16.4 | the floor |
+| NOPE, capturing lambdas | nope | 4 collection(s) | not measured (the GC mode did not apply) | 66.2 (min 53.8, ±19%) | marked |
+| NOPE, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 32.6 (min 23.6, ±28%) **wide**; catalogue order 32.9, reversed 32.6 | marked |
+| CFE, capturing lambdas | cfe | 11 collection(s) | not measured (the GC mode did not apply) | 101 (min 87.6, ±13%) | marked |
+| CFE, static lambdas | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 75.7 (min 63.2, ±17%) | marked |
 
 ### A.completed: Async purchase, every step completes at once
 
@@ -1123,20 +1123,20 @@ Load the item (async), check the level, reserve a slot after checking the invent
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written async UniTask | nope | 1 collection(s) | withheld (calibration) | 122 (min 107, ±12%) | the floor |
-| hand-written async UniTask | cfe | 1 collection(s) | withheld (calibration) | 122 (min 102, ±16%) | the floor |
-| hand-written async Task | nope | 7 collection(s) | withheld (calibration) | 1384 (min 1327, ±10%) | the floor |
-| hand-written async Task | cfe | 21 collection(s) | withheld (calibration) | 1442 (min 1285, ±11%) | the floor |
-| hand-written async ValueTask | nope | 1 collection(s) | withheld (calibration) | 243 (min 210, ±13%) | the floor |
-| hand-written async ValueTask | cfe | 1 collection(s) | withheld (calibration) | 241 (min 211, ±12%) | the floor |
-| hand-written async Awaitable | nope | 1 collection(s) | withheld (calibration) | 985 (min 875, ±11%) | the floor |
-| hand-written async Awaitable | cfe | 1 collection(s) | withheld (calibration) | 1005 (min 871, ±13%) | the floor |
-| NOPE on UniTask, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 203 (min 179, ±12%) | 1.66× (reproduced) |
-| NOPE on UniTask, static lambdas | nope | 1 collection(s) | withheld (calibration) | 150 (min 133, ±11%) | 1.23× (reproduced) |
-| NOPE on Awaitable, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 2305 (min 1993, ±23%) | 2.34× (reproduced) |
-| NOPE on Awaitable, static lambdas | nope | 1 collection(s) | withheld (calibration) | 2510 (min 1931, ±26%) **wide**, **orders**; catalogue order 2150, reversed 3312 | marked |
-| CFE on Task, capturing lambdas | cfe | 62 collection(s) | withheld (calibration) | 4600 (min 3761, ±18%) **orders**; catalogue order 4128, reversed 5351 | marked |
-| CFE on Task, static lambdas | cfe | 32 collection(s) | withheld (calibration) | 5422 (min 3789, ±30%) **wide**, **orders**; catalogue order 4104, reversed 6680 | marked |
+| hand-written async UniTask | nope | 1 collection(s) | not measured (the GC mode did not apply) | 122 (min 107, ±12%) | the floor |
+| hand-written async UniTask | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 122 (min 102, ±16%) | the floor |
+| hand-written async Task | nope | 7 collection(s) | not measured (the GC mode did not apply) | 1384 (min 1327, ±10%) | the floor |
+| hand-written async Task | cfe | 21 collection(s) | not measured (the GC mode did not apply) | 1442 (min 1285, ±11%) | the floor |
+| hand-written async ValueTask | nope | 1 collection(s) | not measured (the GC mode did not apply) | 243 (min 210, ±13%) | the floor |
+| hand-written async ValueTask | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 241 (min 211, ±12%) | the floor |
+| hand-written async Awaitable | nope | 1 collection(s) | not measured (the GC mode did not apply) | 985 (min 875, ±11%) | the floor |
+| hand-written async Awaitable | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 1005 (min 871, ±13%) | the floor |
+| NOPE on UniTask, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 203 (min 179, ±12%) | 1.66× (reproduced) |
+| NOPE on UniTask, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 150 (min 133, ±11%) | 1.23× (reproduced) |
+| NOPE on Awaitable, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 2305 (min 1993, ±23%) | 2.34× (reproduced) |
+| NOPE on Awaitable, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 2510 (min 1931, ±26%) **wide**, **orders**; catalogue order 2150, reversed 3312 | marked |
+| CFE on Task, capturing lambdas | cfe | 62 collection(s) | not measured (the GC mode did not apply) | 4600 (min 3761, ±18%) **orders**; catalogue order 4128, reversed 5351 | marked |
+| CFE on Task, static lambdas | cfe | 32 collection(s) | not measured (the GC mode did not apply) | 5422 (min 3789, ±30%) **wide**, **orders**; catalogue order 4104, reversed 6680 | marked |
 
 ### A.suspended: Async purchase, every step suspends
 
@@ -1146,20 +1146,20 @@ Withheld on IL2CPP whatever the statistics say: IL2CPP returns UniTask's pooled 
 
 | Row | Process | Heap growth | Heap B/op, GC off | Mixed ns/op | × hand |
 |---|---|---|---|---|---|
-| hand-written async UniTask | nope | 1 collection(s) | withheld (calibration) | 881 (min 638, ±28%) **wide**, **orders**; catalogue order 730, reversed 1052 | the floor |
-| hand-written async UniTask | cfe | 1 collection(s) | withheld (calibration) | 903 (min 631, ±30%) **wide**, **orders**; catalogue order 696, reversed 1040 | the floor |
-| hand-written async Task | nope | 21 collection(s) | withheld (calibration) | 2262 (min 1809, ±20%) **wide**, **orders**; catalogue order 1954, reversed 2527 | the floor |
-| hand-written async Task | cfe | 62 collection(s) | withheld (calibration) | 2247 (min 1763, ±22%) **wide**, **orders**; catalogue order 1905, reversed 2520 | the floor |
-| hand-written async ValueTask | nope | 21 collection(s) | withheld (calibration) | 2293 (min 1782, ±22%) **wide**, **orders**; catalogue order 1977, reversed 2578 | the floor |
-| hand-written async ValueTask | cfe | 62 collection(s) | withheld (calibration) | 2292 (min 1819, ±21%) **wide**, **orders**; catalogue order 1962, reversed 2568 | the floor |
-| hand-written async Awaitable | nope | 1 collection(s) | withheld (calibration) | 2175 (min 1498, ±31%) **wide**, **orders**; catalogue order 1666, reversed 2662 | the floor |
-| hand-written async Awaitable | cfe | 1 collection(s) | withheld (calibration) | 2147 (min 1458, ±32%) **wide**, **orders**; catalogue order 1622, reversed 2609 | the floor |
-| NOPE on UniTask, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 2034 (min 1459, ±28%) **wide**, **orders**; catalogue order 1564, reversed 2378 | marked |
-| NOPE on UniTask, static lambdas | nope | 1 collection(s) | withheld (calibration) | 1914 (min 1300, ±36%) **wide**, **orders**; catalogue order 1484, reversed 2615 | marked |
-| NOPE on Awaitable, capturing lambdas | nope | 7 collection(s) | withheld (calibration) | 4193 (min 2990, ±29%) **wide**, **orders**; catalogue order 3242, reversed 5146 | marked |
-| NOPE on Awaitable, static lambdas | nope | 1 collection(s) | withheld (calibration) | 4062 (min 2906, ±28%) **wide**, **orders**; catalogue order 3124, reversed 5031 | marked |
-| CFE on Task, capturing lambdas | cfe | 63 collection(s) | withheld (calibration) | 4535 (min 3579, ±21%) **wide**, **orders**; catalogue order 3781, reversed 5247 | marked |
-| CFE on Task, static lambdas | cfe | 63 collection(s) | withheld (calibration) | 4492 (min 3546, ±21%) **wide**, **orders**; catalogue order 3719, reversed 5211 | marked |
+| hand-written async UniTask | nope | 1 collection(s) | not measured (the GC mode did not apply) | 881 (min 638, ±28%) **wide**, **orders**; catalogue order 730, reversed 1052 | the floor |
+| hand-written async UniTask | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 903 (min 631, ±30%) **wide**, **orders**; catalogue order 696, reversed 1040 | the floor |
+| hand-written async Task | nope | 21 collection(s) | not measured (the GC mode did not apply) | 2262 (min 1809, ±20%) **wide**, **orders**; catalogue order 1954, reversed 2527 | the floor |
+| hand-written async Task | cfe | 62 collection(s) | not measured (the GC mode did not apply) | 2247 (min 1763, ±22%) **wide**, **orders**; catalogue order 1905, reversed 2520 | the floor |
+| hand-written async ValueTask | nope | 21 collection(s) | not measured (the GC mode did not apply) | 2293 (min 1782, ±22%) **wide**, **orders**; catalogue order 1977, reversed 2578 | the floor |
+| hand-written async ValueTask | cfe | 62 collection(s) | not measured (the GC mode did not apply) | 2292 (min 1819, ±21%) **wide**, **orders**; catalogue order 1962, reversed 2568 | the floor |
+| hand-written async Awaitable | nope | 1 collection(s) | not measured (the GC mode did not apply) | 2175 (min 1498, ±31%) **wide**, **orders**; catalogue order 1666, reversed 2662 | the floor |
+| hand-written async Awaitable | cfe | 1 collection(s) | not measured (the GC mode did not apply) | 2147 (min 1458, ±32%) **wide**, **orders**; catalogue order 1622, reversed 2609 | the floor |
+| NOPE on UniTask, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 2034 (min 1459, ±28%) **wide**, **orders**; catalogue order 1564, reversed 2378 | marked |
+| NOPE on UniTask, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 1914 (min 1300, ±36%) **wide**, **orders**; catalogue order 1484, reversed 2615 | marked |
+| NOPE on Awaitable, capturing lambdas | nope | 7 collection(s) | not measured (the GC mode did not apply) | 4193 (min 2990, ±29%) **wide**, **orders**; catalogue order 3242, reversed 5146 | marked |
+| NOPE on Awaitable, static lambdas | nope | 1 collection(s) | not measured (the GC mode did not apply) | 4062 (min 2906, ±28%) **wide**, **orders**; catalogue order 3124, reversed 5031 | marked |
+| CFE on Task, capturing lambdas | cfe | 63 collection(s) | not measured (the GC mode did not apply) | 4535 (min 3579, ±21%) **wide**, **orders**; catalogue order 3781, reversed 5247 | marked |
+| CFE on Task, static lambdas | cfe | 63 collection(s) | not measured (the GC mode did not apply) | 4492 (min 3546, ±21%) **wide**, **orders**; catalogue order 3719, reversed 5211 | marked |
 
 Calibration (the harness's xorshift loop, no library code, in every mixed process): 1.48 ns per step in the nope processes, 1.48 ns in the cfe processes.
 

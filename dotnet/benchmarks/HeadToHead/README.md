@@ -422,8 +422,9 @@ suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest)
 - **The run.** `players-run` reads the WebGL target from the build facts and serves the builds on 127.0.0.1.
   - Every answer is cross-origin isolated (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`), so
     `performance.now()`, which the player's `Stopwatch` reads, keeps its fine resolution. Nothing is cached.
-  - Each launch is a fresh headless Chrome (`tools/web/run-page.mjs`: Puppeteer and the Chrome for Testing it pins,
-    `tools/web/package-lock.json`) on `tools/web/run.html` with the launch's options. No launch inherits another's
+  - Each launch is a fresh headless Chrome (`tools/web/run-page.mjs`: Puppeteer from `tools/web/package-lock.json`,
+    installed with `--ignore-scripts`, and the Chrome for Testing `tools/web/install-chrome.mjs` verifies against its
+    pinned SHA-256 in `tools/web/chrome.json`) on `tools/web/run.html` with the launch's options. No launch inherits another's
     compiled code, heap or caches, as no desktop process does.
   - The player reads its options from the page and saves its file there (`Regression/Player/Runtime/WebGLHost.cs` and
     `.jslib`). `players-run` writes the file where a desktop player writes it, and each launch's console to
@@ -456,7 +457,7 @@ A build from CI can be run again on any machine with Node, for trying the pipeli
 
 ```sh
 gh run download <run id> -n head-to-head-webgl-builds-attempt1 -D benchmarks/HeadToHead/obj/Builds/WebGL
-(cd benchmarks/HeadToHead/tools/web && npm ci)
+(cd benchmarks/HeadToHead/tools/web && PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts && node install-chrome.mjs)
 python3 -B benchmarks/HeadToHead/tools/headtohead.py players-setup
 python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release \
   --builds benchmarks/HeadToHead/obj/Builds/WebGL --out artifacts/head-to-head/players-webgl --passes 1
@@ -860,7 +861,7 @@ requests and is not a required check. One job builds both players, runs them and
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
-| `tools/web/` | the WebGL players' launcher (`run-page.mjs`, `run.html`) and its pinned Puppeteer (`package.json`, `package-lock.json`) |
+| `tools/web/` | the WebGL players' launcher (`run-page.mjs`, `run.html`), verified Chrome installer (`install-chrome.mjs`, `chrome.json`), and pinned Puppeteer (`package.json`, `package-lock.json`) |
 | `tools/charts.py`, `tools/test_charts.py` | the README's charts (`docs/benchmarks/charts/`, #232), generated from the page's tables; their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
