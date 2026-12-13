@@ -15,6 +15,8 @@ namespace UnityEngine
 
         public static void DestroyImmediate(Object obj) => throw CompileOnly.Called();
 
+        public static T Instantiate<T>(T original) where T : Object => throw CompileOnly.Called();
+
         public static bool operator ==(Object x, Object y) => throw CompileOnly.Called();
 
         public static bool operator !=(Object x, Object y) => throw CompileOnly.Called();
@@ -34,10 +36,15 @@ namespace UnityEngine
     public class Component : Object
     {
         public Transform transform => throw CompileOnly.Called();
+
+        public GameObject gameObject => throw CompileOnly.Called();
     }
 
     public class Transform : Component
     {
+        public void SetParent(Transform parent) => throw CompileOnly.Called();
+
+        public Transform Find(string n) => throw CompileOnly.Called();
     }
 
     public class Behaviour : Component
@@ -55,6 +62,8 @@ namespace UnityEngine
         public Transform transform => throw CompileOnly.Called();
 
         public T AddComponent<T>() where T : Component => throw CompileOnly.Called();
+
+        public T GetComponent<T>() => throw CompileOnly.Called();
     }
 
     public enum RuntimePlatform

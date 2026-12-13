@@ -1,5 +1,10 @@
 #nullable enable
+NOPE.Runtime.UnityKit.SerializableMaybe<T>
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe() -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe(T? value) -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.ToMaybe() -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.Dictionary<TKey, TValue>! dict, TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
 static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>! dict, in TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
 static NOPE.Runtime.Core.Result.Result.Combine<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
 static NOPE.Runtime.Core.Result.Result.CombineValues<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<T[]!, E>
+static NOPE.Runtime.UnityKit.SerializableMaybe<T>.None.get -> NOPE.Runtime.UnityKit.SerializableMaybe<T>
