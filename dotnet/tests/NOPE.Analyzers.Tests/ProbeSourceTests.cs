@@ -35,6 +35,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(4, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
             Assert.AreEqual(6, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             Assert.AreEqual(5, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
+            Assert.AreEqual(3, outcome.Findings.Count(finding => finding.Id == "NOPE005"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
@@ -48,12 +49,13 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Probe_RaisedAwaitable_ReportsTheMarkedLinesAsWarnings()
         {
-            var outcome = Probe.Assembly("RaisedAwaitable").Referencing(References.AllWithAwaitable).Defining(BothFlavors).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
+            var outcome = Probe.Assembly("RaisedAwaitable").Referencing(UnityObjects.AllWithAwaitable).Defining(BothFlavors).Options(_ => Probe.Ruleset("RaisedAwaitable")).Verify();
 
             Assert.AreEqual(2, outcome.Findings.Count(finding => finding.Id == "NOPE001"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE002"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE003"));
             Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE004"));
+            Assert.AreEqual(1, outcome.Findings.Count(finding => finding.Id == "NOPE005"));
             CollectionAssert.IsEmpty(outcome.Findings.Where(finding => finding.Severity != DiagnosticSeverity.Warning).ToList());
         }
 
@@ -145,6 +147,7 @@ namespace NOPE.Analyzers.Tests
 
             var outcome = AnalyzerCase.Empty()
                 .File(name, source.Replace("#pragma warning disable NOPE001", "").Replace("#pragma warning restore NOPE001", ""))
+                .Referencing(UnityObjects.All)
                 .Options(_ => Probe.Options())
                 .WithGlobalConfig("BulkAll")
                 .Run();
@@ -157,7 +160,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Probe_Unrelated_ReportsNothing()
         {
-            var outcome = Probe.Assembly("Unrelated").Referencing(References.WithoutNope).Options(_ => Probe.Ruleset("Unrelated")).Verify();
+            var outcome = Probe.Assembly("Unrelated").Referencing(References.WithoutNope.Add(UnityObjects.Reference)).Options(_ => Probe.Ruleset("Unrelated")).Verify();
 
             CollectionAssert.IsEmpty(outcome.Findings);
         }
@@ -167,7 +170,7 @@ namespace NOPE.Analyzers.Tests
         {
             var raised = Probe.Image(Probe.Assembly("Raised"));
 
-            var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, raised }).Options(_ => Probe.Ruleset("Indirect")).Verify();
+            var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, UnityObjects.Reference, raised }).Options(_ => Probe.Ruleset("Indirect")).Verify();
 
             CollectionAssert.IsEmpty(outcome.Findings);
         }
@@ -178,7 +181,7 @@ namespace NOPE.Analyzers.Tests
         {
             var raised = Probe.Image(Probe.Assembly("Raised"));
 
-            var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, raised, References.Nope }).Options(_ => Probe.Ruleset("Indirect")).Run();
+            var outcome = Probe.Assembly("Indirect").Referencing(new[] { References.NetStandard, UnityObjects.Reference, raised, References.Nope }).Options(_ => Probe.Ruleset("Indirect")).Run();
 
             Assert.AreEqual("NOPE002", outcome.Single().Id);
         }
@@ -198,7 +201,7 @@ namespace NOPE.Analyzers.Tests
         public void Probe_EveryFlavor_Compiles_RaisedReportItsLines(string defines)
         {
             var symbols = defines.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-            var references = new[] { References.NetStandard, Runtime(symbols), References.UniTask, References.Unity };
+            var references = new[] { References.NetStandard, Runtime(symbols), References.UniTask, References.Unity, UnityObjects.Reference };
 
             foreach (var folder in new[] { "Default", "GlobalConfig", "BulkAll", "BulkCategory", "WarningsAsErrors" })
             {

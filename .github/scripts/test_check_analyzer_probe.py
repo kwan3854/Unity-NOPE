@@ -572,29 +572,29 @@ class RealProbeTests(unittest.TestCase):
             "Editor": (True, 0, 0),
             "GlobalConfig": (True, 1, 1),
             "Indirect": (True, 0, 0),
-            "Raised": (True, 28, 0),
-            "RaisedAwaitable": (True, 4, 0),
+            "Raised": (True, 31, 0),
+            "RaisedAwaitable": (True, 5, 0),
             "Unrelated": (True, 0, 0),
             "WarningsAsErrors": (True, 0, 1),
         }
         for version in ("6000.0.85f2", "6000.6.12f1", "7000.0.0a23"):
             self.assertEqual(expected, self.counts(version), version)
-        expected["RaisedAwaitable"] = (False, 4, 0)
+        expected["RaisedAwaitable"] = (False, 5, 0)
         self.assertEqual(expected, self.counts("2022.3.62f2"))
 
     def test_each_flavor_expects_the_lines_of_its_overloads(self):
         # NOPE004 of a UniTask overload (Raised) and of an Awaitable one (RaisedAwaitable), each in an #if of its flavor.
         lines = lambda defines: {f: n for f, (_a, n, _s) in self.counts("6000.0.85f2", frozenset(defines)).items() if f.startswith("Raised")}  # noqa: E731
-        self.assertEqual({"Raised": 27, "RaisedAwaitable": 4}, lines(()))
-        self.assertEqual({"Raised": 28, "RaisedAwaitable": 4}, lines({"NOPE_UNITASK"}))
-        self.assertEqual({"Raised": 27, "RaisedAwaitable": 5}, lines({"NOPE_AWAITABLE"}))
-        self.assertEqual({"Raised": 28, "RaisedAwaitable": 5}, lines({"NOPE_UNITASK", "NOPE_AWAITABLE"}))
+        self.assertEqual({"Raised": 30, "RaisedAwaitable": 5}, lines(()))
+        self.assertEqual({"Raised": 31, "RaisedAwaitable": 5}, lines({"NOPE_UNITASK"}))
+        self.assertEqual({"Raised": 30, "RaisedAwaitable": 6}, lines({"NOPE_AWAITABLE"}))
+        self.assertEqual({"Raised": 31, "RaisedAwaitable": 6}, lines({"NOPE_UNITASK", "NOPE_AWAITABLE"}))
 
     def test_rules_of_the_expected_lines(self):
         assemblies = {a.folder: a for a in c.read_probe(str(REAL_PROBE), (6000, 0), self.UNITASK)}
         rules = lambda folder: sorted(rule for _p, _l, rule in assemblies[folder].expect)  # noqa: E731
-        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4 + ["NOPE003"] * 6 + ["NOPE004"] * 5, rules("Raised"))
-        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003"], rules("RaisedAwaitable"))
+        self.assertEqual(["NOPE001"] * 13 + ["NOPE002"] * 4 + ["NOPE003"] * 6 + ["NOPE004"] * 5 + ["NOPE005"] * 3, rules("Raised"))
+        self.assertEqual(["NOPE001"] * 2 + ["NOPE002", "NOPE003", "NOPE005"], rules("RaisedAwaitable"))
         self.assertEqual(["NOPE001"], rules("Default"))
         self.assertEqual(["NOPE001"], rules("BulkCategory"))
         self.assertEqual([], rules("BulkAll"))

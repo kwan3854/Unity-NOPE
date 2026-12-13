@@ -569,6 +569,7 @@ namespace NOPE.Tools.Tests
             // KA01-KA43: issue #146 (the analyzers of the package; KA19-KA26: the two reviews of PR #154;
             // KA27-KA43: their delta reviews). KA55-KA66 and KA93-KA95: issue #84 (NOPE003; KA94, KA95: test code per class).
             // KA67-KA78 and KA96: issue #84 (NOPE004; KA96: test code per class).
+            // KA79-KA92, KA97 and KA98: issue #84 (NOPE005; KA97, KA98: test code per class).
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
@@ -600,7 +601,9 @@ namespace NOPE.Tools.Tests
                     "KA31", "KA32", "KA33", "KA34", "KA35", "KA36", "KA37", "KA38", "KA39", "KA40",
                     "KA41", "KA42", "KA43", "KA55", "KA56", "KA57", "KA58", "KA59", "KA60",
                     "KA61", "KA62", "KA63", "KA64", "KA65", "KA66", "KA67", "KA68", "KA69", "KA70",
-                    "KA71", "KA72", "KA73", "KA74", "KA75", "KA76", "KA77", "KA78", "KA93", "KA94", "KA95", "KA96",
+                    "KA71", "KA72", "KA73", "KA74", "KA75", "KA76", "KA77", "KA78", "KA79", "KA80",
+                    "KA81", "KA82", "KA83", "KA84", "KA85", "KA86", "KA87", "KA88", "KA89", "KA90",
+                    "KA91", "KA92", "KA93", "KA94", "KA95", "KA96", "KA97", "KA98",
                     "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",

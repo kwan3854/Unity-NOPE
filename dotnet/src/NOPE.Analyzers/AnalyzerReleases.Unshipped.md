@@ -7,3 +7,4 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 NOPE003 | NOPE | Disabled | UncheckedValueAnalyzer
 NOPE004 | NOPE | Disabled | CapturingLambdaAnalyzer
+NOPE005 | NOPE | Disabled | MaybeOfUnityObjectAnalyzer

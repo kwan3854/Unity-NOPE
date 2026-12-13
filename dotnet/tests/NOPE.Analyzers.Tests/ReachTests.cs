@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using NOPE.Analyzers.Tests.Kit;
 using NUnit.Framework;
@@ -98,21 +100,32 @@ namespace NOPE.Runtime.Core.Result
             var without = AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope).Actions();
             var with = AnalyzerCase.Of(Shapes).Actions();
 
-            Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
-            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 0 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 0 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 0 syntax node; UncheckedValueAnalyzer: 0 operation, 0 operation block, 0 syntax node", without);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", with);
         }
 
         [Test]
         public void Reach_AssemblyThatSeesTheTestFrameworks_RegistersEveryAction()
         {
-            // NOPE003 and NOPE004 leave test classes alone, not assemblies (TestCode): in Unity every assembly sees
-            // NUnit, and every Editor assembly sees UnityEngine.TestRunner.
+            // NOPE003, NOPE004 and NOPE005 leave test classes alone, not assemblies (TestCode): in Unity every assembly
+            // sees NUnit, and every Editor assembly sees UnityEngine.TestRunner.
             var runner = Probe.Image(AnalyzerCase.Empty().Named("UnityEngine.TestRunner").File("Runner.cs", "public static class Runner { }").Referencing(new[] { References.NetStandard }));
-            var tests = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit).Add(runner)).Actions();
-            var nunit = AnalyzerCase.Of(Shapes).Referencing(References.All.Add(References.NUnit)).Actions();
+            var tests = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit).Add(runner)).Actions();
+            var nunit = AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All.Add(References.NUnit)).Actions();
 
-            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
+            Assert.AreEqual("CapturingLambdaAnalyzer: 1 operation, 0 operation block, 0 syntax node; IgnoredResultAnalyzer: 1 operation, 0 operation block, 0 syntax node; MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node; SwallowedCancellationAnalyzer: 0 operation, 0 operation block, 1 syntax node; UncheckedValueAnalyzer: 0 operation, 1 operation block, 0 syntax node", tests);
             Assert.AreEqual(tests, nunit);
+        }
+
+        /// <summary>NOPE005 needs UnityEngine.Object from a referenced assembly as well as NOPE.</summary>
+        [Test]
+        public void Reach_MaybeOfUnityObject_RegistersOnlyWhereUnityObjectIsReferenced()
+        {
+            string Of(string actions) => actions.Split(new[] { "; " }, StringSplitOptions.None).Single(part => part.StartsWith("MaybeOfUnityObjectAnalyzer", StringComparison.Ordinal));
+
+            Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 2 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(UnityObjects.All).Actions()));
+            Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes).Referencing(References.All).Actions()));
+            Assert.AreEqual("MaybeOfUnityObjectAnalyzer: 0 operation, 0 operation block, 0 syntax node", Of(AnalyzerCase.Of(Shapes + ResultType).Referencing(References.WithoutNope.Add(UnityObjects.Reference)).Actions()));
         }
 
         [Test]

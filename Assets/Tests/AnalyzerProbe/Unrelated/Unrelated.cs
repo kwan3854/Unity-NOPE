@@ -15,6 +15,11 @@ namespace NOPE.AnalyzerProbe.Unrelated
         public Result<TNew, E> Map<TNew, TState>(TState state, Func<T, TState, TNew> selector) => default;
     }
 
+    public readonly struct Maybe<T>
+    {
+        public static Maybe<T> From(T value) => default;
+    }
+
     public sealed class Unrelated
     {
         private static Result<int, string> Save() => default;
@@ -27,6 +32,8 @@ namespace NOPE.AnalyzerProbe.Unrelated
         public int Unchecked() => Save().Value;
 
         public Result<int, string> Captured(int bonus) => Save().Map(x => x + bonus);
+
+        public Maybe<UnityEngine.Texture2D> Wrapped(UnityEngine.Texture2D icon) => Maybe<UnityEngine.Texture2D>.From(icon);
 
         public async Task Swallowed()
         {

@@ -53,6 +53,16 @@ namespace NOPE.Analyzers
         /// <summary>See <see cref="CapturingLambdaSeverity"/>.</summary>
         public const bool CapturingLambdaEnabledByDefault = false;
 
+        /// <summary>
+        /// NOPE005 is off until a project asks for it by its id, and Info when on. A Maybe of an object that is
+        /// alive when it is made is right with From too, and code often knows that it is: the rule cannot, so a
+        /// project chooses it.
+        /// </summary>
+        public const DiagnosticSeverity MaybeOfUnityObjectSeverity = DiagnosticSeverity.Info;
+
+        /// <summary>See <see cref="MaybeOfUnityObjectSeverity"/>.</summary>
+        public const bool MaybeOfUnityObjectEnabledByDefault = false;
+
         private const string HelpLink = "https://github.com/kwan3854/Unity-NOPE#analyzers";
 
         public static readonly DiagnosticDescriptor IgnoredResult = new DiagnosticDescriptor(
@@ -93,6 +103,16 @@ namespace NOPE.Analyzers
             CapturingLambdaSeverity,
             isEnabledByDefault: CapturingLambdaEnabledByDefault,
             description: "A lambda that uses a local, a parameter or 'this' of the code around it captures it: each time the lambda is created, the compiler allocates a closure and a new delegate. Map, Bind, Tap, Ensure, Match and other methods of NOPE have an overload that takes a value as a state and passes it to the lambda as its last parameter. A lambda that reads only its parameters captures nothing, and the compiler creates it once. The rule reports a capturing lambda only where such an overload exists for the same call.",
+            helpLinkUri: HelpLink);
+
+        public static readonly DiagnosticDescriptor MaybeOfUnityObject = new DiagnosticDescriptor(
+            "NOPE005",
+            "Maybe.From of a UnityEngine.Object",
+            "{0} keeps a destroyed {1} as a value, because a destroyed UnityEngine.Object is not null in C#. Use '{2}.FromAlive', which makes it None.",
+            Category,
+            MaybeOfUnityObjectSeverity,
+            isEnabledByDefault: MaybeOfUnityObjectEnabledByDefault,
+            description: "Unity's == says that a destroyed UnityEngine.Object is null, but Maybe<T>.From and the conversion to Maybe<T> compare with null as C# does: a destroyed object becomes a Maybe with a value, whose HasValue is true. Maybe<T>.FromAlive asks Unity, and makes a destroyed object None. The rule reports From and the conversion of a value whose type derives from UnityEngine.Object. Like any Unity API, FromAlive belongs on the main thread.",
             helpLinkUri: HelpLink);
     }
 }
