@@ -2906,6 +2906,8 @@ class SizeTests(unittest.TestCase):
 
     def test_sizes_local_builds_measures_and_removes_each_configuration_then_reports(self):
         unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        self.write(unity, "#!/bin/sh\n")
+        os.chmod(unity, 0o755)
         calls = []
 
         def setup(args):
@@ -2960,8 +2962,13 @@ class SizeTests(unittest.TestCase):
                 quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version=None,
                                                         out=os.path.join(self.tmp, "out")))
         self.assertFalse(os.path.exists(os.path.join(root, "base")))
+        linux_unity = os.path.join(self.tmp, "opt-unity")
+        self.write(linux_unity, "#!/bin/sh\n")
+        os.chmod(linux_unity, 0o755)
         with self.assertRaisesRegex(H.GateError, "is not inside a Unity.app bundle"):
-            H.sizes_local(argparse.Namespace(unity="/opt/unity", unity_version=None, out=self.tmp))
+            H.sizes_local(argparse.Namespace(unity=linux_unity, unity_version=None, out=self.tmp))
+        with self.assertRaisesRegex(H.GateError, "Unity Editor not found:"):
+            H.sizes_local(argparse.Namespace(unity="/opt/no-such-unity", unity_version=None, out=self.tmp))
 
     def test_a_size_build_is_the_ci_jobs_build_with_the_disk_floor(self):
         cmds = []
@@ -4935,6 +4942,10 @@ class SizeTests(unittest.TestCase):
         # #220 review: one run.log for the four configurations (N1), and a --unity-version the bundle contradicts is
         # refused (N4).
         unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(unity), exist_ok=True)
+        with open(unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(unity, 0o755)
         with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"):
             with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
                 H.sizes_local(argparse.Namespace(unity=unity, unity_version="6000.0.85f2", out=self.tmp))
@@ -5557,7 +5568,13 @@ class LocalPlayerTests(unittest.TestCase):
         """local with setup, build, run and report replaced: the steps it took, in order (also self.steps when it
         raises; its result in self.code). busy None: the system has no load average."""
         steps = self.steps = []
-        args = argparse.Namespace(unity="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity",
+        default_unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        if "unity" not in kw and not os.path.exists(default_unity):
+            os.makedirs(os.path.dirname(default_unity), exist_ok=True)
+            with open(default_unity, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(default_unity, 0o755)
+        args = argparse.Namespace(unity=default_unity,
                                   unity_version=None, config="unity7-coreclr", passes=3, out=os.path.join(self.tmp, "out"),
                                   rebuild=False, quick=False, clean=False)
         for k, v in kw.items():
@@ -6237,6 +6254,11 @@ class ReproduceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="h2h-reproduce-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.unity = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(self.unity), exist_ok=True)
+        with open(self.unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(self.unity, 0o755)
 
     @staticmethod
     def page_run(name):
@@ -6248,9 +6270,26 @@ class ReproduceTests(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
 
-    def reproduce(self, frameworks=tuple(H.FRAMEWORKS), unity="/U/6000.0.85f2/Unity.app/Contents/MacOS/Unity",
-                  unity_version=None, editor="6000.0.85f2", report_code=None, argv=None):
+    @staticmethod
+    def drop_isolated(tables):
+        t = copy.deepcopy(tables)
+        t["warnings"] = ["isolated mode failed (timeout): the tables have mixed mode only"]
+        t["environment"]["isolated_order"] = None
+        for f in t["families"]:
+            for r in f["rows"]:
+                r["isolated"] = None
+                if r.get("vs_hand"):
+                    r["vs_hand"]["isolated"] = None
+            for c in f["comparisons"]:
+                c["isolated"] = None
+        return t
+
+    def reproduce(self, frameworks=tuple(H.FRAMEWORKS), unity="DEFAULT", unity_version=None, editor="6000.0.85f2",
+                  passes=3, quick=False, report_code=None, argv=None, platform="darwin", display=":99", has_size=True,
+                  coreclr_tweak=None, player_tweak=None, sizes_data=None, dirty_git=False):
         self.steps, report_code = [], report_code or {}
+        if unity == "DEFAULT":
+            unity = self.unity
 
         def run(a):
             self.steps.append(("run", a.framework, a.out, a.passes, a.quick))
@@ -6260,25 +6299,42 @@ class ReproduceTests(unittest.TestCase):
         def report(a):
             framework = os.path.basename(os.path.dirname(a.run))[len("coreclr-"):]
             self.steps.append(("report", framework, a.tables))
-            self.write(a.tables, self.page_run("coreclr-" + framework))
+            data = self.page_run("coreclr-" + framework)
+            if coreclr_tweak:
+                data = coreclr_tweak(framework, data)
+            self.write(a.tables, data)
             with open(a.markdown, "w", encoding="utf-8") as fh:
                 fh.write("tables\n")
             return report_code.get(framework, 0)
 
         def local(a):
             self.steps.append(("local", a.config, a.out, a.unity, a.passes))
+            data = self.page_run(self.PLAYER_SERIES[a.config])
+            if player_tweak:
+                data = player_tweak(a.config, data)
             self.write(os.path.join(a.out, "6000.0.85f2-" + a.config, "20261213T000000Z",
-                                    "tables-player-{}.json".format(a.config)),
-                       self.page_run(self.PLAYER_SERIES[a.config]))
+                                    "tables-player-{}.json".format(a.config)), data)
             return report_code.get(a.config, 0)
 
         def sizes_local(a):
             self.steps.append(("sizes", a.out, a.unity))
-            self.write(os.path.join(a.out, "sizes-6000.0.85f2", "20261213T000000Z", "tables-sizes.json"), {})
-            return 0
+            data = {} if sizes_data is None else sizes_data
+            self.write(os.path.join(a.out, "sizes-6000.0.85f2", "20261213T000000Z", "tables-sizes.json"), data)
+            return report_code.get("sizes", 0)
 
-        with mock.patch.object(H, "editor_version", return_value=editor), \
-                mock.patch.object(H.R, "git", side_effect=lambda *a: "c" * 40 if a[0] == "rev-parse" else ""), \
+        def which(name):
+            if name == "size":
+                return "/usr/bin/size" if has_size else None
+            return "/usr/local/bin/" + name
+
+        env_patch = {"DISPLAY": display} if display is not None else {}
+        with mock.patch.object(H.sys, "platform", platform), \
+                mock.patch.dict(H.os.environ, env_patch, clear=display is None), \
+                mock.patch.object(H.shutil, "which", side_effect=which), \
+                mock.patch.object(H, "check_dotnet", return_value=None), \
+                mock.patch.object(H, "editor_version", return_value=editor), \
+                mock.patch.object(H.R, "git", side_effect=lambda *a: "c" * 40 if a[0] == "rev-parse" else (
+                    " M Packages/Unity-NOPE/Runtime/Core/Result/Result.cs" if dirty_git else "")), \
                 mock.patch.object(H, "run", side_effect=run), mock.patch.object(H, "report", side_effect=report), \
                 mock.patch.object(H, "local", side_effect=local), \
                 mock.patch.object(H, "sizes_local", side_effect=sizes_local), \
@@ -6288,7 +6344,7 @@ class ReproduceTests(unittest.TestCase):
             if argv is not None:
                 return H.main(argv)
             return H.reproduce(argparse.Namespace(frameworks=list(frameworks), unity=unity, unity_version=unity_version,
-                                                  passes=3, out=self.tmp, quick=False))
+                                                  passes=passes, out=self.tmp, quick=quick))
 
     def index(self):
         [path] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*", H.REPRODUCE_INDEX))
@@ -6307,18 +6363,20 @@ class ReproduceTests(unittest.TestCase):
         self.assertEqual(self.steps[4][1:], (["restore", H.variant_project("H2HCfe"), "--locked-mode", "--nologo", "-v",
                                               "q"], os.path.join(root, "restore.log")))
         self.assertEqual([s[2] for s in self.steps[5:7]] + [self.steps[7][1]], [root] * 3)
-        self.assertEqual({s[3] for s in self.steps[5:7]} | {self.steps[7][2]},
-                         {"/U/6000.0.85f2/Unity.app/Contents/MacOS/Unity"})
+        self.assertEqual({s[3] for s in self.steps[5:7]} | {self.steps[7][2]}, {self.unity})
         text = self.index()
-        self.assertIn("Commit cccccccccccc. Each series' tables, and its ratios against the page's run 1", text)
+        self.assertIn("Commit cccccccccccc. Status: complete.", text)
+        self.assertNotIn("Skipped (not requested):", text)
         for name, path in (("net8.0", "coreclr-net8.0/tables-net8.0.md"), ("net9.0", "coreclr-net9.0/tables-net9.0.md"),
                            (self.PLAYER_SERIES["mono"], "6000.0.85f2-mono/20261213T000000Z/tables-player-mono.md"),
                            (self.PLAYER_SERIES["il2cpp-release"],
                             "6000.0.85f2-il2cpp-release/20261213T000000Z/tables-player-il2cpp-release.md")):
             # The page's own run 1 as this machine's: every ratio it publishes reproduces.
-            self.assertRegex(text, r"\n- {}: {}; ([1-9]\d*) of the page's \1 published ratios reproduce \(published "
-                                   r"again, on the same side of 1, within 10%\)\n".format(re.escape(name),
-                                                                                          re.escape(path)))
+            self.assertRegex(text, r"\n- {}: {}; ([1-9]\d*) of run 1's \1 published ratios reproduce \(published "
+                                   r"again, on the same side of 1, within 10%\)".format(re.escape(name),
+                                                                                        re.escape(path)))
+        # Unity 6 players leave out CFE ValueTask rows: reproduce.md lists them explicitly.
+        self.assertIn("rows not built: A.completed.valuetask.cfe.capturing", text)
         self.assertIn("\n- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; not compared: the page "
                       "publishes two size runs that built the same bytes (sizes-publish)\n", text)
 
@@ -6329,25 +6387,105 @@ class ReproduceTests(unittest.TestCase):
         shutil.rmtree(os.path.join(self.tmp, "reproduce"))
         self.assertEqual(self.reproduce(report_code={"il2cpp-release": 1}), 1)
 
-    def test_reproduce_runs_what_it_is_given_and_checks_the_editor_before_anything(self):
+    def test_reproduce_validates_all_prerequisites_up_front_before_running(self):
+        # Intentional subsets print Status: partial, list skipped parts, and exit 0 when requested steps pass.
         self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None), 0)
         self.assertEqual([s[:2] for s in self.steps], [("run", "net9.0"), ("report", "net9.0")])
-        self.assertNotIn("code size", self.index())
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given)).", text)
+        self.assertIn("Skipped (not requested): CoreCLR net8.0; Unity players and code size (--unity not given).", text)
+        self.assertNotIn("code size:", text)
         shutil.rmtree(os.path.join(self.tmp, "reproduce"))
         self.assertEqual(self.reproduce(frameworks=[]), 0)
         self.assertEqual([s[0] for s in self.steps], ["restore", "local", "local", "sizes"])
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0, net9.0).", self.index())
         shutil.rmtree(os.path.join(self.tmp, "reproduce"))
-        for kwargs, error in (({"frameworks": [], "unity": None}, "reproduce has nothing to run"),
-                              ({"unity": None, "unity_version": "6000.0.85f2"}, "give --unity too"),
-                              ({"editor": "7000.0.0a23", "unity_version": "6000.0.85f2"},
-                               "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"),
-                              ({"editor": None}, "is not inside a Unity.app bundle")):
-            with self.assertRaisesRegex(H.GateError, error):
-                self.reproduce(**kwargs)
+        # Linux with DISPLAY set works cleanly.
+        self.assertEqual(self.reproduce(frameworks=[], platform="linux", display=":99"), 0)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        missing = os.path.join(self.tmp, "no-such-Unity")
+        app_dir = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app")
+        plain_dir = os.path.join(self.tmp, "plain-dir")
+        os.makedirs(plain_dir)
+        for kwargs, error in (
+            ({"passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "unity": None}, "reproduce has nothing to run"),
+            ({"frameworks": ["net9.0", "net9.0"], "unity": None}, "more than once: net9.0, net9.0"),
+            ({"unity": None, "unity_version": "6000.0.85f2"}, "give --unity too"),
+            ({"unity": missing}, "Unity Editor not found:"),
+            ({"unity": missing, "unity_version": "6000.0.85f2"}, "Unity Editor not found:"),
+            ({"unity": app_dir}, r"Unity Editor path is a directory, not an executable:.*Contents/MacOS/Unity"),
+            ({"unity": plain_dir}, "Unity Editor path is a directory, not an executable:"),
+            ({"editor": "7000.0.0a23", "unity_version": "6000.0.85f2"},
+             "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"),
+            ({"editor": None}, "is not inside a Unity.app bundle"),
+            ({"editor": None, "unity_version": "notaversion"}, "'notaversion' is not a Unity version"),
+            ({"editor": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"editor": None, "unity_version": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"platform": "win32"}, "reproduce --unity is not supported on Windows"),
+            ({"platform": "linux", "display": None}, "reproduce --unity on Linux needs an X display"),
+            ({"has_size": False}, "needs the 'size' tool on PATH"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(H.GateError, error):
+                    self.reproduce(**kwargs)
+                self.assertEqual(self.steps, [])
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        if os.name != "nt":
+            non_exec = os.path.join(self.tmp, "not-exec")
+            with open(non_exec, "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            os.chmod(non_exec, 0o644)
+            with self.assertRaisesRegex(H.GateError, "Unity Editor is not an executable file:"):
+                self.reproduce(unity=non_exec, editor=None, unity_version="6000.0.85f2")
             self.assertEqual(self.steps, [])
             self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        # local() also rejects --passes < 1 before setup/build, and size_build turns OSError into GateError.
+        with self.assertRaisesRegex(H.GateError, "--passes must be at least 1"):
+            H.local(argparse.Namespace(unity=self.unity, unity_version="6000.0.85f2", config="mono", passes=0,
+                                       out=self.tmp, rebuild=False, quick=False, clean=False))
+        with mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=H.LOCAL_DISK_FLOOR * 2)), \
+                mock.patch.object(H.subprocess, "run", side_effect=FileNotFoundError("no such file")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaisesRegex(H.GateError, "cannot start Unity Editor"):
+                H.size_build(missing, self.tmp, os.path.join(self.tmp, "out"), "base", "minimal")
+
         self.assertEqual(H.local_player_configs("6000.0.85f2"), ["mono", "il2cpp-release"])
         self.assertEqual(H.local_player_configs("7000.0.0a23"), ["il2cpp-release", "unity7-coreclr"])
+
+    def test_check_dotnet_validates_cli_sdk_and_requested_runtimes(self):
+        with mock.patch.object(H.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(H.GateError, "dotnet is not on PATH"):
+                H.check_dotnet(["net9.0"])
+
+        def proc(code=0, stdout="", stderr=""):
+            return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+        with mock.patch.object(H.shutil, "which", return_value="/usr/local/bin/dotnet"):
+            with mock.patch.object(H.subprocess, "run", return_value=proc(1, stderr="The command could not be loaded\n")):
+                with self.assertRaisesRegex(H.GateError, "dotnet SDK required by dotnet/global.json is not available"):
+                    H.check_dotnet(["net9.0"])
+            # Empty frameworks checks SDK only and skips --list-runtimes.
+            with mock.patch.object(H.subprocess, "run", return_value=proc(0, stdout="9.0.202\n")) as run_mock:
+                H.check_dotnet([])
+                self.assertEqual(run_mock.call_count, 1)
+            # Only net9.0 runtime installed: net8.0 fails cleanly regardless of order.
+            only9 = "Microsoft.AspNetCore.App 9.0.3 [/x]\nMicrosoft.NETCore.App 9.0.3 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, only9)]):
+                with self.assertRaisesRegex(H.GateError, r"missing \.NET runtime\(s\) for net8\.0: found Microsoft\.NETCore\.App \(net9\.0\)"):
+                    H.check_dotnet(["net9.0", "net8.0"])
+            # Both runtimes installed: passes.
+            both = "Microsoft.NETCore.App 8.0.34 [/x]\nMicrosoft.NETCore.App 9.0.23 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, both)]):
+                H.check_dotnet(["net8.0", "net9.0"])
+            # --list-runtimes subprocess error becomes GateError, never a traceback.
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), OSError("boom")]):
+                with self.assertRaisesRegex(H.GateError, "dotnet --list-runtimes failed: boom"):
+                    H.check_dotnet(["net9.0"])
 
     def test_the_command_line(self):
         self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "--out", self.tmp]), 1)
@@ -6362,12 +6500,32 @@ class ReproduceTests(unittest.TestCase):
         n = len([v for v in H.reproduction(page, page).values() if v["status"] == H.REPRODUCED])
         self.assertGreater(n, 0)
         self.assertEqual(H.against_page(copy.deepcopy(page)),
-                         "{0} of the page's {0} published ratios reproduce (published again, on the same side of 1, "
+                         "{0} of run 1's {0} published ratios reproduce (published again, on the same side of 1, "
                          "within 10%)".format(n))
         other_cpu = copy.deepcopy(page)
         other_cpu["environment"]["machine"]["cpu"] = "Apple M4"
         self.assertTrue(H.against_page(other_cpu).endswith(
             "; the page's run ran on {}, this one on Apple M4".format(page["environment"]["machine"]["cpu"])))
+        # Moved ratio shows the non-reproduced breakdown.
+        moved = copy.deepcopy(page)
+        for f in moved["families"]:
+            for r in f["rows"]:
+                if r.get("vs_hand") and r["vs_hand"].get("mixed") and r["vs_hand"]["mixed"]["status"] == H.PUBLISHED:
+                    r["vs_hand"]["mixed"]["ratio"] *= 1.5
+                    break
+            break
+        self.assertIn("; not reproduced: 1 moved more than 10%", H.against_page(moved))
+        # Dirty working tree on the page's commit is never compared as repeating the commit.
+        dirty = copy.deepcopy(page)
+        dirty["environment"]["changes"] = True
+        self.assertEqual(H.against_page(dirty),
+                         "not compared: the working tree had uncommitted changes (does not repeat the page's commit)")
+        # Unmeasured / skipped rows (failed isolated mode): never claims full reproduction, lists skipped rows.
+        no_iso = self.drop_isolated(page)
+        out = H.against_page(no_iso)
+        self.assertRegex(out, r"^partial: \d+ of \d+ measured ratios reproduce \(of run 1's {} published ratios, "
+                              r"on the same side of 1, within 10%\); \d+ not measured \(isolated skipped: "
+                              r".*P\.enum\.mixed\.nope\.capturing".format(n))
         other_commit = copy.deepcopy(page)
         other_commit["environment"]["head"] = "d" * 40
         self.assertRegex(H.against_page(other_commit), r"^not compared: the two runs measured different commits "
@@ -6376,10 +6534,63 @@ class ReproduceTests(unittest.TestCase):
         other_patch["environment"]["runtime"]["description"] = ".NET 9.0.99"
         self.assertRegex(H.against_page(other_patch), r"^not compared: the two runs differ in their runtime \(\.NET "
                                                       r"9\.0\.\d+ and \.NET 9\.0\.99\)")
+        # Refused run surfaces problems even when its series is not on the page (workstation player).
         problems = copy.deepcopy(page)
-        problems["problems"] = ["x"]
-        self.assertEqual(H.against_page(problems), "not compared: a run with problems cannot be compared")
+        problems["problems"] = ["the run used --quick settings"]
+        self.assertEqual(H.against_page(problems),
+                         "refused (1 problem): the run used --quick settings; not compared")
+        ws_problems = copy.deepcopy(self.page_run(self.PLAYER_SERIES["mono"]))
+        ws_problems["environment"]["event"] = H.WORKSTATION_EVENT
+        ws_problems["problems"] = ["the tree had uncommitted changes", "load average reached 5.20"]
+        self.assertEqual(H.against_page(ws_problems),
+                         "refused (2 problems): the tree had uncommitted changes; load average reached 5.20; not compared")
         self.assertEqual(H.against_page(page, data_dir=self.tmp), "not compared: the page has no run of net9.0")
+
+    def test_reproduce_exits_nonzero_on_unmeasured_rows_and_surfaces_dirty_and_refused_runs(self):
+        # Failed isolated mode on the page's commit: partial status, lists skipped rows, exits 1.
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], unity=None,
+            coreclr_tweak=lambda fw, d: self.drop_isolated(d)), 1)
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given); "
+                      "unmeasured rows in net9.0).", text)
+        self.assertIn("partial: 28 of 28 measured ratios reproduce (of run 1's 78 published ratios", text)
+        self.assertIn("50 not measured (isolated skipped:", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Failed isolated mode on ANOTHER commit still flags partial + exits 1.
+        def other_commit_no_iso(fw, d):
+            t = self.drop_isolated(d)
+            t["environment"]["head"] = "d" * 40
+            return t
+
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None, coreclr_tweak=other_commit_no_iso), 1)
+        text = self.index()
+        self.assertIn("unmeasured rows in net9.0", text)
+        self.assertIn("isolated mode skipped/failed (mixed mode only)", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Dirty CoreCLR tree + refused workstation player + refused sizes: all surfaced in reproduce.md, exit 1.
+        def dirty_coreclr(fw, d):
+            d["environment"]["changes"] = True
+            return d
+
+        def refused_ws_player(cfg, d):
+            d["environment"]["event"] = H.WORKSTATION_EVENT
+            if cfg == "mono":
+                d["problems"] = ["the machine's 1-minute load average reached 6.10"]
+            return d
+
+        refused_sizes = {"problems": ["the tree had uncommitted changes"], "environment": {"changes": True}}
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], coreclr_tweak=dirty_coreclr, player_tweak=refused_ws_player,
+            sizes_data=refused_sizes, report_code={"mono": 1, "sizes": 1}, dirty_git=True), 1)
+        text = self.index()
+        self.assertIn("Commit cccccccccccc, with uncommitted changes.", text)
+        self.assertIn("not compared: the working tree had uncommitted changes (does not repeat the page's commit)", text)
+        self.assertIn("refused (1 problem): the machine's 1-minute load average reached 6.10; not compared", text)
+        self.assertIn("- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; "
+                      "refused (1 problem): the tree had uncommitted changes; not compared", text)
 
 
 class SourceTests(unittest.TestCase):

@@ -30,10 +30,14 @@ of each flow as the floor, measured by the regression suite's harness and host (
       built the same bytes. The players' and the sizes' other commands are in the README ("Players", "Code size").
   headtohead.py reproduce [--frameworks [FW ...]] [--unity EDITOR [--unity-version V]] [--passes 3] [--out DIR]
                           [--quick]
-      The whole table on this machine in one command: run and report for each CoreCLR framework, and with --unity,
-      local for each player configuration that Editor builds and sizes-local, into DIR/reproduce/<UTC start>/, with
-      reproduce.md naming each series' tables and how its ratios compare with the page's run 1 (compare's test: the
-      same commit, runtime and settings; else it says why they are not compared). Exit 1 when a report finds problems.
+      The whole table on this machine in one command: validates prerequisites up front (passes, dotnet SDK and
+      requested runtimes, and with --unity the OS, X display on Linux, native size tool, executable Editor and
+      Unity >= 6), then runs run and report for each CoreCLR framework, and with --unity a locked CFE restore,
+      local for each player configuration that Editor builds and sizes-local, into DIR/reproduce/<UTC start>/.
+      reproduce.md states Status: complete, partial or refused, lists skipped series, unmeasured or not-built rows
+      and refused problems, flags uncommitted changes, and compares each clean timed series with run 1 of the page.
+      Exits 1 when any report finds problems or any series leaves rows unmeasured (such as a failed isolated mode);
+      an intentional subset (--frameworks or no --unity) prints Status: partial and exits 0 when requested steps pass.
   headtohead.py page [--check]
       Regenerates docs/benchmarks/head-to-head.md and head-to-head/samples.csv from the committed tables; --check
       fails when the committed files differ from what the tables give.
@@ -2468,6 +2472,7 @@ PLAYER_CFE_ASSET = "netstandard2.0"
 # which has the ValueTask API: its players build CFE's ValueTask rows, as round 1 did
 # (docs/design/experiments/positioning/unity/_common.sh). The variants are evaluated for net8.0 there, which also sets
 # H2H_CFE_VALUETASK (Variants/H2HCfe).
+UNITY6_MAJOR = 6000
 UNITY7_MAJOR = 7000
 UNITY7_FRAMEWORK = "net8.0"
 # The backends whose players are built without stripping (RegressionPlayerBuild.cs: Disabled but for IL2CPP), so they
@@ -3666,9 +3671,22 @@ def tree_changes():
                                                    for p in PLAYER_INPUTS)) != ""
 
 
+def check_unity_executable(unity):
+    """GateError unless unity names an existing, executable Unity Editor file (not missing, not a directory)."""
+    if not os.path.exists(unity):
+        raise GateError("Unity Editor not found: {}".format(unity))
+    if os.path.isdir(unity):
+        hint = " (pass .../Contents/MacOS/Unity inside a .app bundle)" if unity.rstrip(os.sep).endswith(".app") else ""
+        raise GateError("Unity Editor path is a directory, not an executable: {}{}".format(unity, hint))
+    if not os.path.isfile(unity) or not os.access(unity, os.X_OK):
+        raise GateError("Unity Editor is not an executable file: {}".format(unity))
+
+
 def local_unity_version(unity, unity_version):
-    """The Unity version of the Editor local, sizes-local and reproduce build with: its Unity.app bundle's, which
-    --unity-version must then agree with (#218 review, Neon B2; #220 review, N4), else --unity-version."""
+    """The Unity version of the Editor local, sizes-local and reproduce build with: verifies unity is an executable
+    file, reads its Unity.app bundle's version (which --unity-version must then agree with: #218 review, Neon B2;
+    #220 review, N4), else --unity-version, and requires Unity 6 or later."""
+    check_unity_executable(unity)
     editor = editor_version(unity)
     if editor and unity_version and editor != unity_version:
         raise GateError("{} is Unity {}, not --unity-version {}".format(unity, editor, unity_version))
@@ -3676,7 +3694,9 @@ def local_unity_version(unity, unity_version):
     if not version:
         raise GateError("{} is not inside a Unity.app bundle, so its version is not known: pass --unity-version".format(
             unity))
-    unity_major(version)
+    if unity_major(version) < UNITY6_MAJOR:
+        raise GateError("Unity {} is older than Unity 6 ({}): the head-to-head players require Unity 6 or later"
+                        .format(version, P.UNITY_VERSION))
     return version
 
 
@@ -3690,6 +3710,8 @@ def local(args):
         return 0
     if not args.unity or not args.config:
         raise GateError("local takes --unity and --config (or --clean)")
+    if args.passes < 1:
+        raise GateError("--passes must be at least 1")
     version = local_unity_version(args.unity, args.unity_version)
     if args.config not in PLAYER_CONFIGS:
         raise GateError("--config is one of {}".format(", ".join(PLAYER_CONFIGS)))
@@ -5272,7 +5294,10 @@ def size_build(unity, project, out, config, level):
            "-regressionDefines", ",".join(c["defines"]), "-regressionOut", out]
     print("$ " + " ".join(shlex.quote(x) for x in cmd), flush=True)
     start = time.time()
-    code = subprocess.run(cmd).returncode
+    try:
+        code = subprocess.run(cmd).returncode
+    except OSError as e:
+        raise GateError("cannot start Unity Editor {}: {}".format(unity, e))
     print("the {} build of {} took {:.0f} s, exit {}".format(level, config, time.time() - start, code), flush=True)
     if code != 0:
         raise GateError("the {} build of {} failed (exit {}): see {}".format(level, config, code, log))
@@ -5329,6 +5354,55 @@ def sizes_local(args):
 REPRODUCE_INDEX = "reproduce.md"
 
 
+def check_dotnet(frameworks):
+    """GateError unless dotnet is on PATH, a matching SDK for dotnet/global.json is available, and every requested
+    CoreCLR framework has a matching Microsoft.NETCore.App runtime installed."""
+    dotnet = shutil.which("dotnet")
+    if not dotnet:
+        raise GateError("dotnet is not on PATH: install the .NET SDK(s) listed in README.md")
+    try:
+        sdk = subprocess.run([dotnet, "--version"], capture_output=True, text=True, cwd=DOTNET, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GateError("dotnet --version failed: {}".format(e))
+    if sdk.returncode != 0:
+        msg = [line.strip() for line in (sdk.stderr or sdk.stdout).splitlines() if line.strip()]
+        raise GateError("dotnet SDK required by dotnet/global.json is not available: {}".format(
+            msg[0] if msg else "exit {}".format(sdk.returncode)))
+    if not frameworks:
+        return
+    try:
+        r = subprocess.run([dotnet, "--list-runtimes"], capture_output=True, text=True, cwd=DOTNET, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GateError("dotnet --list-runtimes failed: {}".format(e))
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).strip()
+        raise GateError("dotnet --list-runtimes failed (exit {}): {}".format(r.returncode, msg or "no output"))
+    found = set()
+    for line in r.stdout.splitlines():
+        m = re.match(r"^Microsoft\.NETCore\.App\s+(\d+)\.(\d+)\.", line.strip())
+        if m:
+            found.add("net{}.{}".format(m.group(1), m.group(2)))
+    missing = [fw for fw in frameworks if fw not in found]
+    if missing:
+        have = ", ".join(sorted(found)) if found else "none"
+        raise GateError("missing .NET runtime(s) for {}: found Microsoft.NETCore.App ({}); install the missing "
+                        "runtime(s) or pass --frameworks with only the installed one(s)".format(
+                            ", ".join(missing), have))
+
+
+def check_reproduce_unity(unity, unity_version):
+    """Upfront OS, display, size-tool and Editor checks for reproduce --unity. Returns the resolved Unity version."""
+    if sys.platform == "win32":
+        raise GateError("reproduce --unity is not supported on Windows (local timed runs need a load average and "
+                        "sizes-local reads ELF64 or Mach-O 64 binaries; run CoreCLR without --unity)")
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+        raise GateError("reproduce --unity on Linux needs an X display (DISPLAY is not set; run under xvfb-run)")
+    if not shutil.which("size"):
+        raise GateError("reproduce --unity needs the 'size' tool on PATH (Xcode Command Line Tools on macOS, "
+                        "binutils on Linux) for sizes-local")
+    return local_unity_version(unity, unity_version)
+
+
 def local_player_configs(version):
     """The player configurations a Unity version builds (check_build_config), in PLAYER_CONFIGS's order."""
     out = []
@@ -5341,10 +5415,53 @@ def local_player_configs(version):
     return out
 
 
+def refused_text(problems):
+    """One-line summary of a refused run's problems for against_page and reproduce.md."""
+    first = "; ".join(p.splitlines()[0] for p in problems)
+    return "refused ({} problem{}): {}; not compared".format(
+        len(problems), "" if len(problems) == 1 else "s", first)
+
+
+def skipped_rows_note(mine, include_isolated=True):
+    """Notes on rows or modes skipped in a series (missing isolated mode, left_out, not_built, warnings)."""
+    env = mine.get("environment") or {}
+    parts = []
+    if include_isolated and run_kind(mine) == "coreclr" and not mine.get("problems") and env.get("isolated_order") is None:
+        parts.append("isolated mode skipped/failed (mixed mode only)")
+    left_out = env.get("left_out") or []
+    if left_out:
+        parts.append("rows not built: " + ", ".join(left_out))
+    not_built = env.get("not_built") or []
+    if not_built:
+        parts.append("rows left out: " + ", ".join(not_built))
+    for w in mine.get("warnings") or []:
+        if w.startswith("isolated mode ") and (not include_isolated or (parts and parts[0].startswith("isolated mode "))):
+            continue
+        parts.append("warning: " + w.splitlines()[0])
+    return "; ".join(parts)
+
+
+def sizes_summary(tables):
+    """One-line status of a sizes-report tables file for reproduce.md: surfaces refusals and uncommitted changes."""
+    problems = tables.get("problems") or []
+    if problems:
+        return refused_text(problems)
+    if (tables.get("environment") or {}).get("changes"):
+        return "not compared: the working tree had uncommitted changes"
+    return "not compared: the page publishes two size runs that built the same bytes (sizes-publish)"
+
+
 def against_page(mine, data_dir=DATA):
-    """How a timed run's ratios compare with the page's run 1 of its series, by compare's test (the same experiment;
-    published again, on the same side of 1, within 10%), or why they are not compared: the page measured another
-    commit, .NET patch or settings, or has no run of the series (a workstation's players are a series of their own)."""
+    """How a timed run's ratios compare with run 1 of its series on the page, by compare's test (the same experiment;
+    published again, on the same side of 1, within 10%), or why they are not compared: the run was refused (problems),
+    the working tree had uncommitted changes, the page measured another commit, .NET patch or settings, or has no run
+    of the series (a workstation's players are a series of their own). When any of run 1's published ratios was not
+    measured (e.g. isolated mode failed), reports partial status and lists the skipped/unmeasured rows."""
+    problems = mine.get("problems") or []
+    if problems:
+        return refused_text(problems)
+    if (mine.get("environment") or {}).get("changes"):
+        return "not compared: the working tree had uncommitted changes (does not repeat the page's commit)"
     name = series(mine)
     runs = data_runs(data_dir)
     if name not in runs:
@@ -5354,8 +5471,31 @@ def against_page(mine, data_dir=DATA):
         rep = reproduction(page_run, mine)
     except GateError as e:
         return "not compared: {}".format(e)
-    text = ("{} of the page's {} published ratios reproduce (published again, on the same side of 1, within {:.0%})"
-            .format(sum(1 for v in rep.values() if v["status"] == REPRODUCED), len(rep), REPRODUCE))
+    reproduced = sum(1 for v in rep.values() if v["status"] == REPRODUCED)
+    moved = sum(1 for v in rep.values() if v["status"] == MOVED)
+    side = sum(1 for v in rep.values() if v["status"] == SIDE)
+    not_measured = sorted(k for k, v in rep.items() if v["status"] == WITHHELD and v.get("status2") == "not measured")
+    withheld = sum(1 for v in rep.values() if v["status"] == WITHHELD and v.get("status2") != "not measured")
+    if not_measured:
+        modes = sorted({k.split("|", 1)[0] for k in not_measured})
+        rows = sorted({part for k in not_measured for part in k.split("|")[1:]})
+        measured_total = len(rep) - len(not_measured)
+        text = ("partial: {} of {} measured ratios reproduce (of run 1's {} published ratios, on the same side of 1, "
+                "within {:.0%}); {} not measured ({} skipped: {})".format(
+                    reproduced, measured_total, len(rep), REPRODUCE, len(not_measured),
+                    ", ".join(modes), ", ".join(rows)))
+    else:
+        text = ("{} of run 1's {} published ratios reproduce (published again, on the same side of 1, within {:.0%})"
+                .format(reproduced, len(rep), REPRODUCE))
+    extra = []
+    if moved:
+        extra.append("{} moved more than {:.0%}".format(moved, REPRODUCE))
+    if side:
+        extra.append("{} on the other side of 1".format(side))
+    if withheld:
+        extra.append("{} withheld".format(withheld))
+    if extra:
+        text += "; not reproduced: " + ", ".join(extra)
     cpus = [t["environment"]["machine"]["cpu"] for t in (page_run, mine)]
     if cpus[0] != cpus[1]:
         text += "; the page's run ran on {}, this one on {}".format(*cpus)
@@ -5363,16 +5503,24 @@ def against_page(mine, data_dir=DATA):
 
 
 def reproduce(args):
-    """The whole table on this machine in one command (#86): run and report for each CoreCLR framework, and with
-    --unity, a locked restore of the CFE variant, local for each player configuration that Editor builds and
-    sizes-local, into <out>/reproduce/<UTC start>/; then REPRODUCE_INDEX there, which names each series' tables and
-    says how its ratios compare with the page's run 1 (against_page). The Editor is checked before anything runs. A step that raises stops the command, and the steps
-    before it keep their files; a report that finds problems does not stop it, but the exit code is then 1."""
-    if not args.frameworks and not args.unity:
-        raise GateError("reproduce has nothing to run: give --unity, or leave out --frameworks (every framework)")
+    """The whole table on this machine in one command (#86): validates prerequisites up front, then runs run and report
+    for each CoreCLR framework, and with --unity, a locked restore of the CFE variant, local for each player
+    configuration that Editor builds and sizes-local, into <out>/reproduce/<UTC start>/; then REPRODUCE_INDEX there,
+    which states Status: complete, partial or refused, lists skipped series, unmeasured or not-built rows and refused
+    problems, flags uncommitted changes, and compares each clean timed series with run 1 of the page (against_page).
+    A step that raises stops the command, and the steps before it keep their files; a report that finds problems or a
+    series that leaves rows unmeasured does not stop it, but the exit code is then 1. An intentional subset
+    (--frameworks or no --unity) prints Status: partial and exits 0 when every requested step passes cleanly."""
+    if args.passes < 1:
+        raise GateError("--passes must be at least 1")
     if args.unity_version and not args.unity:
         raise GateError("--unity-version names the version of --unity's Editor: give --unity too")
-    version = local_unity_version(args.unity, args.unity_version) if args.unity else None
+    if not args.frameworks and not args.unity:
+        raise GateError("reproduce has nothing to run: give --unity, or leave out --frameworks (every framework)")
+    if len(set(args.frameworks)) != len(args.frameworks):
+        raise GateError("--frameworks lists a framework more than once: {}".format(", ".join(args.frameworks)))
+    version = check_reproduce_unity(args.unity, args.unity_version) if args.unity else None
+    check_dotnet(args.frameworks)
     root = os.path.join(os.path.abspath(args.out), "reproduce", time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     os.makedirs(root, exist_ok=True)
     code, timed, sizes = 0, [], []
@@ -5399,18 +5547,59 @@ def reproduce(args):
         sizes = sorted(glob.glob(os.path.join(glob.escape(os.path.join(root, "sizes-" + version)), "*",
                                               "tables-sizes.json")))[-1:]
     commit = R.git("rev-parse", "HEAD")
+    timed_runs = [(path, load(path)) for path in timed]
+    size_runs = [(path, load(path)) for path in sizes]
+    dirty = bool(R.git("status", "--porcelain")) or any(
+        (t.get("environment") or {}).get("changes") for _, t in timed_runs + size_runs)
+    skipped_parts = []
+    missing_fws = [fw for fw in FRAMEWORKS if fw not in args.frameworks]
+    if missing_fws:
+        skipped_parts.append("CoreCLR " + ", ".join(missing_fws))
+    if not version:
+        skipped_parts.append("Unity players and code size (--unity not given)")
+    bullets, unmeasured_series, refused_series = [], [], []
+    for path, mine in timed_runs:
+        name = series(mine)
+        comparison = against_page(mine)
+        partial_row = comparison.startswith("partial:") or (
+            run_kind(mine) == "coreclr" and not mine.get("problems")
+            and (mine.get("environment") or {}).get("isolated_order") is None)
+        if partial_row:
+            unmeasured_series.append(name)
+            code = max(code, 1)
+        if mine.get("problems"):
+            refused_series.append(name)
+        note = skipped_rows_note(mine, include_isolated=not comparison.startswith("partial:"))
+        line = "- {}: {}; {}".format(name, os.path.relpath(path[:-len(".json")] + ".md", root), comparison)
+        if note:
+            line += "; " + note
+        bullets.append(line)
+    for path, s in size_runs:
+        if s.get("problems"):
+            refused_series.append("code size")
+        bullets.append("- code size: {}; {}".format(os.path.relpath(path[:-len(".json")] + ".md", root),
+                                                    sizes_summary(s)))
+    if skipped_parts or unmeasured_series:
+        reasons = []
+        if skipped_parts:
+            reasons.append("skipped: " + "; ".join(skipped_parts))
+        if unmeasured_series:
+            reasons.append("unmeasured rows in " + ", ".join(unmeasured_series))
+        if refused_series:
+            reasons.append("refused: " + ", ".join(refused_series))
+        status_line = "Status: partial ({}).".format("; ".join(reasons))
+    elif refused_series or code != 0:
+        status_line = "Status: refused ({}).".format(", ".join(refused_series) if refused_series else "report failed")
+    else:
+        status_line = "Status: complete."
     lines = ["# Head-to-head on this machine", "",
-             "Commit {}{}{}. Each series' tables, and its ratios against the page's run 1 "
-             "(docs/benchmarks/head-to-head.md):".format(
-                 commit[:12], ", with uncommitted changes" if R.git("status", "--porcelain") else "",
-                 "; --quick, for trying the pipeline, not for numbers" if args.quick else ""), ""]
-    for path in timed:
-        mine = load(path)
-        lines.append("- {}: {}; {}".format(series(mine), os.path.relpath(path[:-len(".json")] + ".md", root),
-                                           against_page(mine)))
-    for path in sizes:
-        lines.append("- code size: {}; not compared: the page publishes two size runs that built the same bytes "
-                     "(sizes-publish)".format(os.path.relpath(path[:-len(".json")] + ".md", root)))
+             "Commit {}{}{}. {}".format(
+                 commit[:12], ", with uncommitted changes" if dirty else "",
+                 "; --quick, for trying the pipeline, not for numbers" if args.quick else "", status_line), ""]
+    if skipped_parts:
+        lines += ["Skipped (not requested): {}.".format("; ".join(skipped_parts)), ""]
+    lines += ["Each series' tables, and its ratios against run 1 of the page (docs/benchmarks/head-to-head.md):", ""]
+    lines += bullets
     text = "\n".join(lines)
     with open(os.path.join(root, REPRODUCE_INDEX), "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
