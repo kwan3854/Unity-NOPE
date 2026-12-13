@@ -30,10 +30,12 @@ class Repo(unittest.TestCase):
     def add(self, rel, text="", meta=True):
         path = Path(self.root, rel)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
         files = [rel]
         if meta:
-            Path(self.root, rel + ".meta").write_text("guid: x\n", encoding="utf-8")
+            with open(Path(self.root, rel + ".meta"), "w", encoding="utf-8", newline="") as fh:
+                fh.write("guid: x\n")
             files.append(rel + ".meta")
         subprocess.run(["git", "-C", self.root, "add", "--"] + files, check=True)
 
@@ -270,9 +272,9 @@ class ShapeTests(Repo):
                 self.assertEqual(self.shape(pragma + "\n[Test]\npublic void X() { }"), [])
 
     def test_a_line_terminator_the_reader_does_not_end_a_line_at_fails_closed(self):
-        # Neon on PR #180 (delta, finding 4): the compiler ends the comment at U+2028 and reads the pragma after it; the
-        # reader ended the comment at the next "\n" only.
-        for terminator in (" ", " ", "\x85"):
+        # Neon on PR #180 (delta, finding 4) & #161: the compiler ends the comment at CR, U+0085, U+2028 or U+2029 and
+        # reads the pragma after it. Files are read with newline="", so lone "\r" fails closed here too.
+        for terminator in ("\r", "\x85", " ", " "):
             with self.subTest(terminator=hex(ord(terminator))):
                 self.tearDown()
                 self.setUp()
@@ -281,10 +283,10 @@ class ShapeTests(Repo):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("A.cs:6: the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
                               problems[0])
-        # A lone "\r" ends a line for Python's reading of the file too: the pragma after it is read as a pragma.
+        # CRLF is valid and the pragma after it is caught (never hidden).
         self.tearDown()
         self.setUp()
-        problems = self.shape("// note\r#pragma warning disable RS0030\n[Test]\npublic void X() { }")
+        problems = self.shape("// note\r\n#pragma warning disable RS0030\r\n[Test]\r\npublic void X() { }")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("A.cs:7: `#pragma warning disable RS0030` turns off RS0030", problems[0])
 
@@ -319,16 +321,64 @@ class ShapeTests(Repo):
         self.setUp()
         self.assertEqual(self.shape('[Test, SuppressMessage("Style", "IDE0060")]\npublic void Y(int unused) { }'), [])
 
+    def test_rs0030_unicode_escapes_and_regression_or_dotnet_pragmas_fail(self):
+        # #161 (Neon #133 finding 1, Fable finding 2): escaped checkIds and pragmas in Regression/ and dotnet/tests/.
+        for body in (
+            r'[Test, SuppressMessage("ApiDesign", "\u0052S0030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "RS\u0030030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "\x52S0030")]' + "\npublic void X() { }",
+            r'[Test, SuppressMessage("ApiDesign", "\U00000052S0030")]' + "\npublic void X() { }",
+        ):
+            with self.subTest(body=body):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(body)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("escape sequence", problems[0])
+        # Pragmas turning off RS0030 or with a trailing /* */ comment fail in Regression/ and dotnet/tests/ too.
+        for rel in ("Assets/Tests/Regression/Issue51.cs", "dotnet/tests/NOPE.Tests/Shims/S.cs"):
+            for pragma in ("#pragma warning disable RS0030", "#pragma warning disable RS0030 /* comment */",
+                           "#pragma warning disable RS0030 // comment", "#pragma warning disable"):
+                with self.subTest(rel=rel, pragma=pragma):
+                    self.tearDown()
+                    self.setUp()
+                    self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+                    self.add(rel, pragma + "\nnamespace N { class C { } }\n", meta=rel.startswith("Assets/"))
+                    problems = c.check_shape(self.root)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn(rel + ":1:", problems[0])
+        # Plain non-RS0030 pragmas in dotnet/tests/NOPE.Analyzers.Tests pass.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void X() { }"))
+        self.add("dotnet/tests/NOPE.Analyzers.Tests/T.cs", "#pragma warning disable NOPE001\n#pragma warning restore NOPE001\n",
+                 meta=False)
+        self.assertEqual(c.check_shape(self.root), [])
+
     def test_an_analyzer_config_besides_the_root_editorconfig_fails(self):
         self.add(".editorconfig", "root = true\n", meta=False)
         self.add("dotnet/build/NOPE.Runtime.globalconfig", "is_global = true\n", meta=False)
+        self.add("Assets/Tests/AnalyzerProbe/WarningsAsErrors/csc.rsp", "-warnaserror+\n")
+        self.add("Assets/Tests/AnalyzerProbe/Raised/Raised.ruleset", "<RuleSet />\n")
+        self.add("Assets/Tests/AnalyzerProbe/BulkAll/BulkAll.globalconfig", "is_global = true\n")
+        self.add("docs/design/2.0/experiments/x/csc.rsp", "-warnaserror+\n", meta=False)
         self.assertEqual(self.shape("[Test]\npublic void X() { }"), [])
         self.add("Assets/Tests/Suite/Maybe/.editorconfig", "[*.cs]\ndotnet_diagnostic.RS0030.severity = none\n", meta=False)
         self.add("dotnet/.globalconfig", "is_global = true\n", meta=False)
+        self.add("dotnet/tests/off.globalconfig", "is_global = true\n", meta=False)
+        self.add("dotnet/Directory.Build.rsp", "-p:RunAnalyzers=false\n", meta=False)
+        self.add("dotnet/tests/NOPE.Tests/csc.rsp", "-nowarn:RS0030\n", meta=False)
+        self.add("dotnet/tests/NOPE.Tests/off.ruleset", '<RuleSet Name="Off" />\n', meta=False)
+        self.add("Assets/Tests/Suite/csc.rsp", "-nowarn:RS0030\n")
         problems = c.check_shape(self.root)
-        self.assertEqual(len(problems), 2, problems)
+        self.assertEqual(len(problems), 7, problems)
         self.assertIn("Assets/Tests/Suite/Maybe/.editorconfig: a .editorconfig besides the root", problems[0])
-        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[1])
+        self.assertIn("Assets/Tests/Suite/csc.rsp: a .rsp file can turn off RS0030", problems[1])
+        self.assertIn("dotnet/.globalconfig: a .globalconfig besides the root", problems[2])
+        self.assertIn("dotnet/Directory.Build.rsp: a .rsp file can turn off RS0030", problems[3])
+        self.assertIn("dotnet/tests/NOPE.Tests/csc.rsp: a .rsp file can turn off RS0030", problems[4])
+        self.assertIn("dotnet/tests/NOPE.Tests/off.ruleset: a .ruleset file can turn off RS0030", problems[5])
+        self.assertIn("dotnet/tests/off.globalconfig: a off.globalconfig besides the root", problems[6])
 
     # Fable and Neon, PR #133 (delta reviews on c98c8d3): three misreadings that passed gate 7.
     def test_a_verbatim_identifier_is_never_a_keyword(self):
@@ -1187,6 +1237,176 @@ class ExclusionTests(Repo):
         problems = self.exclusions('public static class M { static string S = "open; }')
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("the gate cannot read this file", problems[0])
+
+    # #161 (Fable #133 finding 1): CRLF files are parsed directly without hiding exclusions, and lone CR / U+0085 /
+    # U+2028 / U+2029 fail closed when read from disk.
+    def test_crlf_files_still_flag_exclusions_and_clean_crlf_passes(self):
+        clean_crlf = "namespace NOPE.Runtime.Core.Result\r\n{\r\n    public static class M\r\n    {\r\n        // normal\r\n        public static int F() => 1;\r\n    }\r\n}\r\n"
+        self.add(self.RUNTIME, clean_crlf, meta=False)
+        self.assertEqual(c.check_exclusions(self.root, "o/r", True)[0], [])
+
+        seeded = (
+            ("CRLF #line hidden after comment",
+             "namespace N\r\n{\r\n    // note\r\n#line hidden\r\n    public static class M { }\r\n}\r\n",
+             "#line hidden"),
+            ("CRLF // Stryker disable all",
+             "namespace N\r\n{\r\n    // Stryker disable all\r\n    public static class M { }\r\n}\r\n",
+             "a Stryker comment"),
+            ("CRLF //Strykerdisable all",
+             "namespace N\r\n{\r\n    //Strykerdisable all\r\n    public static class M { }\r\n}\r\n",
+             "a Stryker comment"),
+            ("CRLF <auto-generated/>",
+             "// <auto-generated/>\r\nnamespace N\r\n{\r\n    public static class M { }\r\n}\r\n",
+             "<auto-generated>"),
+            ("CRLF [ExcludeFromCodeCoverage]",
+             "namespace N\r\n{\r\n    // note\r\n    [ExcludeFromCodeCoverage]\r\n    public static class M { }\r\n}\r\n",
+             "ExcludeFromCodeCoverage"),
+        )
+        for name, src, needle in seeded:
+            with self.subTest(case=name):
+                self.tearDown()
+                self.setUp()
+                self.add(self.RUNTIME, src, meta=False)
+                problems = c.check_exclusions(self.root, "o/r", True)[0]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(needle, problems[0])
+
+    def test_lone_cr_and_unicode_line_terminators_fail_closed_in_exclusions(self):
+        for terminator in ("\r", "\x85", " ", " "):
+            for payload in ("#line hidden", "[ExcludeFromCodeCoverage]", "// Stryker disable all"):
+                with self.subTest(terminator=hex(ord(terminator)), payload=payload):
+                    self.tearDown()
+                    self.setUp()
+                    src = "namespace N\n{\n    // note" + terminator + payload + "\n    public static class M { }\n}\n"
+                    self.add(self.RUNTIME, src, meta=False)
+                    problems = c.check_exclusions(self.root, "o/r", True)[0]
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("the gate cannot read this file (a line terminator U+{:04X}".format(ord(terminator)),
+                                  problems[0])
+
+    # #150/#161: #if UNITY_5_3_OR_NEWER in runtime files is allowed only for exact paths in
+    # BuildRegions.UnityRegionAllowedFiles, and never around public declarations.
+    def test_unity_only_regions_must_be_allowlisted_in_build_regions(self):
+        build_regions = (
+            "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
+            '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n        };\n'
+            '        private static readonly Regex PublicModifier = new Regex(@"\\bpublic\\b", RegexOptions.Compiled);\n'
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) { return string.Equals(name, UnityRegionAllowedFiles[0]); }\n"
+            "    }\n}\n"
+        )
+        self.add(c.BUILD_REGIONS, build_regions, meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 '#if UNITY_5_3_OR_NEWER\n// public comment\nnamespace N { internal static class A { const string S = "public"; } }\n#endif\n',
+                 meta=False)
+        # Comment mentioning UNITY_5_3_OR_NEWER on a #if NOPE_UNITASK line is not a Unity region.
+        self.add(self.RUNTIME, "#if NOPE_UNITASK // not UNITY_5_3_OR_NEWER\nnamespace N { }\n#endif\n", meta=False)
+        problems, report = c.check_exclusions(self.root, "o/r", True)
+        self.assertEqual(problems, [])
+        self.assertTrue(any("1 Unity-only allowlisted in BuildRegions.cs" in line for line in report), report)
+
+        # An unlisted runtime file using #if UNITY_5_3_OR_NEWER fails.
+        self.add(self.RUNTIME, "#if UNITY_5_3_OR_NEWER\nnamespace N { }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
+
+        # Exact-path check: a file matching only by suffix (Result/Maybe/Maybe.Alive.cs) is rejected.
+        self.add(self.RUNTIME, "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { internal static class B { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not allowlisted in BuildRegions.UnityRegionAllowedFiles", problems[0])
+
+        # A public declaration inside #if UNITY_5_3_OR_NEWER fails even in an allowlisted file.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Result/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\nnamespace N { public static class A { } }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("a `public` declaration inside `#if UNITY_5_3_OR_NEWER`", problems[0])
+
+        # An allowlisted Unity-only file still cannot use #line hidden or Stryker disable comments.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs",
+                 "#if UNITY_5_3_OR_NEWER\n// Stryker disable all\nnamespace N { }\n#endif\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("a Stryker comment", problems[0])
+
+        # Weakened or unreadable BuildRegions.cs fails closed.
+        self.add("Packages/Unity-NOPE/Runtime/Core/Maybe/Maybe.Alive.cs", "namespace N { }\n", meta=False)
+        self.add(c.BUILD_REGIONS, build_regions.replace(r'@"\bpublic\b"', r'@"\bpublic_never\b"'), meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("PublicModifier regex must be exactly", problems[0])
+        self.add(c.BUILD_REGIONS, "namespace N { class BuildRegions { } }\n", meta=False)
+        problems = c.check_exclusions(self.root, "o/r", True)[0]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("UnityRegionAllowedFiles declaration is missing", problems[0])
+
+    # #255 delta 4 B1: repo-wide SuppressMessage scan excludes only docs/ (uncompiled audit/doc templates such as
+    # CallSites.cs) and fails closed on every other tracked *.cs file under dotnet/ or Assets/, including the
+    # reviewer's seeded $(MSBuildProjectDirectory) Compile case in NOPE.BannedApis.targets.
+    def test_suppress_message_scan_excludes_only_docs_and_catches_seeded_targets_case(self):
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void Ok() { }"))
+        self.add("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n", meta=False)
+        banned_targets = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
+        )
+        self.add("dotnet/build/NOPE.BannedApis.targets", banned_targets, meta=False)
+        self.add("dotnet/build/NOPE.Suite.targets",
+                 '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n', meta=False)
+        self.add("dotnet/tests/NOPE.TestKit/NOPE.TestKit.csproj",
+                 '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.BannedApis.targets" />\n</Project>\n',
+                 meta=False)
+
+        # Uncompiled docs/ templates (including CallSites.cs with $Sites placeholders) stay green.
+        suppress = (
+            'using System.Diagnostics.CodeAnalysis;\n'
+            '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n'
+        )
+        self.add("docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs",
+                 "$Using\nstatic class CallSites { $Sites }\n", meta=False)
+        self.add("docs/probe/Suppressed.cs", suppress, meta=False)
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # Reviewer's exact seeded case (red on ce40817, green now): NOPE.BannedApis.targets adds a Compile via
+        # $(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs pointing to dotnet/Assets/...
+        self.add("dotnet/build/NOPE.BannedApis.targets",
+                 banned_targets.replace(
+                     "</Project>",
+                     '  <ItemGroup>\n'
+                     '    <Compile Include="$(MSBuildProjectDirectory)/../../Assets/Tests/TestKit/KitSuppressions.cs"'
+                     ' Link="TestKit/KitSuppressions.cs" />\n'
+                     '  </ItemGroup>\n</Project>\n'),
+                 meta=False)
+        self.add("dotnet/Assets/Tests/TestKit/KitSuppressions.cs",
+                 '[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage("ApiDesign", "RS0030", '
+                 'Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n',
+                 meta=False)
+        problems = c.check_shape(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("dotnet/Assets/Tests/TestKit/KitSuppressions.cs:1: SuppressMessage", problems[0])
+
+        # SuppressMessage anywhere else under dotnet/ or Assets/ is also flagged regardless of build-file wiring.
+        subprocess.run(["git", "-C", self.root, "rm", "-qf", "dotnet/Assets/Tests/TestKit/KitSuppressions.cs"], check=True)
+        for rel, meta in (
+            ("dotnet/build/SuiteSuppressions.cs", False),
+            ("dotnet/tests/NOPE.Tests/Shims/Suppressed.cs", False),
+            ("Assets/Tests/Regression/Suppressed.cs", True),
+        ):
+            with self.subTest(rel=rel):
+                self.add(rel, suppress, meta=meta)
+                problems = c.check_shape(self.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(rel + ":2: SuppressMessage", problems[0])
+                to_rm = [rel] + ([rel + ".meta"] if meta else [])
+                subprocess.run(["git", "-C", self.root, "rm", "-qf"] + to_rm, check=True)
 
 
 class LinqTests(Repo):
