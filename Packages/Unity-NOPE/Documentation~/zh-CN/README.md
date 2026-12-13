@@ -13,7 +13,7 @@
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
 | [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）和 `NOPE002`（吞掉取消的 catch）：报告什么、严重级别、抑制 |
 | [示例](examples.md) | 前后对比和简短的用法 |
-| [性能](performance.md) | 完整的 head-to-head 数字，以及比选择哪个库影响更大的设置 |
+| [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
 | [CSharpFunctionalExtensions 更合适的情况](when-cfe-is-better.md) | CFE 相当或更好的每一种情况及其数字 |
 | [从 CSharpFunctionalExtensions 迁移（英文）](../migrating-from-csharpfunctionalextensions.md) | CFE 的每个方法系列在 NOPE 中对应什么，以及会改变的行为 |
 

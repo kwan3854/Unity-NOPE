@@ -16,6 +16,7 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
   - **Not yet.** The async shapes of the other state overloads (`EnsureWith`, `MapError`, `OrElse`, `Finally`, `TapError`, `Check` on `Result`, and those of `Maybe`) were left out to keep the release within its code-size budget (#238). Seven of them keep their overload reserved for #105, obsolete as an error: `MapError`, `Finally` and `TapError` on `Result`; `Map`, `Tap`, `Match` and `ToResultWith` on `Maybe`.
 
   Code size, in an IL2CPP build that never calls them (Unity 6000.0.85f2, macOS arm64, UniTask backend): +139,228 B of sections (+84,316 B of code) at the default stripping level (Minimal) in the reference scenario, 6.56 % of 1.7.0's 2,123,441 B, and none at High stripping, which removes them. A build that references NOPE and calls nothing grows by +139,368 B of sections (+84,448 B of code), +255,408 B (+153,916 B) with both backends. Unity 7 was not measured (#105, #212).
+- Burst documentation (`Documentation~/performance.md#burst`, in English, Korean, Japanese and Chinese) covering type-level Burst compatibility for `Result<T, E>` and `Maybe<T>` with unmanaged type arguments, the hand-written `IJob` branching pattern, and why NOPE's delegate-taking operators do not compile under Burst; backed by Unity CI tests (`Assets/Tests/Burst`) without adding a `com.unity.burst` dependency to the package (#93).
 
 ## [1.7.0] - 2026-12-12
 ### Added

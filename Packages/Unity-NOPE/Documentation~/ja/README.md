@@ -13,7 +13,7 @@
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
 | [アナライザー](analyzers.md) | `NOPE001`（捨てられたResult）と `NOPE002`（キャンセルを飲み込むcatch）: 報告する内容、重大度、抑制 |
 | [使用例](examples.md) | ビフォー＆アフターと短いレシピ |
-| [パフォーマンス](performance.md) | head-to-headの数値の全体と、ライブラリの選択以上に数値を変える設定 |
+| [パフォーマンス](performance.md) | head-to-headの数値の全体、ライブラリの選択以上に数値を変える設定、そしてBurst（型のみ） |
 | [CSharpFunctionalExtensionsのほうが適している場合](when-cfe-is-better.md) | CFEが同等以上であるすべての場合と、その数値 |
 | [CSharpFunctionalExtensions からの移行（英語）](../migrating-from-csharpfunctionalextensions.md) | CFEの各メソッドファミリーがNOPEで何になるか、そして変わる動作 |
 
