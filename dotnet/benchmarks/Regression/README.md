@@ -674,9 +674,10 @@ runs passed. The frame-sliced players, which quit from a coroutine after frames,
 `Player/Runtime/PlayerExit.cs`: its file is written as before, then the player loop runs ten frames in which nothing is
 measured, then the player quits with its code. `players.py run` still counts what the logs say: `environment.json`
 records `player_processes` and `shutdown_crashes` (each crash's file, exit code, line, and whether it came after the
-process's last line of output), the report shows the count (a warning when there is one, a note when there is none),
-and a run that stops on an exit code other than 0 names the crash. Any exit code other than 0 still fails the run, and
-nothing is retried.
+process's complete output: its last line of output and its file written; only such a crash is called one while it
+shut down), the report shows the count (a warning when there is one, a note when there is none), and a run that stops
+on an exit code other than 0, or on an exit 0 without its file, names the crash. Any exit code other than 0 still
+fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is retried.
 
 ### The report
 
