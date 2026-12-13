@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Prepares the Unity project that compiles the CSharpFunctionalExtensions interop sample (#216).
+"""Prepares the Unity project that compiles the package's samples (#216, #108).
 
-The sample (Packages/Unity-NOPE/Samples~/CSharpFunctionalExtensionsInterop) is compiled by .NET CI in
-dotnet/migration, which proves the C#; the Unity job of .github/workflows/unity-samples.yml proves its asmdef in
-the project dotnet/migration/Unity. Before Unity opens that project, this script sets it up as a user's project
-would be:
+The jobs of .github/workflows/unity-samples.yml compile every sample of the package (Packages/Unity-NOPE/Samples~)
+from its asmdef in the project dotnet/migration/Unity; .NET CI also compiles the CSharpFunctionalExtensions interop
+sample in dotnet/migration. Before Unity opens that project, this script sets it up as a user's project would be:
 
-  - The sample is copied to Assets/Samples/<package displayName>/<package version>/<sample displayName>/, where the
-    Package Manager imports it (the "samples" entry of package.json whose path is the sample's folder).
+  - Every sample that package.json lists under "samples" is copied to
+    Assets/Samples/<package displayName>/<package version>/<sample displayName>/, where the Package Manager imports
+    it. Each entry needs a displayName of its own and a path that is a folder of Samples~, and every folder of
+    Samples~ needs an entry; Assets/Samples is emptied first.
   - CSharpFunctionalExtensions.dll, the netstandard2.0 asset of the version dotnet/migration pins, goes to
     Assets/Plugins. The version is CfeVersion in dotnet/migration/Directory.Packages.props, and every lock file of
     dotnet/migration must resolve that version with one content hash. The DLL comes from the NuGet packages folder
@@ -36,7 +37,8 @@ import shutil
 import sys
 
 PACKAGE = "Packages/Unity-NOPE"
-SAMPLE_PATH = "Samples~/CSharpFunctionalExtensionsInterop"
+SAMPLES = "Samples~"
+CFE_SAMPLE = SAMPLES + "/CSharpFunctionalExtensionsInterop"  # the sample that needs CSharpFunctionalExtensions.dll
 PROJECT = "dotnet/migration/Unity"
 MIGRATION_PROPS = "dotnet/migration/Directory.Packages.props"
 MIGRATION_LOCKS = "dotnet/migration/*/packages.lock.json"
@@ -122,15 +124,35 @@ def cfe_dll(root, packages, notes):
     return version, dll
 
 
-def sample_destination(root, project):
+def sample_destinations(root, project):
+    """[(path of the sample in the package, folder the Package Manager imports it to)], in package.json's order."""
     package = read_json(root, PACKAGE + "/package.json")
-    samples = [s for s in package.get("samples", []) if s.get("path") == SAMPLE_PATH]
-    if len(samples) != 1 or not samples[0].get("displayName"):
-        raise Problem("{}/package.json: one samples entry with the path {} and a displayName expected".format(PACKAGE, SAMPLE_PATH))
-    parts = (package.get("displayName"), package.get("version"), samples[0]["displayName"])
-    if not all(parts) or any("/" in p or p.startswith(".") for p in parts):
-        raise Problem("{}/package.json: displayName, version and the sample's displayName make no folder: {}".format(PACKAGE, parts))
-    return os.path.join(project, "Assets", "Samples", *parts)
+    samples = package.get("samples")
+    if not isinstance(samples, list) or not samples:
+        raise Problem("{}/package.json lists no samples".format(PACKAGE))
+    base = os.path.join(root, PACKAGE, SAMPLES)
+    folders = sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))) if os.path.isdir(base) else []
+    paths = [s.get("path") if isinstance(s, dict) else None for s in samples]
+    names = [s.get("displayName") if isinstance(s, dict) else None for s in samples]
+    for path in paths:
+        folder = path[len(SAMPLES) + 1:] if isinstance(path, str) and path.startswith(SAMPLES + "/") else None
+        if folder not in folders:
+            raise Problem("{}/package.json: the sample path {} is not a folder of {}/{}".format(
+                PACKAGE, json.dumps(path), PACKAGE, SAMPLES))
+    unlisted = [d for d in folders if SAMPLES + "/" + d not in paths]
+    if unlisted:
+        raise Problem("{}/package.json lists no sample for {} (a folder of {} that no one can import)".format(
+            PACKAGE, ", ".join(SAMPLES + "/" + d for d in unlisted), SAMPLES))
+    result = []
+    for path, name in zip(paths, names):
+        parts = (package.get("displayName"), package.get("version"), name)
+        if not all(isinstance(p, str) and p for p in parts) or any("/" in p or p.startswith(".") for p in parts):
+            raise Problem("{}/package.json: displayName, version and the sample's displayName make no folder: {}".format(
+                PACKAGE, parts))
+        result.append((path, os.path.join(project, "Assets", "Samples", *parts)))
+    if len(set(paths)) != len(paths) or len(set(names)) != len(names):
+        raise Problem("{}/package.json: two samples share a path or a displayName".format(PACKAGE))
+    return result
 
 
 def scripting_defines(text):
@@ -181,11 +203,13 @@ def prepare(root, project_rel, config, packages):
         f.write(dll)
     notes.append("{} {} ({} bytes) -> {}/Assets/Plugins".format(CFE_ASSET, version, len(dll), project_rel))
 
-    destination = sample_destination(root, project)
-    if os.path.exists(destination):
-        shutil.rmtree(destination)
-    shutil.copytree(os.path.join(root, PACKAGE, SAMPLE_PATH), destination)
-    notes.append("{}/{} -> {}".format(PACKAGE, SAMPLE_PATH, os.path.relpath(destination, root).replace(os.sep, "/")))
+    destinations = sample_destinations(root, project)
+    if CFE_SAMPLE not in (path for path, _ in destinations):
+        raise Problem("{}/package.json lists no sample {}, the one this project needs {} for".format(PACKAGE, CFE_SAMPLE, CFE))
+    shutil.rmtree(os.path.join(project, "Assets", "Samples"), ignore_errors=True)
+    for path, destination in destinations:
+        shutil.copytree(os.path.join(root, PACKAGE, path), destination)
+        notes.append("{}/{} -> {}".format(PACKAGE, path, os.path.relpath(destination, root).replace(os.sep, "/")))
 
     if config == "plain":
         del manifest["dependencies"][UNITASK]

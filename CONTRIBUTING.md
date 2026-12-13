@@ -18,7 +18,7 @@ NOPE (`com.kwanjoong.nope`) is a Unity package that provides `Result<T, E>` and 
 |---|---|
 | `Packages/Unity-NOPE/` | **The package** (what users install). Runtime sources: `Runtime/Core/{Result,Maybe}` |
 | `Assets/Tests/` | NUnit tests (Unity Test Framework), shared with the .NET test run |
-| `Assets/NOPE_Examples/` | Sample scene (VContainer + UniTask) |
+| `Packages/Unity-NOPE/Samples~/` | The importable samples (*Basics*, *Async with UniTask*, *CSharpFunctionalExtensions interop*), listed in `package.json`; compiled in Unity by the *Unity samples* workflow ([dotnet/migration/Unity](dotnet/migration/Unity/README.md)) |
 | `dotnet/` | Out-of-Unity build: analyzers, public API gate, CoreCLR tests, benchmarks, and the source of the analyzers the package ships ([dotnet/README.md](dotnet/README.md)) |
 | `docs/` | Design notes (`docs/design/`) and process docs (`docs/process/`) |
 | `.github/` | CI workflows, issue and PR templates |
