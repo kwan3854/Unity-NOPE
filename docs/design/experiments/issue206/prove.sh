@@ -70,7 +70,7 @@ for combo in "${COMBOS[@]}"; do
     IFS='|' read -r name project defines extra <<< "$combo"
     n=$((n + 1))
     extra="$extra -p:NopeModules=$modules"
-    label="#$n $name, modules $([ "$modules" = true ] && echo on || echo off)"
+    label="#$n [$name] with modules $([ "$modules" = true ] && echo on || echo off)"
     build "$WORK/base/Packages/Unity-NOPE/Runtime" "$project" "$defines" "$extra" "$WORK/$n-base.dll"
     build "$WORK/head/Packages/Unity-NOPE/Runtime" "$project" "$defines" "$extra" "$WORK/$n-head.dll"
     if cmp -s "$WORK/$n-base.dll" "$WORK/$n-head.dll"; then equal=$((equal + 1)); echo "$label: equal byte for byte"; continue; fi
