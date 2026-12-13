@@ -55,6 +55,7 @@ that `check_expected_errors.py` reads.
 | UniTask | 2.5.10 (the last on NuGet) | 2.5.11, the version of NOPE's own Unity tests (`Packages/manifest.json`) |
 | R3 | 1.3.1 | `org.nuget.r3` 1.3.1, `com.cysharp.r3` 1.3.1 |
 | MessagePipe | 1.8.2 | `com.cysharp.messagepipe` 1.8.2, `com.cysharp.messagepipe.vcontainer` 1.8.2 |
+| MemoryPack | 1.22.0 | `com.cysharp.memorypack` 1.22.0 (`MemoryPack.Core.dll`, `MemoryPack.Generator.dll`, and `System.Collections.Immutable.dll` staged from locked NuGet restore by `.github/scripts/prepare_memorypack_unity.py`) |
 | VContainer | (no NuGet package) | `jp.hadashikick.vcontainer` 1.19.0 |
 
 `Unity/Packages/packages-lock.json` pins what those depend on. `check_coexistence.py` fails when R3 or MessagePipe

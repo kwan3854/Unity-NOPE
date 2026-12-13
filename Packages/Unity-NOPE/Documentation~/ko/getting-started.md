@@ -89,3 +89,7 @@ using Unit = NOPE.Runtime.Core.Unit;
 ```
 
 `com.cysharp.r3`(1.0.4 이상)가 설치되어 있으면 `Observable<Result<T, E>>`와 `Maybe<T>` 스트림 연산자를 담은 선택 어셈블리 `NOPE.R3`가 자동으로 컴파일됩니다([R3 어댑터 가이드](r3.md)).
+
+## MemoryPack과 함께 쓰기
+
+MemoryPack의 NuGet 어셈블리와 함께 `com.cysharp.memorypack`(1.21.0 이상)을 설치하면, 선택 어셈블리 `NOPE.MemoryPack`이 자동으로 컴파일되어 `Result<T, E>`와 `Maybe<T>`용 IL2CPP 안전 포매터를 제공합니다. 직렬화할 각 닫힌 타입에 대해 시작 시 `NopeMemoryPack.RegisterResult<T, TError>()`와 `NopeMemoryPack.RegisterMaybe<T>()`를 한 번씩 호출하고, `[MemoryPackable]` 타입의 참조 포함 직접 `Result`/`Maybe` 필드에는 `[MemoryPackAllowSerialize]`를 붙이세요([MemoryPack 어댑터 가이드](memorypack.md)).

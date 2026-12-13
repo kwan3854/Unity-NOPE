@@ -767,12 +767,13 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # The package's assemblies, by name, and where Unity compiles each one (#104). NOPE.Runtime goes into players.
 # NOPE.Editor (the setup warning of K-1) must stay Editor only: includePlatforms exactly ["Editor"]. Unity then never
 # builds it into a player, and the code-size gate, which measures what NOPE adds to a player, does not have to see it.
-# A player assembly may not reference an Editor-only one. NOPE.R3, the optional R3 adapter (#88), is a player
-# assembly too, but Unity compiles it only in a game that has R3 1.0.4 or later (its defineConstraints come from
-# versionDefines). The code-size gate's projects have no R3, so it does not measure NOPE.R3. A new assembly is added
-# here on purpose, with its rule.
+# A player assembly may not reference an Editor-only one. NOPE.R3 and NOPE.MemoryPack, the optional R3 and MemoryPack
+# adapters (#88), are player assemblies too, but Unity compiles each one only in a game that has its library: R3 1.0.4
+# or later, MemoryPack 1.21.0 or later (their defineConstraints come from versionDefines). The code-size gate's
+# projects have neither library, so it measures neither NOPE.R3 nor NOPE.MemoryPack. A new assembly is added here on
+# purpose, with its rule.
 PLAYER, EDITOR_ONLY = "player", "editor"
-PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY, "NOPE.R3": PLAYER}
+PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY, "NOPE.R3": PLAYER, "NOPE.MemoryPack": PLAYER}
 LINKER_ROOTS = cs_source.LINKER_ROOTS
 LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
 LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES

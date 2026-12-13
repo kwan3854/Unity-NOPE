@@ -12,6 +12,7 @@
 | [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
 | [R3 어댑터](r3.md) | `Observable<Result<T, E>>`와 `Maybe<T>` 스트림을 위한 선택 어셈블리 `NOPE.R3`, 항목당 0 B |
+| [MemoryPack 어댑터](memorypack.md) | `Result<T, E>`와 `Maybe<T>`용 선택 `NOPE.MemoryPack` 포매터와 IL2CPP 안전 등록 |
 | [분석기](analyzers.md) | `NOPE001`(버려진 Result), `NOPE002`(취소를 삼키는 catch), `NOPE003`(확인 없는 `Value` 읽기), `NOPE004`(state를 넘길 수 있는 곳의 캡처 람다), `NOPE005`(`UnityEngine.Object`의 `Maybe.From`): 보고하는 것, 심각도, 억제 |
 | [예제](examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](performance.md) | head-to-head 숫자 전체, 라이브러리 선택보다 숫자를 더 크게 바꾸는 설정, 그리고 Burst(타입만) |
@@ -74,5 +75,8 @@
 - **ResultObservableExtensions**: **WhereSuccess**, **WhereFailure**, **SelectSuccess**, **SelectFailure**, **BindSuccess**, **BindAwait**, **DoSuccess**, **DoFailure**, **EnsureSuccess**, **SubscribeResult**, **ToResultObservable**(동기 변환·부수효과·구독·변환 연산자는 `TState` 상태 전달 오버로드 포함).
 - **MaybeObservableExtensions**: **WhereHasValue**.
 - **R3ResultExtensions**: **ToNopeResult**.
+
+**MemoryPack 어댑터** (`NOPE.MemoryPack`, `com.cysharp.memorypack` 설치 시 자동 활성화)
+- **NopeMemoryPack**: **RegisterResult\<T, TError\>**, **RegisterMaybe\<T\>** (명시적 IL2CPP 안전 등록).
 
 > 전체 목록은 `NOPE.Runtime.Core.Result` / `NOPE.Runtime.Core.Maybe` / `NOPE.Runtime.UnityKit`의 `.cs` 파일을 참조하세요.
