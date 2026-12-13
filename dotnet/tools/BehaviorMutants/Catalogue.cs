@@ -287,14 +287,11 @@ namespace NOPE.Tools.BehaviorMutants
             var scopedToMember = false;
             if (!string.IsNullOrEmpty(anchor))
             {
-                var rawAnchorMatches = TokenRegex(anchor).Matches(codeView);
-                var anchorMatches = rawAnchorMatches.Cast<Match>()
-                    .Where(match => MatchesOriginal(source, codeView, match.Index, match.Length))
-                    .ToList();
+                var anchorMatches = FindMatches(TokenRegex(anchor), source, codeView, 0, codeView.Length, out var hadTriviaAnchor);
                 if (anchorMatches.Count == 0)
                 {
                     throw new PatchException(
-                        rawAnchorMatches.Count > 0
+                        hadTriviaAnchor
                             ? "anchor spans a comment or preprocessor directive: " + anchor
                             : "anchor not found: " + anchor);
                 }
@@ -313,21 +310,17 @@ namespace NOPE.Tools.BehaviorMutants
             }
 
             var oldRegex = TokenRegex(old);
-            var rawMatches = oldRegex.Matches(codeView.Substring(scopeStart, scopeEnd - scopeStart));
-            var matches = rawMatches.Cast<Match>()
-                .Where(match => MatchesOriginal(source, codeView, scopeStart + match.Index, match.Length))
-                .ToList();
+            var matches = FindMatches(oldRegex, source, codeView, scopeStart, scopeEnd - scopeStart, out var hadTriviaMatch);
             if (matches.Count == 0)
             {
-                if (rawMatches.Count > 0)
+                if (hadTriviaMatch)
                 {
                     throw new PatchException("text to replace spans a comment or preprocessor directive: " + old);
                 }
 
                 if (scopedToMember)
                 {
-                    var outside = oldRegex.Matches(codeView, scopeEnd).Cast<Match>()
-                        .Any(match => MatchesOriginal(source, codeView, match.Index, match.Length));
+                    var outside = FindMatches(oldRegex, source, codeView, scopeEnd, codeView.Length - scopeEnd, out _).Count > 0;
                     throw new PatchException(
                         outside
                             ? "text to replace not found inside the anchored member (only outside it): " + old
@@ -367,6 +360,33 @@ namespace NOPE.Tools.BehaviorMutants
             var mutated = source.Substring(0, position) + replacement + source.Substring(position + selected.Length);
             if (mutated == source) throw new PatchException("the replacement changes nothing: " + old);
             return mutated;
+        }
+
+        private static List<Match> FindMatches(Regex regex, string source, string codeView, int start, int length, out bool hadTriviaMatch)
+        {
+            var matches = new List<Match>();
+            hadTriviaMatch = false;
+            var segment = codeView.Substring(start, length);
+            var cursor = 0;
+            while (cursor <= segment.Length)
+            {
+                var match = regex.Match(segment, cursor);
+                if (!match.Success) break;
+                if (MatchesOriginal(source, codeView, start + match.Index, match.Length))
+                {
+                    matches.Add(match);
+                }
+                else
+                {
+                    hadTriviaMatch = true;
+                }
+
+                // Resume from match.Index + 1 so neither a discarded trivia-straddling match nor an accepted
+                // match can hide an overlapping match (#234 delta review D1, #245 review item 2).
+                cursor = match.Index + 1;
+            }
+
+            return matches;
         }
 
         private static bool MatchesOriginal(string source, string codeView, int start, int length)

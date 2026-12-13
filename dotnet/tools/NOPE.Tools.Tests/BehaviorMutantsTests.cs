@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -161,6 +162,102 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Apply_WhenStraddlingMatchOverlapsRealMatch_DoesNotHideRealMatch()
+        {
+            // D1 (#234 delta review): discarding a trivia-straddling match must resume from match.Index + 1 so
+            // a self-repeating old or anchor cannot hide a real match that starts inside the discarded match.
+            const string repeatedOld =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        b();\n"
+                + "        a(); a();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousOld = Assert.Throws<PatchException>(() => Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();"));
+            Assert.That(ambiguousOld.Message, Does.Contain("occurs 2 times inside the anchored member"));
+
+            var firstOld = Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();", out var firstPos, occurrence: 1);
+            Assert.That(firstPos, Is.EqualTo(repeatedOld.IndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(firstOld, Does.Contain("// c\n        c();\n        b();\n        a(); a();"));
+
+            var secondOld = Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();", out var secondPos, occurrence: 2);
+            Assert.That(secondPos, Is.EqualTo(repeatedOld.LastIndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(secondOld, Does.Contain("// c\n        a(); a();\n        b();\n        c();"));
+
+            const string repeatedAnchor =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "\n"
+                + "    void N()\n"
+                + "    {\n"
+                + "        a(); a();\n"
+                + "        y();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousAnchor = Assert.Throws<PatchException>(() => Patch.Apply(repeatedAnchor, "a(); a();", "y();", "z();"));
+            Assert.That(ambiguousAnchor.Message, Is.EqualTo("anchor occurs 2 times in the file (narrow it to one member): a(); a();"));
+
+            const string singleRealAnchor =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(singleRealAnchor, "a(); a();", "x();", "z();");
+            Assert.That(mutated, Does.Contain("a(); a();\n        z();"));
+        }
+
+        [Test]
+        public void Apply_WhenValidMatchOverlapsValidMatch_FailsWithoutOccurrence()
+        {
+            // #245 review item 2: resuming at match.Index + 1 after valid matches catches overlapping ambiguity
+            // for both old and anchor.
+            const string overlapping =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a(); a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousOld = Assert.Throws<PatchException>(() => Patch.Apply(overlapping, "void M()", "a(); a();", "c();"));
+            Assert.That(ambiguousOld.Message, Does.Contain("occurs 2 times inside the anchored member"));
+
+            var first = Patch.Apply(overlapping, "void M()", "a(); a();", "c();", out var firstPos, occurrence: 1);
+            Assert.That(firstPos, Is.EqualTo(overlapping.IndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(first, Does.Contain("        c(); a();\n"));
+
+            var second = Patch.Apply(overlapping, "void M()", "a(); a();", "c();", out var secondPos, occurrence: 2);
+            Assert.That(secondPos, Is.EqualTo(overlapping.IndexOf("a(); a();", firstPos + 1, StringComparison.Ordinal)));
+            Assert.That(second, Does.Contain("        a(); c();\n"));
+
+            var ambiguousAnchor = Assert.Throws<PatchException>(() => Patch.Apply(overlapping, "a(); a();", "x();", "z();"));
+            Assert.That(ambiguousAnchor.Message, Is.EqualTo("anchor occurs 2 times in the file (narrow it to one member): a(); a();"));
+        }
+
+        [Test]
         public void Apply_WhenAnchorMatchesMoreThanOnce_Fails()
         {
             // N1 (#234 review): an ambiguous anchor (such as a parameter list repeated in a fast-path #else) must fail.
@@ -192,22 +289,46 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Apply_WithNonBmpCharactersBeforeAndInsideMember_UsesExactUtf16Offsets()
         {
+            // N-a (#234 delta review): pin exact UTF-16 spans and trivia blanking, and place old right against Target's
+            // closing brace after 8 astral characters so code-point offsets fall short of old and fail both checks.
+            const string before = "string Before() { return \"\U0001F600\U0001F600}\"; }";
+            const string targetComment = "/* \U0001F600 */";
+            const string target = "string Target() { var emoji = \"\U0001F600\U0001F600}\"; " + targetComment + " return emoji;}";
+            const string after = "string After() { return \"after\"; }";
             const string source =
-                "// \U0001F600 comment\n"
+                "// \U0001F600\U0001F600\U0001F600 comment\n"
                 + "class C\n"
                 + "{\n"
-                + "    string Before() { return \"\U0001F600}\"; }\n"
-                + "    string Target()\n"
-                + "    {\n"
-                + "        var emoji = \"\U0001F600}\";\n"
-                + "        return emoji;\n"
-                + "    }\n"
-                + "    string After() { return \"after\"; }\n"
+                + "    " + before + "\n"
+                + "    " + target + "\n"
+                + "    " + after + "\n"
                 + "}\n";
+
+            var analysis = CsSource.Analyze(source);
+            Assert.That(analysis.Error, Is.Null);
+            Assert.That(analysis.MemberSpans.Count, Is.EqualTo(3));
+
+            var expectedMembers = new[] { before, target, after };
+            for (var i = 0; i < expectedMembers.Length; i++)
+            {
+                var expectedStart = source.IndexOf(expectedMembers[i], StringComparison.Ordinal);
+                var expectedEnd = expectedStart + expectedMembers[i].Length;
+                var span = analysis.MemberSpans[i];
+                Assert.That(span.Start, Is.EqualTo(expectedStart), expectedMembers[i]);
+                Assert.That(span.End, Is.EqualTo(expectedEnd), expectedMembers[i]);
+                Assert.That(source.Substring(span.Start, span.End - span.Start), Is.EqualTo(expectedMembers[i]));
+            }
+
+            var headerCommentLength = source.IndexOf('\n');
+            Assert.That(analysis.CodeView.Substring(0, headerCommentLength), Is.EqualTo(new string(' ', headerCommentLength)));
+            var targetCommentStart = source.IndexOf(targetComment, StringComparison.Ordinal);
+            Assert.That(analysis.CodeView.Substring(targetCommentStart, targetComment.Length), Is.EqualTo(new string(' ', targetComment.Length)));
+            var targetTailStart = source.IndexOf("return emoji;}", StringComparison.Ordinal);
+            Assert.That(analysis.CodeView.Substring(targetTailStart, "return emoji;}".Length), Is.EqualTo("return emoji;}"));
 
             var mutated = Patch.Apply(source, "string Target()", "return emoji;", "return string.Empty;", out var position);
             Assert.That(position, Is.EqualTo(source.IndexOf("return emoji;", StringComparison.Ordinal)));
-            Assert.That(mutated, Does.Contain("return string.Empty;"));
+            Assert.That(mutated, Does.Contain("return string.Empty;}"));
 
             var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "string Target()", "return \"after\";", "return \"x\";"));
             Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return \"after\";"));
@@ -454,6 +575,8 @@ namespace NOPE.Tools.Tests
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
+            // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
+            // that had no catalogued mutant).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -484,6 +607,8 @@ namespace NOPE.Tools.Tests
                     "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
+                    "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
+                    "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -766,6 +891,71 @@ namespace NOPE.Tools.Tests
             var problems = catalogue.Mutants.Select(mutant => Problem(catalogue, mutant)).Where(problem => problem != null).ToList();
 
             Assert.That(problems, Is.Empty);
+        }
+
+        [Test]
+        public void Catalogue_EveryFastPathMember_HasAMutant()
+        {
+            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 22
+            // public fast-path entries plus the 2 fast-path-only helpers AwaitSelected and AwaitBound; excluding the
+            // split-header ...Core bodies whose spans extend past #endif) must be mutated directly by a catalogued mutant.
+            var catalogue = LoadCatalogue();
+            var runtimeRoot = Path.GetFullPath(Path.Combine(Repository.Root, catalogue.Root));
+            var sources = Directory.GetFiles(runtimeRoot, "*.cs", SearchOption.AllDirectories)
+                .Select(path => new { Relative = Path.GetRelativePath(runtimeRoot, path).Replace('\\', '/'), Path = path })
+                .OrderBy(entry => entry.Relative, StringComparer.Ordinal)
+                .ToDictionary(entry => entry.Relative, entry => File.ReadAllText(entry.Path), StringComparer.Ordinal);
+            Patch.Preload(sources.Values);
+
+            var mutantPositionsByFile = catalogue.Mutants
+                .Where(mutant => mutant.Target == Catalogue.Runtime)
+                .GroupBy(mutant => mutant.File.Replace('\\', '/'), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(mutant =>
+                    {
+                        var source = sources[group.Key];
+                        Patch.Apply(source, mutant.Anchor, mutant.Old, mutant.New, out var position, mutant.Occurrence);
+                        return position;
+                    }).ToList(),
+                    StringComparer.Ordinal);
+
+            var fastPathMembers = 0;
+            var uncovered = new List<string>();
+            var ifDirective = new Regex(@"^[ \t]*#if ENABLE_MONO \|\| ENABLE_IL2CPP \|\| NOPE_SYNC_FAST_PATH\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            var endDirective = new Regex(@"^[ \t]*#(?:else|endif)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            foreach (var pair in sources)
+            {
+                var relative = pair.Key;
+                var source = pair.Value;
+                if (!source.Contains("NOPE_SYNC_FAST_PATH", StringComparison.Ordinal)) continue;
+                var analysis = CsSource.Analyze(source);
+                Assert.That(analysis.Error, Is.Null, relative);
+
+                foreach (Match directive in ifDirective.Matches(source))
+                {
+                    var blockEndMatch = endDirective.Match(source, directive.Index + directive.Length);
+                    Assert.That(blockEndMatch.Success, Is.True, relative);
+                    var blockEnd = blockEndMatch.Index;
+
+                    foreach (var span in analysis.MemberSpans)
+                    {
+                        if (span.Start <= directive.Index || span.End > blockEnd) continue;
+
+                        fastPathMembers++;
+                        var covered = mutantPositionsByFile.TryGetValue(relative, out var positions)
+                            && positions.Any(position => position >= span.Start && position < span.End);
+                        if (!covered)
+                        {
+                            var line = source.Substring(0, span.Start).Count(character => character == '\n') + 1;
+                            uncovered.Add(relative + ":" + line);
+                        }
+                    }
+                }
+            }
+
+            Assert.That(fastPathMembers, Is.EqualTo(24));
+            Assert.That(uncovered, Is.Empty, "fast-path members without a catalogued mutant");
         }
 
         private static string Problem(Catalogue catalogue, Mutant mutant)
