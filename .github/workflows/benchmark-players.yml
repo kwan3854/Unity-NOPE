@@ -234,11 +234,11 @@ jobs:
 
   tracking-issue:
     # The nightly only: one issue, opened on the first failure and commented on afterwards (never one per night). It
-    # runs whatever failed before it (the plan, the CoreCLR job with no artifact at all), and it is the only job of
-    # this workflow with issues: write.
+    # runs whatever failed before it (the plan, the CoreCLR job with no artifact at all), but not in a run cancelled
+    # by hand, which measured nothing to report (#249). It is the only job of this workflow with issues: write.
     name: Tracking issue
     needs: [plan, coreclr, players]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -273,7 +273,7 @@ jobs:
     # A dispatched run: what the nightly would do with the issue, read-only (--dry-run, and no issues: write).
     name: Tracking issue (dry run)
     needs: [plan, coreclr, players]
-    if: ${{ always() && github.event_name != 'schedule' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

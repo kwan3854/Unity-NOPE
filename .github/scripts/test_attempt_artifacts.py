@@ -232,6 +232,38 @@ class MainTests(unittest.TestCase):
                 self.assertIn("::error title=Artifacts of the newest attempts::", out)
                 self.assertIn(text, out)
 
+    def test_a_problem_downloads_nothing(self):
+        # #249 (the review of #235): main downloaded the slots it had chosen and wrote the summary before it looked at
+        # the problems, so two artifacts of one name went to `gh run download --name` (ambiguous), and the tracking
+        # issue's step (continue-on-error) read some slots as if they were all.
+        cases = [
+            ("two artifacts of one name", artifact("benchmark-players-coreclr-attempt1", 16368360999),
+             "two artifacts are named benchmark-players-coreclr-attempt1"),
+            ("a later attempt's", artifact("benchmark-players-mono-attempt3", 16368999999), "after this job's attempt 2"),
+            ("another commit's", artifact("benchmark-players-mono-attempt2", 16368999998, head="d" * 40),
+             "not run {} at {}: not read".format(RUN, HEAD)),
+            ("an expired newest", artifact("benchmark-players-mono-attempt2", 16368999997, expired=True), "has expired"),
+        ]
+        for what, extra_artifact, text in cases:
+            for extra in (("--pattern", "benchmark-players-.+"), ("--slot", "benchmark-players-coreclr", "--pattern",
+                                                                   "benchmark-players-.+")):
+                with self.subTest(what, extra=extra):
+                    self.setUp()
+                    self.pages[1] = {"total_count": 5, "artifacts": LISTED_193[2:] + [extra_artifact]}
+                    self.pages[0]["total_count"] = 5
+                    code, out = self.main(*extra)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(text, out)
+                    self.assertEqual([c for c in self.calls if c[:2] == ("run", "download")], [])
+                    self.assertFalse(os.path.exists(self.out), out)
+                    self.assertFalse(os.path.exists(self.summary), out)
+        # A slot that --slot names and the run lacks, next to slots that --pattern finds, downloads nothing either.
+        self.setUp()
+        code, out = self.main("--slot", "benchmark-players-mono-aa", "--pattern", "benchmark-players-.+")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no artifact of benchmark-players-mono-aa", out)
+        self.assertEqual([c for c in self.calls if c[:2] == ("run", "download")], [])
+
     def test_gh_that_cannot_start_or_answers_garbage(self):
         with mock.patch.object(A.subprocess, "run", side_effect=FileNotFoundError("gh")):
             with self.assertRaisesRegex(A.GateError, "cannot be started"):

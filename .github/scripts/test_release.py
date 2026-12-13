@@ -571,6 +571,32 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertNotIn("duplicate guid", out)
             self.assertNotIn("missing .meta", out)
 
+    def test_a_linked_asmdef_meta_is_never_read(self):
+        # #249 (the review of #233): check_assembly_definitions read an assembly definition's .meta whenever it
+        # existed, so a link to a folder stopped package-check with IsADirectoryError, and a link to a .meta outside
+        # the package made that file's GUID one of the package's own assemblies.
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            repo.write("outside.meta", META.format("7" * 32))
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef.meta").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef.meta").symlink_to("../../../outside.meta")
+            Path(repo.root, "outside-folder").mkdir()
+            repo.write("outside-folder/keep", "")
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef", json.dumps({"name": "NOPE.Extra"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra.meta", META.format("8" * 32))
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef.meta").symlink_to("../../../../outside-folder")
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
+                "NOPE.Runtime", "GUID:" + "7" * 32], "includePlatforms": ["Editor"]}, "3" * 32)
+            repo.commit("assembly definitions whose .meta is a link")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/NOPE.Runtime.asmdef.meta", "Runtime/Extra/Extra.asmdef.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            # The GUID behind the link is not the package's: a reference to it is a foreign one.
+            self.assertIn('Editor/NOPE.Editor.asmdef\' references ["GUID:{}"]'.format("7" * 32), out)
+            self.assertEqual(out.count("::error"), 3, out)
+
     def test_an_uncommitted_link_in_place_of_a_tracked_file_is_reported(self):
         # The os.path.islink fallback of symbolic_links (#224, mutant N31 of the review of #222): git's index still
         # records a regular file, but the working tree that the checks read holds a link.

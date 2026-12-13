@@ -1521,10 +1521,42 @@ class TrackingIssueTests(unittest.TestCase):
         os.makedirs(os.path.join(tables, "benchmark-players-mono-attempt1", "tables"))
         with open(os.path.join(tables, "benchmark-players-mono-attempt1", "tables", "players-mono.json"), "w",
                   encoding="utf-8") as fh:
-            json.dump({"config": "mono", "blocking": ["S4: checksum mismatch in the mono player"]}, fh)
+            json.dump({"config": "mono", "blocking": ["S4: checksum mismatch in the mono player"],
+                       "environment": {"candidate_commit": "b" * 40}}, fh)
         body = P.tracking_body("failed", tables, "https://x/runs/2", "b" * 40)
         self.assertIn("- S4: checksum mismatch in the mono player", body)
         self.assertIn("release waits", body)
+        self.assertNotIn("Not read", body)
+
+    def test_the_tracking_issue_reads_only_the_tables_of_its_commit(self):
+        # #249 (the review of #235): "Re-run all jobs" of a nightly after develop moved from D1 to D2, where attempt 2's
+        # IL2CPP job failed before uploading: the newest table of its slot is attempt 1's, of D1. Its failed gates are
+        # not D2's, so the issue that reports D2 does not list them.
+        tables = tempfile.mkdtemp(prefix="players-test-")
+        self.addCleanup(shutil.rmtree, tables)
+        d1, d2 = "1" * 40, "2" * 40
+        for name, config, commit, blocking in (
+                ("benchmark-players-mono-attempt2", "mono", d2, ["S4: checksum mismatch in the mono player"]),
+                ("benchmark-players-il2cpp-release-attempt1", "il2cpp-release", d1, ["S9: 1.3x slower than baseline"]),
+                ("benchmark-players-il2cpp-debug-attempt1", "il2cpp-debug", None, ["S7: no environment at all"])):
+            os.makedirs(os.path.join(tables, name, "tables"))
+            table = {"config": config, "blocking": blocking}
+            if commit:
+                table["environment"] = {"candidate_commit": commit}
+            with open(os.path.join(tables, name, "tables", "players-{}.json".format(config)), "w",
+                      encoding="utf-8") as fh:
+                json.dump(table, fh)
+        body = P.tracking_body("failed", tables, "https://x/runs/2", d2)
+        self.assertIn("failed on `develop` at {}".format(d2[:12]), body)
+        self.assertIn("- S4: checksum mismatch in the mono player", body)
+        self.assertNotIn("S9", body)
+        self.assertNotIn("S7", body)
+        self.assertIn("Not read, as tables of another commit than {} (an earlier attempt's): il2cpp-debug (no commit), "
+                      "il2cpp-release ({}).".format(d2[:12], d1[:12]), body)
+        # Only D1's tables: none names a failed gate of D2.
+        body = P.tracking_body("failed", tables, "https://x/runs/2", "3" * 40)
+        self.assertNotIn("- S", body)
+        self.assertIn("No table names a failed gate", body)
 
     def test_a_failed_nightly_without_any_artifact_still_opens_the_issue(self):
         # The review of #184: the CoreCLR job (or the plan) failed, nothing was uploaded, the folder does not exist.
@@ -1629,10 +1661,12 @@ class WorkflowTests(unittest.TestCase):
 
     def test_only_the_scheduled_nightly_can_write_to_the_issue(self):
         writer, dry = self.jobs["tracking-issue"], self.jobs["tracking-issue-dry-run"]
-        self.assertIn("if: ${{ always() && github.event_name == 'schedule' }}", writer)
+        # Not in a run cancelled by hand (#249, the review of #241): always() reported it as a failed nightly.
+        self.assertIn("if: ${{ !cancelled() && github.event_name == 'schedule' }}", writer)
         self.assertIn("issues: write", writer)
         self.assertNotIn("--dry-run", writer)
-        self.assertIn("if: ${{ always() && github.event_name != 'schedule' }}", dry)
+        self.assertIn("if: ${{ !cancelled() && github.event_name != 'schedule' }}", dry)
+        self.assertNotIn("always()", writer.split("steps:")[0] + dry.split("steps:")[0])
         self.assertIn("issues: read", dry)
         self.assertIn("--dry-run", dry)
         self.assertEqual(len(re.findall(r"^ +issues: write$", self.text, re.M)), 1)
