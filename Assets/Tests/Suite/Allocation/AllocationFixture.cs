@@ -76,14 +76,6 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string Throws = "an exception is thrown: the runtime allocates it and its stack trace";
         protected const string Enumerator = "the enumerator of the sequence, behind IEnumerable<T>";
 
-        /// <summary>
-        /// The difference of the Unity 7 editor (alpha, .NET 10) where the call site knows that the sequence is an
-        /// array and the method takes no callback. Measured in 7000.0.0a23: nothing in the editor, the enumerator
-        /// in the CoreCLR player.
-        /// </summary>
-        protected const string EnumeratorOnTheStack =
-            "the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it";
-
         /// <summary>What the asynchronous CombineValues over an array allocates, on every path.</summary>
         protected const string ValuesArray = "the array of the values, created before the first input is read";
 
@@ -110,9 +102,12 @@ namespace NOPE.Tests.Suite.Allocation
         protected static readonly Maybe<int> OtherNone = Maybe<int>.None;
         protected static readonly Exception Missing = new InvalidOperationException("missing");
         protected static readonly IDictionary<int, int> Lookup = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
+        protected static readonly Dictionary<int, int> LookupDictionary = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
+        protected static readonly IReadOnlyDictionary<int, int> ReadOnlyLookup = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
         protected static readonly int[] Numbers = { 1, 2, 3 };
         protected static readonly int[] NoNumbers = new int[0];
         protected static readonly List<int> NumberList = new List<int> { 1, 2, 3 };
+        protected static readonly HashSet<int> NumberSet = new HashSet<int> { 1, 2, 3 };
         protected static readonly IEnumerable<int> NumberSequence = Numbers;
         protected static readonly Maybe<int>[] Maybes = { Maybe<int>.From(1), Maybe<int>.None, Maybe<int>.From(3) };
         protected static readonly IEnumerable<Maybe<int>> MaybeSequence = Maybes;

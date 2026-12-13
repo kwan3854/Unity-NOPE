@@ -1,0 +1,5 @@
+#nullable enable
+static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.Dictionary<TKey, TValue>! dict, TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
+static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>! dict, in TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
+static NOPE.Runtime.Core.Result.Result.Combine<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<T[]!, E>

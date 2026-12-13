@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    Minimum supported R3 version floor (#88): matches versionDefines[0].expression in
+    Packages/Unity-NOPE/Integrations/R3/NOPE.R3.asmdef. .github/scripts/check_coexistence.py verifies
+    that this version, packages.lock.json, and NOPE.R3.asmdef stay in sync.
+    R3 1.0.4 is the first version whose SelectAwait accepts cancelOnCompleted.
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <ItemGroup>
+    <PackageVersion Update="R3" Version="1.0.4" />
+  </ItemGroup>
+</Project>

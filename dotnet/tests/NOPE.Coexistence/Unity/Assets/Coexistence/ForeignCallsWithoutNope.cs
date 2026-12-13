@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Cysharp.Threading.Tasks.CompilerServices;
 using Cysharp.Threading.Tasks.Linq;
@@ -67,6 +68,18 @@ namespace Coexistence
 
         public static ReactiveProperty<NOPE.Runtime.Core.Maybe.Maybe<int>> R3ReactiveProperty(NOPE.Runtime.Core.Maybe.Maybe<int> initial) =>
             new ReactiveProperty<NOPE.Runtime.Core.Maybe.Maybe<int>>(initial);
+
+        public static Observable<NOPE.Runtime.Core.Result.Result<int, string>> R3FromAsync(NOPE.Runtime.Core.Result.Result<int, string> result) =>
+            Observable.FromAsync(ct => new ValueTask<NOPE.Runtime.Core.Result.Result<int, string>>(Sink.Same(result)));
+
+        public static Observable<NOPE.Runtime.Core.Result.Result<int, string>> R3SelectAwait(Observable<NOPE.Runtime.Core.Result.Result<int, string>> results) =>
+            results.SelectAwait((r, ct) => new ValueTask<NOPE.Runtime.Core.Result.Result<int, string>>(Sink.Same(r)));
+
+        public static Task<NOPE.Runtime.Core.Result.Result<int, string>> R3FirstOrDefaultAsync(Observable<NOPE.Runtime.Core.Result.Result<int, string>> results, CancellationToken token) =>
+            results.FirstOrDefaultAsync(cancellationToken: token);
+
+        public static Observable<NOPE.Runtime.Core.Maybe.Maybe<int>> R3ValueTaskToObservable(NOPE.Runtime.Core.Maybe.Maybe<int> maybe) =>
+            new ValueTask<NOPE.Runtime.Core.Maybe.Maybe<int>>(Sink.Same(maybe)).ToObservable();
 
         public static IDisposable MessagePipeSubscribe(ISubscriber<NOPE.Runtime.Core.Result.Result<int, string>> subscriber) =>
             subscriber.Subscribe(message => Sink.Take(message));

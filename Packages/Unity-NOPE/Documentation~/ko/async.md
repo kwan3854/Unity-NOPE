@@ -66,6 +66,8 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
 
+`Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 이 형태들에서도 state를 받으므로, 컨텍스트가 필요한 단계도 `CancellationToken`을 포함해 클로저 없이 받을 수 있습니다: [컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인).
+
 ## 메인 스레드 밖의 오류 핸들러 (NOPE_AWAITABLE)
 
 NOPE는 스레드를 대신 전환하지 않습니다. `NOPE_AWAITABLE`에서 콜백이 `Awaitable`을 반환하는 `*Safe` 메서드와 `Result.Of`의 오류 핸들러는 다음 위치에서 실행됩니다(#196):

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using NOPE.Runtime.Core.Result;
 

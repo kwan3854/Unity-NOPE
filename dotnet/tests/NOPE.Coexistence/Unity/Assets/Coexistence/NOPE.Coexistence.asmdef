@@ -3,6 +3,7 @@
     "rootNamespace": "Coexistence",
     "references": [
         "NOPE.Runtime",
+        "NOPE.R3",
         "UniTask",
         "UniTask.Linq",
         "R3.Unity",
