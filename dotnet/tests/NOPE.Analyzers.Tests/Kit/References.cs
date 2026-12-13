@@ -40,6 +40,15 @@ namespace NOPE.Analyzers.Tests.Kit
         /// <summary>Everything: an assembly that uses NOPE with UniTask on Unity 6.</summary>
         public static readonly ImmutableArray<MetadataReference> All = ImmutableArray.Create(NetStandard, Nope, UniTask, Unity);
 
+        /// <summary>NOPE.Runtime with NOPE_UNITASK and NOPE_AWAITABLE: it has the Awaitable overloads too.</summary>
+        public static readonly MetadataReference NopeWithAwaitable = InOutput("References", "Awaitable", "NOPE.Runtime.dll");
+
+        /// <summary>The Awaitable double that <see cref="NopeWithAwaitable"/> is built against, in place of <see cref="Unity"/>.</summary>
+        public static readonly MetadataReference AwaitableDouble = InOutput("References", "Awaitable", "UnityEngine.AwaitableDouble.dll");
+
+        /// <summary>An assembly that uses NOPE with UniTask and Awaitable on Unity 6.</summary>
+        public static readonly ImmutableArray<MetadataReference> AllWithAwaitable = ImmutableArray.Create(NetStandard, NopeWithAwaitable, UniTask, AwaitableDouble);
+
         /// <summary>An assembly that has nothing to do with NOPE.</summary>
         public static readonly ImmutableArray<MetadataReference> WithoutNope = ImmutableArray.Create(NetStandard, UniTask, Unity);
 

@@ -9,6 +9,10 @@ namespace NOPE.AnalyzerProbe.Unrelated
     public readonly struct Result<T, E>
     {
         public T Value => default;
+
+        public Result<TNew, E> Map<TNew>(Func<T, TNew> selector) => default;
+
+        public Result<TNew, E> Map<TNew, TState>(TState state, Func<T, TState, TNew> selector) => default;
     }
 
     public sealed class Unrelated
@@ -21,6 +25,8 @@ namespace NOPE.AnalyzerProbe.Unrelated
         }
 
         public int Unchecked() => Save().Value;
+
+        public Result<int, string> Captured(int bonus) => Save().Map(x => x + bonus);
 
         public async Task Swallowed()
         {

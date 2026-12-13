@@ -71,6 +71,13 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Analyzers/NOPE.Analyzers.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime/NOPE.Runtime.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
+    <!--
+      NOPE.Runtime with NOPE_UNITASK and NOPE_AWAITABLE, and the Awaitable double it is built against: for the
+      cases that call NOPE's Awaitable overloads (NOPE004, #84). Not referenced by the tests themselves; the
+      target below copies both to References/Awaitable, where Kit/References.cs reads them.
+    -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime.BothDefines/NOPE.Runtime.BothDefines.csproj" ReferenceOutputAssembly="false" OutputItemType="NopeAwaitableRuntime" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj" ReferenceOutputAssembly="false" OutputItemType="NopeAwaitableDouble" />
     <!-- The compiler under test. The analyzer keeps its own reference private, so this is the only one here. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(RoslynHostVersion)" />
     <PackageReference Include="UniTask" GeneratePathProperty="true" />
@@ -94,4 +101,8 @@
     <None Include="$(NopeTestsDir)Suite/**/*.cs" Link="Suite/Suite/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/*.globalconfig;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+
+  <Target Name="CopyAwaitableReferences" AfterTargets="CopyFilesToOutputDirectory">
+    <Copy SourceFiles="@(NopeAwaitableRuntime);@(NopeAwaitableDouble)" DestinationFolder="$(OutDir)References/Awaitable" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

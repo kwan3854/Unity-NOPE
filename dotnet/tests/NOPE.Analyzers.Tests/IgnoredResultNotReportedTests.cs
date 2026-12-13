@@ -129,11 +129,11 @@ namespace NOPE.Analyzers.Tests
             Check.Members(@"
     async UniTask M()
     {
-        _ = Save().TapError(e => Log(e));
+        _ = Save().TapError(e => Log(e)); // expect NOPE004
         Use(Save().Check(x => SaveStatic()));
         _ = await SaveUniTask().EnsureWith(x => x > 0, x => ""negative "" + x);
         Save().GetValueOrDefault();
-        Save().TapError(e => Log(e)).GetValueOrDefault(-1);
+        Save().TapError(e => Log(e)).GetValueOrDefault(-1); // expect NOPE004
         var value = Save().GetValueOrDefault();
         Log(value);
     }");

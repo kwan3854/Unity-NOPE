@@ -10,7 +10,7 @@ namespace NOPE.Analyzers.Tests
 {
     /// <summary>
     /// The severity of the rules (#146, "Severity"): what a project gets without asking, and what the
-    /// options of a build make of it. NOPE001 is a warning. NOPE002 and NOPE003 are off until a project names them.
+    /// options of a build make of it. NOPE001 is a warning. NOPE002, NOPE003 and NOPE004 are off until a project names them.
     /// The options are the ones a build sets: -warnaserror, a ruleset line, a .globalconfig line, -nowarn.
     /// Every case here starts from the options the compiler derives from a command line: nothing turns
     /// a rule on behind the case's back (Kit/AnalyzerCase.cs does that for the other fixtures).
@@ -19,12 +19,13 @@ namespace NOPE.Analyzers.Tests
     public class SeverityTests
     {
         private const string EveryRule = @"
-    async Task M()
+    async Task M(int bonus)
     {
         Save(); // expect NOPE001
         try { await WorkTask(); }
         catch (Exception) { } // expect NOPE002
         Log(Save().Value); // expect NOPE003
+        Use(Save().Map(x => x + bonus)); // expect NOPE004
     }";
 
         private const string EveryAnalyzerAnError = "dotnet_analyzer_diagnostic.severity = error";
@@ -236,7 +237,7 @@ namespace NOPE.Analyzers.Tests
         [Test]
         public void Severity_SwallowedCancellationNamedInARuleset_IsOnAtThatSeverity()
         {
-            Assert.AreEqual("NOPE001 Warning, NOPE002 Warning, NOPE003 Warning", Run(RaisingRuleset));
+            Assert.AreEqual("NOPE001 Warning, NOPE002 Warning, NOPE003 Warning, NOPE004 Warning", Run(RaisingRuleset));
             Assert.AreEqual("NOPE001 Warning, NOPE002 Info", RunWith(ReportDiagnostic.Info, "NOPE002"));
             Assert.AreEqual("NOPE001 Warning, NOPE002 Hidden", RunWith(ReportDiagnostic.Hidden, "NOPE002"));
             Assert.AreEqual("NOPE001 Warning", RunWith(ReportDiagnostic.Suppress, "NOPE002"));
@@ -249,7 +250,7 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(
                 "NOPE001 Error, NOPE002 Info",
                 RunWithConfig("dotnet_diagnostic.NOPE002.severity = suggestion", "/warnaserror+"));
-            Assert.AreEqual("NOPE001 Error, NOPE002 Error, NOPE003 Error", Run(RaisingRuleset, "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Error, NOPE002 Error, NOPE003 Error, NOPE004 Error", Run(RaisingRuleset, "/warnaserror+"));
         }
 
         /// <summary>-warnaserror+:NOPE002 names the rule, so it turns it on, as an error.</summary>
@@ -275,6 +276,23 @@ namespace NOPE.Analyzers.Tests
             Assert.AreEqual(
                 "NOPE001 Error, NOPE003 Warning",
                 RunWithConfig("dotnet_analyzer_diagnostic.severity = error\ndotnet_diagnostic.NOPE003.severity = warning"));
+        }
+
+        /// <summary>NOPE004 is off as NOPE002 and NOPE003 are, and only a line that names it turns it on.</summary>
+        [Test]
+        public void Severity_CapturingLambdaNamed_IsOnAtThatSeverity()
+        {
+            Assert.AreEqual("NOPE001 Warning, NOPE004 Info", RunWithConfig("dotnet_diagnostic.NOPE004.severity = suggestion"));
+            Assert.AreEqual("NOPE001 Warning, NOPE004 Warning", RunWithConfig("dotnet_diagnostic.NOPE004.severity = warning"));
+            Assert.AreEqual("NOPE001 Warning, NOPE004 Warning", RunWith(ReportDiagnostic.Warn, "NOPE004"));
+            Assert.AreEqual("NOPE001 Warning, NOPE003 Info, NOPE004 Info", RunWith(ReportDiagnostic.Info, "NOPE003", "NOPE004"));
+            Assert.AreEqual("NOPE001 Warning", RunWith(ReportDiagnostic.Suppress, "NOPE004"));
+            Assert.AreEqual("NOPE001 Error, NOPE004 Error", RunWithConfig("dotnet_diagnostic.NOPE004.severity = warning", "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Error, NOPE004 Info", RunWithConfig("dotnet_diagnostic.NOPE004.severity = suggestion", "/warnaserror+"));
+            Assert.AreEqual("NOPE001 Warning, NOPE004 Error", Run("/warnaserror+:NOPE004"));
+            Assert.AreEqual(
+                "NOPE001 Error, NOPE004 Warning",
+                RunWithConfig("dotnet_analyzer_diagnostic.severity = error\ndotnet_diagnostic.NOPE004.severity = warning"));
         }
 
         [Test]

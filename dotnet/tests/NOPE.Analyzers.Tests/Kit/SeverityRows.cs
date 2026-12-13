@@ -16,12 +16,13 @@ namespace NOPE.Analyzers.Tests.Kit
         public const string LoweringRuleset = "{ruleset}";
 
         public const string Source = @"
-    async Task M()
+    async Task M(int bonus)
     {
         Save(); // expect NOPE001
         try { await WorkTask(); }
         catch (Exception) { } // expect NOPE002
         Log(Save().Value); // expect NOPE003
+        Use(Save().Map(x => x + bonus)); // expect NOPE004
     }";
 
         private const string EveryAnalyzerAnError = "dotnet_analyzer_diagnostic.severity = error";
@@ -92,7 +93,7 @@ namespace NOPE.Analyzers.Tests.Kit
 
         /// <summary>
         /// What the compiler of that version reports for the ignored result: "NOPE001 Error", "NOPE001
-        /// Warning", "NOPE001 Info", or "" for nothing. NOPE002 and NOPE003 are off in every row.
+        /// Warning", "NOPE001 Info", or "" for nothing. NOPE002, NOPE003 and NOPE004 are off in every row.
         /// </summary>
         public string Expected(Version compiler)
         {

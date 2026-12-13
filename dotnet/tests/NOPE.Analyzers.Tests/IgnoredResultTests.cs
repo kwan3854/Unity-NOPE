@@ -91,7 +91,7 @@ namespace NOPE.Analyzers.Tests
     void M()
     {
         Save().Map(x => x + 1); // expect NOPE001
-        Save().Tap(x => Log(x)); // expect NOPE001
+        Save().Tap(x => Log(x)); // expect NOPE001 NOPE004
         Save().Bind(x => SaveStatic()); // expect NOPE001
         Save().Ensure(x => x > 0, ""negative""); // expect NOPE001
         Result<int, string>.Success(1); // expect NOPE001
@@ -110,7 +110,7 @@ namespace NOPE.Analyzers.Tests
             Check.Members(@"
     async UniTask M()
     {
-        Save().TapError(e => Log(e)); // expect NOPE001
+        Save().TapError(e => Log(e)); // expect NOPE001 NOPE004
         Save().Check(x => SaveStatic()); // expect NOPE001
         Save().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
         await Save().TapError(e => WorkUniTask()); // expect NOPE001

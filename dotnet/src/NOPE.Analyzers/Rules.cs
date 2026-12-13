@@ -43,6 +43,16 @@ namespace NOPE.Analyzers
         /// <summary>See <see cref="UncheckedValueSeverity"/>.</summary>
         public const bool UncheckedValueEnabledByDefault = false;
 
+        /// <summary>
+        /// NOPE004 is off until a project asks for it by its id, and Info when on. It is about allocation, not
+        /// correctness: a capturing lambda is right, only slower, and most code does not run often enough for
+        /// it to matter. A project that measures its hot paths turns it on there.
+        /// </summary>
+        public const DiagnosticSeverity CapturingLambdaSeverity = DiagnosticSeverity.Info;
+
+        /// <summary>See <see cref="CapturingLambdaSeverity"/>.</summary>
+        public const bool CapturingLambdaEnabledByDefault = false;
+
         private const string HelpLink = "https://github.com/kwan3854/Unity-NOPE#analyzers";
 
         public static readonly DiagnosticDescriptor IgnoredResult = new DiagnosticDescriptor(
@@ -73,6 +83,16 @@ namespace NOPE.Analyzers
             UncheckedValueSeverity,
             isEnabledByDefault: UncheckedValueEnabledByDefault,
             description: "Value throws on a failed Result and on an empty Maybe, and Error throws on a successful Result. The rule follows the Results and Maybes that a method gets from calls and awaits, and reports a read that a path reaches without a check of IsSuccess, IsFailure, HasValue or HasNoValue, or that every path reaches in the wrong state. Values from parameters, fields and properties, and values the code has passed on, are not followed.",
+            helpLinkUri: HelpLink);
+
+        public static readonly DiagnosticDescriptor CapturingLambda = new DiagnosticDescriptor(
+            "NOPE004",
+            "A capturing lambda where a state can be passed",
+            "The lambda captures {0}, so each call allocates a closure and a delegate. '{1}' has an overload that passes a state to the lambda: pass '{2}' as the state, and the lambda captures nothing.",
+            Category,
+            CapturingLambdaSeverity,
+            isEnabledByDefault: CapturingLambdaEnabledByDefault,
+            description: "A lambda that uses a local, a parameter or 'this' of the code around it captures it: each time the lambda is created, the compiler allocates a closure and a new delegate. Map, Bind, Tap, Ensure, Match and other methods of NOPE have an overload that takes a value as a state and passes it to the lambda as its last parameter. A lambda that reads only its parameters captures nothing, and the compiler creates it once. The rule reports a capturing lambda only where such an overload exists for the same call.",
             helpLinkUri: HelpLink);
     }
 }

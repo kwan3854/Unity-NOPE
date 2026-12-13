@@ -48,6 +48,13 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             return level.Value; // expect NOPE003
         }
 
+#if NOPE_AWAITABLE // NOPE's Awaitable overloads exist only in the Awaitable flavor (the UniTask jobs define NOPE_UNITASK instead)
+        public async Awaitable<Result<int, string>> ReportedCapture(int bonus)
+        {
+            return await SaveAsync().Map(x => x + bonus); // expect NOPE004
+        }
+#endif
+
         public async Awaitable<Result<int, string>> NotReported()
         {
             _ = await SaveAsync();
@@ -59,5 +66,12 @@ namespace NOPE.AnalyzerProbe.RaisedAwaitable
             var level = await SaveAsync();
             return level.IsSuccess ? level.Value : 0;
         }
+
+#if NOPE_AWAITABLE
+        public async Awaitable<Result<int, string>> NotReportedCapture(int bonus)
+        {
+            return await SaveAsync().Map(bonus, (x, b) => x + b);
+        }
+#endif
     }
 }
