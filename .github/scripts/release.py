@@ -501,6 +501,22 @@ def date_problem(text, name):
     return None
 
 
+def repeated_section_problems(text):
+    """One problem per '## [name]' heading that the CHANGELOG has more than once, '[Unreleased]' included.
+
+    Every check, prepare and the release notes read the first section of a name only (section_body, section_date,
+    placement_problem, the link block's set of versions), so a second one is never checked: a release PR with a valid
+    [1.5.0] right below [Unreleased] and a backdated or breaking second [1.5.0] further down passed Release rules
+    (Neon's observation on #236). Every PR, like the link block, and not relaxed by a label: no released text needs two
+    sections of one name. It used to be a back-merge check only.
+    """
+    names = [n for n, *_ in changelog_sections(text or "")]
+    repeated = sorted({n for n in names if names.count(n) > 1}, key=names.index)
+    return ["CHANGELOG has more than one '## [{}]' section ({} of them): the checks, prepare and the release notes "
+            "read only the first, so the others are never checked. Keep one section per version, and one "
+            "'## [Unreleased]'".format(n, names.count(n)) for n in repeated]
+
+
 def placement_problem(text, name):
     """None if '## [name]', the release, is the newest released section: right below '## [Unreleased]' when the
     CHANGELOG has one, as prepare writes it. Else why not (#158 items 3 and 4)."""
@@ -959,8 +975,7 @@ def released_sections_moved(merged_log, released_log, released_ref):
     problems = []
     released_names = {n for n, *_ in changelog_sections(released_log)}
     merged_names = [n for n, *_ in changelog_sections(merged_log) if n != "Unreleased"]
-    for name in sorted({n for n in merged_names if merged_names.count(n) > 1}):
-        problems.append("after the back-merge, the CHANGELOG has more than one '## [{}]' section".format(name))
+    # A repeated section is refused on every PR (repeated_section_problems), so not here a second time.
     for name in sorted(set(merged_names) - released_names):
         problems.append("after the back-merge, the CHANGELOG has a released section [{}] that {} does not "
                         "have".format(name, released_ref))
@@ -1036,8 +1051,10 @@ def cmd_pr_check(args):
     head_log = read_text_at(None, CHANGELOG) or ""
     base_log = read_text_at(base, CHANGELOG) or ""
     head_unreleased = section_body(head_log, "Unreleased")
-    # Every PR: the link definitions are the last lines of the file and match the versions (#158 item 5).
+    # Every PR: the link definitions are the last lines of the file and match the versions (#158 item 5), and no
+    # section is there twice.
     errors += link_block_problems(head_log)
+    errors += repeated_section_problems(head_log)
 
     if target == "main":
         # Release PR: release/vX.Y.Z (in this repository) -> main.
@@ -1402,6 +1419,9 @@ def cmd_prepare(args):
     log = read_text_at(None, CHANGELOG)
     if log is None:
         raise GateError("{} not found".format(CHANGELOG))
+    repeated = repeated_section_problems(log)  # update_changelog would move one of them; the release PR would fail
+    if repeated:
+        raise GateError(repeated[0])
     unreleased = section_body(log, "Unreleased")
     if unreleased is None:
         raise GateError("CHANGELOG has no '## [Unreleased]' heading")
