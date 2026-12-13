@@ -21,7 +21,7 @@ Packages/Unity-NOPE/
 - The asmdef references `UniTask` by name. Unity ignores a named reference that does not resolve, so the package
   compiles without UniTask as long as the define is off.
 - The sample (`Assets/NOPE_Examples`) and the tests (`Assets/Tests`) live in the development project, not in the
-  package.
+  package. (The sample was removed in #108; the samples are in the package's `Samples~` now: K-7.)
 
 ## 3.2 Findings
 
@@ -295,6 +295,14 @@ single `NOPE` namespace is a breaking change proposed for 2.0: #111.
 - `package.json` can carry `changelogUrl` and `licensesUrl`.
 
 **Issue:** #108.
+
+**Done in #108** (samples only): `Samples~` holds *Basics*, *Async with UniTask* and *CSharpFunctionalExtensions
+interop* (#87), each listed in `package.json`'s `samples`. Basics and Async with UniTask have `versionDefines` on
+`com.kwanjoong.nope` and `defineConstraints` (Async with UniTask also `NOPE_UNITASK`), so that an import without their
+dependencies compiles nothing instead of failing. The interop sample has none: CSharpFunctionalExtensions comes as a DLL,
+which no version define can detect, so its description warns first (#87). The *Unity samples* workflow compiles every
+sample in Unity, with and without UniTask (#216), and `release.py package-check` matches the `samples` entries with the
+folders. `Assets/NOPE_Examples` is gone. `changelogUrl` and `licensesUrl` are still open.
 
 ## 3.3 Target layout
 

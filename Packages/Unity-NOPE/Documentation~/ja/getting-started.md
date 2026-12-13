@@ -39,18 +39,19 @@
 
 NOPEはパッケージ依存を持たず、`link.xml`も`[Preserve]`も必要ありません。CI（[Code size and stripped players](https://github.com/kwan3854/Unity-NOPE/actions/workflows/code-size.yml)）は、ゲームがインストールするのと同じ形でNOPEを含むUnity 6000.0.85f2のプレイヤーをビルドし、それぞれでhead-to-headスイートの全シナリオをNOPEの同期APIとUniTask APIで実行します。MonoはManaged Stripping LevelのDisabled、Minimal、Highで、IL2CPPはMinimalとHighで実行します。同じジョブが、NOPEがIL2CPPプレイヤーに加えるコードサイズの予算も守ります。CSharpFunctionalExtensions 3.7.0が失敗するのは、デフォルトでないストリッピング（MinimalまたはHigh）のUnity 6 Monoだけで、最初の`Result`拡張メソッド呼び出しが`TypeInitializationException`を投げます。IL2CPPではどちらのレベルでも動作します。この失敗はこのジョブではなく、Unity 6000.0.85f2で別に測定したものです（[`mono-stripping-6000.0.85f2.txt`](../../../../docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt)）。Unity 7ではMonoが削除されています。Unity 7（7000.0.0a23、CoreCLRとIL2CPPのプレイヤー）は、NOPE 1.4.1でMinimalのみ手動でテストしました（[positioning, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 
-## サンプルプロジェクト
+## サンプル
 
-このリポジトリには、NOPEライブラリの実際の使い方を示すサンプルUnityプロジェクトが含まれています。サンプルプロジェクトの使い方:
+<a id="サンプルプロジェクト"></a>パッケージにはサンプルが3つ含まれています。インポートするには、**Window › Package Manager › Unity NOPE › Samples** を開いて **Import** を押します。Unity はサンプルを `Assets/Samples/Unity NOPE/<バージョン>/<サンプル>` にコピーし、それ以降はあなたのコードになります。
 
-1. リポジトリ全体をクローン:
-   ```bash
-   git clone https://github.com/kwan3854/Unity-NOPE.git
-   ```
-2. クローンしたリポジトリをUnityプロジェクトとして開く（リポジトリ自体がUnityプロジェクトです）
-3. Unityエディタで、次の場所にあるサンプルシーンを開く: `Assets/NOPE_Examples/Scene/`
-4. サンプルシーンを実行して、様々なNOPEライブラリの機能を確認
-5. `Assets/NOPE_Examples/Scripts/`にあるサンプルコードを参考に学習
+| サンプル | 内容 | コンパイルされる条件 |
+|---|---|---|
+| **Basics** | `Result` パイプライン、`Maybe`、分解（deconstruction）、そして `static` ラムダと失敗時にだけ実行されるエラーファクトリーを使う状態渡しオーバーロード | NOPE 1.7.0 以降がインストールされているとき |
+| **Async with UniTask** | タスクが完了済みなら高速パスを通る非同期パイプライン、状態として渡す `CancellationToken`、失敗にならないキャンセル | UniTask がインストールされ、`NOPE_UNITASK` が定義されているとき |
+| **CSharpFunctionalExtensions interop** | 段階的な移行のための `ToNope()` と `ToCfe()`（[下記](#csharpfunctionalextensions-からの移行)） | 常に：CSharpFunctionalExtensions のあるプロジェクトにだけインポートしてください。ないとプロジェクトが CS0246 でコンパイルできなくなります |
+
+Basics と Async with UniTask には define constraint があり、必要なものがない状態でインポートすると、プロジェクトを壊す代わりに何もコンパイルしません。各サンプルには README があります。Basics と Async with UniTask には GameObject に追加するコンポーネントもあり、Play Mode で何をしたかをログに出します。
+
+自分のコードがアセンブリ定義（asmdef）にあり、`NOPE_UNITASK` を定義している場合は、サンプルと同じく `NOPE.Runtime` に加えて `UniTask` も参照してください。このとき NOPE の一部のオーバーロードが UniTask の型を使うため、参照がないと `Map` や `TryFind` などの呼び出しでコンパイラーが CS0012 を報告します。
 
 ## CSharpFunctionalExtensions からの移行
 

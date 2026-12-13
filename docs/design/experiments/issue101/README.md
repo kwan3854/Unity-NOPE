@@ -1,8 +1,8 @@
 # Equivalence proof of #101
 
 #101 replaced the hand-written UniTask and `Awaitable` overloads with blocks that `dotnet/tools/AsyncOverloads`
-generates from one template per file. The first output had to be the hand-written code, drift included (#203 unifies
-the drift later). [`prove.sh`](prove.sh) shows that it is, in two ways:
+generates from one template per file. The first output had to be the hand-written code, drift included (#203 unified
+the drift later, [`issue203`](../issue203/README.md)). [`prove.sh`](prove.sh) shows that it is, in two ways:
 
 1. **Text.** Every file of `Packages/Unity-NOPE/Runtime` is equal on both sides once the comments on directive lines
    are removed: the template marker on an `#if` line, `// NOPE_UNITASK` / `// NOPE_AWAITABLE` after `#endif`, and

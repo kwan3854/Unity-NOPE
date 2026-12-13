@@ -1,0 +1,26 @@
+{
+    "name": "NOPE.Samples.AsyncUniTask",
+    "rootNamespace": "NOPE.Samples.AsyncUniTask",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "NOPE_UNITASK",
+        "NOPE_INSTALLED"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.kwanjoong.nope",
+            "expression": "",
+            "define": "NOPE_INSTALLED"
+        }
+    ],
+    "noEngineReferences": false
+}

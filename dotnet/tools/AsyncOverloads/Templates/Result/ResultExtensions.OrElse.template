@@ -1,13 +1,7 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.OrElse.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-        // --- UniTask-based Async Methods (OrElse) ---
-@end
-@awaitable
-        // --- Awaitable Async Methods (OrElse) ---
-@end
+        // --- $Task-based Async Methods (OrElse) ---
 
         /// <summary>
         /// Returns the result if it is `Success`; otherwise calls the `fallbackFunc` and returns its result.
@@ -51,12 +45,6 @@
             Func<$Task<Result<T, E>>> asyncFallbackFunc)
         {
             var result = await asyncResult;
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-            return result.IsSuccess ? result : await asyncFallbackFunc();
-@end
-@awaitable
             if (result.IsSuccess) return result;
             return await asyncFallbackFunc();
-@end
         }
