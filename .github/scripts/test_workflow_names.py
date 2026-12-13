@@ -174,7 +174,7 @@ def pr_event(action, state="open", label=None, prs=None, event_name="pull_reques
 class RatchetWorkflowTests(unittest.TestCase):
     LABELS = ("ratchet-loosening", "needs-approval", "fallback-review", "documentation")
     TYPES = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "closed")
-    REVIEW_TYPES = ("submitted", "dismissed")
+    REVIEW_TYPES = ("submitted", "edited", "dismissed")
 
     def setUp(self):
         self.text = RATCHET_YML.read_text(encoding="utf-8")

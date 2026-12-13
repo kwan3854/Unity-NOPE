@@ -1084,7 +1084,7 @@ class CommandLineTests(Repo):
         self.assertIsInstance(cr.loosened(root, cr.resolve(root, "HEAD")), list)
 
 
-HEAD_SHA = "h" * 40
+HEAD_SHA = "f" * 40
 
 
 def pull(number, head=HEAD_SHA, base="develop", state="open", labels=()):
@@ -1180,15 +1180,18 @@ class ListPrsTests(unittest.TestCase):
 
 
 class ReviewApprovalTests(unittest.TestCase):
-    """#161: loosening approval is bound to the exact head commit via GitHub's server-set review.commit_id."""
+    """#161: loosening approval is bound to the exact head commit via commit_id and the exact SHA approval line."""
 
-    def review(self, commit_id=HEAD_SHA, state="COMMENTED", body="ratchet-loosening: approved for this head",
+    APPROVE_LINE = "Approve ratchet-loosening for " + HEAD_SHA
+    _DEFAULT = object()
+
+    def review(self, commit_id=HEAD_SHA, state="COMMENTED", body=_DEFAULT,
                login="kwan3854", review_id=101):
         return {
             "id": review_id,
             "state": state,
             "commit_id": commit_id,
-            "body": body,
+            "body": self.APPROVE_LINE if body is self._DEFAULT else body,
             "user": {"login": login} if login is not None else None,
         }
 
@@ -1199,12 +1202,10 @@ class ReviewApprovalTests(unittest.TestCase):
         for state in ("COMMENTED", "APPROVED"):
             for perm in ("write", "maintain", "admin"):
                 for body in (
-                    "ratchet-loosening",
-                    "`ratchet-loosening`",
-                    "ratchet-loosening: floor lowered for #123",
-                    "Checked the summary.\n\nratchet-loosening: approved",
-                    "Approve ratchet-loosening for this head",
-                    "Allow `ratchet-loosening`.",
+                    self.APPROVE_LINE,
+                    "  " + self.APPROVE_LINE + "  ",
+                    "Checked the summary.\n\n" + self.APPROVE_LINE + "\n\nFloor change is intentional.",
+                    "<!-- note -->\n" + self.APPROVE_LINE,
                 ):
                     with self.subTest(state=state, perm=perm, body=body):
                         raw = json.dumps([self.review(state=state, body=body, login="maint")])
@@ -1214,11 +1215,15 @@ class ReviewApprovalTests(unittest.TestCase):
                         self.assertIn(HEAD_SHA[:12], detail)
 
     def test_stale_commit_id_fails(self):
-        raw = json.dumps([self.review(commit_id="a" * 40)])
-        ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for stale commit"))
-        self.assertFalse(ok, detail)
-        self.assertIn("only earlier commit(s)", detail)
-        self.assertIn("aaaaaaaaaaaa", detail)
+        old_sha = "a" * 40
+        for body in (self.APPROVE_LINE, "Approve ratchet-loosening for " + old_sha):
+            with self.subTest(body=body):
+                raw = json.dumps([self.review(commit_id=old_sha, body=body)])
+                ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm for stale commit"))
+                self.assertFalse(ok, detail)
+                self.assertIn("only earlier commit(s)", detail)
+                self.assertIn("aaaaaaaaaaaa", detail)
+                self.assertIn(self.APPROVE_LINE, detail)
 
     def test_dismissed_changes_requested_and_pending_reviews_fail(self):
         for state, expected in (("DISMISSED", "were dismissed"), ("CHANGES_REQUESTED", "requested changes"), ("PENDING", "no non-dismissed")):
@@ -1242,31 +1247,53 @@ class ReviewApprovalTests(unittest.TestCase):
         self.assertFalse(ok, detail)
         self.assertIn("@ghost", detail)
 
-    def test_body_without_approval_line_fails(self):
-        # Prose mentions (like fallback reviews on #180), blocking notes, quotes, fenced code blocks, and substrings
-        # must never approve a loosening by accident.
+    def test_body_without_exact_approval_line_fails(self):
+        # Reviewer's false approvals, short SHAs, another commit's SHA, wrong casing/extra text, quotes,
+        # HTML comments, fenced code blocks, and indented code blocks must all fail (#161 / #254 delta B1).
+        other_sha = "a" * 40
         bodies = (
             "",
             None,
             "LGTM",
+            "ratchet-loosening",
+            "`ratchet-loosening`",
+            "ratchet-loosening is NOT approved: the new floor drop hides a regression.",
+            "ratchet-loosening: rejected",
+            "ratchet-loosening must be removed and re-applied after the last push",
+            "`ratchet-loosening` approves only the head commit it was applied to",
             "Do not approve ratchet-loosening on this commit.",
             "- On 0781660, every check except Ratchet (maintainer-approved `ratchet-loosening` once reviews clear) passed.",
-            "> ratchet-loosening",
-            "```\nratchet-loosening\n```",
-            "~~~\nratchet-loosening: quoted\n~~~",
-            "ratchet-loosening-extra",
-            "not-ratchet-loosening",
+            "Approve ratchet-loosening for " + HEAD_SHA[:7],
+            "Approve ratchet-loosening for " + HEAD_SHA[:12],
+            "Approve ratchet-loosening for " + HEAD_SHA[:39],
+            "Approve ratchet-loosening for " + other_sha,
+            "approve ratchet-loosening for " + HEAD_SHA,
+            "APPROVE ratchet-loosening for " + HEAD_SHA,
+            self.APPROVE_LINE + ": extra text",
+            "`" + self.APPROVE_LINE + "`",
+            "> " + self.APPROVE_LINE,
+            "- " + self.APPROVE_LINE,
+            "    " + self.APPROVE_LINE,
+            "\t" + self.APPROVE_LINE,
+            "<!--\n" + self.APPROVE_LINE + "\n-->",
+            "<!-- " + self.APPROVE_LINE + " -->",
+            "<!--\n" + self.APPROVE_LINE,
+            "Approve <!-- x -->ratchet-loosening for " + HEAD_SHA,
+            "<!-- x -->" + self.APPROVE_LINE,
+            "```\n" + self.APPROVE_LINE + "\n```",
+            "~~~\n" + self.APPROVE_LINE + "\n~~~",
         )
         for body in bodies:
             with self.subTest(body=body):
                 raw = json.dumps([self.review(body=body)])
                 ok, detail = cr.check_review_approval(raw, 42, HEAD_SHA, lambda u: self.fail("should not check perm"))
                 self.assertFalse(ok, detail)
+                self.assertIn(self.APPROVE_LINE, detail)
 
     def test_paginated_reviews_and_permission_caching_and_subsequent_writer_review(self):
         # Page 1 has an outsider + a stale review; page 2 has an admin approval on HEAD_SHA.
         page1 = json.dumps([
-            self.review(commit_id="a" * 40, login="kwan3854", review_id=1),
+            self.review(commit_id="a" * 40, body="Approve ratchet-loosening for " + "a" * 40, login="kwan3854", review_id=1),
             self.review(commit_id=HEAD_SHA, login="outsider", review_id=2),
             self.review(commit_id=HEAD_SHA, login="outsider", review_id=3),
         ])
@@ -1285,24 +1312,32 @@ class ReviewApprovalTests(unittest.TestCase):
     def test_empty_review_list_fails_without_error_and_api_errors_fail_closed(self):
         ok, detail = cr.check_review_approval("[]", 42, HEAD_SHA, lambda u: self.fail("no review"))
         self.assertFalse(ok, detail)
-        # Malformed reviews responses raise CannotRead (exit 2).
+        # Malformed reviews responses or non-40-hex head SHAs raise CannotRead (exit 2).
         for broken in ("", "{}", "[1]", json.dumps([{"id": 1}])):
             with self.subTest(broken=broken), self.assertRaises(cr.CannotRead):
                 cr.check_review_approval(broken, 42, HEAD_SHA, lambda u: "admin")
-        with self.assertRaises(cr.CannotRead):
-            cr.check_review_approval("[]", 42, "", lambda u: "admin")
+        for bad_sha in ("", HEAD_SHA[:12], "g" * 40):
+            with self.subTest(bad_sha=bad_sha), self.assertRaises(cr.CannotRead):
+                cr.check_review_approval("[]", 42, bad_sha, lambda u: "admin")
         # Permission API error propagates as CannotRead (exit 2).
         with self.assertRaises(cr.CannotRead):
             cr.check_review_approval(json.dumps([self.review()]), 42, HEAD_SHA,
                                      lambda u: (_ for _ in ()).throw(cr.CannotRead("HTTP 502")))
 
-    def test_user_permission_url_encodes_bot_logins_and_fails_closed_on_bad_json(self):
+    def test_user_permission_url_encodes_bot_logins_handles_404_and_fails_closed_on_other_errors(self):
         seen = []
         orig = cr.gh_api
         try:
             cr.gh_api = lambda ep, paginate=False: (seen.append(ep), '{"permission":"none"}')[1]
             self.assertEqual(cr.user_permission("o/r", "github-actions[bot]"), "none")
             self.assertEqual(seen, ["repos/o/r/collaborators/github-actions%5Bbot%5D/permission"])
+            # Unknown reviewer login (HTTP 404) counts as unauthorized ('none'), not exit 2.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: gh: Not Found (HTTP 404)"))
+            self.assertEqual(cr.user_permission("o/r", "unknown-user"), "none")
+            # Server error (HTTP 502) still fails closed.
+            cr.gh_api = lambda ep, paginate=False: (_ for _ in ()).throw(cr.CannotRead("gh api failed: HTTP 502"))
+            with self.assertRaises(cr.CannotRead):
+                cr.user_permission("o/r", "kwan3854")
             cr.gh_api = lambda ep, paginate=False: '{"role_name":"admin"}'
             with self.assertRaises(cr.CannotRead):
                 cr.user_permission("o/r", "kwan3854")
@@ -1363,7 +1398,7 @@ class JudgeHeadTests(Repo):
                                approval=lambda *a: (False, "PR #42 has no review on head"))
         self.assertEqual(code, 1, out)
         self.assertIn("PR #42 has no review on head", out)
-        self.assertIn("submit a COMMENT or APPROVE review naming ratchet-loosening", out)
+        self.assertIn("Approve ratchet-loosening for " + head, out)
 
         # Two PRs both carry the label, but #46 lacks a commit-bound review.
         git(self.root, "checkout", "-q", "feature")
