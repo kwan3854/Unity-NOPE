@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.CompilerServices;
 #if UNITY_5_3_OR_NEWER
 using NOPE.Runtime.UnityKit;
@@ -21,7 +23,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// or <c>Transform</c>.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Maybe<T> FromAlive(T value)
+        public static Maybe<T> FromAlive(T? value)
         {
 #if UNITY_5_3_OR_NEWER
             if (MaybeAliveExtensions.TryCheckAlive(value, out var isAlive))

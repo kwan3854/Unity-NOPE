@@ -2595,7 +2595,8 @@ class SizeTests(unittest.TestCase):
         role = cmd[cmd.index("-headToHeadRole") + 1]
         return {"schema": 1, "mode": "adapters", "runtime": self.player_runtime(role, name), "role": role,
                 "variant": H.PROJECT_CONFIGS[role]["variant"], "source": "working tree", "frames": 12,
-                "rows": [{"id": i, "value": v} for i, v in H.ADAPTER_CHECKS.items()]}
+                "rows": [{"id": i, "value": v} for i, v in H.ADAPTER_CHECKS.items()],
+                "allocation": [{"id": a[0], "value": "8192 64 70 0"} for a in H.ADAPTER_ALLOCATION]}
 
     def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
                 started=None, keep_log=False, stripped=False, adapters=None):
@@ -2906,6 +2907,8 @@ class SizeTests(unittest.TestCase):
 
     def test_sizes_local_builds_measures_and_removes_each_configuration_then_reports(self):
         unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        self.write(unity, "#!/bin/sh\n")
+        os.chmod(unity, 0o755)
         calls = []
 
         def setup(args):
@@ -2960,8 +2963,13 @@ class SizeTests(unittest.TestCase):
                 quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version=None,
                                                         out=os.path.join(self.tmp, "out")))
         self.assertFalse(os.path.exists(os.path.join(root, "base")))
+        linux_unity = os.path.join(self.tmp, "opt-unity")
+        self.write(linux_unity, "#!/bin/sh\n")
+        os.chmod(linux_unity, 0o755)
         with self.assertRaisesRegex(H.GateError, "is not inside a Unity.app bundle"):
-            H.sizes_local(argparse.Namespace(unity="/opt/unity", unity_version=None, out=self.tmp))
+            H.sizes_local(argparse.Namespace(unity=linux_unity, unity_version=None, out=self.tmp))
+        with self.assertRaisesRegex(H.GateError, "Unity Editor not found:"):
+            H.sizes_local(argparse.Namespace(unity="/opt/no-such-unity", unity_version=None, out=self.tmp))
 
     def test_a_size_build_is_the_ci_jobs_build_with_the_disk_floor(self):
         cmds = []
@@ -3528,6 +3536,20 @@ class SizeTests(unittest.TestCase):
         player = read(os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"), False)
         self.assertIn('else if (mode == "adapters") Adapters(', player)
         self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run")', player)
+        # #164: the allocation rows are ADAPTER_ALLOCATION's, in its order, and run after the checks.
+        ids = re.search(r"string\[\] RowIds =\s*\{(.*?)\};", src, re.S).group(1)
+        self.assertEqual(re.findall(r'"([a-z.]+)"', ids), [a[0] for a in H.ADAPTER_ALLOCATION])
+        rows = re.search(r"enum Row\s*\{(.*?)\}", src, re.S).group(1)
+        self.assertEqual([r.strip().replace("UniTask", "unitask.").replace("Awaitable", "awaitable.").replace(
+            "Hand", "hand.").replace("ToResult", "toresult.").lower() for r in rows.split(",") if r.strip()],
+            [a[0] for a in H.ADAPTER_ALLOCATION])
+        self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Allocation")', player)
+        self.assertIn('Drive("adapters", Then(checks, measures)', player)
+        self.assertIn('Lines(w, "allocation", role, allocation);', player)
+        for a in H.ADAPTER_ALLOCATION:
+            self.assertIn(a[1], ("frame", "request", "read"))
+            self.assertTrue(a[2] is None or a[2].startswith("hand."), a)
+            self.assertEqual(a[2] is None, a[0].startswith("hand.") or a[0] in ("frames", "toresult.succeeded"), a)
         # Only full's evaluation sets H2HAdapters, and with it H2HPlayer (the rows on Awaitable).
         props = {}
         with mock.patch.object(P, "evaluate", side_effect=lambda project, p=(), plugins=(): props.setdefault(
@@ -3635,6 +3657,38 @@ class SizeTests(unittest.TestCase):
         r = self.measure("full", builds, project, stripped=True, adapters=exited)[1]
         self.assertEqual(r["problems"], ["IL2CPP high: NOPE's Unity adapters: the player exited with 1 writing "
                                          "adapters-full-high.json:"])
+        # #164: the allocation rows, each measured or failed in the player (advisory); a file without them all, in
+        # order, or with a row that is neither is a problem of the player.
+        alloc = [a[0] for a in H.ADAPTER_ALLOCATION]
+
+        def allocation(data, name):
+            if name == "adapters-full-high.json":
+                data["allocation"][6]["value"] = "failed: InvalidOperationException: unitask.bytes: a request did not "
+                data["allocation"][6]["value"] += "end as the row means"
+            elif name == "adapters-full-mono-minimal.json":
+                data.pop("allocation")
+            elif name == "adapters-full-mono-high.json":
+                data["allocation"][1]["value"] = "8192 0 70 0"
+                data["allocation"][2]["value"] = "8192 64 70"
+                data["allocation"][3]["value"] = None
+            elif name == "adapters-full-mono-disabled.json":
+                data["allocation"].reverse()
+        r = self.measure("full", builds, project, stripped=True, adapters=allocation)[1]
+        self.assertEqual(r["problems"], [
+            "disabled: NOPE's Unity adapters: measured the allocation rows {}, not {}".format(alloc[::-1], alloc),
+            "minimal: NOPE's Unity adapters: measured the allocation rows [], not {}".format(alloc),
+            "high: NOPE's Unity adapters: the allocation row hand.text is '8192 0 70 0', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.bytes is '8192 64 70', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.sent is None, not growth, count, frames and "
+            "collections"])
+        il2cpp = r["il2cpp_levels"]["high"]["adapters"]
+        self.assertTrue(il2cpp["ok"])
+        self.assertEqual(il2cpp["allocation"]["unitask.bytes"], {
+            "failed": "InvalidOperationException: unitask.bytes: a request did not end as the row means"})
+        self.assertEqual(il2cpp["allocation"]["frames"], {"growth": 8192, "count": 64, "frames": 70, "collections": 0})
+        self.assertEqual(list(il2cpp["allocation"]), alloc)
         # The project's checks are sizes-measure's: its manifest, its lock, its linker files.
         os.remove(os.path.join(project, "Assets", "link.xml"))
         r = self.measure("full", builds, project, stripped=True)[1]
@@ -3679,7 +3733,17 @@ class SizeTests(unittest.TestCase):
             return {"build": dict(v["build"], scripting_backend=backend, managed_stripping=level.capitalize()),
                     "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5},
                     "smoke": dict(copy.deepcopy(v["smoke"]), rows=len(H.size_expected_ids(FULL, "full"))),
-                    "adapters": {"ok": True, "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": []}}
+                    "adapters": {"ok": True, "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": [],
+                                 "allocation": allocation(backend)}}
+
+        def allocation(backend):
+            rows = {a[0]: {"growth": 6400, "count": 64, "frames": 130, "collections": 0} for a in H.ADAPTER_ALLOCATION}
+            rows["frames"] = {"growth": 0, "count": 4096, "frames": 4096, "collections": 0}
+            rows["unitask.text"] = dict(rows["unitask.text"], growth=9632)
+            if backend == "IL2CPP":
+                rows["toresult.failed"] = {"failed": "InvalidOperationException: no"}
+                rows["awaitable.send"] = dict(rows["awaitable.send"], collections=2)
+            return rows
         return dict(r, kind=H.STRIPPED_KIND, config="full", what=H.FULL_CONFIG["what"], backend="Mono",
                     rows=["H2H_AWAITABLE"], levels={lv: player("Mono", lv, n) for lv, n in zip(H.STRIPPED_LEVELS, nope)},
                     il2cpp_levels={"high": player("IL2CPP", "high", il2cpp)})
@@ -3852,6 +3916,22 @@ class SizeTests(unittest.TestCase):
         self.assertIn("::error title=Code size and stripped players::full Mono high: the smoke run failed", out)
         self.assertIn("| Mono | High | full | 3 | 4 B | **failed**: the player exited with 134 | 10 checks, each as it "
                       "should |", out)
+        # #164: what the adapters allocate in each player that ran them, against the same request by hand (advisory).
+        self.assertIn("# What NOPE's Unity adapters allocate (advisory)", out)
+        self.assertIn("| Row | What | Mono Disabled | Mono Minimal | Mono High | IL2CPP High |\n|---|---|---|---|---|---|",
+                      out)
+        self.assertIn("| frames | a frame of the player loop, no request | 0.0 B/frame | 0.0 B/frame | 0.0 B/frame | "
+                      "0.0 B/frame |", out)
+        self.assertIn("| hand.text | by hand: UnityWebRequest.Get, SendWebRequest, downloadHandler.text, Dispose | "
+                      "100.0 B/request | 100.0 B/request | 100.0 B/request | 100.0 B/request |", out)
+        self.assertIn("| unitask.text | NopeWebRequest.GetTextUniTask | 150.5 B/request (+50.5 B over hand.text) | ", out)
+        self.assertIn("| awaitable.send | NopeWebRequest.SendAwaitable, the request the caller's | 100.0 B/request "
+                      "(+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over "
+                      "hand.sent) | 100.0 B/request (2 collections: not reliable) (+0.0 B over hand.sent) |", out)
+        self.assertIn("| toresult.failed | ToResult() of a refused request | 100.0 B/read (+0.0 B over hand.error) | "
+                      "100.0 B/read (+0.0 B over hand.error) | 100.0 B/read (+0.0 B over hand.error) | failed: "
+                      "InvalidOperationException: no |", out)
+        self.assertNotIn("::error title=Code size and stripped players::full IL2CPP high: NOPE's Unity adapters", out)
         other = self.stripped()
         other["levels"]["minimal"]["smoke"]["checksums"]["P.enum"] = 13
         other["il2cpp_levels"]["high"]["smoke"]["checksums"]["A.completed"] = 14
@@ -4938,6 +5018,10 @@ class SizeTests(unittest.TestCase):
         # #220 review: one run.log for the four configurations (N1), and a --unity-version the bundle contradicts is
         # refused (N4).
         unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(unity), exist_ok=True)
+        with open(unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(unity, 0o755)
         with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"):
             with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
                 H.sizes_local(argparse.Namespace(unity=unity, unity_version="6000.0.85f2", out=self.tmp))
@@ -5560,7 +5644,13 @@ class LocalPlayerTests(unittest.TestCase):
         """local with setup, build, run and report replaced: the steps it took, in order (also self.steps when it
         raises; its result in self.code). busy None: the system has no load average."""
         steps = self.steps = []
-        args = argparse.Namespace(unity="/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity",
+        default_unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        if "unity" not in kw and not os.path.exists(default_unity):
+            os.makedirs(os.path.dirname(default_unity), exist_ok=True)
+            with open(default_unity, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(default_unity, 0o755)
+        args = argparse.Namespace(unity=default_unity,
                                   unity_version=None, config="unity7-coreclr", passes=3, out=os.path.join(self.tmp, "out"),
                                   rebuild=False, quick=False, clean=False)
         for k, v in kw.items():
@@ -6229,6 +6319,365 @@ class WorkstationPublishTests(unittest.TestCase):
     def test_the_page_names_unity_7_an_alpha(self):
         self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
                          ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
+
+
+class ReproduceTests(unittest.TestCase):
+    """#86: the whole table on a developer machine in one command, each series compared with the page's run 1."""
+
+    PLAYER_SERIES = {"mono": "player-6000.0.85f2-mono-standalonelinux64",
+                     "il2cpp-release": "player-6000.0.85f2-il2cpp-release-standalonelinux64"}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-reproduce-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.unity = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(self.unity), exist_ok=True)
+        with open(self.unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(self.unity, 0o755)
+
+    @staticmethod
+    def page_run(name):
+        return read(os.path.join(H.DATA, "{}-run1.json".format(name)))
+
+    @staticmethod
+    def write(path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    @staticmethod
+    def drop_isolated(tables):
+        t = copy.deepcopy(tables)
+        t["warnings"] = ["isolated mode failed (timeout): the tables have mixed mode only"]
+        t["environment"]["isolated_order"] = None
+        for f in t["families"]:
+            for r in f["rows"]:
+                r["isolated"] = None
+                if r.get("vs_hand"):
+                    r["vs_hand"]["isolated"] = None
+            for c in f["comparisons"]:
+                c["isolated"] = None
+        return t
+
+    def reproduce(self, frameworks=tuple(H.FRAMEWORKS), unity="DEFAULT", unity_version=None, editor="6000.0.85f2",
+                  passes=3, quick=False, report_code=None, argv=None, platform="darwin", display=":99", has_size=True,
+                  coreclr_tweak=None, player_tweak=None, sizes_data=None, dirty_git=False):
+        self.steps, report_code = [], report_code or {}
+        if unity == "DEFAULT":
+            unity = self.unity
+
+        def run(a):
+            self.steps.append(("run", a.framework, a.out, a.passes, a.quick))
+            os.makedirs(a.out)
+            return 0
+
+        def report(a):
+            framework = os.path.basename(os.path.dirname(a.run))[len("coreclr-"):]
+            self.steps.append(("report", framework, a.tables))
+            data = self.page_run("coreclr-" + framework)
+            if coreclr_tweak:
+                data = coreclr_tweak(framework, data)
+            self.write(a.tables, data)
+            with open(a.markdown, "w", encoding="utf-8") as fh:
+                fh.write("tables\n")
+            return report_code.get(framework, 0)
+
+        def local(a):
+            self.steps.append(("local", a.config, a.out, a.unity, a.passes))
+            data = self.page_run(self.PLAYER_SERIES[a.config])
+            if player_tweak:
+                data = player_tweak(a.config, data)
+            self.write(os.path.join(a.out, "6000.0.85f2-" + a.config, "20261213T000000Z",
+                                    "tables-player-{}.json".format(a.config)), data)
+            return report_code.get(a.config, 0)
+
+        def sizes_local(a):
+            self.steps.append(("sizes", a.out, a.unity))
+            data = {} if sizes_data is None else sizes_data
+            self.write(os.path.join(a.out, "sizes-6000.0.85f2", "20261213T000000Z", "tables-sizes.json"), data)
+            return report_code.get("sizes", 0)
+
+        def which(name):
+            if name == "size":
+                return "/usr/bin/size" if has_size else None
+            return "/usr/local/bin/" + name
+
+        env_patch = {"DISPLAY": display} if display is not None else {}
+        with mock.patch.object(H.sys, "platform", platform), \
+                mock.patch.dict(H.os.environ, env_patch, clear=display is None), \
+                mock.patch.object(H.shutil, "which", side_effect=which), \
+                mock.patch.object(H, "check_dotnet", return_value=None), \
+                mock.patch.object(H, "editor_version", return_value=editor), \
+                mock.patch.object(H.R, "git", side_effect=lambda *a: "c" * 40 if a[0] == "rev-parse" else (
+                    " M Packages/Unity-NOPE/Runtime/Core/Result/Result.cs" if dirty_git else "")), \
+                mock.patch.object(H, "run", side_effect=run), mock.patch.object(H, "report", side_effect=report), \
+                mock.patch.object(H, "local", side_effect=local), \
+                mock.patch.object(H, "sizes_local", side_effect=sizes_local), \
+                mock.patch.object(H.R, "run_process", side_effect=lambda cmd, log: self.steps.append(
+                    ("restore", cmd[1:], log)) or 1.0), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
+            if argv is not None:
+                return H.main(argv)
+            return H.reproduce(argparse.Namespace(frameworks=list(frameworks), unity=unity, unity_version=unity_version,
+                                                  passes=passes, out=self.tmp, quick=quick))
+
+    def index(self):
+        [path] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*", H.REPRODUCE_INDEX))
+        return read(path, as_json=False)
+
+    def test_reproduce_runs_every_framework_then_each_player_of_the_editor_and_its_sizes(self):
+        self.assertEqual(self.reproduce(), 0)
+        self.assertEqual([s[:2] for s in self.steps],
+                         [("run", "net8.0"), ("report", "net8.0"), ("run", "net9.0"), ("report", "net9.0"),
+                          ("restore", self.steps[4][1]), ("local", "mono"), ("local", "il2cpp-release"),
+                          ("sizes", self.steps[-1][1])])
+        [root] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*"))
+        self.assertRegex(os.path.basename(root), r"^\d{8}T\d{6}Z$")
+        self.assertEqual(self.steps[0][2:], (os.path.join(root, "coreclr-net8.0", "run"), 3, False))
+        self.assertEqual(self.steps[1][2], os.path.join(root, "coreclr-net8.0", "tables-net8.0.json"))
+        self.assertEqual(self.steps[4][1:], (["restore", H.variant_project("H2HCfe"), "--locked-mode", "--nologo", "-v",
+                                              "q"], os.path.join(root, "restore.log")))
+        self.assertEqual([s[2] for s in self.steps[5:7]] + [self.steps[7][1]], [root] * 3)
+        self.assertEqual({s[3] for s in self.steps[5:7]} | {self.steps[7][2]}, {self.unity})
+        text = self.index()
+        self.assertIn("Commit cccccccccccc. Status: complete.", text)
+        self.assertNotIn("Skipped (not requested):", text)
+        for name, path in (("net8.0", "coreclr-net8.0/tables-net8.0.md"), ("net9.0", "coreclr-net9.0/tables-net9.0.md"),
+                           (self.PLAYER_SERIES["mono"], "6000.0.85f2-mono/20261213T000000Z/tables-player-mono.md"),
+                           (self.PLAYER_SERIES["il2cpp-release"],
+                            "6000.0.85f2-il2cpp-release/20261213T000000Z/tables-player-il2cpp-release.md")):
+            # The page's own run 1 as this machine's: every ratio it publishes reproduces.
+            self.assertRegex(text, r"\n- {}: {}; ([1-9]\d*) of run 1's \1 published ratios reproduce \(published "
+                                   r"again, on the same side of 1, within 10%\)".format(re.escape(name),
+                                                                                        re.escape(path)))
+        # Unity 6 players leave out CFE ValueTask rows: reproduce.md lists them explicitly.
+        self.assertIn("not in the players: A.completed.valuetask.cfe.capturing", text)
+        self.assertIn("\n- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; not compared: the page "
+                      "publishes two size runs that built the same bytes (sizes-publish)\n", text)
+
+    def test_a_report_with_problems_does_not_stop_the_rest_but_fails_the_command(self):
+        self.assertEqual(self.reproduce(report_code={"net8.0": 1}), 1)
+        self.assertEqual([s[0] for s in self.steps],
+                         ["run", "report", "run", "report", "restore", "local", "local", "sizes"])
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(report_code={"il2cpp-release": 1}), 1)
+
+    def test_reproduce_validates_all_prerequisites_up_front_before_running(self):
+        # Intentional subsets print Status: partial, list skipped parts, and exit 0 when requested steps pass.
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net9.0"), ("report", "net9.0")])
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given)).", text)
+        self.assertIn("Skipped (not requested): CoreCLR net8.0; Unity players and code size (--unity not given).", text)
+        self.assertNotIn("code size:", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(frameworks=[]), 0)
+        self.assertEqual([s[0] for s in self.steps], ["restore", "local", "local", "sizes"])
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0, net9.0).", self.index())
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        # Linux with DISPLAY set works cleanly.
+        self.assertEqual(self.reproduce(frameworks=[], platform="linux", display=":99"), 0)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        missing = os.path.join(self.tmp, "no-such-Unity")
+        app_dir = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app")
+        plain_dir = os.path.join(self.tmp, "plain-dir")
+        os.makedirs(plain_dir)
+        for kwargs, error in (
+            ({"passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "unity": None}, "reproduce has nothing to run"),
+            ({"frameworks": ["net9.0", "net9.0"], "unity": None}, "more than once: net9.0, net9.0"),
+            ({"unity": None, "unity_version": "6000.0.85f2"}, "give --unity too"),
+            ({"unity": missing}, "Unity Editor not found:"),
+            ({"unity": missing, "unity_version": "6000.0.85f2"}, "Unity Editor not found:"),
+            ({"unity": app_dir}, r"Unity Editor path is a directory, not an executable:.*Contents/MacOS/Unity"),
+            ({"unity": plain_dir}, "Unity Editor path is a directory, not an executable:"),
+            ({"editor": "7000.0.0a23", "unity_version": "6000.0.85f2"},
+             "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"),
+            ({"editor": None}, "is not inside a Unity.app bundle"),
+            ({"editor": None, "unity_version": "notaversion"}, "'notaversion' is not a Unity version"),
+            ({"editor": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"editor": None, "unity_version": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"platform": "win32"}, "reproduce --unity is not supported on Windows"),
+            ({"platform": "linux", "display": None}, "reproduce --unity on Linux needs an X display"),
+            ({"has_size": False}, "needs the 'size' tool on PATH"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(H.GateError, error):
+                    self.reproduce(**kwargs)
+                self.assertEqual(self.steps, [])
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        if os.name != "nt":
+            non_exec = os.path.join(self.tmp, "not-exec")
+            with open(non_exec, "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            os.chmod(non_exec, 0o644)
+            with self.assertRaisesRegex(H.GateError, "Unity Editor is not an executable file:"):
+                self.reproduce(unity=non_exec, editor=None, unity_version="6000.0.85f2")
+            self.assertEqual(self.steps, [])
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        # local() also rejects --passes < 1 before setup/build, and size_build turns OSError into GateError.
+        with self.assertRaisesRegex(H.GateError, "--passes must be at least 1"):
+            H.local(argparse.Namespace(unity=self.unity, unity_version="6000.0.85f2", config="mono", passes=0,
+                                       out=self.tmp, rebuild=False, quick=False, clean=False))
+        with mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=H.LOCAL_DISK_FLOOR * 2)), \
+                mock.patch.object(H.subprocess, "run", side_effect=FileNotFoundError("no such file")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaisesRegex(H.GateError, "cannot start Unity Editor"):
+                H.size_build(missing, self.tmp, os.path.join(self.tmp, "out"), "base", "minimal")
+
+        self.assertEqual(H.local_player_configs("6000.0.85f2"), ["mono", "il2cpp-release"])
+        self.assertEqual(H.local_player_configs("7000.0.0a23"), ["il2cpp-release", "unity7-coreclr"])
+
+    def test_check_dotnet_validates_cli_sdk_and_requested_runtimes(self):
+        with mock.patch.object(H.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(H.GateError, "dotnet is not on PATH"):
+                H.check_dotnet(["net9.0"])
+
+        def proc(code=0, stdout="", stderr=""):
+            return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+        with mock.patch.object(H.shutil, "which", return_value="/usr/local/bin/dotnet"):
+            with mock.patch.object(H.subprocess, "run", return_value=proc(1, stderr="The command could not be loaded\n")):
+                with self.assertRaisesRegex(H.GateError, "dotnet SDK required by dotnet/global.json is not available"):
+                    H.check_dotnet(["net9.0"])
+            # Empty frameworks checks SDK only and skips --list-runtimes.
+            with mock.patch.object(H.subprocess, "run", return_value=proc(0, stdout="9.0.202\n")) as run_mock:
+                H.check_dotnet([])
+                self.assertEqual(run_mock.call_count, 1)
+            # Only net9.0 runtime installed: net8.0 fails cleanly regardless of order.
+            only9 = "Microsoft.AspNetCore.App 9.0.3 [/x]\nMicrosoft.NETCore.App 9.0.3 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, only9)]):
+                with self.assertRaisesRegex(H.GateError, r"missing \.NET runtime\(s\) for net8\.0: found Microsoft\.NETCore\.App \(net9\.0\)"):
+                    H.check_dotnet(["net9.0", "net8.0"])
+            # Both runtimes installed: passes.
+            both = "Microsoft.NETCore.App 8.0.34 [/x]\nMicrosoft.NETCore.App 9.0.23 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, both)]):
+                H.check_dotnet(["net8.0", "net9.0"])
+            # --list-runtimes subprocess error becomes GateError, never a traceback.
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), OSError("boom")]):
+                with self.assertRaisesRegex(H.GateError, "dotnet --list-runtimes failed: boom"):
+                    H.check_dotnet(["net9.0"])
+
+    def test_the_command_line(self):
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "--out", self.tmp]), 1)
+        self.assertEqual(self.steps, [])
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "net8.0", "--out", self.tmp]), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net8.0"), ("report", "net8.0")])
+        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            H.main(["reproduce", "--frameworks", "net7.0"])
+
+    def test_a_run_is_compared_with_the_page_only_when_it_repeats_the_pages_experiment(self):
+        page = self.page_run("coreclr-net9.0")
+        n = len([v for v in H.reproduction(page, page).values() if v["status"] == H.REPRODUCED])
+        self.assertGreater(n, 0)
+        self.assertEqual(H.against_page(copy.deepcopy(page)),
+                         "{0} of run 1's {0} published ratios reproduce (published again, on the same side of 1, "
+                         "within 10%)".format(n))
+        other_cpu = copy.deepcopy(page)
+        other_cpu["environment"]["machine"]["cpu"] = "Apple M4"
+        self.assertTrue(H.against_page(other_cpu).endswith(
+            "; the page's run ran on {}, this one on Apple M4".format(page["environment"]["machine"]["cpu"])))
+        # Moved ratio shows the non-reproduced breakdown.
+        moved = copy.deepcopy(page)
+        for f in moved["families"]:
+            for r in f["rows"]:
+                if r.get("vs_hand") and r["vs_hand"].get("mixed") and r["vs_hand"]["mixed"]["status"] == H.PUBLISHED:
+                    r["vs_hand"]["mixed"]["ratio"] *= 1.5
+                    break
+            break
+        self.assertIn("; not reproduced: 1 moved more than 10%", H.against_page(moved))
+        # Dirty working tree on the page's commit is never compared as repeating the commit.
+        dirty = copy.deepcopy(page)
+        dirty["environment"]["changes"] = True
+        self.assertEqual(H.against_page(dirty),
+                         "not compared: the working tree had uncommitted changes (does not repeat the page's commit)")
+        # Unmeasured / skipped rows (failed isolated mode): never claims full reproduction, lists skipped rows.
+        no_iso = self.drop_isolated(page)
+        out = H.against_page(no_iso)
+        self.assertRegex(out, r"^partial: \d+ of \d+ measured ratios reproduce \(of run 1's {} published ratios, "
+                              r"on the same side of 1, within 10%\); \d+ not measured \(isolated skipped: "
+                              r".*P\.enum\.mixed\.nope\.capturing".format(n))
+        other_commit = copy.deepcopy(page)
+        other_commit["environment"]["head"] = "d" * 40
+        self.assertRegex(H.against_page(other_commit), r"^not compared: the two runs measured different commits "
+                                                       r"\([0-9a-f]{12} and dddddddddddd\)")
+        other_patch = copy.deepcopy(page)
+        other_patch["environment"]["runtime"]["description"] = ".NET 9.0.99"
+        self.assertRegex(H.against_page(other_patch), r"^not compared: the two runs differ in their runtime \(\.NET "
+                                                      r"9\.0\.\d+ and \.NET 9\.0\.99\)")
+        # Refused run surfaces problems even when its series is not on the page (workstation player).
+        problems = copy.deepcopy(page)
+        problems["problems"] = ["the run used --quick settings"]
+        self.assertEqual(H.against_page(problems),
+                         "refused (1 problem): the run used --quick settings; not compared")
+        ws_problems = copy.deepcopy(self.page_run(self.PLAYER_SERIES["mono"]))
+        ws_problems["environment"]["event"] = H.WORKSTATION_EVENT
+        ws_problems["problems"] = ["the tree had uncommitted changes", "load average reached 5.20"]
+        self.assertEqual(H.against_page(ws_problems),
+                         "refused (2 problems): the tree had uncommitted changes; load average reached 5.20; not compared")
+        self.assertEqual(H.against_page(page, data_dir=self.tmp), "not compared: the page has no run of net9.0")
+
+    def test_reproduce_exits_nonzero_on_unmeasured_rows_and_surfaces_dirty_and_refused_runs(self):
+        # Failed isolated mode on the page's commit: partial status, lists skipped rows, exits 1.
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], unity=None,
+            coreclr_tweak=lambda fw, d: self.drop_isolated(d)), 1)
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given); "
+                      "unmeasured rows in net9.0).", text)
+        self.assertIn("partial: 28 of 28 measured ratios reproduce (of run 1's 78 published ratios", text)
+        self.assertIn("50 not measured (isolated skipped:", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Failed isolated mode on ANOTHER commit still flags partial + exits 1.
+        def other_commit_no_iso(fw, d):
+            t = self.drop_isolated(d)
+            t["environment"]["head"] = "d" * 40
+            return t
+
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None, coreclr_tweak=other_commit_no_iso), 1)
+        text = self.index()
+        self.assertIn("unmeasured rows in net9.0", text)
+        self.assertIn("isolated mode skipped/failed (mixed mode only)", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Dirty CoreCLR tree + refused workstation player + refused sizes: all surfaced in reproduce.md, exit 1.
+        def dirty_coreclr(fw, d):
+            d["environment"]["changes"] = True
+            return d
+
+        def refused_ws_player(cfg, d):
+            d["environment"]["event"] = H.WORKSTATION_EVENT
+            if cfg == "mono":
+                d["problems"] = ["the machine's 1-minute load average reached 6.10"]
+            return d
+
+        refused_sizes = {"problems": ["the tree had uncommitted changes"], "environment": {"changes": True}}
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], coreclr_tweak=dirty_coreclr, player_tweak=refused_ws_player,
+            sizes_data=refused_sizes, report_code={"mono": 1, "sizes": 1}, dirty_git=True), 1)
+        text = self.index()
+        self.assertIn("Commit cccccccccccc, with uncommitted changes.", text)
+        self.assertIn("not compared: the working tree had uncommitted changes (does not repeat the page's commit)", text)
+        self.assertIn("refused (1 problem): the machine's 1-minute load average reached 6.10; not compared", text)
+        self.assertIn("- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; "
+                      "refused (1 problem): the tree had uncommitted changes; not compared", text)
+
+    def test_skipped_rows_note_names_each_kind_of_missing_row_as_the_players_report_does(self):
+        # left_out holds CFE's ValueTask rows, which no player builds ("Not in the players"); not_built holds the rows
+        # these players were built without ("Not built by these players"). Each list keeps its own label.
+        tables = {"runtime": "player", "environment": {"left_out": ["A.valuetask"], "not_built": ["B.awaitable"]}}
+        self.assertEqual(H.skipped_rows_note(tables),
+                         "not in the players: A.valuetask; not built by these players: B.awaitable")
+        tables["environment"] = {"left_out": ["A.valuetask"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not in the players: A.valuetask")
+        tables["environment"] = {"not_built": ["B.awaitable"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not built by these players: B.awaitable")
 
 
 class SourceTests(unittest.TestCase):

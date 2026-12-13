@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.CompilerServices;
 
 namespace NOPE.Runtime.Core.Maybe
@@ -13,7 +15,7 @@ namespace NOPE.Runtime.Core.Maybe
         // user code already declares for Maybe, silently with var. An extension in the caller's own namespace keeps
         // binding first, and one imported next to this namespace is CS0121.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Deconstruct<T>(this Maybe<T> maybe, out bool hasValue, out T value)
+        public static void Deconstruct<T>(this Maybe<T> maybe, out bool hasValue, out T? value)
         {
             hasValue = maybe._hasValue;
             value = maybe._value;

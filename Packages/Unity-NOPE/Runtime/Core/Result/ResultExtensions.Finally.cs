@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
@@ -59,7 +61,7 @@ namespace NOPE.Runtime.Core.Result
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
-            TOut outcome = default;
+            TOut outcome = default!;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
