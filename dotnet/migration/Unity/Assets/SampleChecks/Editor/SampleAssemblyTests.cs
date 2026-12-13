@@ -1,17 +1,22 @@
-// What the Unity job of the package's samples checks once the project compiled (#216, #108, #88,
+// What the Unity job of the package's samples checks once the project compiled (#216, #108, #88, #295,
 // .github/workflows/unity-samples.yml). Before the run, .github/scripts/prepare_sample_project.py copies every sample
 // from Packages/Unity-NOPE/Samples~ to Assets/Samples, where the Package Manager imports it, and the netstandard2.0
-// CSharpFunctionalExtensions.dll of the version dotnet/migration pins to Assets/Plugins. The job runs twice: with
-// UniTask, NOPE_UNITASK, VContainer and MessagePipe (as this project is committed), and without them (plain).
+// CSharpFunctionalExtensions.dll of the version dotnet/migration pins to Assets/Plugins, and sets the configuration's
+// packages and defines: as committed (UniTask, NOPE_UNITASK, VContainer and MessagePipe), plain (none of them),
+// awaitable (VContainer at the samples' floor and NOPE_AWAITABLE, no UniTask) and floors (MessagePipe at its floor,
+// VContainer below its floor, UniTask and NOPE_UNITASK).
 //
 // A compiler error stops the run before these tests (the job also reads the Editor log). They check what compiled:
 // that Unity built each sample's assembly from its asmdef, with the references the asmdef names, exactly in the
 // configurations whose dependencies the sample has (the define constraints of Basics, Async with UniTask, NOPE with
-// VContainer, and NOPE with MessagePipe), and that the CSharpFunctionalExtensions sample's Task bridge is in it
-// exactly when NOPE_UNITASK is defined. They find the samples by name instead of referencing them, so an asmdef that
-// Unity skips fails here with a message. The tests that run the samples (SampleBehaviourTests,
-// EditorUniTask/AsyncSampleTests, EditorVContainer/VContainerSampleTests, EditorMessagePipe/MessagePipeSampleTests)
-// reference them: a skipped sample shows there as CS0246 in the Editor log.
+// VContainer from its floor, and NOPE with MessagePipe from its floor), and that the CSharpFunctionalExtensions
+// sample's Task bridge is in it exactly when NOPE_UNITASK is defined. Two things are told apart here: the UniTask
+// package being installed decides which references of an asmdef resolve (Unity drops a missing one), and NOPE_UNITASK
+// being defined decides what NOPE and the samples compile; a project may install UniTask and leave NOPE_UNITASK out.
+// The checks find the samples by name instead of referencing them, so an asmdef that Unity skips fails here with a
+// message. The tests that run the samples (SampleBehaviourTests, EditorUniTask/AsyncSampleTests,
+// EditorVContainer/VContainerSampleTests, EditorMessagePipe/MessagePipeSampleTests) reference them: a skipped sample
+// shows there as CS0246 in the Editor log.
 using System;
 using System.IO;
 using System.Linq;
@@ -35,9 +40,20 @@ namespace NOPE.Migration.SampleChecks
 
         // Not a constant: one of the branches below would be unreachable code (CS0162).
 #if NOPE_UNITASK
-        private static readonly bool WithUniTask = true;
+        private static readonly bool NopeUniTask = true;
 #else
-        private static readonly bool WithUniTask = false;
+        private static readonly bool NopeUniTask = false;
+#endif
+#if NOPE_AWAITABLE
+        private static readonly bool NopeAwaitable = true;
+#else
+        private static readonly bool NopeAwaitable = false;
+#endif
+        // This assembly's version define on com.cysharp.unitask (any version): the package is installed.
+#if NOPE_SAMPLE_CHECKS_UNITASK
+        private static readonly bool UniTaskInstalled = true;
+#else
+        private static readonly bool UniTaskInstalled = false;
 #endif
 #if NOPE_SAMPLES_VCONTAINER
         private static readonly bool WithVContainer = true;
@@ -56,20 +72,21 @@ namespace NOPE.Migration.SampleChecks
             switch (sample)
             {
                 // Basics names UniTask too: with NOPE_UNITASK, NOPE's overloads mention UniTask, and the compiler
-                // needs its assembly to choose among them (CS0012). Without UniTask, Unity drops the reference.
+                // needs its assembly to choose among them (CS0012). The reference resolves whenever UniTask is
+                // installed, NOPE_UNITASK or not; without UniTask, Unity drops it.
                 case Basics:
-                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, null, new[] { "NOPE_1_7_OR_NEWER" });
+                    return (true, WithUniTaskIfInstalled("NOPE.Runtime"), null, new[] { "NOPE_1_7_OR_NEWER" });
                 case AsyncUniTask:
-                    return (WithUniTask, new[] { "NOPE.Runtime", UniTask }, null, new[] { "NOPE_INSTALLED" });
+                    return (NopeUniTask, new[] { "NOPE.Runtime", UniTask }, null, new[] { "NOPE_INSTALLED" });
                 case VContainerSample:
-                    return (WithVContainer, WithUniTask ? new[] { "NOPE.Runtime", UniTask, VContainer } : new[] { "NOPE.Runtime", VContainer },
+                    return (WithVContainer, WithUniTaskIfInstalled("NOPE.Runtime", VContainer),
                         null, new[] { "NOPE_1_7_OR_NEWER", "NOPE_SAMPLES_VCONTAINER" });
                 case MessagePipeSample:
-                    return (WithUniTask && WithMessagePipe, new[] { "NOPE.Runtime", UniTask, MessagePipe },
+                    return (NopeUniTask && WithMessagePipe, new[] { "NOPE.Runtime", UniTask, MessagePipe },
                         null, new[] { "NOPE_INSTALLED", "NOPE_SAMPLES_MESSAGEPIPE" });
                 case CfeSample:
                     // No define constraint (#87, D-C): CSharpFunctionalExtensions comes as a DLL, not a package.
-                    return (true, WithUniTask ? new[] { "NOPE.Runtime", UniTask } : new[] { "NOPE.Runtime" }, Cfe + ".dll", Array.Empty<string>());
+                    return (true, WithUniTaskIfInstalled("NOPE.Runtime"), Cfe + ".dll", Array.Empty<string>());
                 default:
                     throw new ArgumentException(sample);
             }
@@ -111,12 +128,14 @@ namespace NOPE.Migration.SampleChecks
             if (precompiled != null)
                 Assert.That(compiled.compiledAssemblyReferences.Select(Slashes),
                     Has.Some.EndsWith("Assets/Plugins/" + precompiled), "precompiledReferences: " + precompiled);
-            Assert.That(compiled.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined");
+            Assert.That(compiled.defines.Contains("NOPE_UNITASK"), Is.EqualTo(NopeUniTask), "NOPE_UNITASK defined");
+            Assert.That(compiled.defines.Contains("NOPE_AWAITABLE"), Is.EqualTo(NopeAwaitable), "NOPE_AWAITABLE defined");
             foreach (var versionDefine in versionDefines)
                 Assert.That(compiled.defines, Does.Contain(versionDefine), "the version define " + versionDefine);
 
             Assert.That(player, Is.Not.Null, sample + " is not compiled into players (an Editor-only asmdef?)");
-            Assert.That(player.defines.Contains("NOPE_UNITASK"), Is.EqualTo(WithUniTask), "NOPE_UNITASK defined in players");
+            Assert.That(player.defines.Contains("NOPE_UNITASK"), Is.EqualTo(NopeUniTask), "NOPE_UNITASK defined in players");
+            Assert.That(player.defines.Contains("NOPE_AWAITABLE"), Is.EqualTo(NopeAwaitable), "NOPE_AWAITABLE defined in players");
         }
 
         [Test]
@@ -127,14 +146,16 @@ namespace NOPE.Migration.SampleChecks
 
             var references = loaded.GetReferencedAssemblies().Select(a => a.Name).ToArray();
             Assert.That(references, Does.Contain(Cfe).And.Contain("NOPE.Runtime"));
-            Assert.That(references.Contains(UniTask), Is.EqualTo(WithUniTask), "UniTask among " + string.Join(", ", references));
+            // The compiler keeps only the references the code uses: UniTask is there through the bridge alone, so
+            // NOPE_UNITASK decides, not the installed package.
+            Assert.That(references.Contains(UniTask), Is.EqualTo(NopeUniTask), "UniTask among " + string.Join(", ", references));
 
             var methods = loaded.GetExportedTypes()
                 .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 .ToArray();
             Assert.That(methods.Where(m => Mentions(m, Cfe)), Is.Not.Empty, "conversions from or to " + Cfe);
             var bridge = methods.Where(m => Mentions(m, UniTask)).Select(m => m.DeclaringType.Name + "." + m.Name);
-            if (WithUniTask)
+            if (NopeUniTask)
             {
                 Assert.That(bridge, Is.Not.Empty, "with NOPE_UNITASK, the Task bridge (ToNope() of a Task, to UniTask)");
             }
@@ -143,6 +164,9 @@ namespace NOPE.Migration.SampleChecks
                 Assert.That(bridge, Is.Empty, "without NOPE_UNITASK, nothing of the sample uses UniTask");
             }
         }
+
+        private static string[] WithUniTaskIfInstalled(params string[] references) =>
+            UniTaskInstalled ? references.Concat(new[] { UniTask }).ToArray() : references;
 
         private static string Slashes(string path) => path.Replace('\\', '/');
 
