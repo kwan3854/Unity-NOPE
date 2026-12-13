@@ -309,6 +309,145 @@ class LooseningTests(Repo):
         self.write("dotnet/build/A.props", props.replace(">true<", ">false<"))
         self.assertEqual(len(self.flags()), 2)
 
+    # #161: RS0030 build-file vectors from #133 reviews (Fable finding 2, Neon finding 2). One seeded case per vector.
+    def test_rs0030_build_file_vectors_are_each_flagged(self):
+        banned_targets = (
+            '<Project>\n  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" />\n'
+            '    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />\n'
+            '  </ItemGroup>\n</Project>\n'
+        )
+        suite_targets = '<Project>\n  <Import Project="NOPE.BannedApis.targets" />\n</Project>\n'
+        csproj = '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.Suite.targets" />\n</Project>\n'
+        self.write("dotnet/build/NOPE.BannedApis.targets", banned_targets)
+        self.write("dotnet/build/NOPE.Suite.targets", suite_targets)
+        self.write("dotnet/tests/NOPE.Tests/NOPE.Tests.csproj", csproj)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "rs0030 baseline")
+        self.assertFlags([])
+
+        vectors = (
+            ("Directory.Build.props NoWarn with variable indirection",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);$(NopeRule)30</NoWarn></PropertyGroup></Project>\n",
+             "NoWarn"),
+            ("Directory.Build.targets WarningsNotAsErrors",
+             "dotnet/Directory.Build.targets",
+             "<Project><PropertyGroup><WarningsNotAsErrors>RS0030</WarningsNotAsErrors></PropertyGroup></Project>\n",
+             "WarningsNotAsErrors"),
+            ("Directory.Build.props WarningLevel=0",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><WarningLevel>0</WarningLevel></PropertyGroup></Project>\n",
+             "WarningLevel"),
+            ("CodeAnalysisRuleSet property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CodeAnalysisRuleSet>off.ruleset</CodeAnalysisRuleSet></PropertyGroup>\n</Project>"),
+             "CodeAnalysisRuleSet"),
+            ("new .ruleset file",
+             "dotnet/tests/NOPE.Tests/off.ruleset",
+             '<RuleSet Name="Off"><Rules AnalyzerId="x"><Rule Id="RS0030" Action="None" /></Rules></RuleSet>\n',
+             ".ruleset"),
+            ("CompilerResponseFile property in csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             csproj.replace("</Project>", "  <PropertyGroup><CompilerResponseFile>csc.rsp</CompilerResponseFile></PropertyGroup>\n</Project>"),
+             "CompilerResponseFile"),
+            ("new csc.rsp file",
+             "dotnet/tests/NOPE.Tests/csc.rsp",
+             "-nowarn:RS0030\n",
+             ".rsp"),
+            ("new Directory.Build.rsp file",
+             "dotnet/Directory.Build.rsp",
+             "-p:RunAnalyzers=false\n",
+             ".rsp"),
+            ("AdditionalFiles Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><ItemGroup><AdditionalFiles Remove="@(AdditionalFiles)" /></ItemGroup></Project>\n',
+             "AdditionalFiles"),
+            ("Analyzer Remove in Directory.Build.targets",
+             "dotnet/Directory.Build.targets",
+             '<Project><Target Name="D" BeforeTargets="CoreCompile"><ItemGroup><Analyzer Remove="@(Analyzer)" /></ItemGroup></Target></Project>\n',
+             "Analyzer"),
+            ("ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup Condition="false">'),
+             'Condition="false"'),
+            ("multi-line ItemGroup Condition=false in NOPE.BannedApis.targets",
+             "dotnet/build/NOPE.BannedApis.targets",
+             banned_targets.replace("<ItemGroup>", '<ItemGroup\n    Condition="false">'),
+             'Condition="false"'),
+            ("ImportGroup Condition=false in NOPE.Suite.targets",
+             "dotnet/build/NOPE.Suite.targets",
+             '<Project>\n  <ImportGroup Condition="false">\n    <Import Project="NOPE.BannedApis.targets" />\n  </ImportGroup>\n</Project>\n',
+             'Condition="false"'),
+            ("removing NOPE.Suite.targets import from NOPE.Tests.csproj",
+             "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj",
+             '<Project Sdk="Microsoft.NET.Sdk">\n</Project>\n',
+             "NOPE.Suite.targets"),
+            ("XML character entity escape for RS0030 and WarningLevel",
+             "dotnet/Directory.Build.props",
+             "<Project><PropertyGroup><NoWarn>$(NoWarn);&#82;S0030</NoWarn><&#87;arningLevel>0</&#87;arningLevel></PropertyGroup></Project>\n",
+             "RS0030"),
+        )
+        for name, rel, content, needle in vectors:
+            with self.subTest(vector=name):
+                git(self.root, "checkout", "-q", "--", ".")
+                git(self.root, "clean", "-fdq")
+                self.write(rel, content)
+                flags = self.flags()
+                self.assertTrue(flags, "{} produced no Ratchet flag".format(name))
+                self.assertTrue(any(needle in f for f in flags), (name, flags))
+
+        # Deleting a .ruleset or .rsp file is a tightening, never a loosening.
+        git(self.root, "checkout", "-q", "--", ".")
+        git(self.root, "clean", "-fdq")
+        self.write("dotnet/Directory.Build.rsp", "-p:RunAnalyzers=false\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "add rsp")
+        self.remove("dotnet/Directory.Build.rsp")
+        self.assertFlags([])
+
+    # #150/#161: BuildRegions.UnityRegionAllowedFiles is watched by Ratchet.
+    def test_unity_region_allowed_files_ratchet(self):
+        build_regions = (
+            "namespace NOPE.Tools.ApiCoverage\n{\n    internal static class BuildRegions\n    {\n"
+            '        public static readonly IReadOnlyList<string> UnityRegionAllowedFiles = new[]\n'
+            '        {\n            "Maybe/Maybe.Alive.cs",\n            "Maybe/MaybeAliveExtensions.cs",\n        };\n'
+            "        private static readonly Regex PublicModifier = new Regex(\"x\");\n"
+            "        public static void OfLines(string name) { if (!IsUnityRegionAllowed(name) || PublicModifier.IsMatch(name)) { } }\n"
+            "        internal static bool IsUnityRegionAllowed(string name) => true;\n    }\n}\n"
+        )
+        self.write(cr.BUILD_REGIONS, build_regions)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "build regions")
+        self.assertFlags([])
+
+        # Adding a file to UnityRegionAllowedFiles is a loosening.
+        self.write(cr.BUILD_REGIONS, build_regions.replace(
+            '"Maybe/MaybeAliveExtensions.cs",',
+            '"Maybe/MaybeAliveExtensions.cs",\n            "Result/Map.cs",'))
+        self.assertFlags([
+            "BuildRegions.cs: Result/Map.cs was added to UnityRegionAllowedFiles "
+            "(code inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4)"])
+
+        # Removing an entry tightens (no loosening).
+        self.write(cr.BUILD_REGIONS, build_regions.replace('            "Maybe/MaybeAliveExtensions.cs",\n', ""))
+        self.assertFlags([])
+
+        # Removing the IsUnityRegionAllowed or PublicModifier check fails closed (CannotRead).
+        for broken in (
+            build_regions.replace("if (!IsUnityRegionAllowed(name) || ", "if ("),
+            build_regions.replace("|| PublicModifier.IsMatch(name)", ""),
+            build_regions.replace("UnityRegionAllowedFiles", "RenamedList"),
+        ):
+            with self.subTest(broken=broken[:80]):
+                self.write(cr.BUILD_REGIONS, broken)
+                with self.assertRaises(cr.CannotRead):
+                    self.flags()
+
+        # Deleting BuildRegions.cs is a loosening.
+        self.remove(cr.BUILD_REGIONS)
+        self.assertFlags([cr.BUILD_REGIONS + " was deleted"])
+
     def test_a_floor_that_is_not_a_number(self):
         floors = copy.deepcopy(FLOORS)
         floors["projects"]["P"]["minPassed"] = "10"

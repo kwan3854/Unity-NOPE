@@ -57,13 +57,19 @@ A loosening is:
     one: a re-measured budget's references are judged as numbers. Read strictly, as above; an empty object, a
     percentage that is not a whole number 0 or more, a reference that is not a whole number above 0, or a `measured`
     whose defines, rows or packages are not of the budget's shape, cannot be read;
-  - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
-    and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
+  - the switches of the banned-API analyzer (gate 7, #161), in any tracked .editorconfig or *.globalconfig (the root
+    one and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
     dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
-    *.props, *.targets or *.csproj (XML comments left out): a line removed that names BannedApi, BannedSymbols or
-    TreatWarningsAsErrors (the analyzer, its list, warnings as errors), or a line added that names RS0030,
-    RunAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors or the analyzer config files (a <NoWarn>RS0030</NoWarn>,
-    say).
+    *.props, *.targets or *.csproj (XML comments stripped and XML character entities decoded): a line removed that
+    names BannedApi, BannedSymbols, NOPE.BannedApis.targets, NOPE.Suite.targets, NOPE.SuiteTests.props,
+    TreatWarningsAsErrors, EnableNETAnalyzers or RunAnalyzers, or a line added that names RS0030, RunAnalyzers,
+    EnableNETAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors, NoWarn, WarningLevel, AnalysisLevel, AnalysisMode,
+    CodeAnalysisRuleSet, CompilerResponseFile, AdditionalFiles, Analyzer, AnalyzerConfigFiles, EditorConfigFiles,
+    NOPE.BannedApis.targets, NOPE.Suite.targets, or a Condition= attribute; and any line added to a *.ruleset or
+    *.rsp file (such as csc.rsp or Directory.Build.rsp);
+  - dotnet/tools/ApiCoverage/BuildRegions.cs (gates 2 to 4, #150/#161): a file added to UnityRegionAllowedFiles (code
+    inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4), the file deleted, or its allowlist/public-
+    declaration guard removed or unreadable.
 
 What it cannot read fails closed (exit 2): a REF that does not resolve to a commit (a missing or empty
 --base-ref, a shallow checkout without the base), a gate file that is not valid JSON or has the wrong shape, a git
@@ -81,6 +87,7 @@ Exit code 0 when nothing is loosened or the loosening is allowed, 1 when a loose
 input cannot be read. Standard library only.
 """
 import argparse
+import html
 import json
 import math
 import os
@@ -90,6 +97,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
+import cs_source  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
@@ -99,6 +107,7 @@ LISTS = ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-re
 SMOKE = "dotnet/tests/unity-smoke-tests.json"
 FLOORS = "dotnet/tests/test-floors.json"
 BANNED = "dotnet/build/BannedSymbols.txt"
+BUILD_REGIONS = "dotnet/tools/ApiCoverage/BuildRegions.cs"
 REGRESSION = "dotnet/benchmarks/Regression/baseline.json"
 REGRESSION_NAME = "Regression/baseline.json"
 PLAYER_FLOOR = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
@@ -115,11 +124,20 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 EDITORCONFIG = ".editorconfig"
 ISSUE_SUFFIX = re.compile(r"\s+#\d+\b.*$")
 BASE_BRANCH = "develop"
-# The switches of the banned-API analyzer (RS0030), by kind of file.
+# The switches of the banned-API analyzer (RS0030), by kind of file (#133, #161).
 CONFIG_SWITCH = re.compile(r"RS0030|dotnet_analyzer_diagnostic|^\s*(?:root|is_global|generated_code)\s*=", re.IGNORECASE)
-MSBUILD_REMOVED = re.compile(r"BannedApi|BannedSymbols|TreatWarningsAsErrors", re.IGNORECASE)
-MSBUILD_ADDED = re.compile(r"RS0030|RunAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|AnalyzerConfigFiles|"
-                           r"EditorConfigFiles", re.IGNORECASE)
+MSBUILD_REMOVED = re.compile(
+    r"BannedApi|BannedSymbols|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|NOPE\.SuiteTests\.props|"
+    r"TreatWarningsAsErrors|EnableNETAnalyzers|RunAnalyzers",
+    re.IGNORECASE,
+)
+MSBUILD_ADDED = re.compile(
+    r"RS0030|RunAnalyzers|EnableNETAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|"
+    r"NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|CodeAnalysisRuleSet|CompilerResponseFile|"
+    r"AdditionalFiles|Analyzer|AnalyzerConfigFiles|EditorConfigFiles|"
+    r"NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|\bCondition\s*=",
+    re.IGNORECASE,
+)
 XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 IDENTITY = ["-c", "user.name=ratchet", "-c", "user.email=ratchet@invalid"]
 
@@ -214,12 +232,16 @@ def banned_keys(text_):
 
 
 def is_config(path):
-    name = os.path.basename(path)
+    name = os.path.basename(path).lower()
     return name == ".editorconfig" or name.endswith(".globalconfig")
 
 
 def is_msbuild(path):
-    return path.endswith((".props", ".targets", ".csproj"))
+    return path.lower().endswith((".props", ".targets", ".csproj"))
+
+
+def is_ruleset_or_rsp(path):
+    return path.lower().endswith((".ruleset", ".rsp"))
 
 
 def config_switches(text_):
@@ -236,7 +258,17 @@ def config_switches(text_):
 
 def msbuild_lines(text_):
     code = XML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text_)
+    code = html.unescape(code)
     return {re.sub(r"\s+", " ", line.strip()) for line in code.splitlines() if line.strip()}
+
+
+def rsp_lines(text_):
+    out = set()
+    for line in text_.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#"):
+            out.add(re.sub(r"\s+", " ", s))
+    return out
 
 
 def analyzer_loosened(path, old, new):
@@ -246,12 +278,61 @@ def analyzer_loosened(path, old, new):
             return []
         return ["{}: the switches of the banned-API analyzer (RS0030) changed: {} before, {} now".format(
             path, [line for _, line in then] or "none", [line for _, line in now] or "none")]
+    if is_ruleset_or_rsp(path):
+        if new is None:
+            return []  # deleting a .ruleset or .rsp file cannot turn RS0030 off
+        reader = msbuild_lines if path.lower().endswith(".ruleset") else rsp_lines
+        then, now = reader(old or ""), reader(new)
+        added = sorted(now - then)
+        if not added:
+            return []
+        return ["{}: `{}` was added (a {} file can switch the banned-API analyzer RS0030 off)".format(
+            path, line, os.path.splitext(path)[1].lower()) for line in added]
     then, now = msbuild_lines(old or ""), msbuild_lines(new or "")
     flags = ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
              for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
     flags += ["{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line)
               for line in sorted(now - then) if MSBUILD_ADDED.search(line)]
     return flags
+
+
+def unity_region_allowed_files(text_, where):
+    """Set of paths in BuildRegions.UnityRegionAllowedFiles (#150/#161); fails closed if missing or unreadable."""
+    try:
+        tokens, _ = cs_source.lex(text_)
+    except cs_source.CsSyntaxError as e:
+        raise CannotRead("{} cannot be read: {}".format(where, e))
+    names = [t.text for t in tokens if t.kind == "ident"]
+    if names.count("IsUnityRegionAllowed") < 2:
+        raise CannotRead("{}: IsUnityRegionAllowed declaration or check is missing".format(where))
+    if names.count("PublicModifier") < 2:
+        raise CannotRead("{}: PublicModifier declaration or check is missing".format(where))
+    idx = [k for k, t in enumerate(tokens) if t.kind == "ident" and t.text == "UnityRegionAllowedFiles"]
+    if not idx:
+        raise CannotRead("{}: UnityRegionAllowedFiles declaration is missing".format(where))
+    k = idx[0] + 1
+    while k < len(tokens) and not tokens[k].is_("{"):
+        if tokens[k].is_(";"):
+            raise CannotRead("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+        k += 1
+    if k >= len(tokens):
+        raise CannotRead("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+    depth, k, entries = 1, k + 1, set()
+    while k < len(tokens) and depth > 0:
+        tok = tokens[k]
+        if tok.is_("{"):
+            depth += 1
+        elif tok.is_("}"):
+            depth -= 1
+        elif depth == 1:
+            if tok.kind == "string" and not tok.holes:
+                entries.add(tok.value)
+            elif not tok.is_(","):
+                raise CannotRead("{}: unexpected token {!r} in UnityRegionAllowedFiles".format(where, tok.text))
+        k += 1
+    if depth != 0:
+        raise CannotRead("{}: UnityRegionAllowedFiles initializer is not closed".format(where))
+    return entries
 
 
 def tracked(root, sha=None):
@@ -823,7 +904,18 @@ def loosened(root, sha):
         except (AttributeError, TypeError, ValueError) as e:
             raise CannotRead("{} does not have the shape of the code-size budget: {!r}".format(CODE_SIZE, e))
 
-    for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
+    old, new = pair(BUILD_REGIONS)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(BUILD_REGIONS))
+    elif old is not None:
+        old_allowed = unity_region_allowed_files(old, "the base's " + BUILD_REGIONS)
+        new_allowed = unity_region_allowed_files(new, BUILD_REGIONS)
+        for item in sorted(new_allowed - old_allowed):
+            flags.append("BuildRegions.cs: {} was added to UnityRegionAllowedFiles "
+                         "(code inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4)".format(item))
+
+    for path in sorted(p for p in tracked(root, sha) | tracked(root)
+                       if is_config(p) or is_msbuild(p) or is_ruleset_or_rsp(p)):
         flags += analyzer_loosened(path, *pair(path))
     return flags
 
