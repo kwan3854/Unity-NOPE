@@ -337,7 +337,9 @@ def link_block_problems(text):
     The block starts at the first definition of '[Unreleased]' or of a version after the last '## [...]' heading,
     and must run to the end of the file: nothing but definitions and blank lines in it or after it. A line after
     it is part of the oldest section (link_definitions_start), so the block would become part of that released
-    section, and every later release PR, which adds its link to the block, would change released text.
+    section, and every later release PR, which adds its link to the block, would change released text. Another
+    definition right above it (blank lines between at most) is refused too: link_definitions_start counts it as
+    part of the block, not of the section above, so no check of released text would see a change to it.
 
     The block must hold what the versions give, in this order, as prepare writes it: '[Unreleased]' comparing the
     newest version with HEAD, then one line per version, newest first, comparing it with the release before it
@@ -345,7 +347,7 @@ def link_block_problems(text):
     by version, not in the order of the sections, which a PR labelled released-changelog-edit may change. prepare
     takes the release before from the tags, so a line may instead compare with a lower version that has no
     section here, as long as it skips no version that has one (a CHANGELOG that starts after the first release, or
-    a tag it does not list). Not relaxed by --allow-released-edits: prepare writes the block, so a difference is a
+    a tag it does not list), and is not a preview when the version is stable (previous_release skips previews). Not relaxed by --allow-released-edits: prepare writes the block, so a difference is a
     mistake, not an edit of released notes.
     """
     sections = changelog_sections(text or "")
@@ -369,17 +371,36 @@ def link_block_problems(text):
         except GateError:
             return line
         low = previous[m.group("v")]
-        return version_link(m.group("v"), low) if p < v and (low is None or p > semver_key(low)) else line
+        # previous_release skips previews for a stable version, so prepare never compares one with a preview.
+        kind = parse_semver(m.group("v"))[3] is not None or parse_semver(m.group("p"))[3] is None
+        return version_link(m.group("v"), low) if kind and p < v and (low is None or p > semver_key(low)) else line
 
     want = ("as prepare writes them: '[Unreleased]: {}/compare/v<newest>...HEAD', then one per version, newest "
             "first, '[X.Y.Z]: {}/compare/v<the release before it>...vX.Y.Z', or '.../releases/tag/vX.Y.Z' for the "
             "first release".format(REPO_URL, REPO_URL))
     labels = {"Unreleased"} | set(versions)
     lines = text[sections[-1][3]:].splitlines()[1:]  # after the last heading
+    # The line where link_definitions_start puts the end of the last section (None: no definitions at the end).
+    tail, offset, tail_index = link_definitions_start(text), sections[-1][3], None
+    for i, line in enumerate(text[offset:].splitlines(keepends=True)):
+        if i and offset >= tail:
+            tail_index = i - 1
+            break
+        offset += len(line)
     start = next((i for i, line in enumerate(lines)
                   if LINK_LINE_RE.match(line) and LINK_LINE_RE.match(line).group("label") in labels), None)
     if start is None:
         return ["CHANGELOG has no link definitions at its end ({})".format(want)]
+    if tail_index is not None and tail_index < start:
+        # Definitions right above the block, with nothing but blank lines between: link_definitions_start counts
+        # them as part of the block, so they are not part of the section above, and no check would see a change to
+        # them (Neon's item 1 on #236).
+        extra = [line for line in lines[tail_index:start] if line.strip()]
+        return ["CHANGELOG has {} link definition(s) right above the ones at its end that are not '[Unreleased]' or "
+                "a version, such as {!r}. With only blank lines between, they count as part of the definitions at "
+                "the end, not of the section above them, so a later change to them would go unchecked. Put a "
+                "reference link's definition before the last entry of its section, or use an inline link".format(
+                    len(extra), extra[0])]
     block = [line.rstrip() for line in lines[start:] if line.strip()]
     stray = [line for line in block if not LINK_LINE_RE.match(line)]
     if stray:
@@ -668,9 +689,13 @@ def unity_ignores(rel):
     return False
 
 
-def check_meta_files(files, dirs):
+def check_meta_files(files, dirs, linked=()):
+    """Every asset has its .meta, every .meta its asset and a GUID of its own. A .meta in `linked` (symbolic_links,
+    reported as a link by package-check) still counts as present, but is not read: the link may point nowhere, or
+    outside the package (#224)."""
     errors = []
     tracked = set(files)
+    linked = set(linked)
     assets = [p for p in files + dirs if not p.endswith(".meta")]
     for asset in assets:
         rel = asset[len(PACKAGE_DIR) + 1:]
@@ -684,6 +709,8 @@ def check_meta_files(files, dirs):
         target = meta[:-5]
         if target not in asset_set:
             errors.append("orphan .meta '{}' (no file or folder '{}')".format(meta, target))
+        if meta in linked:
+            continue
         m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace"))
         if not m:
             errors.append("'{}' has no valid 32-hex guid".format(meta))
@@ -732,11 +759,10 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # PreserveAttribute), a type implementing IUnityLinkerProcessor (it hands the linker more link.xml files at build
 # time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
-LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
-                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
-                "RuntimeInitializeOnLoadMethod")
-LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
-LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+# cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
+LINKER_ROOTS = cs_source.LINKER_ROOTS
+LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
+LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES
 
 
 def has_extension(path, extension):
@@ -816,17 +842,16 @@ def check_linker_roots(files):
         if not has_extension(f, ".cs"):
             continue
         try:
-            tokens, lexer = cs_source.lex(Path(f).read_text(encoding="utf-8-sig"))
+            found = cs_source.linker_roots(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError) as e:
             errors.append("cannot read '{}': {}".format(f, e))
             continue
         except cs_source.CsSyntaxError as e:
             errors.append("cannot read '{}' for linker attributes: {}".format(f, e))
             continue
-        for tok in cs_source.all_tokens(tokens):
-            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES:
-                errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
-                    f, lexer.line(tok.start), tok.text))
+        for line, name in found:
+            errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
+                f, line, name))
     return errors
 
 
@@ -897,10 +922,12 @@ def check_npm_pack(files):
 def cmd_package_check(args):
     files, dirs = tracked_package_paths()
     errors = []
-    errors += check_meta_files(files, dirs)
-    errors += check_forbidden(files)
+    # The links first (#224): the checks that read a file skip them, check_meta_files too (a broken link named *.meta
+    # would otherwise stop the check with FileNotFoundError instead of this annotation).
     linked = symbolic_links(files)
     errors += ["'{}' is a symbolic link: the package holds files and folders only (#83)".format(f) for f in linked]
+    errors += check_meta_files(files, dirs, linked)
+    errors += check_forbidden(files)
     regular = [f for f in files if f not in linked]
     errors += check_binaries(regular)
     errors += check_assembly_definitions(regular)
@@ -1373,6 +1400,9 @@ def cmd_prepare(args):
     date_error = date_problem(new_log, version)  # same rule as the release-PR gate and publish-plan
     if date_error:
         raise GateError(date_error)
+    placement = placement_problem(new_log, version)  # same rule as Release rules of the release PR
+    if placement:
+        raise GateError("after this release, " + placement)
     links = link_block_problems(new_log)  # same rule as Release rules on every PR, the release PR included
     if links:
         raise GateError("after this release, " + links[0])
@@ -1491,10 +1521,16 @@ def gate_prs(pulls, head_sha, repo):
     """The open PRs into develop or main whose head is head_sha, as the gate needs them, by number."""
     latest = {}
     for pr in pulls:
-        if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):  # an error object, say (fails closed)
+        number = pr.get("number") if isinstance(pr, dict) else None
+        # An error object, say, or a JSON true or false (bool is an int in Python): fails closed.
+        if not isinstance(number, int) or isinstance(number, bool):
             raise GateError("the list of pull requests has an entry that is not a pull request: {}".format(
                 json.dumps(pr)[:300]))
-        latest[pr["number"]] = pr  # a PR fetched on its own comes after the list: the newer copy wins
+        labels = pr.get("labels", [])
+        if not isinstance(labels, list) or not all(
+                isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels):
+            raise GateError("the labels of pull request #{} cannot be read: {}".format(number, json.dumps(labels)[:300]))
+        latest[number] = pr  # a PR fetched on its own comes after the list: the newer copy wins
     out = []
     for number, pr in sorted(latest.items()):
         head, base = pr.get("head") or {}, pr.get("base") or {}
@@ -1503,7 +1539,7 @@ def gate_prs(pulls, head_sha, repo):
         out.append({"number": number, "base": base["ref"], "head_ref": head.get("ref") or "",
                     # A deleted fork has no repo; it is not this repository either.
                     "fork": ((head.get("repo") or {}).get("full_name") or "") != repo,
-                    "labels": sorted(label["name"] for label in pr.get("labels") or [])})
+                    "labels": sorted(label["name"] for label in pr.get("labels", []))})
     return out
 
 

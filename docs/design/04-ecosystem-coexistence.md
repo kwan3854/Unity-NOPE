@@ -40,6 +40,8 @@ point of every factory call, so a file that uses R3 and builds results will hit 
 
   Add a compile-only smoke test that imports NOPE with R3, UniTask, VContainer and MessagePipe and exercises the
   public surface, so that a future name does not add a new collision unnoticed (#109).
+  Done in #109: [`dotnet/tests/NOPE.Coexistence`](../../dotnet/tests/NOPE.Coexistence/README.md), on .NET and in
+  Unity, with the collisions of this table and of E-2 pinned as the errors they give.
 - *2.0:* renaming does not remove the problem; a `using NOPE; using R3;` file still has two `Result`s. What can
   change is how often users must *name* the colliding types. Options are in #111: make `Result` a
   `static class` (it has no instances worth having), and add factories that do not require naming `Unit`.

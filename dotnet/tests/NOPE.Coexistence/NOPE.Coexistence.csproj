@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The coexistence smoke test (#109), UniTask flavor, compile-only: the sources of the Unity project Unity/ (the
+    runtime assembly of Unity/Assets/Coexistence, without its Editor tests) against src/NOPE.Runtime (NOPE_UNITASK,
+    as Unity's Mono compiles it) and the NuGet packages of UniTask, R3 and MessagePipe at the versions of
+    Directory.Packages.props. VContainer has no NuGet package: only the Unity project compiles the VContainer calls.
+    Nothing here runs, so it has no entry in tests/test-floors.json. tests/NOPE.Coexistence.Awaitable is the
+    Awaitable flavor.
+
+    With -p:NopeCoexistenceProbe=true it also compiles KnownCollisions*.cs, whose marked lines must fail with the
+    errors they name and nothing else (.github/scripts/check_expected_errors.py). .NET CI, job "Coexistence".
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Coexistence</AssemblyName>
+    <RootNamespace>Coexistence</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_UNITASK</DefineConstants>
+    <DefineConstants Condition="'$(NopeCoexistenceProbe)' == 'true'">$(DefineConstants);NOPE_COEXISTENCE_PROBE</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Unity/Assets/Coexistence/*.cs" Link="Coexistence/%(Filename)%(Extension)" />
+    <Compile Include="KnownCollisions*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime/NOPE.Runtime.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="R3" />
+    <PackageReference Include="MessagePipe" />
+  </ItemGroup>
+</Project>
