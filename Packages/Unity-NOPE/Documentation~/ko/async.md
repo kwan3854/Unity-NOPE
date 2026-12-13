@@ -80,7 +80,7 @@ NOPE는 스레드를 대신 전환하지 않습니다. `NOPE_AWAITABLE`에서 �
 ```csharp
 // LoadOnWorker는 워커 스레드가 완료할 수 있는 Awaitable<string>을 반환합니다.
 var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // 핸들러가 그 워커에서 실행될 수 있음
-text.TapError(error => label.text = error);                    // 호출을 메인 스레드에서 시작했다면 다시 메인 스레드
+var shown = text.TapError(error => label.text = error);        // 호출을 메인 스레드에서 시작했다면 다시 메인 스레드
 ```
 
 또는 콜백을 `async` 메서드로 만드세요. 그러면 Unity가 콜백을 호출한 스레드 종류에서 핸들러를 실행합니다.

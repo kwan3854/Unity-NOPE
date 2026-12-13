@@ -80,7 +80,7 @@ In both cases the code after `await` runs on the kind of thread that started the
 ```csharp
 // LoadOnWorker returns an Awaitable<string> that a worker thread may complete.
 var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // the handler may run on that worker
-text.TapError(error => label.text = error);                    // the main thread again, if the call started there
+var shown = text.TapError(error => label.text = error);        // the main thread again, if the call started there
 ```
 
 Or make the callback an `async` method: Unity then runs the handler on the kind of thread that called the callback.

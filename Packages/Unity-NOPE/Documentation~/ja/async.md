@@ -80,7 +80,7 @@ NOPEはスレッドを代わりに切り替えません。`NOPE_AWAITABLE`では
 ```csharp
 // LoadOnWorkerは、ワーカースレッドが完了しうるAwaitable<string>を返します。
 var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // ハンドラーはそのワーカーで実行されうる
-text.TapError(error => label.text = error);                    // 呼び出しをメインスレッドで開始したなら、再びメインスレッド
+var shown = text.TapError(error => label.text = error);        // 呼び出しをメインスレッドで開始したなら、再びメインスレッド
 ```
 
 または、コールバックを`async`メソッドにしてください。するとUnityは、コールバックを呼び出したスレッドの種類でハンドラーを実行します。

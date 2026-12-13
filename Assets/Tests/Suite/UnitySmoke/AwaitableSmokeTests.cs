@@ -156,10 +156,10 @@ namespace NOPE.Tests.Suite.UnitySmoke
         [Timeout(30000)]
         public IEnumerator TapSafeAndOfHandler_Awaitable_RunsOnTheThreadThatCompletesTheCallback()
         {
-            // #196 kept two thread rules (option 1; behavior-contract.md, A6). TapSafe with an async action and Result.Of
-            // await the callback's Awaitable inside their own try, with no async method in between, so the handler runs
-            // where that Awaitable resumes the call. An AwaitableCompletionSource has no thread affinity: it resumes it
-            // inline, on the thread that completes it. MapSafe and BindSafe differ (the test above).
+            // #196 kept two thread rules (option 1; behavior-contract.md, A6a). TapSafe with an async action and
+            // Result.Of await the callback's Awaitable inside their own try, with no async method in between, so the
+            // handler runs where that Awaitable resumes the call. An AwaitableCompletionSource has no thread affinity:
+            // it resumes it inline, on the thread that completes it. MapSafe and BindSafe differ (the test above).
             var main = Thread.CurrentThread.ManagedThreadId;
             for (var overload = 0; overload < TapSafeAndOfOverloads.Length; overload++)
             {

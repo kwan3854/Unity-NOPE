@@ -80,7 +80,7 @@ NOPE不会替你切换线程。在`NOPE_AWAITABLE`下，回调返回`Awaitable`�
 ```csharp
 // LoadOnWorker返回一个可能由工作线程完成的Awaitable<string>。
 var text = await Result.Of(LoadOnWorker, ex => ex.Message);   // 处理器可能在该工作线程上运行
-text.TapError(error => label.text = error);                    // 如果调用是在主线程上开始的，这里又回到主线程
+var shown = text.TapError(error => label.text = error);        // 如果调用是在主线程上开始的，这里又回到主线程
 ```
 
 或者把回调写成`async`方法。这样Unity会在调用回调的线程种类上运行处理器。
