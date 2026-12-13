@@ -77,7 +77,8 @@ namespace NOPE.Regression.Player
                 code = 1;
             }
 
-            if (code != Deferred) Application.Quit(code);
+            // Not in this frame, the one that measured (PlayerExit.cs, #192).
+            if (code != Deferred) PlayerExit.Later(code);
         }
 
         private static int Run(string mode, string[] args)
