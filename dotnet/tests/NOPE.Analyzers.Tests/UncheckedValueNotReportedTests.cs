@@ -799,5 +799,79 @@ namespace NUnit.Framework
         Log(result.Value); // expect NOPE003
     }")).NotCompiling().Verify();
         }
+
+        /// <summary>
+        /// A write through <c>out</c>, <c>ref</c> or a deconstruction across a branching sub-expression captures
+        /// the local in a flow capture before the write: the rule still forgets the prior state.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_AfterAWriteThroughAFlowCapture_IsNotKnown()
+        {
+            Check.Members(@"
+    void Make(out Result<int, string> result, int mode) => throw null;
+    void Change(ref Result<int, string> result, int mode) => throw null;
+    (Result<int, string>, int) Pair() => throw null;
+
+    void A(bool fast)
+    {
+        var result = Result<int, string>.Failure(""lost"");
+        Make(out result, fast ? 1 : 2);
+        Log(result.Value);
+    }
+
+    void B(bool fast)
+    {
+        var result = Result<int, string>.Failure(""lost"");
+        Change(ref result, fast ? 1 : 2);
+        Log(result.Value);
+    }
+
+    void C(bool fast)
+    {
+        var result = Result<int, string>.Failure(""lost"");
+        (result, _) = fast ? Pair() : Pair();
+        Log(result.Value);
+    }");
+        }
+
+        /// <summary>
+        /// Assigning a fresh value and checking it in the same branch condition (<c>if</c>, <c>while</c>,
+        /// <c>TryGetValue</c>) checks the local on each side of the branch.
+        /// </summary>
+        [Test]
+        public void UncheckedValue_AssignmentInACondition_IsChecked()
+        {
+            Check.Members(@"
+    void A()
+    {
+        Result<int, string> result;
+        if ((result = Save()).IsSuccess) Log(result.Value);
+    }
+
+    void B()
+    {
+        Result<int, string> result;
+        while ((result = Save()).IsSuccess) Log(result.Value);
+    }
+
+    void C()
+    {
+        Result<int, string> result;
+        if ((result = Save()).IsFailure) return;
+        Log(result.Value);
+    }
+
+    void D()
+    {
+        Result<int, string> result;
+        if ((result = Save()).TryGetValue(out var value)) Log(result.Value);
+    }
+
+    void E()
+    {
+        Maybe<int> found;
+        while ((found = Find()).HasValue) Log(found.Value);
+    }");
+        }
     }
 }

@@ -455,6 +455,15 @@ namespace NOPE.Analyzers.Tests
         var result = Result<int, string>.Failure(""lost"");
         var failed = result.IsFailure;
         Log(result.Value); // expect NOPE003
+    }
+
+    void Pass(Result<int, string> passed, int mode) { }
+
+    void D(bool fast)
+    {
+        var result = Result<int, string>.Success(1);
+        Pass(result, fast ? 1 : 2);
+        Log(result.Error); // expect NOPE003
     }");
         }
 
