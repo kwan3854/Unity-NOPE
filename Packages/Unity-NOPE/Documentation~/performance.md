@@ -72,6 +72,10 @@ Settings and patterns that change the numbers more than the choice of library do
 - **`IEquatable<T>` on struct payloads and errors.** `==` and `Equals` on a result box a struct `T` or `E` that does not implement `IEquatable<T>`. A million comparisons of a `Result` with a 48-byte struct payload took 193.4 ns each with 1,551 garbage collections in a Mono player, 99.8 ns with 623 in an IL2CPP player, and 196.2 ns with 78 in a Unity 7000.0.0a23 (alpha) CoreCLR player, against 0.4 to 13.7 ns and none for a `Result<int, ErrorCode>` with an enum error ([P-7](../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)). Implement `IEquatable<T>` on such structs. NOPE's own `Unit` implements it since 1.7.0 (#102).
 - **`Awaitable` has no allocation-free fast path.** `Awaitable<T>` has no public factory for a completed value, so NOPE's `Awaitable` overloads remain plain `async` methods and cannot skip that work when every step has already completed, as the UniTask backend does ([A-4](../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). Where the cost per call matters, use the UniTask backend, or `awaitable.AsUniTask()` at the boundary.
 
+## Reusing one exception on IL2CPP
+
+On IL2CPP, each time the same exception instance is captured and rethrown with `ExceptionDispatchInfo`, the runtime adds that rethrow's frames to the instance, and its `StackTrace` grows without bound. Every `async` method, UniTask, `Awaitable` and NOPE's asynchronous operators do that when an exception passes through them. In #157, 500 rethrows of one instance grew its `StackTrace` from 5,379 to 2,728,921 characters (+7.84 MB live) on a Unity 6000.0.85f2 IL2CPP player, and a test class that reused its exceptions reached 8 GB in 21 s on Unity 7000.0.0a23 IL2CPP (an alpha). So do not keep one exception in a field and throw it on every failure: create one per failure, or return an error value, which is what `Result<T, E>` is for.
+
 ## Burst
 
 **Types yes, operators no.**

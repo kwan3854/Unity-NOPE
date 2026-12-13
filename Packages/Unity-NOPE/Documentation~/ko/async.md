@@ -91,3 +91,7 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 ```
 
 `NOPE_UNITASK`에서는 모든 핸들러가 기다린 태스크가 완료되는 곳에서 실행됩니다([메인 스레드로 돌아오기](when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때)). 오버로드별 규칙: [동작 계약 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads).
+
+## 예외: 실패마다 인스턴스 하나
+
+태스크가 실패하면 그 `async` 메서드나 NOPE의 비동기 연산자가 예외를 `ExceptionDispatchInfo`로 캡처하고, 태스크를 await하면 그 예외를 다시 던집니다. IL2CPP에서는 같은 인스턴스를 이렇게 다시 던질 때마다 스택 트레이스가 끝없이 길어집니다. 예외 하나를 필드에 두고 실패할 때마다 던지지 말고, 실패마다 새로 만들거나 `Result<T, E>`로 오류 값을 반환하세요. 숫자는 [성능](performance.md#il2cpp에서-예외-인스턴스-재사용)에 있습니다.

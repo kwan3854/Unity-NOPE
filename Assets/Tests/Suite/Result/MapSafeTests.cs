@@ -368,6 +368,54 @@ namespace NOPE.Tests.Suite.Results
             }
         }
 
+        /// <summary>
+        /// #286: on its way to the handler, MapSafe captures and rethrows the selector's exception only when it is a cancellation
+        /// (X7). Every capture and rethrow of one instance adds frames to its stack trace, without bound on IL2CPP, so a selector
+        /// that throws the same instance on every call made that trace grow on every call. Only the cases in which the selector
+        /// itself throws: a task that fails has captured the exception already. The trace the handler receives names no frame
+        /// of <see cref="RethrownFrom"/> (which .NET shows, where the trace does not grow), and keeps its length from call to
+        /// call (Mono and IL2CPP).
+        /// </summary>
+        [Test]
+        public void MapSafe_UniTask_Safe_AnInstanceThrownOnEveryCall_ReachesTheHandlerWithoutARethrow_Issue286()
+        {
+            var reused = new InvalidOperationException("thrown on every call");
+            var lengths = new List<int>[4];
+
+            for (var call = 0; call < lengths.Length; call++)
+            {
+                lengths[call] = new List<int>();
+                foreach (var c in UniTaskCases(reused))
+                {
+                    if (c.Failure != CallbackFailure.Throws && c.Failure != CallbackFailure.ThrowsBeforeItsTask) continue;
+                    var seen = UniTaskRules.SeenByTheHandler(c.Name, c.Call, c.Release);
+                    Assert.That(FramesNaming(seen, RethrownFrom), Is.EqualTo(0), c.Name + ": rethrown on its way to the handler");
+                    lengths[call].Add(seen.StackTrace.Length);
+                }
+            }
+
+            Assert.That(lengths[0].Count, Is.EqualTo(5), "cases in which the selector throws");
+            CollectionAssert.AreEqual(lengths[0], lengths[lengths.Length - 1], "length of the stack trace the handler receives, first and last call");
+        }
+
+        /// <summary>
+        /// #286: an exception of the handler leaves MapSafe as it was thrown, and the returned task faults with it: it is captured
+        /// once, by the method builder or by UniTask.FromException, as it is when it leaves an async method, and not a second
+        /// time on the way. The handler runs in the frame of <see cref="RethrownFrom"/>, so the trace names it once.
+        /// </summary>
+        [Test]
+        public void MapSafe_UniTask_Safe_AHandlerThatThrows_ItsExceptionIsRethrownOnce_InEveryOverloadAndInputState_Issue286()
+        {
+            foreach (var c in UniTaskCases(new InvalidOperationException("selector")))
+            {
+                var thrownByTheHandler = new ArgumentException("handler");
+                var outcome = UniTaskRules.WithAThrowingHandler(c.Name, c.Call, thrownByTheHandler, c.Release);
+
+                Expect.Equal(outcome, Outcome<Result<int, string>>.Faulted(thrownByTheHandler), c.Name);
+                Assert.That(FramesNaming(outcome.Exception, RethrownFrom), Is.LessThanOrEqualTo(1), c.Name + ": rethrown on its way to the caller");
+            }
+        }
+
         [Test]
         public void MapSafe_UniTask_X7_WhatTheHandlerReceivesForACancellation_InEveryOverloadAndInputState_Issue78()
         {

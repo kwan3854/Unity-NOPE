@@ -72,6 +72,10 @@ NOPEはMinimalでは小さく、Highでは大きくなります。どちらの�
 - **structのペイロードとエラーの`IEquatable<T>`。** 結果の`==`と`Equals`は、`IEquatable<T>`を実装していないstructの`T`や`E`をボックス化します。48バイトのstructペイロードを持つ`Result`を100万回比較すると、Monoプレイヤーで1回193.4 nsとガベージコレクション1,551回、IL2CPPプレイヤーで99.8 nsと623回、Unity 7000.0.0a23（アルファ版）CoreCLRプレイヤーで196.2 nsと78回で、enumエラーを持つ`Result<int, ErrorCode>`は0.4〜13.7 nsでコレクションはありませんでした（[P-7](../../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)）。そのようなstructには`IEquatable<T>`を実装してください。NOPE自身の`Unit`は1.7.0から実装しています（#102）。
 - **`Awaitable`には割り当てのない高速パスがありません。** `Awaitable<T>`には完了済みの値を作る公開ファクトリがないため、NOPEの`Awaitable`オーバーロードは普通の`async`メソッドのままで、UniTaskバックエンドのように、すべてのステップが完了済みのときにその処理を省くことができません（[A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)）。呼び出しごとのコストが重要なら、UniTaskバックエンドを使うか、境界で`awaitable.AsUniTask()`を使ってください。
 
+## IL2CPPでの例外インスタンスの再利用
+
+IL2CPPでは、同じ例外インスタンスを`ExceptionDispatchInfo`でキャプチャして再スローするたびに、ランタイムがその再スローのフレームをインスタンスに追加するため、`StackTrace`が際限なく伸びます。例外が通過するすべての`async`メソッド、UniTask、`Awaitable`、そしてNOPEの非同期演算子がそうします。#157では、1つのインスタンスを500回再スローすると、Unity 6000.0.85f2 IL2CPPプレイヤーで`StackTrace`が5,379文字から2,728,921文字に増え（生存ヒープ+7.84 MB）、例外を使い回していたテストクラスはUnity 7000.0.0a23（アルファ版）IL2CPPで21秒で8 GBに達しました。例外を1つフィールドに置いて失敗のたびにスローするのはやめてください。失敗ごとに新しく作るか、エラー値を返してください。`Result<T, E>`はそのためのものです。
+
 ## Burst
 
 **型は使え、演算子は使えません。**

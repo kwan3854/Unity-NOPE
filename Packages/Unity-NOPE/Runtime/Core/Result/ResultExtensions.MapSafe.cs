@@ -237,27 +237,34 @@ namespace NOPE.Runtime.Core.Result
         /// exception before it suspends. So the handler receives what awaiting that task throws, and an exception of the
         /// handler leaves as awaiting <c>UniTask.FromException</c> throws it, as it left Result.Of. FromException keeps every
         /// exception except an OperationCanceledException, which comes out as a new instance with the same token
-        /// (X7 of docs/testing/behavior-contract.md, #78). Only failures take this path. GetResult on such a task always
-        /// throws: the two <c>return</c> statements that call it never return.
+        /// (X7 of docs/testing/behavior-contract.md, #78). So only a cancellation goes through FromException here (#286): any
+        /// other exception comes out of it as the same instance, and its capture and rethrow only added frames to that
+        /// instance's stack trace, without bound on IL2CPP when a callback throws one instance on every call. Any other
+        /// exception of the handler leaves as it was thrown, and the caller's task faults with it as before: the caller's
+        /// method builder, or its own FromException, captures it once. Only failures take this path. GetResult on such a
+        /// task always throws: the two <c>return</c> statements that call it never return.
         /// </summary>
         private static Result<TNew, E> FailedBeforeSuspension<TNew, E>(Exception exception, Func<Exception, E> errorHandler)
         {
-            try
+            if (exception is OperationCanceledException)
             {
-                return UniTask.FromException<Result<TNew, E>>(exception).GetAwaiter().GetResult();
-            }
-            catch (Exception rethrown)
-            {
-                exception = rethrown;
+                try
+                {
+                    return UniTask.FromException<Result<TNew, E>>(exception).GetAwaiter().GetResult();
+                }
+                catch (Exception rethrown)
+                {
+                    exception = rethrown;
+                }
             }
 
             try
             {
                 return new Result<TNew, E>(default, false, errorHandler(exception));
             }
-            catch (Exception handlerException)
+            catch (OperationCanceledException handlerCancellation)
             {
-                return UniTask.FromException<Result<TNew, E>>(handlerException).GetAwaiter().GetResult();
+                return UniTask.FromException<Result<TNew, E>>(handlerCancellation).GetAwaiter().GetResult();
             }
         }
 #endif

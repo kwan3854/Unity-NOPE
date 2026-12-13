@@ -72,6 +72,10 @@ NOPE는 Minimal에서 더 작고 High에서 더 큽니다. 두 수준 모두에�
 - **struct 페이로드와 오류의 `IEquatable<T>`.** 결과의 `==`와 `Equals`는 `IEquatable<T>`를 구현하지 않은 struct `T`나 `E`를 박싱합니다. 48바이트 struct 페이로드를 가진 `Result`를 백만 번 비교했을 때, Mono 플레이어에서 한 번에 193.4 ns와 가비지 컬렉션 1,551회, IL2CPP 플레이어에서 99.8 ns와 623회, Unity 7000.0.0a23(알파) CoreCLR 플레이어에서 196.2 ns와 78회였고, enum 오류를 가진 `Result<int, ErrorCode>`는 0.4~13.7 ns에 컬렉션이 없었습니다([P-7](../../../../docs/design/01-runtime-performance.md#p-7-equality-and-hashing)). 그런 struct에는 `IEquatable<T>`를 구현하세요. NOPE 자신의 `Unit`은 1.7.0부터 구현합니다(#102).
 - **`Awaitable`에는 할당 없는 빠른 경로가 없습니다.** `Awaitable<T>`에는 완료된 값을 만드는 공개 팩토리가 없으므로, NOPE의 `Awaitable` 오버로드는 평범한 `async` 메서드로 남으며, UniTask 백엔드처럼 모든 단계가 이미 완료되었을 때 그 작업을 건너뛸 수 없습니다([A-4](../../../../docs/design/02-async-architecture.md#a-4-awaitable-cannot-have-an-allocation-free-fast-path)). 호출당 비용이 중요하면 UniTask 백엔드를 쓰거나, 경계에서 `awaitable.AsUniTask()`를 쓰세요.
 
+## IL2CPP에서 예외 인스턴스 재사용
+
+IL2CPP에서는 같은 예외 인스턴스를 `ExceptionDispatchInfo`로 캡처해 다시 던질 때마다 런타임이 그 다시 던지기의 프레임을 인스턴스에 덧붙이므로, `StackTrace`가 끝없이 길어집니다. 예외가 지나가는 모든 `async` 메서드, UniTask, `Awaitable`, 그리고 NOPE의 비동기 연산자가 그렇게 합니다. #157에서 한 인스턴스를 500번 다시 던지자 Unity 6000.0.85f2 IL2CPP 플레이어에서 `StackTrace`가 5,379자에서 2,728,921자로 늘었고(살아 있는 힙 +7.84 MB), 예외를 재사용하던 테스트 클래스는 Unity 7000.0.0a23(알파) IL2CPP에서 21초 만에 8 GB에 이르렀습니다. 그러니 예외 하나를 필드에 두고 실패할 때마다 던지지 마세요. 실패마다 새로 만들거나 오류 값을 반환하세요. `Result<T, E>`가 바로 그 용도입니다.
+
 ## Burst
 
 **타입은 되고, 연산자는 안 됩니다.**
