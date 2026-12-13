@@ -544,7 +544,7 @@ namespace NOPE.Tools.Tests
             // SF01-SF06, AL10, AL11: issue #99 (the inline try/catch of MapSafe and BindSafe).
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
-            // SP01-SP06: issues #105 and #212 (the state-passing overloads of the async shapes).
+            // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -575,7 +575,7 @@ namespace NOPE.Tools.Tests
                     "SF01", "SF02", "SF03", "SF04", "SF05", "SF06", "AL10", "AL11",
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
-                    "SP01", "SP02", "SP03", "SP04", "SP05", "SP06",
+                    "SP01", "SP02", "SP03", "SP04", "SP05", "SP06", "SP07", "SP08", "SP09", "SP10",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
