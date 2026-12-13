@@ -58,6 +58,7 @@ Breaking changes are **never implemented first**. The process:
 
 - **New public API** → `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`. The IDE quick fix, or `dotnet format analyzers NOPE.sln --diagnostics RS0016` run from `dotnet/` (so its `global.json` SDK pin applies), writes the line for you. The diff of that file is the API review.
 - **Removed or changed public API** → `RS0017`. This is a breaking change, so follow the process above. Do not edit `PublicAPI.Shipped.txt` to silence it.
+- **New public API also needs one call in the coexistence smoke test** (#109): `NopeSurface` in [`dotnet/tests/NOPE.Coexistence/Unity/Assets/Coexistence/AllNamespaces.cs`](dotnet/tests/NOPE.Coexistence/Unity/Assets/Coexistence/AllNamespaces.cs) uses every public type, extension-method family (name and receiver) and static method name, next to every namespace of UniTask, R3, VContainer and MessagePipe. The jobs *Coexistence* (.NET) and *Coexistence in Unity* fail until it does, and fail when a new name collides with one of those libraries ([its README](dotnet/tests/NOPE.Coexistence/README.md)).
 
 ## Coding standards
 
