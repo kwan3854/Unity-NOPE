@@ -1,0 +1,17 @@
+# What the Editor writes when it opens this project (the root .gitignore covers the root project only, and
+# dotnet/.gitignore re-includes project files).
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+*.csproj
+*.sln
+# What .github/scripts/prepare_sample_project.py copies in before a run (#216): the sample from the package's
+# Samples~ folder and CSharpFunctionalExtensions.dll. Neither is kept here.
+/Assets/Samples/
+/Assets/Samples.meta
+/Assets/Plugins/
+/Assets/Plugins.meta

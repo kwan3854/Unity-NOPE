@@ -73,6 +73,7 @@ A scenario is a pipeline a game would write, over a domain-shaped data set, retu
 | A2 | Async pipeline, source pending | Overhead of the fast-path check where it cannot help |
 | A3 | Async pipeline, one real await mid-chain | The common mixed case |
 | A4 | Async `MapSafe`, completed | Nested state machines |
+| A5 | A1 with a `CancellationToken` as the state of three steps (since v1.8.0) | The state-passing overloads of the async shapes (#105, #212) |
 
 Still to add when the suite moves to its permanent home: a failure-heavy `MapError → OrElse` recovery chain, a
 long chain (12+ steps), `Maybe`/`Result` conversions, and an exception-throwing `MapSafe` path (reported

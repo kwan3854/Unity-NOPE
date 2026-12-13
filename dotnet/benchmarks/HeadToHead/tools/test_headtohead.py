@@ -1090,6 +1090,78 @@ class PlayerTablesTests(unittest.TestCase):
                          sorted(r["id"] for f in FULL["families"] for r in f["rows"] if r.get("define") == "H2H_AWAITABLE"))
 
 
+class CfeLatestTests(unittest.TestCase):
+    """#213: cfe-latest against a mocked NuGet. Exit 0: the pin is NuGet's newest stable version; 1: it is not; 2:
+    NuGet could not be read or named no stable version, which the release tooling reports as unknown, never a pass.
+    Before #213 a NuGet error was a traceback with exit 1, the same exit as a newer version."""
+
+    CFG = {"cfe": {"package": "CSharpFunctionalExtensions", "version": "3.7.0"}}
+    URL = "https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/index.json"
+
+    def cfe_latest(self, answer):
+        def urlopen(url, timeout):
+            self.assertEqual((url, timeout), (self.URL, 30))
+            if isinstance(answer, BaseException):
+                raise answer
+            return io.BytesIO(answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+        with mock.patch.object(H, "load_catalogue", return_value=self.CFG), \
+                mock.patch.object(H.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = H.main(["cfe-latest"])
+        return code, out.getvalue()
+
+    def test_current_and_newer(self):
+        self.assertEqual(self.cfe_latest({"versions": ["3.6.0", "3.7.0", "3.8.0-preview.1"]}),
+                         (0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n"))
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.10.0", "3.9.0", "4.0.0-rc.1"]}),
+                         (1, "CFE on NuGet: 3.10.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_versions_must_be_a_list_of_version_strings(self):
+        # The review of #246: a dict or a string of versions iterated too, non-strings were skipped, int() took "+3",
+        # "3_8", a trailing newline and non-ASCII digits, and JSON nested too deeply escaped as RecursionError (exit 1).
+        cases = {"a dict": {"versions": {"3.7.0": "anything"}}, "a string": {"versions": "3"},
+                 "non-strings": {"versions": [123, None, "3.7.0"]}, "a newline": {"versions": ["3.7.0", "3.8.0\n"]},
+                 "a plus": {"versions": ["3.7.0", "+3.8.0"]}, "an underscore": {"versions": ["3.7.0", "3_8.0"]},
+                 "Arabic-Indic digits": {"versions": ["3.7.0", "\u0663.\u0668.\u0660"]},
+                 "a space": {"versions": ["3.7.0", " 3.8.0"]}, "one number": {"versions": ["3"]},
+                 # A million levels: RecursionError on Python 3.12 (recursion limit) and 3.15 (C stack guard) alike.
+                 "nested too deeply": b'{"versions": ' + b"[" * 1000000 + b"]" * 1000000 + b"}"}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.7.0.1", "4.0.0-rc.1"]}),  # NuGet's 4-part versions
+                         (1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_nuget_out_of_reach_or_unreadable_is_unknown(self):
+        import http.client
+        import socket
+        import urllib.error
+        http_error = urllib.error.HTTPError(self.URL, 503, "Service Unavailable", {}, None)
+        self.addCleanup(http_error.close)  # a file-like object: -W error::ResourceWarning
+        cases = {"no network": urllib.error.URLError("[Errno 8] nodename nor servname provided, or not known"),
+                 "a timeout": socket.timeout("timed out"),
+                 "an HTTP error": http_error,
+                 "a cut connection": http.client.IncompleteRead(b"{"),
+                 "not JSON": b"<html>maintenance</html>",
+                 "no versions": {"data": []},
+                 "not an object": ["3.7.0"],
+                 "no stable version": {"versions": ["3.8.0-rc.1"]},
+                 "an empty list": {"versions": []},
+                 "not X.Y.Z": {"versions": ["latest"]}}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertTrue(out.endswith("); pinned: 3.7.0\n"), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+
+
 class PlayerBuildTests(unittest.TestCase):
     """players-setup's CFE DLL, the post-build check, players-run's plan."""
 
@@ -3292,12 +3364,32 @@ class SizeTests(unittest.TestCase):
                       "Assets/Regression/{}/HeadToHeadPlayer.cs".format(H.PLAYER_H2H_FOLDER)}
         found = {}
         for top in (os.path.join(H.SUITE, "Scenarios"), H.PLAYER_H2H_SRC, os.path.dirname(P.HARNESS_PROJECT), P.PLAYER_SRC):
-            for path in glob.glob(os.path.join(top, "**", "*.cs"), recursive=True):
+            # Any case of the extension, as size_source_problems and Unity take a script (A.CS is one; #249).
+            for path in sorted(glob.glob(os.path.join(glob.escape(top), "**", "*"), recursive=True)):
+                if not (os.path.isfile(path) and path.lower().endswith(".cs")):
+                    continue
                 with open(path, encoding="utf-8-sig") as fh:
                     for _, root in H.cs_source.linker_roots(fh.read()):
                         key = (copies.get(path, path), root)
                         found[key] = found.get(key, 0) + 1
         self.assertEqual(found, H.SIZE_LINKER_ROOTS)
+
+    def test_the_entry_point_check_reads_a_source_of_any_case(self):
+        # #249 (the review of #241): the check above globbed *.cs, which is case-sensitive, while size_source_problems
+        # and Unity take Extra.CS as a script; so a root in one was caught only by a size build. Here a copy of
+        # Scenarios/ with such a file must fail the check.
+        tmp = tempfile.mkdtemp(prefix="h2h-cs-case-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        shutil.copytree(os.path.join(H.SUITE, "Scenarios"), os.path.join(tmp, "Scenarios"))
+        with open(os.path.join(tmp, "Scenarios", "Extra.CS"), "w", encoding="utf-8") as fh:
+            fh.write("[UnityEngine.Scripting.Preserve] class Extra {}\n")
+        with mock.patch.object(H, "SUITE", tmp):
+            with self.assertRaises(AssertionError) as caught:
+                self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
+        self.assertIn("Extra.CS", str(caught.exception))
+        os.remove(os.path.join(tmp, "Scenarios", "Extra.CS"))
+        with mock.patch.object(H, "SUITE", tmp):  # the copy alone passes: only the planted file failed it
+            self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
 
     def test_the_high_players_must_have_stripped_nope_runtime(self):
         # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
@@ -4137,6 +4229,27 @@ class SizeTests(unittest.TestCase):
             self.assertFalse(H.gate_input(path), path)
         for p in H.GATE_INPUTS:
             self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_every_script_code_size_yml_runs_is_a_gate_input(self):
+        # #249 (the review of #235): the verdict runs .github/scripts/attempt_artifacts.py, which GATE_INPUTS did not
+        # list, so a PR that changed only that script skipped the builds and never ran the step that downloads them.
+        # Every repository script the workflow runs, and every script of .github/scripts that one imports, is an input.
+        with open(os.path.join(H.REPO, ".github", "workflows", "code-size.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        scripts = sorted(set(re.findall(r"(?:\.\./)?(\.github/scripts/[A-Za-z0-9_-]+\.py)", text)))
+        self.assertIn(".github/scripts/attempt_artifacts.py", scripts)
+        seen = set()
+        while scripts:
+            script = scripts.pop()
+            if script in seen:
+                continue
+            seen.add(script)
+            self.assertTrue(H.gate_input(script), script)
+            with open(os.path.join(H.REPO, script), encoding="utf-8") as fh:
+                for name in re.findall(r"^(?:import|from) ([A-Za-z0-9_]+)", fh.read(), re.MULTILINE):
+                    if os.path.exists(os.path.join(H.REPO, ".github", "scripts", name + ".py")):
+                        scripts.append(".github/scripts/{}.py".format(name))
+        self.assertFalse(H.gate_input(".github/scripts/test_attempt_artifacts.py"))
 
     def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
         # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
