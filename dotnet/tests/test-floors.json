@@ -40,7 +40,7 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 227
+      "minPassed": 229
     },
     "NOPE.Analyzers.Tests": {
       "frameworks": [

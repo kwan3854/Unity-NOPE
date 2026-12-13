@@ -161,6 +161,72 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Apply_WhenStraddlingMatchOverlapsRealMatch_DoesNotHideRealMatch()
+        {
+            // D1 (#234 delta review): discarding a trivia-straddling match must resume from match.Index + 1 so
+            // a self-repeating old or anchor cannot hide a real match that starts inside the discarded match.
+            const string repeatedOld =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        b();\n"
+                + "        a(); a();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousOld = Assert.Throws<PatchException>(() => Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();"));
+            Assert.That(ambiguousOld.Message, Does.Contain("occurs 2 times inside the anchored member"));
+
+            var firstOld = Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();", out var firstPos, occurrence: 1);
+            Assert.That(firstPos, Is.EqualTo(repeatedOld.IndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(firstOld, Does.Contain("// c\n        c();\n        b();\n        a(); a();"));
+
+            var secondOld = Patch.Apply(repeatedOld, "void M()", "a(); a();", "c();", out var secondPos, occurrence: 2);
+            Assert.That(secondPos, Is.EqualTo(repeatedOld.LastIndexOf("a(); a();", StringComparison.Ordinal)));
+            Assert.That(secondOld, Does.Contain("// c\n        a(); a();\n        b();\n        c();"));
+
+            const string repeatedAnchor =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "\n"
+                + "    void N()\n"
+                + "    {\n"
+                + "        a(); a();\n"
+                + "        y();\n"
+                + "    }\n"
+                + "}\n";
+
+            var ambiguousAnchor = Assert.Throws<PatchException>(() => Patch.Apply(repeatedAnchor, "a(); a();", "y();", "z();"));
+            Assert.That(ambiguousAnchor.Message, Is.EqualTo("anchor occurs 2 times in the file (narrow it to one member): a(); a();"));
+
+            const string singleRealAnchor =
+                "class C\n"
+                + "{\n"
+                + "    void M()\n"
+                + "    {\n"
+                + "        a();\n"
+                + "        // c\n"
+                + "        a(); a();\n"
+                + "        x();\n"
+                + "    }\n"
+                + "}\n";
+
+            var mutated = Patch.Apply(singleRealAnchor, "a(); a();", "x();", "z();");
+            Assert.That(mutated, Does.Contain("a(); a();\n        z();"));
+        }
+
+        [Test]
         public void Apply_WhenAnchorMatchesMoreThanOnce_Fails()
         {
             // N1 (#234 review): an ambiguous anchor (such as a parameter list repeated in a fast-path #else) must fail.
@@ -192,22 +258,46 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Apply_WithNonBmpCharactersBeforeAndInsideMember_UsesExactUtf16Offsets()
         {
+            // N-a (#234 delta review): pin exact UTF-16 spans and trivia blanking, and place old right against Target's
+            // closing brace after 8 astral characters so code-point offsets fall short of old and fail both checks.
+            const string before = "string Before() { return \"\U0001F600\U0001F600}\"; }";
+            const string targetComment = "/* \U0001F600 */";
+            const string target = "string Target() { var emoji = \"\U0001F600\U0001F600}\"; " + targetComment + " return emoji;}";
+            const string after = "string After() { return \"after\"; }";
             const string source =
-                "// \U0001F600 comment\n"
+                "// \U0001F600\U0001F600\U0001F600 comment\n"
                 + "class C\n"
                 + "{\n"
-                + "    string Before() { return \"\U0001F600}\"; }\n"
-                + "    string Target()\n"
-                + "    {\n"
-                + "        var emoji = \"\U0001F600}\";\n"
-                + "        return emoji;\n"
-                + "    }\n"
-                + "    string After() { return \"after\"; }\n"
+                + "    " + before + "\n"
+                + "    " + target + "\n"
+                + "    " + after + "\n"
                 + "}\n";
+
+            var analysis = CsSource.Analyze(source);
+            Assert.That(analysis.Error, Is.Null);
+            Assert.That(analysis.MemberSpans.Count, Is.EqualTo(3));
+
+            var expectedMembers = new[] { before, target, after };
+            for (var i = 0; i < expectedMembers.Length; i++)
+            {
+                var expectedStart = source.IndexOf(expectedMembers[i], StringComparison.Ordinal);
+                var expectedEnd = expectedStart + expectedMembers[i].Length;
+                var span = analysis.MemberSpans[i];
+                Assert.That(span.Start, Is.EqualTo(expectedStart), expectedMembers[i]);
+                Assert.That(span.End, Is.EqualTo(expectedEnd), expectedMembers[i]);
+                Assert.That(source.Substring(span.Start, span.End - span.Start), Is.EqualTo(expectedMembers[i]));
+            }
+
+            var headerCommentLength = source.IndexOf('\n');
+            Assert.That(analysis.CodeView.Substring(0, headerCommentLength), Is.EqualTo(new string(' ', headerCommentLength)));
+            var targetCommentStart = source.IndexOf(targetComment, StringComparison.Ordinal);
+            Assert.That(analysis.CodeView.Substring(targetCommentStart, targetComment.Length), Is.EqualTo(new string(' ', targetComment.Length)));
+            var targetTailStart = source.IndexOf("return emoji;}", StringComparison.Ordinal);
+            Assert.That(analysis.CodeView.Substring(targetTailStart, "return emoji;}".Length), Is.EqualTo("return emoji;}"));
 
             var mutated = Patch.Apply(source, "string Target()", "return emoji;", "return string.Empty;", out var position);
             Assert.That(position, Is.EqualTo(source.IndexOf("return emoji;", StringComparison.Ordinal)));
-            Assert.That(mutated, Does.Contain("return string.Empty;"));
+            Assert.That(mutated, Does.Contain("return string.Empty;}"));
 
             var outside = Assert.Throws<PatchException>(() => Patch.Apply(source, "string Target()", "return \"after\";", "return \"x\";"));
             Assert.That(outside.Message, Is.EqualTo("text to replace not found inside the anchored member (only outside it): return \"after\";"));
