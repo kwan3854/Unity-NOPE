@@ -5,9 +5,10 @@
       Gate 7, the part a compiler cannot see. BannedApiAnalyzers (dotnet/build/NOPE.BannedApis.targets) checks
       the APIs that .NET compiles; this checks every source of Assets/Tests/Suite and Assets/Tests/TestKit
       as text, including code that only Unity compiles (#if UNITY_5_3_OR_NEWER):
-        - no asynchronous test method: a [Test], [TestCase], [TestCaseSource], [Theory] or [UnityTest] method
-          that is `async` or returns Task, ValueTask, UniTask, UniTaskVoid or Awaitable;
-        - [UnityTest] only in Suite/UnitySmoke (the smoke set, section 3);
+        - no asynchronous test or fixture lifecycle method: a [Test], [TestCase], [TestCaseSource], [Theory],
+          [UnityTest], [SetUp], [TearDown], [OneTimeSetUp], [OneTimeTearDown], [UnitySetUp] or [UnityTearDown] method
+          that is `async` or returns Task, ValueTask, UniTask, UniTaskVoid or Awaitable (#161);
+        - [UnityTest], [UnitySetUp] and [UnityTearDown] only in Suite/UnitySmoke (the smoke set, section 3);
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
           BannedSymbols.txt, outside Suite/UnitySmoke;
@@ -44,16 +45,17 @@
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
-      Gate 8: every [Ignore], [Explicit], Ignore = / IgnoreReason = / Explicit = of a test attribute,
-      .Ignore( / .Explicit( of a TestCaseData, Assert.Ignore and Assert.Inconclusive names an issue as #<number>
-      in its reason, and that issue is open (GitHub REST API through `gh api`; GH_TOKEN in CI). A kit helper
-      that skips with the issue of its caller (SKIP_HELPERS) is checked at its call sites, which must pass the
-      issue as a number. Scope: every *.cs under Assets/Tests, dotnet/tests and dotnet/tools.
-      --offline checks the reasons but not the issue states.
-      The reason is the text of the string literals of the skip's own argument: of Ignore = or IgnoreReason =,
-      and of Reason = for Explicit = (Explicit = false is no skip); never a comment or another argument. The
-      gate cannot see types, so it reads every .Ignore( and .Explicit( call as a TestCaseData one; a method of
-      another type with that name needs an issue in its argument as well (none exists today).
+      Gate 8: every [Ignore], [Explicit], [Platform], [UnityPlatform], Ignore = / IgnoreReason = / Explicit = of a
+      test attribute, .Ignore( / .Explicit( of a TestCaseData, Assert.Ignore, Assert.Inconclusive and Assume.That
+      names an issue as #<number> in its reason/message, and that issue is open (GitHub REST API through `gh api`;
+      GH_TOKEN in CI; #161). A kit helper that skips with the issue of its caller (SKIP_HELPERS) is checked at its
+      call sites, which must pass the issue as a number. Scope: every *.cs under Assets/Tests, dotnet/tests and
+      dotnet/tools. --offline checks the reasons but not the issue states.
+      The reason is the text of the string literals of the skip's own argument: of Ignore = or IgnoreReason =, of
+      Reason = for Explicit =, [Platform] and [UnityPlatform] (Explicit = false is no skip), and of the message
+      argument for Assume.That; never a comment or another argument. The gate cannot see types, so it reads every
+      .Ignore( and .Explicit( call as a TestCaseData one; a method of another type with that name needs an issue in
+      its argument as well (none exists today).
 
   Gates 7 and 8 read the sources with cs_source.py, a C# lexer and declaration parser (interpolated, verbatim
   and raw strings, directives, attribute targets and arguments). A source it cannot read fails the gate:
@@ -126,6 +128,8 @@ SKIP_HELPERS = ("RequireOptimizedCode",)
 SKIP_HELPER_SELF_TESTS = "Assets/Tests/Suite/Kit/"
 
 TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
+LIFECYCLE_ATTRIBUTES = ("SetUp", "TearDown", "OneTimeSetUp", "OneTimeTearDown", "UnitySetUp", "UnityTearDown")
+SMOKE_ONLY_ATTRIBUTES = ("UnityTest", "UnitySetUp", "UnityTearDown")
 
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
@@ -497,18 +501,22 @@ def check_shape(root):
         smoke = rel.startswith(SMOKE_DIR)
         for decl in cs_source.walk(declarations):
             names = [a.name for a in decl.attributes if a.target in (None, "method")]
-            if decl.is_method and any(n in TEST_ATTRIBUTES for n in names):
+            is_test = any(n in TEST_ATTRIBUTES for n in names)
+            is_lifecycle = any(n in LIFECYCLE_ATTRIBUTES for n in names)
+            if decl.is_method and (is_test or is_lifecycle):
                 written = "".join(t.text for t in decl.return_type)
                 if "async" in decl.modifiers or type_name(decl.return_type) in ASYNC_TYPES:
-                    problems.append("{}:{}: {} is an asynchronous test ({}{}); every test of the suite is a synchronous "
-                                    "[Test] public void that completes its inputs itself (test-architecture.md section 3)"
-                                    .format(rel, line(decl.name_token.start), decl.name,
+                    kind = "test" if is_test else "fixture lifecycle method"
+                    problems.append("{}:{}: {} is an asynchronous {} ({}{}); every test and lifecycle method of the suite "
+                                    "is synchronous and completes its inputs itself (test-architecture.md section 3)"
+                                    .format(rel, line(decl.name_token.start), decl.name, kind,
                                             "async " if "async" in decl.modifiers else "", written))
             if not smoke:
                 for attribute in decl.attributes:
-                    if attribute.name == "UnityTest":
-                        problems.append("{}:{}: [UnityTest] outside Suite/UnitySmoke; the smoke set is the only place for "
-                                        "frame-based tests (test-architecture.md section 3)".format(rel, line(attribute.token.start)))
+                    if attribute.name in SMOKE_ONLY_ATTRIBUTES:
+                        problems.append("{}:{}: [{}] outside Suite/UnitySmoke; the smoke set is the only place for "
+                                        "frame-based tests (test-architecture.md section 3)".format(
+                                            rel, line(attribute.token.start), attribute.name))
         if smoke:
             continue
         for pos, what, why in banned_sites(code, parser.tokens):
@@ -694,6 +702,51 @@ def forwarded_issue(tokens):
                and tokens[k + 1].is_("+") and tokens[k + 2].kind == "ident" for k, t in enumerate(tokens))
 
 
+def split_arguments(arguments):
+    """Splits a call's argument token list at top-level commas."""
+    if not arguments:
+        return []
+    parts, depth, part = [], 0, []
+    for t in arguments:
+        if t.kind == "punct" and t.text in "([{":
+            depth += 1
+        elif t.kind == "punct" and t.text in ")]}":
+            depth -= 1
+        if depth == 0 and t.is_(","):
+            parts.append(part)
+            part = []
+        else:
+            part.append(t)
+    parts.append(part)
+    return parts
+
+
+def looks_like_message(tokens):
+    """Whether an Assume.That argument is a message expression (string literal or () => ...), not a constraint."""
+    if not tokens:
+        return False
+    if tokens[0].kind == "string":
+        return True
+    return len(tokens) >= 4 and tokens[0].is_("(") and tokens[1].is_(")") and tokens[2].is_("=>")
+
+
+def assume_that_reason(arguments):
+    """The token list of Assume.That's message argument, or [] if no message argument is passed (#161)."""
+    parts = split_arguments(arguments)
+    named = {p[0].text: p[2:] for p in parts if len(p) >= 2 and p[0].kind == "ident" and p[1].is_(":")}
+    for key in ("message", "getExceptionMessage"):
+        if key in named:
+            return named[key]
+    positional = [p for p in parts if not (len(p) >= 2 and p[0].kind == "ident" and p[1].is_(":"))]
+    if len(positional) < 2:
+        return []
+    if looks_like_message(positional[1]):
+        return positional[1]
+    if len(positional) >= 3:
+        return positional[2]
+    return []
+
+
 def skip_sites(rel, text):
     """[(line, construct, issues, problem)] for one file: issues found in the reason, or a problem. The reason
     is the text of the string literals of the skip's own argument (comments are not arguments). Raises
@@ -725,6 +778,8 @@ def skip_sites(rel, text):
                 positional = [value for name, value in attribute.args if name is None]
                 add(attribute.token, "[{}]".format(attribute.name),
                     positional[0] if positional else named.get("reason", []))
+            elif attribute.name in ("Platform", "UnityPlatform"):
+                add(attribute.token, "[{}]".format(attribute.name), named.get("Reason", []))
             for key in ("Ignore", "IgnoreReason"):
                 if key in named:
                     add(attribute.token, "{} = in an attribute".format(key), named[key])
@@ -754,6 +809,8 @@ def skip_sites(rel, text):
             if dotted and receiver is not None and receiver.is_("Assert") and name.text in ("Ignore", "Inconclusive"):
                 add(name, "Assert.{}".format(name.text), arguments,
                     allow_forwarded=in_kit and enclosing(at) in SKIP_HELPERS)
+            elif dotted and receiver is not None and receiver.is_("Assume") and name.text == "That":
+                add(name, "Assume.That", assume_that_reason(arguments))
             elif dotted and name.text in ("Ignore", "Explicit") and id(name) not in names:
                 add(name, ".{}(...)".format(name.text), arguments)
             elif name.text in SKIP_HELPERS and id(name) not in names and not rel.startswith(SKIP_HELPER_SELF_TESTS):

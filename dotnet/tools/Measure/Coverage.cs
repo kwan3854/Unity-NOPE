@@ -158,11 +158,29 @@ namespace NOPE.Tools.Measure
             var bases = report.Descendants("sources").Elements("source").Select(source => source.Value).ToList();
             foreach (var type in report.Descendants("class"))
             {
-                var file = sources.RelativeFile(Rooted(type.Attribute("filename").Value, bases));
+                var filename = type.Attribute("filename")?.Value;
+                if (string.IsNullOrEmpty(filename))
+                {
+                    throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <class> element has no 'filename' attribute");
+                }
+
+                var file = sources.RelativeFile(Rooted(filename, bases));
                 foreach (var line in type.Elements("lines").Elements("line"))
                 {
-                    var number = int.Parse(line.Attribute("number").Value, CultureInfo.InvariantCulture);
-                    var hits = int.Parse(line.Attribute("hits").Value, CultureInfo.InvariantCulture);
+                    var numberValue = line.Attribute("number")?.Value;
+                    if (string.IsNullOrEmpty(numberValue))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " has no 'number' attribute");
+                    }
+
+                    var hitsValue = line.Attribute("hits")?.Value;
+                    if (string.IsNullOrEmpty(hitsValue))
+                    {
+                        throw new InvalidDataException("the Cobertura report " + reportPath + " cannot be read: a <line> element in " + file + " (line " + numberValue + ") has no 'hits' attribute");
+                    }
+
+                    var number = int.Parse(numberValue, CultureInfo.InvariantCulture);
+                    var hits = int.Parse(hitsValue, CultureInfo.InvariantCulture);
                     var covered = 0;
                     var valid = 0;
                     if (string.Equals(line.Attribute("branch")?.Value, "true", StringComparison.OrdinalIgnoreCase))

@@ -384,21 +384,35 @@ class CoverageDifferencesTests(unittest.TestCase):
 
     def test_a_malformed_file_cannot_be_read(self):
         cases = {
-            "not JSON": "{",
-            "no runs": json.dumps({"entries": []}),
-            "a count missing for a run": [difference(self.SELECT_MANY, bcovered=(51,) * 4)],
-            "a union below the best run": [difference(self.SELECT_MANY, branches_united=50)],
-            "another total": [difference(self.SELECT_MANY, branches=53)],
-            "an entry the measurement lacks": [difference("Other.cs", bcovered=(52,) * 5)],
-            "nothing that only some runs reached": [difference(self.SELECT_MANY, partial=())],
-            "an entry twice": [difference(self.SELECT_MANY), difference(self.SELECT_MANY)],
-            "a field missing": [{"file": self.SELECT_MANY, "region": "NOPE_UNITASK"}],
-            "an entry that is not an object": ["Maybe.cs"],
+            "not JSON": ("{", "cannot read the inputs"),
+            "no runs": (json.dumps({"entries": []}), "expected an object with 'runs'"),
+            "a count missing for a run": ([difference(self.SELECT_MANY, bcovered=(51,) * 4)], "is not one count for each of the 5 runs"),
+            "a union below the best run": ([difference(self.SELECT_MANY, branches_united=50)], "is below the best run or above the total"),
+            "another total": ([difference(self.SELECT_MANY, branches=53)], "do not match the measurement"),
+            "an entry the measurement lacks": ([difference("Other.cs", bcovered=(52,) * 5)], "is not in the measurement"),
+            "nothing that only some runs reached": ([difference(self.SELECT_MANY, partial=())], "names nothing that only some runs reached"),
+            "an entry twice": ([difference(self.SELECT_MANY), difference(self.SELECT_MANY)], "appears twice"),
+            "a field missing": ([{"file": self.SELECT_MANY, "region": "NOPE_UNITASK"}], "names nothing that only some runs reached"),
+            "missing linesCovered": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "linesCovered"}], "missing 'linesCovered'"),
+            "missing branches total": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "branches"}], "branches is not an integer count"),
+            "missing branchesUnited": ([{k: v for k, v in difference(self.SELECT_MANY).items() if k != "branchesUnited"}], "branchesUnited is not an integer count"),
+            "string branchesUnited": ([dict(difference(self.SELECT_MANY), branchesUnited="52")], "branchesUnited is not an integer count"),
+            "null lines total": ([dict(difference(self.SELECT_MANY), lines=None)], "lines is not an integer count"),
+            "bool lines total": ([dict(difference(self.SELECT_MANY), lines=True)], "lines is not an integer count"),
+            "bool branchesUnited": ([dict(difference(self.SELECT_MANY), branchesUnited=True)], "branchesUnited is not an integer count"),
+            "float branches total": ([dict(difference(self.SELECT_MANY), branches=52.0)], "branches is not an integer count"),
+            "an entry that is not an object": (["Maybe.cs"], "entry 0 is not an object with string 'file' and 'region'"),
+            "missing file key": ([{"region": "NOPE_UNITASK"}], "entry 0 is not an object with string 'file' and 'region'"),
+            "non-string region": ([{"file": self.SELECT_MANY, "region": 1}], "entry 0 is not an object with string 'file' and 'region'"),
         }
-        for name, differences in cases.items():
-            code, out = self.run_main(51, differences)
-            self.assertEqual(code, 2, (name, out))
-            self.assertIn("cannot read the inputs", out, name)
+        for name, (differences, expected) in cases.items():
+            with self.subTest(case=name):
+                code, out = self.run_main(51, differences)
+                self.assertEqual(code, 2, (name, out))
+                self.assertIn("cannot read the inputs", out, name)
+                self.assertIn(expected, out, name)
+                if name != "not JSON":
+                    self.assertIn("differences.json", out, name)
 
     def test_differences_belong_to_a_measurement(self):
         (self.dir / "base.json").write_text(json.dumps(self.base), encoding="utf-8")

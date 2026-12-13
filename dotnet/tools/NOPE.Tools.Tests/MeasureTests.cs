@@ -330,6 +330,39 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void Coverage_ReadRun_FailsWithInvalidDataExceptionWhenCoberturaAttributesAreMissing()
+        {
+            var json = Json(Method("A", "G", Line(5, 1), Branch(5, 10, 1), Branch(5, 12, 0)));
+            var cobertura = Coverage.CoberturaOf(json);
+            var source = Path.Combine(_directory, "src", "Sub", "A.cs");
+            var malformed = new Dictionary<string, (string Xml, string Expected)>
+            {
+                ["class without filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["class with empty filename"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"\"><lines><line number=\"5\" hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'filename' attribute"),
+                ["line without number"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line hits=\"1\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'number' attribute"),
+                ["line without hits"] = (
+                    "<coverage><packages><package><classes><class name=\"A\" filename=\"" + source + "\"><lines><line number=\"5\" /></lines></class></classes></package></packages></coverage>",
+                    "no 'hits' attribute"),
+            };
+            foreach (var entry in malformed)
+            {
+                File.WriteAllText(cobertura, entry.Value.Xml);
+                Assert.That(
+                    () => Coverage.ReadRun(json, _sources, 5),
+                    Throws.InstanceOf<InvalidDataException>()
+                        .With.Message.StartsWith("Coverage run 5: the Cobertura report " + cobertura + " cannot be read: ")
+                        .And.Message.Contains(entry.Value.Expected),
+                    entry.Key);
+            }
+        }
+
+        [Test]
         public void Main_ExitsWith2AndNamesTheFile_WhenAReportIsMissingOrMalformed()
         {
             var reports = new Dictionary<string, string>
