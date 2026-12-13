@@ -94,7 +94,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import ANALYZER_PREFIX, METRICS, high, is_analyzer, low, lowest_ratio, read_entries, text  # noqa: E402
+from check_baseline import METRICS, high, is_analyzer, low, lowest_ratio, read_entries, text  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
