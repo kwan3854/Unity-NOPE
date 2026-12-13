@@ -18,8 +18,9 @@
       file names of regression.py run). The candidate runs baseline.json's `since` scenarios apart, as on CoreCLR: in
       a verify process of their own (verify-candidate-since.json) and in no other process (#189). A player that refuses
       to report (P-13) stops the run. --frames runs every process frame-sliced, at most OPS operations per frame with
-      the player loop between slices (Player/Runtime/FrameSliced.cs, #202); without it, as the nightly runs, every
-      pass runs in one frame.
+      the player loop between slices (Player/Runtime/FrameSliced.cs, #202); CI runs --frames FRAMES (65536; plan
+      prints it), and the noise floor describes that mode. Without --frames every pass runs in one frame (the tight
+      loop), whose time gate is advisory: no floor describes it.
   players.py noise [TABLE.json...] [--samples results/players/samples.json] [--write results/players/noise-floor.json]
       The players' noise floor, per player configuration, from results/players/samples.json and the given tables of A/A
       runs or runs whose two variants have the same runtime (git diff of the commits; anything else is refused). With
@@ -141,6 +142,14 @@ EXCEPT_OPTION = "-regressionExcept"
 # it measures (PlayerMain.MeasuredAssemblyKey, P-13; #86).
 FRAMES_OPTION = "-regressionFrames"
 MEASURED_ASSEMBLY_KEY = "NopeMeasuredAssembly"
+# The operations per frame of every player run CI makes (#202; plan prints it, benchmark-players.yml passes it to run).
+# In one frame, UniTask's async runners never go back to their pool on IL2CPP (positioning.md 8.2, trap 2): A2 and A3
+# then measured a new runner per suspended method and per operation (about 2 and 0.9 kB/op) and about twice their
+# time, which halves any slowdown of NOPE in them. Frame-sliced, the player loop runs between slices and the runners
+# return as in a game. 65,536 operations make a 10 ms round of A2 one slice, and the shortest rows several slices of a
+# few milliseconds, so what a frame boundary costs them stays small (README, "Frame-sliced mode"). The noise floor
+# describes this mode (each entry's frame_slice_ops): a floor of another mode never makes the time gate blocking.
+FRAMES = 65536
 
 # NuGet packages of a variant's CoreCLR project and their Unity counterparts: (UPM package, the asmdef to reference).
 # A package with no Unity counterpart reaches a player as a DLL plugin, which the caller of generate() names
@@ -972,6 +981,10 @@ def time_gate(config, floor):
         raise GateError("{} has no floor for {}: its time gate cannot be set, and a missing floor never makes it "
                         "advisory (measure it: README, 'The players' noise floor')".format(
                             os.path.relpath(PLAYER_NOISE_JSON, rg.REPO), config))
+    if f.get("frame_slice_ops") != FRAMES:
+        return "advisory", ("the noise floor of {} describes {}, but CI runs the players {} (#202): it must be "
+                            "measured in that mode".format(config, frame_mode(f.get("frame_slice_ops")),
+                                                           frame_mode(FRAMES)))
     runs = len(f.get("runs", []))
     if runs < 3:
         return "advisory", "the noise floor of {} rests on {} run(s), fewer than three".format(config, runs)
@@ -1101,13 +1114,16 @@ def analyse(run_dir, cfg, reference, event=None, floor=None, first=None):
                 name, frame_mode(data.get("frame_slice_ops")), frame_mode(frames)))
     if frames is not None:
         notes.append("frame-sliced: every process ran at most {} operations per frame, the player loop running between "
-                     "slices (Player/Runtime/FrameSliced.cs, #202); the nightly runs each pass in one frame".format(frames))
+                     "slices (Player/Runtime/FrameSliced.cs, #202)".format(frames))
+    if frames != FRAMES:
+        notes.append("{}: CI runs the players {} (#202)".format(frame_mode(frames), frame_mode(FRAMES)))
 
     gate, gate_why = time_gate(config, floor)
-    if frames is not None and gate != "informational":
-        # sample() keeps frame-sliced runs out of the noise floor, so the floor that sets the gate is the tight loop's.
-        gate, gate_why = "advisory", ("no noise floor describes frame-sliced runs yet: the floor of {} is the nightly's, "
-                                      "which runs each pass in one frame (#202)".format(config))
+    entry = (floor or {}).get(config) if isinstance(floor, dict) else None
+    if gate != "informational" and isinstance(entry, dict) and entry.get("frame_slice_ops") != frames:
+        # The floor that sets the gate describes one mode (#202): a run of another mode measures something else.
+        gate, gate_why = "advisory", ("this run ran {}, but the noise floor of {} describes {} (#202)".format(
+            frame_mode(frames), config, frame_mode(entry.get("frame_slice_ops"))))
     bound = bounds(cfg, config)
     rows = {role: {r["id"]: r for r in verify[role]["rows"]} for role in rg.ROLES}
     samples, mixed_sums = {}, {}
@@ -1254,7 +1270,8 @@ def confirmation_of(first, config, env, cfg):
     fenv = first["environment"]
     for key, mine, theirs in (("config", config, first.get("config")), ("A/A", env["aa"], first.get("aa")),
                               ("candidate commit", env["candidate_commit"], fenv.get("candidate_commit")),
-                              ("release", cfg.get("release"), first.get("release"))):
+                              ("release", cfg.get("release"), first.get("release")),
+                              ("mode", frame_mode(env.get("frame_slice_ops")), frame_mode(fenv.get("frame_slice_ops")))):
         if mine != theirs:
             raise GateError("{} is of another {}: {} there, {} here".format(what, key, theirs, mine))
     run, frun = (env.get("github") or {}).get("run_id"), (fenv.get("github") or {}).get("run_id")
@@ -1313,7 +1330,7 @@ def player_environment(env, verify, cfg, reference):
             "builds": env["builds"], "passes": env["passes"], "quick": env["quick"], "modes": env["modes"],
             "launcher": env.get("launcher"), "durations_s": env.get("durations_s"), "github": env.get("github"),
             "build_seconds": build.get("build_seconds")}
-    # Only when set, so the nightly's tables stay as they were; sample() refuses a table that has it (#202).
+    # Only when set: a table of the tight loop has no such key (#202).
     if env.get("frame_slice_ops") is not None:
         out["frame_slice_ops"] = env["frame_slice_ops"]
     return out
@@ -1476,6 +1493,8 @@ FLOOR_ENTRY = (
      and isinstance(v[1], str), "[blocking | advisory | informational, why]"),
     ("gate", lambda v: gate_floor_problem(v) is None, "the floor of the gate's statistic, as players.py noise writes it "
      "(#188)"),
+    ("frame_slice_ops", lambda v: v is None or (rg.is_int(v) and v >= 1),
+     "the operations per frame of its runs, or null for the tight loop (#202)"),
 )
 
 
@@ -1612,6 +1631,8 @@ SAMPLE = (
     ("gate_statistics", lambda v: isinstance(v, dict) and len(v) > 0
      and all(rg.is_number(x) and x > 0 for x in v.values()), "the gate's statistic of each scenario (#188)"),
     ("confirmation", lambda v: isinstance(v, bool), "whether the table is a confirmation run's (#188)"),
+    ("frame_slice_ops", lambda v: v is None or (rg.is_int(v) and v >= 1),
+     "the run's operations per frame, or null for the tight loop (#202)"),
 )
 
 
@@ -1631,11 +1652,6 @@ def sample(table, where):
     if not isinstance(table, dict) or table.get("config") not in CONFIGS or not isinstance(table.get("scenarios"), list):
         raise GateError("{} is not a player table (report --player --tables)".format(where))
     env = table["environment"]
-    if env.get("frame_slice_ops") is not None:
-        # The noise floor and the samples are the nightly's, which runs each pass in one frame; a frame-sliced run
-        # measures something else (#202) until the nightly switches modes.
-        raise GateError("{} ran frame-sliced ({} operations per frame): the noise floor is the nightly's, which runs each "
-                        "pass in one frame (#202)".format(where, env["frame_slice_ops"]))
     gh_ = env.get("github") or {}
     base, cand = env.get("baseline_commit"), env.get("candidate_commit")
     if table["aa"]:
@@ -1654,7 +1670,9 @@ def sample(table, where):
            "blocking": list(table.get("blocking") or []),
            "statistics": {s["id"]: s["mixed"]["statistic"] for s in table["scenarios"] if s.get("mixed")},
            "gate_statistics": {s["id"]: gate_value(s) for s in table["scenarios"] if s.get("mixed")},
-           "confirmation": table.get("confirmation") is not None}
+           "confirmation": table.get("confirmation") is not None,
+           # The mode of the run (#202): the floor of a configuration takes the samples of one mode.
+           "frame_slice_ops": env.get("frame_slice_ops")}
     if any(v is None for v in out["gate_statistics"].values()):
         raise GateError("{} was reported before the gate's statistic (#188): report the run again with this players.py"
                         .format(where))
@@ -1710,9 +1728,19 @@ def gate_floor(config, runs):
     return out
 
 
+def floor_mode(samples, config):
+    """The mode whose samples make the floor of a configuration (#202): FRAMES, the mode CI runs, once there is a sample
+    of it; until then the tight loop's (None), whose floor never makes the time gate blocking (time_gate). Samples of
+    other modes stay in samples.json and out of the floor."""
+    modes = {t["frame_slice_ops"] for t in samples if t["config"] == config}
+    return FRAMES if FRAMES in modes else None
+
+
 def noise_floor(samples):
-    """The players' noise floor, per configuration, from the samples of runs whose roles ran the same code: B-4's
-    statistic of single runs (mixed_*), and the gate's (gate, #188)."""
+    """The players' noise floor, per configuration, from the samples of runs whose roles ran the same code, in one mode
+    (floor_mode, #202): B-4's statistic of single runs (mixed_*), and the gate's (gate, #188)."""
+    modes = {c: floor_mode(samples, c) for c in {t["config"] for t in samples}}
+    samples = [t for t in samples if t["frame_slice_ops"] == modes[t["config"]]]
     out = {}
     for t in samples:
         f = out.setdefault(t["config"], {"runs": [], "mixed": [], "marked": set()})
@@ -1735,9 +1763,10 @@ def noise_floor(samples):
             "mixed_p90_deviation": round(p90, 4),
             "mixed": "{:.3f} to {:.3f} (largest {}), 90% of rows within ±{:.1%}".format(values[0][0], values[-1][0],
                                                                                        values[-1][1], p90),
-            "measured": "{} run(s) of the same code in both roles on {} ({})".format(
+            "measured": "{} run(s) of the same code in both roles on {} ({}), {}".format(
                 len(f["runs"]), ", ".join(sorted({r["runner"] for r in f["runs"]})),
-                ", ".join(sorted({r["cpu"] for r in f["runs"]}))),
+                ", ".join(sorted({r["cpu"] for r in f["runs"]})), frame_mode(modes[config])),
+            "frame_slice_ops": modes[config],
         }
         result[config]["gate"] = gate_floor(config, [t for t in samples if t["config"] == config])
         result[config]["time_gate"] = list(time_gate(config, result))
@@ -1747,13 +1776,14 @@ def noise_floor(samples):
 def noise(args):
     """Adds the tables of runs of the same code to the samples, and writes the floor computed from all of them."""
     samples = read_samples(args.samples) if os.path.exists(args.samples) else []
-    seen = {(s["github_run"], s["github_attempt"], s["config"], s["confirmation"]) for s in samples}
+    seen = {(s["github_run"], s["github_attempt"], s["config"], s["confirmation"], s["frame_slice_ops"])
+            for s in samples}
     for path in args.tables:
         s = sample(rg.load(path), path)
-        key = (s["github_run"], s["github_attempt"], s["config"], s["confirmation"])
+        key = (s["github_run"], s["github_attempt"], s["config"], s["confirmation"], s["frame_slice_ops"])
         if key in seen:
-            print("{}: run {} attempt {} of {}{} is already a sample".format(
-                path, *key[:3], " (confirmation)" if key[3] else ""))
+            print("{}: run {} attempt {} of {}{}, {}, is already a sample".format(
+                path, *key[:3], " (confirmation)" if key[3] else "", frame_mode(key[4])))
             continue
         seen.add(key)
         samples.append(s)
@@ -2206,7 +2236,9 @@ def plan(args):
     outputs = {"configs": json.dumps(configs), "configs_text": ",".join(configs),
                "mode": run_mode(args.aa == "true", args.passes),
                # The configurations whose time failures the confirmation job confirms (#188).
-               "confirm": json.dumps([c for c in configs if CONFIGS[c]["confirm"]])}
+               "confirm": json.dumps([c for c in configs if CONFIGS[c]["confirm"]]),
+               # The operations per frame of every player run (#202): run --frames, as the noise floor was measured.
+               "frames": str(FRAMES)}
     for key, value in outputs.items():
         print("{}={}".format(key, value))
     if args.github_output:

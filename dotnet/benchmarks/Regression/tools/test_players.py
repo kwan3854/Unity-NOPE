@@ -67,7 +67,8 @@ def player_verify(role, variant, source, config, growth=0, collections=0, checks
 
 
 class PlayerRun(T.Run):
-    """A run directory as players.py run writes it."""
+    """A run directory as players.py run writes it, in the mode CI runs (frame-sliced at P.FRAMES, #202) unless
+    env["frame_slice_ops"] says otherwise (None: the tight loop)."""
 
     def __init__(self, test, config="il2cpp-release", aa=False, passes=3):
         super().__init__(test, aa=aa, passes=passes)
@@ -90,17 +91,20 @@ class PlayerRun(T.Run):
                "candidate_changes": False, "release": "v1.6.0", "release_commit": T.COMMIT,
                "builds": {role: dict(build, variant=v, regression_assemblies=[v], variant_defines=compiled[v])
                           for role, v in variants.items()},
-               "refused": None, "durations_s": {}, "github": {}}
+               "refused": None, "durations_s": {}, "github": {}, "frame_slice_ops": P.FRAMES}
         env.update(self.env)
         self.dump("environment.json", env)
+        # Every process file of a frame-sliced run records its mode; a tight-loop file has no such key (#202).
+        mode = {} if env["frame_slice_ops"] is None else {"frame_slice_ops": env["frame_slice_ops"]}
         # The candidate's `since` scenarios run in a verify process of their own and in no mixed process (#189).
         apart = env.get("since_scenarios") or []
         for role, data in self.verify.items():
             if role == "candidate" and apart:
-                self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart]))
-                self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart]))
+                self.dump("verify-candidate.json", dict(data, rows=[r for r in data["rows"] if r["id"] not in apart],
+                                                        **mode))
+                self.dump(R.VERIFY_SINCE, dict(data, rows=[r for r in data["rows"] if r["id"] in apart], **mode))
             else:
-                self.dump("verify-{}.json".format(role), data)
+                self.dump("verify-{}.json".format(role), dict(data, **mode))
         for (o, v, r, p) in self.cells():
             rows = []
             for row in self.verify[r]["rows"] + [{"id": "calibration", "kind": "sync", "checksum": 7}]:
@@ -114,7 +118,7 @@ class PlayerRun(T.Run):
                       {"schema": 1, "mode": "mixed", "runtime": dict(self.runtime, assemblies=assemblies(variants[r])),
                        "role": r,
                        "variant": self.verify[r]["variant"], "source": self.verify[r]["source"], "order": o,
-                       "variant_order": v, "pass": p, "rows": rows})
+                       "variant_order": v, "pass": p, "rows": rows, **mode})
         return self.dir
 
 
@@ -169,7 +173,7 @@ def gate_entry(config, low, high, p90, cpus=("CPU A", "CPU B"), samples=3):
 def floor_entry(low, high, p90, runs=3, gate=None):
     """A floor entry; its gate's floor is the same figures unless given (floor() fills it in per configuration)."""
     return {"runs": [{}] * runs, "mixed_range": [low, high], "mixed_p90_deviation": p90, "mixed": "test",
-            "measured": "test", "gate": gate}
+            "measured": "test", "gate": gate, "frame_slice_ops": P.FRAMES}
 
 
 def floor(**entries):
@@ -666,6 +670,10 @@ class ConfirmationTests(unittest.TestCase):
             (dict(first, aa=True), "of another A/A"),
             (dict(first, environment=dict(env, candidate_commit="d" * 40)), "of another candidate commit"),
             (dict(first, release="v0.1.0"), "of another release"),
+            # #202: both runs in one mode.
+            (dict(first, environment={k: v for k, v in env.items() if k != "frame_slice_ops"}),
+             "of another mode: the tight loop (one frame) there, frame-sliced ({} operations per frame) here".format(
+                 P.FRAMES)),
             (dict(first, confirmation={"first": {}}), "is a confirmation run itself"),
             (dict(first, to_confirm=[{"key": "S4"}]), "to_confirm must be a list of {key, text}"),
             (dict(first, to_confirm=None), "to_confirm must be a list of {key, text}"),
@@ -1251,6 +1259,13 @@ class FloorTests(unittest.TestCase):
              "il2cpp-release.gate must be"),
             (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, gate=dict(quiet["gate"], confirmed=False))}),
              "the gate floor of il2cpp-release is of single runs, but the failures of il2cpp-release are confirmed"),
+            # #202: the mode of the floor's runs, recorded; a floor of another mode than CI's is not blocking.
+            (dict(FLOOR_QUIET, **{"il2cpp-release": {k: v for k, v in quiet.items() if k != "frame_slice_ops"}}),
+             "il2cpp-release.frame_slice_ops must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, frame_slice_ops=0)}),
+             "il2cpp-release.frame_slice_ops must be"),
+            (dict(FLOOR_QUIET, **{"il2cpp-release": dict(quiet, frame_slice_ops=None)}),
+             "recorded as blocking, but its figures make it advisory"),
         ]
         for data, text in cases:
             with self.subTest(text=text):
@@ -1261,13 +1276,14 @@ class FloorTests(unittest.TestCase):
 
 class NoiseTests(unittest.TestCase):
 
-    def sample(self, config, stats, aa=True, run="1", gate=None, cpu="x"):
+    def sample(self, config, stats, aa=True, run="1", gate=None, cpu="x", frames=P.FRAMES):
         return {"config": config, "aa": aa, "same_code": "A/A: the baseline in both roles", "github_run": run,
                 "github_attempt": "1", "candidate_commit": "c" * 40, "baseline_commit": "b" * 40,
                 "runner": "GitHub-hosted ubuntu24", "cpu": cpu, "unity": "6000.0.85f2",
                 "checksums": {"ok": 20, "scenarios": 20}, "blocking": [],
                 "statistics": {"S{}".format(i): v for i, v in enumerate(stats)},
-                "gate_statistics": {"S{}".format(i): v for i, v in enumerate(gate or stats)}, "confirmation": False}
+                "gate_statistics": {"S{}".format(i): v for i, v in enumerate(gate or stats)}, "confirmation": False,
+                "frame_slice_ops": frames}
 
     def table(self, aa, base="b" * 40, cand="c" * 40, gate=1.0):
         return {"config": "mono", "aa": aa, "blocking": [],
@@ -1892,7 +1908,7 @@ class PlanTests(unittest.TestCase):
     def test_the_mode_of_a_run(self):
         self.assertEqual(self.plan("--suite", "nightly"),
                          {"configs": '["mono", "il2cpp-release"]', "configs_text": "mono,il2cpp-release", "mode": "full",
-                          "confirm": '["il2cpp-release"]'})
+                          "confirm": '["il2cpp-release"]', "frames": str(P.FRAMES)})
         self.assertEqual(self.plan("--suite", "pre-release")["confirm"], "[]")
         self.assertEqual(self.plan("--suite", "nightly", "--aa", "true")["mode"], "A/A")
         self.assertEqual(self.plan("--suite", "pre-release", "--passes", "1")["mode"], "1 passes")
@@ -2201,11 +2217,13 @@ class FrameSlicedReportTests(unittest.TestCase):
         self.assertEqual(a["environment"]["frame_slice_ops"], 4096)
         self.assertTrue(a["environment"]["line"].endswith(", " + self.SLICED))
 
-    def test_the_tight_loop_has_no_note_and_its_table_no_key(self):
+    def test_the_tight_loop_s_table_has_no_key_and_its_note_says_what_ci_runs(self):
         run, config = since_player_run(self)
         a = self.analyse(run, config, None, None, since=True)
         self.assertEqual(a["blocking"], [])
-        self.assertFalse(any("frame-sliced" in n for n in a["notes"]), a["notes"])
+        self.assertFalse(any(n.startswith("frame-sliced:") for n in a["notes"]), a["notes"])
+        self.assertIn("the tight loop (one frame): CI runs the players frame-sliced ({} operations per frame) (#202)"
+                      .format(P.FRAMES), a["notes"])
         self.assertNotIn("frame_slice_ops", a["environment"])
         self.assertNotIn("frame-sliced", a["environment"]["line"])
 
@@ -2242,27 +2260,56 @@ class FrameSlicedReportTests(unittest.TestCase):
         a = self.analyse(PlayerRun(self), T.cfg(), 4096, lambda n: 1024 if n == self.MIXED else 4096)
         self.mismatch(a, self.MIXED, "frame-sliced (1024 operations per frame)", self.SLICED)
 
-    def test_the_noise_floor_refuses_a_frame_sliced_table(self):
-        # players.py noise: the samples and the floor are the nightly's tight loop (#202).
-        def aa_run():
+    def test_a_sample_records_its_mode_and_the_floor_takes_ci_s(self):
+        # players.py noise (#202): every table is a sample of its mode; a configuration's floor is made of the samples
+        # of the mode CI runs (FRAMES) once there is one, until then of the tight loop's, whose gate never blocks.
+        def aa_run(run_id):
             run = PlayerRun(self, aa=True)
-            run.env["github"] = {"run_id": "7", "run_attempt": "1"}
+            run.env["github"] = {"run_id": run_id, "run_attempt": "1"}
             return run
 
-        sliced = self.analyse(aa_run(), T.cfg(), 4096, 4096)
-        self.assertEqual(sliced["blocking"], [])
-        with self.assertRaisesRegex(R.GateError, re.escape("t ran frame-sliced (4096 operations per frame): the noise "
-                                                           "floor is the nightly's")):
-            P.sample(sliced, "t")
-        tight = self.analyse(aa_run(), T.cfg(), None, None)
-        self.assertEqual(P.sample(tight, "t")["same_code"], "A/A: the baseline in both roles")
+        tight = self.analyse(aa_run("7"), T.cfg(), None, None)
+        sliced = self.analyse(aa_run("7"), T.cfg(), P.FRAMES, P.FRAMES)
+        other = self.analyse(aa_run("8"), T.cfg(), 4096, 4096)
+        for a, frames in ((tight, None), (sliced, P.FRAMES), (other, 4096)):
+            self.assertEqual(a["blocking"], [])
+            self.assertEqual(P.sample(a, "t")["frame_slice_ops"], frames)
         d = tempfile.mkdtemp(prefix="players-noise-")
         self.addCleanup(shutil.rmtree, d)
-        table, samples = os.path.join(d, "players-il2cpp-release-aa.json"), os.path.join(d, "samples.json")
-        with open(table, "w", encoding="utf-8") as fh:
-            json.dump(sliced, fh)
-        self.assertEqual(T.quiet(P.main, ["noise", table, "--samples", samples, "--write", os.path.join(d, "f.json")]), 1)
-        self.assertFalse(os.path.exists(samples))
+        paths = {}
+        for name, a in (("tight", tight), ("sliced", sliced), ("other", other)):
+            paths[name] = os.path.join(d, name, "players-il2cpp-release-aa.json")
+            os.makedirs(os.path.dirname(paths[name]))
+            with open(paths[name], "w", encoding="utf-8") as fh:
+                json.dump(a, fh)
+        samples, out = os.path.join(d, "samples.json"), os.path.join(d, "f.json")
+
+        def noise(*names):
+            self.assertEqual(T.quiet(P.main, ["noise"] + [paths[n] for n in names]
+                                     + ["--samples", samples, "--write", out]), 0)
+            with open(out, encoding="utf-8") as fh:
+                return json.load(fh).get("il2cpp-release")
+
+        # Only the tight loop and another number of operations: the floor is the tight loop's, and advisory.
+        e = noise("tight", "other")
+        self.assertIsNone(e["frame_slice_ops"])
+        self.assertEqual(len(e["runs"]), 1)
+        self.assertTrue(e["measured"].endswith(", the tight loop (one frame)"), e["measured"])
+        self.assertEqual(e["time_gate"], ["advisory", "the noise floor of il2cpp-release describes the tight loop (one "
+                                          "frame), but CI runs the players frame-sliced ({} operations per frame) (#202): "
+                                          "it must be measured in that mode".format(P.FRAMES)])
+        # The same run's table of CI's mode is a sample of its own (the mode is part of what makes a sample), and the
+        # floor is now made of it alone; the other samples stay in samples.json.
+        e = noise("sliced")
+        self.assertEqual(e["frame_slice_ops"], P.FRAMES)
+        self.assertEqual(len(e["runs"]), 1)
+        with open(samples, encoding="utf-8") as fh:
+            self.assertEqual(sorted(str(r["frame_slice_ops"]) for r in json.load(fh)["runs"]),
+                             sorted(["None", str(P.FRAMES), "4096"]))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(P.main(["noise", paths["sliced"], "--samples", samples]), 0)
+        self.assertIn("is already a sample", buf.getvalue())
 
     def test_frame_mode_says_which_mode(self):
         self.assertEqual(P.frame_mode(None), self.TIGHT)
@@ -2277,32 +2324,40 @@ class FrameSlicedReportTests(unittest.TestCase):
         self.assertEqual(sliced, tight + ", " + self.SLICED)
         self.assertNotIn("frame", tight)
 
-    def test_a_frame_sliced_run_s_time_gate_is_advisory(self):
-        # sample() keeps frame-sliced runs out of the noise floor, so no floor describes them: on a floor that makes
-        # the tight loop's gate blocking, a frame-sliced run's 15% slower S4 is a warning, not a blocking line.
-        for frames, timing in ((None, "blocking"), (4096, "advisory")):
+    def test_a_run_of_another_mode_than_the_floor_s_is_advisory(self):
+        # The floor describes one mode (#202): on a floor that makes the gate blocking, a run of CI's mode lists its 15%
+        # slower S4 to confirm, and a run of another mode warns.
+        for frames, timing in ((P.FRAMES, "blocking"), (None, "advisory"), (4096, "advisory")):
             with self.subTest(frames=frames):
                 run = PlayerRun(self)
                 run.time("S4", "candidate", 11.5)
                 a = self.analyse(run, T.cfg(), frames, frames, floor=FLOOR_QUIET)
                 self.assertEqual(a["thresholds"]["timing"], timing)
                 slower = [t for t in a["to_confirm"] if t["text"].startswith("S4: 1.150 in the il2cpp-release player")]
-                if frames is None:
+                if frames == P.FRAMES:
                     self.assertEqual(len(slower), 1, a["to_confirm"])
-                    self.assertNotIn("frame-sliced", a["thresholds"]["timing_why"])
+                    self.assertNotIn("#202", a["thresholds"]["timing_why"])
                     continue
                 self.assertEqual(slower, [])
                 self.assertEqual(a["blocking"], [])
-                self.assertEqual(a["thresholds"]["timing_why"],
-                                 "no noise floor describes frame-sliced runs yet: the floor of il2cpp-release is the "
-                                 "nightly's, which runs each pass in one frame (#202)")
-                self.assertTrue(any(w.startswith("time (advisory on il2cpp-release: no noise floor describes "
-                                                 "frame-sliced runs yet") and "S4: 1.150" in w for w in a["warnings"]),
-                                a["warnings"])
+                why = "this run ran {}, but the noise floor of il2cpp-release describes frame-sliced ({} operations per " \
+                      "frame) (#202)".format(P.frame_mode(frames), P.FRAMES)
+                self.assertEqual(a["thresholds"]["timing_why"], why)
+                self.assertTrue(any(w.startswith("time (advisory on il2cpp-release: " + why) and "S4: 1.150" in w
+                                    for w in a["warnings"]), a["warnings"])
         # An informational configuration stays informational.
         run = PlayerRun(self, config="il2cpp-smaller")
         a = self.analyse(run, T.cfg(), 4096, 4096, floor=FLOOR_QUIET)
         self.assertEqual(a["thresholds"]["timing"], "informational")
+
+    def test_a_floor_of_another_mode_than_ci_s_never_blocks(self):
+        for frames in (None, 4096):
+            with self.subTest(frames=frames):
+                f = floor(**{"il2cpp-release": dict(floor_entry(0.98, 1.02, 0.015), frame_slice_ops=frames)})
+                self.assertEqual(f["il2cpp-release"]["time_gate"][0], "advisory")
+                self.assertIn("describes {}, but CI runs the players frame-sliced ({} operations per frame) (#202)"
+                              .format(P.frame_mode(frames), P.FRAMES), f["il2cpp-release"]["time_gate"][1])
+        self.assertEqual(FLOOR_QUIET["il2cpp-release"]["time_gate"][0], "blocking")
 
 
 IL2CPP_CRASH = "Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20"
@@ -2737,9 +2792,12 @@ class PlayerSourceTests(unittest.TestCase):
         main = read(os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"))
         self.assertNotIn("GcOff", main)
         self.assertNotIn("GarbageCollector", main)
-        # players.py runs frame-sliced only with run --frames (FrameSlicedRunTests), which the nightly never passes.
+        # players.py runs frame-sliced with run --frames (FrameSlicedRunTests): CI passes the plan's FRAMES to both of its
+        # run steps (#202), never the player option itself.
         workflow = read(os.path.join(rg_repo(), ".github", "workflows", "benchmark-players.yml"))
-        self.assertNotIn("--frames", workflow)
+        self.assertEqual(workflow.count('--frames "$FRAMES"'), 2)
+        self.assertEqual(workflow.count("FRAMES: ${{ needs.plan.outputs.frames }}"), 2)
+        self.assertIn("frames: ${{ steps.plan.outputs.frames }}", workflow)
         self.assertNotIn("-regressionFrames", workflow)
 
 

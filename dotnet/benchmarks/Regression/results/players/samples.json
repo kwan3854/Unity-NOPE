@@ -59,7 +59,8 @@
     "A3": 1.0124960330053951,
     "A4": 1.0075269004726113
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -119,7 +120,8 @@
     "A3": 1.0043508459250134,
     "A4": 1.008107434637336
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "mono",
@@ -179,7 +181,8 @@
     "A3": 0.9847719278476099,
     "A4": 0.9928943778656527
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-master",
@@ -239,7 +242,8 @@
     "A3": 0.9982741229793812,
     "A4": 1.0004498310468697
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -299,7 +303,8 @@
     "A3": 1.0000128470304088,
     "A4": 1.0020042091128114
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "mono",
@@ -359,7 +364,8 @@
     "A3": 1.0293963594068334,
     "A4": 0.9935943860820556
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-master",
@@ -419,7 +425,8 @@
     "A3": 1.001441795348643,
     "A4": 1.0066012468345786
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -479,7 +486,8 @@
     "A3": 1.0084137312093335,
     "A4": 1.0042213859648024
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "mono",
@@ -539,7 +547,8 @@
     "A3": 1.0080568777506995,
     "A4": 0.992403802834207
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -601,7 +610,8 @@
     "A3": 1.0041375711339182,
     "A4": 1.0039302192819073
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "mono",
@@ -663,7 +673,8 @@
     "A3": 0.9815944256120528,
     "A4": 1.0332521133156995
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -723,7 +734,8 @@
     "A3": 1.006288886924233,
     "A4": 1.0002995594312245
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "mono",
@@ -783,7 +795,8 @@
     "A3": 0.9964296430900476,
     "A4": 0.996591961952852
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-master",
@@ -843,7 +856,8 @@
     "A3": 1.0181861858467103,
     "A4": 1.014213704379146
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-smaller",
@@ -903,7 +917,8 @@
     "A3": 1.013153060474686,
     "A4": 1.0060730375106948
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -963,7 +978,8 @@
     "A3": 0.9850971077671732,
     "A4": 0.9977758592621585
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   },
   {
    "config": "il2cpp-release",
@@ -1023,7 +1039,8 @@
     "A3": 0.9994094197549092,
     "A4": 0.9937351388578111
    },
-   "confirmation": false
+   "confirmation": false,
+   "frame_slice_ops": null
   }
  ]
 }

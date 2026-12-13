@@ -569,7 +569,7 @@ scenario is a warning. Allocation is advisory (B-6).
 
 ```
 Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
-Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), off unless asked for
+Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), the mode CI runs (#202)
 Player/Runtime/PlayerExit.cs         how every process quits: a few frames after its file is written (#192)
 Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
 Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
@@ -842,7 +842,9 @@ rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ 
 
 `build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
-runs the baseline player in both roles; `run --frames N` runs frame-sliced, at most N operations per frame. Local times are not evidence: other work on the machine moves them.
+runs the baseline player in both roles; `run --frames N` runs frame-sliced, at most N operations per frame (CI
+runs `--frames 65536`, players.py `FRAMES`; without it the tight loop's time gate is advisory, #202). Local times are not
+evidence: other work on the machine moves them.
 
 **Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
 with a project of its own, so that the Unity 6 project is not upgraded.
