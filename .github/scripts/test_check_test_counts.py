@@ -290,10 +290,20 @@ TEST_MODES = {"all": {"editmode", "playmode"}, "editmode": {"editmode"}, "playmo
 VERSION_RE = r"[0-9]+\.[0-9]+\.[0-9]+[abf][0-9]+"  # 6000.0.85f2, and alpha/beta such as 7000.0.0a23
 
 
+def matrix_values(job_text, key):
+    """The values of one matrix key of a job, an inline list (`flavor: [unitask, awaitable]`) or a block list."""
+    inline = re.search(r"^\s+" + re.escape(key) + r":\s*\[([^\]]*)\]", job_text, re.M)
+    if inline:
+        return [v.strip().strip("'\"") for v in inline.group(1).split(",") if v.strip()]
+    block = re.search(r"^( +)" + re.escape(key) + r":\s*\n((?:\1 +- .*\n)+)", job_text, re.M)
+    return [re.match(r"\s+- (\S+)", line).group(1).strip("'\"") for line in block.group(2).splitlines()] if block else []
+
+
 def unity_jobs_from_workflow(workflow):
     """Read unity-tests.yml without a YAML library: return ({job: platforms}, problems).
 
-    Every step that uses game-ci/unity-test-runner gives one job per matrix version, named by its
+    Every step that uses game-ci/unity-test-runner gives one job per matrix version (and per value of any other
+    matrix key its artifactsPath names, such as the flavor of the coexistence job, #109), named by its
     artifactsPath (TestResults/<job>), with the platforms its testMode writes. It needs a step before it that
     empties that folder (so old results cannot stand in) and a gate step after it that runs
     check_test_counts.py with the same --unity-job and --results-dir.
@@ -316,12 +326,12 @@ def unity_jobs_from_workflow(workflow):
                                 "testMode of {}".format(job_id, ", ".join(sorted(TEST_MODES))))
                 continue
             path = path.group(1)
-            if "${{ matrix.unityVersion }}" in path:
-                if not versions:
-                    problems.append("{}: {} uses matrix.unityVersion, but no versions were found".format(job_id, path))
-                expand = lambda t: [t.replace("${{ matrix.unityVersion }}", v) for v in versions]  # noqa: E731
-            else:
-                expand = lambda t: [t]  # noqa: E731
+            expanded_paths = [path]
+            for key in dict.fromkeys(re.findall(r"\$\{\{ matrix\.([A-Za-z0-9_]+) \}\}", path)):
+                values = versions if key == "unityVersion" else matrix_values(job_text, key)
+                if not values:
+                    problems.append("{}: {} uses matrix.{}, but no values were found".format(job_id, path, key))
+                expanded_paths = [p.replace("${{ matrix." + key + " }}", v) for p in expanded_paths for v in values]
             clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"\s*$", s, re.M)]
             if not clean:
                 problems.append("{}: no step before the tests empties {}".format(job_id, path))
@@ -334,7 +344,7 @@ def unity_jobs_from_workflow(workflow):
             elif "steps.{}.outcome".format(step_id.group(1)) not in gate or "!cancelled()" not in gate:
                 problems.append("{}: the gate for {} must run when steps.{}.outcome is success or failure".format(
                     job_id, path, step_id.group(1)))
-            for expanded in expand(path):
+            for expanded in expanded_paths:
                 jobs[expanded[len("TestResults/"):]] = set(TEST_MODES[mode])
     return jobs, problems
 UNITY = {"projects": FLOORS["projects"], "unity": {"ci-mono-6000.0.85f2": {"editmode": 0, "playmode": 455},
@@ -561,6 +571,43 @@ class UnityTests(unittest.TestCase):
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
         jobs = unity_jobs_from_workflow(workflow + third + gate)[0]
         self.assertNotEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
+
+    def test_workflow_reader_expands_every_matrix_key_of_the_results_folder(self):
+        # #109: the coexistence job runs one Unity version per flavor; its folder names matrix.flavor.
+        job = """
+  flavors:
+    name: Flavors
+    strategy:
+      matrix:
+        flavor: [unitask, 'awaitable']
+        unityVersion:
+          - 6000.0.85f2
+          - 6000.6.12f1
+    steps:
+      - name: Clean
+        run: rm -rf TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+      - name: Run
+        id: x
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        with:
+          testMode: editmode
+          artifactsPath: TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+      - name: Gate
+        if: ${{ !cancelled() && (steps.x.outcome == 'success' || steps.x.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+          --results-dir TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+"""
+        jobs, problems = unity_jobs_from_workflow("on: push\njobs:\n" + job)
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(jobs), ["ci-x-awaitable-6000.0.85f2", "ci-x-awaitable-6000.6.12f1",
+                                        "ci-x-unitask-6000.0.85f2", "ci-x-unitask-6000.6.12f1"])
+        block = job.replace("flavor: [unitask, 'awaitable']", "flavor:\n          - unitask\n          - awaitable")
+        self.assertEqual(unity_jobs_from_workflow("on: push\njobs:\n" + block)[0], jobs)
+        problems = unity_jobs_from_workflow("on: push\njobs:\n" + job.replace("flavor: [unitask, 'awaitable']", "os: [linux]"))[1]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("uses matrix.flavor, but no values were found", problems[0])
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

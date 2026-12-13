@@ -6,6 +6,7 @@ Run: python3 -B dotnet/benchmarks/Regression/tools/test_players.py
 Standard library only; nothing here starts dotnet, Unity or gh (gh is mocked; git runs on this repository and on
 throwaway repositories).
 """
+import contextlib
 import datetime
 import io
 import json
@@ -24,6 +25,14 @@ import regression as R  # noqa: E402
 import test_regression as T  # noqa: E402
 
 OPTIMIZED = "IgnoreSymbolStoreSequencePoints"
+
+
+def quiet_out(fn, *args):
+    """(fn(*args), what it printed): T.quiet, with the output kept for the assertions."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = fn(*args)
+    return code, out.getvalue()
 
 
 def assemblies(variant):
@@ -1103,18 +1112,20 @@ SHA = "a" * 40
 MAIN = "f" * 40
 
 
-def job_names(sha, configs, mode="full", conclusion="success"):
-    """The jobs of a run of benchmark-players.yml, named as the workflow names them."""
-    return ([{"name": "Plan", "conclusion": "success"},
+def job_names(sha, configs, mode="full", conclusion="success", attempt=1):
+    """The jobs of a run of benchmark-players.yml, named as the workflow names them; `attempt`: the attempt the API lists
+    them under (a re-run of the failed jobs lists the jobs it did not run under its own attempt too)."""
+    return ([{"name": "Plan", "conclusion": "success", "run_attempt": attempt},
              {"name": "CoreCLR checksums (net9.0), {} run of {} at {}".format(mode, ",".join(configs), sha),
-              "conclusion": "success"}]
-            + [{"name": "Player ({}), {} run at {}".format(c, mode, sha), "conclusion": conclusion} for c in configs])
+              "conclusion": "success", "run_attempt": attempt}]
+            + [{"name": "Player ({}), {} run at {}".format(c, mode, sha), "conclusion": conclusion,
+                "run_attempt": attempt} for c in configs])
 
 
-def a_run(number, event="workflow_dispatch", conclusion="success", head=SHA, hours=3, branch="develop"):
+def a_run(number, event="workflow_dispatch", conclusion="success", head=SHA, hours=3, branch="develop", attempt=1):
     created = (NOW - datetime.timedelta(hours=hours, minutes=number)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"databaseId": number, "url": "https://x/runs/{}".format(number), "event": event, "status": "completed",
-            "conclusion": conclusion, "createdAt": created, "headSha": head, "headBranch": branch}
+            "conclusion": conclusion, "createdAt": created, "headSha": head, "headBranch": branch, "attempt": attempt}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -1324,12 +1335,27 @@ class GitHubTests(unittest.TestCase):
             with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
                 with self.assertRaisesRegex(R.GateError, "is not one"):
                     P.list_runs("o/r", 10)
+        for broken in (dict(run, attempt=0), {k: v for k, v in run.items() if k != "attempt"}, dict(run, attempt="2")):
+            with mock.patch.object(P, "gh", return_value=json.dumps([broken])):
+                with self.assertRaisesRegex(R.GateError, "attempt"):
+                    P.list_runs("o/r", 10)
         with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 30, "jobs": []})):
             with self.assertRaisesRegex(R.GateError, "0 of 30 listed"):
                 P.list_jobs("o/r", run)
         with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [{"conclusion": "x"}]})):
             with self.assertRaisesRegex(R.GateError, "'name' is missing"):
                 P.list_jobs("o/r", run)
+        # The final attempt's jobs, asked by attempt; a job without one, or of another, fails closed.
+        job = {"name": "Plan", "conclusion": "success"}
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [job]})):
+            with self.assertRaisesRegex(R.GateError, "'run_attempt' is missing"):
+                P.list_jobs("o/r", dict(run, attempt=3))
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [dict(job, run_attempt=2)]})):
+            with self.assertRaisesRegex(R.GateError, r"attempt 3\): the job 'Plan' is of attempt 2"):
+                P.list_jobs("o/r", dict(run, attempt=3))
+        with mock.patch.object(P, "gh", return_value=json.dumps({"total_count": 1, "jobs": [dict(job, run_attempt=3)]})) as gh:
+            self.assertEqual(P.list_jobs("o/r", dict(run, attempt=3)), [dict(job, run_attempt=3)])
+        self.assertEqual(gh.call_args.args, ("api", "repos/o/r/actions/runs/1/attempts/3/jobs?per_page=100"))
 
     def issues(self, *items):
         return json.dumps(list(items))
@@ -1364,6 +1390,7 @@ class GitHubTests(unittest.TestCase):
                 return json.dumps(runs)
             if args[0] == "api" and "/jobs" in args[1]:
                 n = int(args[1].split("/runs/")[1].split("/")[0])
+                self.assertIn("/runs/{}/attempts/1/jobs?".format(n), args[1])
                 return json.dumps({"total_count": len(jobs[n]), "jobs": jobs[n]})
             if args[:2] == ("api", "--paginate"):
                 return json.dumps(issues)
@@ -1376,6 +1403,63 @@ class GitHubTests(unittest.TestCase):
             self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r", "--against", "no-such-ref"]), 1)
         with mock.patch.object(P, "gh", side_effect=R.GateError("gh run list failed: HTTP 403: rate limit")):
             self.assertEqual(T.quiet(P.main, ["release-check", "--repo", "o/r"]), 1)
+
+    def test_release_check_reads_only_the_final_attempt_of_a_run(self):
+        # #193: "Re-run failed jobs" can now pass (the jobs it runs read the artifacts of the jobs it keeps), and the
+        # release check still accepts only a run whose final attempt passed in full for the release's files. GitHub
+        # lists a failed-jobs re-run's attempt with every job: the ones it ran and the ones it kept, as they ended.
+        head = R.git("rev-parse", "HEAD")
+        nightly, pre = P.SUITES["nightly"], P.SUITES["pre-release"]
+
+        def check(run, attempts):
+            """release-check with the nightly suite's run `run` and its jobs per attempt; the pre-release suite passed."""
+            runs = [run, a_run(2, head=head)]
+            asked = []
+
+            def fake(*args, stdin=None):
+                if args[:2] == ("run", "list"):
+                    return json.dumps(runs)
+                if args[0] == "api" and "/jobs" in args[1]:
+                    m = re.search(r"/runs/(\d+)/attempts/(\d+)/jobs\?", args[1])
+                    self.assertIsNotNone(m, args[1])
+                    n, attempt = int(m.group(1)), int(m.group(2))
+                    asked.append((n, attempt))
+                    jobs = attempts[attempt] if n == 1 else job_names(head, pre)
+                    return json.dumps({"total_count": len(jobs), "jobs": jobs})
+                if args[:2] == ("api", "--paginate"):
+                    return "[]"
+                raise AssertionError(args)
+            with mock.patch.object(P, "gh", side_effect=fake):
+                code, out = quiet_out(P.main, ["release-check", "--repo", "o/r", "--against", "HEAD"])
+            self.assertIn((1, run["attempt"]), asked)
+            self.assertNotIn((1, 1), asked if run["attempt"] != 1 else [])
+            return code, out
+
+        failed_mono = [dict(j, conclusion="failure") if j["name"].startswith("Player (mono)") else j
+                       for j in job_names(head, nightly)]
+        # Attempt 1 failed in the mono player; attempt 2 re-ran it (and kept Plan, CoreCLR and IL2CPP as they ended).
+        code, out = check(a_run(1, head=head, attempt=2),
+                          {1: failed_mono, 2: job_names(head, nightly, attempt=2)})
+        self.assertEqual(code, 0, out)
+        self.assertIn("attempt 2", out)
+        # Attempt 1 passed in full, and a re-run of all jobs failed: the final attempt decides, the run holds the release.
+        code, out = check(a_run(1, head=head, attempt=2, conclusion="failure"),
+                          {1: job_names(head, nightly), 2: [dict(j, run_attempt=2) for j in failed_mono]})
+        self.assertEqual(code, 1, out)
+        self.assertIn("the newest full nightly run that measured this release's files failed: https://x/runs/1", out)
+        self.assertIn("mono failure", out)
+        # The final attempt measured another commit (a re-run of all jobs of a nightly, after develop moved on): it is
+        # not this release's evidence, whatever attempt 1 measured.
+        other = "e" * 40
+        code, out = check(a_run(1, head=head, attempt=2),
+                          {1: job_names(head, nightly), 2: job_names(other, nightly, attempt=2)})
+        self.assertEqual(code, 1, out)
+        self.assertIn("no full nightly run", out)
+        # A job listed under another attempt than the final one: the answer is not that attempt's, and nothing passes.
+        code, out = check(a_run(1, head=head, attempt=2),
+                          {2: job_names(head, nightly, attempt=2)[:-1] + job_names(head, nightly, attempt=1)[-1:]})
+        self.assertEqual(code, 1, out)
+        self.assertIn("is of attempt 1", out)
 
     def test_the_repository_comes_from_repo_then_actions_then_origin(self):
         # The delta reviews of #184 (Neon 1, Opus D1): on a workstation neither --repo nor GITHUB_REPOSITORY is set, and
@@ -1572,6 +1656,33 @@ class WorkflowTests(unittest.TestCase):
     def test_permissions_are_read_only_but_for_the_tracking_job(self):
         top = self.text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(top.strip(), "contents: read")
+        # The jobs that read another job's artifacts list the run's artifacts through the API (#193): actions: read.
+        for job in ("players", "tracking-issue", "tracking-issue-dry-run"):
+            block = self.jobs[job].split("\n    permissions:\n", 1)[1].split("\n    steps:", 1)[0]
+            self.assertIn("      actions: read", block, job)
+            self.assertNotIn("write", block.replace("issues: write", "") if job == "tracking-issue" else block, job)
+
+    def test_a_rerun_of_the_failed_jobs_reads_the_artifacts_of_the_jobs_it_kept(self):
+        # #193: a failed-jobs re-run does not run the CoreCLR job again, so its artifact is of an earlier attempt; every
+        # job that reads another job's artifact takes the newest attempt that has it (attempt_artifacts.py), never
+        # download-artifact with this attempt's name.
+        self.assertFalse("uses: actions/download-artifact@" in self.text)
+        script = ("python3 -B .github/scripts/attempt_artifacts.py --repo \"$GITHUB_REPOSITORY\" --run-id "
+                  "\"$GITHUB_RUN_ID\" --attempt \"$GITHUB_RUN_ATTEMPT\" --head-sha \"$GITHUB_SHA\" ")
+        folded = {job: re.sub(r"\s*\n\s+", " ", text) for job, text in self.jobs.items()}
+        self.assertIn(script + "--slot benchmark-players-coreclr --flat --out artifacts/players/coreclr ",
+                      folded["players"])
+        self.assertIn("regression.py\" report artifacts/players/coreclr --player", folded["players"])
+        for job in ("tracking-issue", "tracking-issue-dry-run"):
+            self.assertIn(script + "--pattern 'benchmark-players-.+' --out artifacts/players/all", folded[job], job)
+            self.assertIn("--tables artifacts/players/all", folded[job], job)
+        # The uploads keep the attempt in their names, which is what the script reads.
+        self.assertEqual(re.findall(r"name: (benchmark-players-.*)$", self.text, re.M), [
+            "benchmark-players-coreclr-attempt${{ github.run_attempt }}",
+            "benchmark-players-${{ matrix.config }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-attempt"
+            "${{ github.run_attempt }}"])
+        for job in ("players", "tracking-issue", "tracking-issue-dry-run"):
+            self.assertIn("GH_TOKEN: ${{ github.token }}", self.jobs[job], job)
 
     def test_third_party_actions_are_pinned_to_a_commit(self):
         for use in re.findall(r"uses: (\S+)", self.text):
