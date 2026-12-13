@@ -25,7 +25,7 @@ CFEの非同期APIは、どの.NETランタイムにもある`Task`と`ValueTask
 
 ## ラムダがキャプチャするとき
 
-その場合、両ライブラリは同じクロージャを割り当てます: すべての購入が成功するとき、.NET 8.0.34と.NET 9.0.23で購入1回あたりそれぞれ152.094 B、2つのUnity 6000.0.85f2プレイヤー（Linux x64）でそれぞれ325 Bです。そのシナリオで、Monoプレイヤー（AMD EPYC 7763。[Monoの行](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)）でのNOPEの優位はCFEの時間の0.83×まで縮み、CoreCLRのいくつかの行ではばらつきを超える差がありません。同期コードでは、`static`ラムダか[ステート渡しオーバーロード](result.md#6-コンテキストが必要なパイプライン)がクロージャをなくします。1.7.0のステート渡しオーバーロードは同期専用なので、コンテキストが必要な非同期ステップは今もそれをキャプチャします。
+その場合、両ライブラリは同じクロージャを割り当てます: すべての購入が成功するとき、.NET 8.0.34と.NET 9.0.23で購入1回あたりそれぞれ152.094 B、2つのUnity 6000.0.85f2プレイヤー（Linux x64）でそれぞれ325 Bです。そのシナリオで、Monoプレイヤー（AMD EPYC 7763。[Monoの行](../../../../docs/benchmarks/head-to-head.md#penumok-purchase-enum-error-every-purchase-succeeds-3)）でのNOPEの優位はCFEの時間の0.83×まで縮み、CoreCLRのいくつかの行ではばらつきを超える差がありません。同期コードでは、`static`ラムダか[ステート渡しオーバーロード](result.md#6-コンテキストが必要なパイプライン)がクロージャをなくします。1.7.0のステート渡しオーバーロードは同期専用です。1.8.0からは`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`が非同期ステップでもstateを受け取ります。
 
 ## *High*でストリッピングするとき
 

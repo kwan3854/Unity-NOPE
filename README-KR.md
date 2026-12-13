@@ -102,7 +102,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <sub>Unity 6000.0.85f2 IL2CPP와 Mono 플레이어: 컬렉터를 끈 상태의 힙 증가량. .NET 8.0.34와 9.0.23: 런타임이 센 바이트. 실행 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>, <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>. <a href="docs/benchmarks/head-to-head.md">벤치마크 페이지</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">표로 보는 숫자</a></sub>
 </p>
 
-CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IEquatable<E>`를 구현하지 않은 struct를 박싱합니다. 지역 변수를 캡처하는 람다는 두 라이브러리 모두에서 클로저를 할당합니다(두 플레이어에서 NOPE 325 B, CFE 360 B). NOPE의 [상태 전달 오버로드](Packages/Unity-NOPE/Documentation~/ko/result.md#6-컨텍스트가-필요한-파이프라인)는 동기 코드에서 이 클로저를 없앱니다. 모든 공개 멤버의 할당량은 [할당 기준표](docs/testing/allocation-baseline.md)에 있습니다.
+CFE는 성공한 단계마다 오류를 `default(E)`와 비교하며, 이때 `IEquatable<E>`를 구현하지 않은 struct를 박싱합니다. 지역 변수를 캡처하는 람다는 두 라이브러리 모두에서 클로저를 할당합니다(두 플레이어에서 NOPE 325 B, CFE 360 B). NOPE의 [상태 전달 오버로드](Packages/Unity-NOPE/Documentation~/ko/result.md#6-컨텍스트가-필요한-파이프라인)는 동기 코드와 `Result` 비동기 체인에서 이 클로저를 없앱니다. 모든 공개 멤버의 할당량은 [할당 기준표](docs/testing/allocation-baseline.md)에 있습니다.
 
 ### 비동기 파이프라인
 

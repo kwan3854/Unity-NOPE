@@ -102,7 +102,7 @@ https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 <sub>Unity 6000.0.85f2 IL2CPP と Mono のプレイヤー: コレクターを止めた状態でのヒープの増加量。.NET 8.0.34 と 9.0.23: ランタイムが数えたバイト。実行 <a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890424901">48890424901</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890429330">48890429330</a>、<a href="https://github.com/kwan3854/Unity-NOPE/actions/runs/48890437495">48890437495</a>。<a href="docs/benchmarks/head-to-head.md">ベンチマークページ</a> · <a href="docs/benchmarks/charts/README.md#bytes-allocated-per-purchase">表で見る数値</a></sub>
 </p>
 
-CFE は成功したステップごとにエラーを `default(E)` と比較し、そのとき `IEquatable<E>` を実装していない struct をボックス化します。ローカル変数をキャプチャするラムダは、どちらのライブラリでもクロージャを割り当てます（2 つのプレイヤーで NOPE 325 B、CFE 360 B）。NOPE の[状態渡しのオーバーロード](Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン)は、同期コードでこのクロージャをなくします。すべての公開メンバーの割り当て量は[割り当てベースライン](docs/testing/allocation-baseline.md)にあります。
+CFE は成功したステップごとにエラーを `default(E)` と比較し、そのとき `IEquatable<E>` を実装していない struct をボックス化します。ローカル変数をキャプチャするラムダは、どちらのライブラリでもクロージャを割り当てます（2 つのプレイヤーで NOPE 325 B、CFE 360 B）。NOPE の[状態渡しのオーバーロード](Packages/Unity-NOPE/Documentation~/ja/result.md#6-コンテキストが必要なパイプライン)は、同期コードと `Result` の非同期チェーンでこのクロージャをなくします。すべての公開メンバーの割り当て量は[割り当てベースライン](docs/testing/allocation-baseline.md)にあります。
 
 ### 非同期パイプライン
 

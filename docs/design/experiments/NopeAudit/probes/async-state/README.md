@@ -1,7 +1,7 @@
 # Probe: what #105 and #212 change for code written against 1.7.0
 
-Evidence for the state-passing overloads of the async shapes (#105, #212): no call that compiles against v1.7.0
-changes the overload it binds or what it does.
+Evidence for the state-passing overloads of the async shapes (#105, #212): no call of NOPE's own API that compiles
+against v1.7.0 changes the overload it binds or what it does.
 
 **Question.** 1.8.0 adds overloads that take a state and an asynchronous callback (#105: `Result.Map`, `Bind`, `Tap`,
 `Ensure`, `Match` on a plain receiver and on a task receiver) and overloads on a task receiver that take a state and a
@@ -196,8 +196,9 @@ alone, then each backend's sites with both defines):
 | same error CS1061 CS8821 | 36 |
 | same error CS1929 | 4 |
 
-Every call that compiles against v1.7.0 binds the same overload and runs the same way (`same`: Z, K), except the B3
-forms (H01 to H06), which now fail with CS0121. The other differences are calls that did not compile against v1.7.0:
+Every call of NOPE's own API that compiles against v1.7.0 binds the same overload and runs the same way (`same`: Z,
+K), except the B3 forms (H01 to H06), which now fail with CS0121. The other differences are calls that did not compile
+against v1.7.0:
 
 - **CS0619 → compiles** (R01 to R14, H10 to H13): the reserved `Map`, `Tap` and `Match` overloads are now real, with
   the same signatures and parameter names. That includes `Tap` given a throw-only lambda or an untyped `null` (H10 to
