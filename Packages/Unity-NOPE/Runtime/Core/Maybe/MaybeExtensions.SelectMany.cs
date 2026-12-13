@@ -37,52 +37,34 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
             Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
             Func<T, TIntermediate, TResult> resultSelector)
         {
-            if (!maybe._hasValue)
-                return default(Maybe<TResult>);
-
-            var intermediate = await binderAsync(maybe._value);
-            return intermediate._hasValue
-                ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
-                : default(Maybe<TResult>);
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binderAsync, resultSelector);
         }
 
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
             Func<T, Maybe<TIntermediate>> binder,
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
-            if (!maybe._hasValue)
-                return default(Maybe<TResult>);
-
-            var intermediate = binder(maybe._value);
-            return intermediate._hasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
-                : default(Maybe<TResult>);
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binder, resultSelectorAsync);
         }
 
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
             Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
             Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
         {
-            if (!maybe._hasValue)
-                return default(Maybe<TResult>);
-
-            var intermediate = await binderAsync(maybe._value);
-            return intermediate._hasValue
-                ? Maybe<TResult>.From(await resultSelectorAsync(maybe._value, intermediate._value))
-                : default(Maybe<TResult>);
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binderAsync, resultSelectorAsync);
         }
 #endif
 

@@ -41,11 +41,11 @@ namespace NOPE.Runtime.Core.Result
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
         /// </summary>
-        public static async UniTask<TOut> Finally<T, E, TOut>(
+        public static UniTask<TOut> Finally<T, E, TOut>(
             this Result<T, E> result,
             Func<Result<T, E>, UniTask<TOut>> finalFunc)
         {
-            return await finalFunc(result);
+            return ResultExtensions.Finally<T, E, TOut>(new UniTask<Result<T, E>>(result), finalFunc);
         }
 
         /// <summary>

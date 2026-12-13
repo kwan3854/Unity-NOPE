@@ -7,13 +7,24 @@
         /// Executes an action regardless of whether the Maybe has a value or not.
         /// Returns the original Maybe.
         /// </summary>
-        public static async $Task<Maybe<T>> Finally<T>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<T>> Finally<T>(
             this Maybe<T> maybe,
-            Func<Maybe<T>, $Task> finalAction)
+            Func<Maybe<T>, UniTask> finalAction)
+        {
+            return MaybeExtensions.Finally<T>(new UniTask<Maybe<T>>(maybe), finalAction);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> Finally<T>(
+            this Maybe<T> maybe,
+            Func<Maybe<T>, Awaitable> finalAction)
         {
             await finalAction(maybe);
             return maybe;
         }
+@end
 
         /// <summary>
         /// Executes an action regardless of whether the Maybe has a value or not.

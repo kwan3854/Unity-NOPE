@@ -48,13 +48,11 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result failed, then returns the original Result as-is.
         /// (side-effect only; the error counterpart of Tap)
         /// </summary>
-        public static async UniTask<Result<T, E>> TapError<T, E>(
+        public static UniTask<Result<T, E>> TapError<T, E>(
             this Result<T, E> result,
             Func<E, UniTask> asyncAction)
         {
-            if (result.IsFailure)
-                await asyncAction(result._error);
-            return result;
+            return ResultExtensions.TapError<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
         }
 
         /// <summary>

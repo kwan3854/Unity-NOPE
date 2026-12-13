@@ -8,14 +8,25 @@
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="action$Async">The action to execute if the value is present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-        public static async $Task<Maybe<T>> Execute<T>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<T>> Execute<T>(
             this Maybe<T> maybe,
-            Func<T, $Task> action$Async)
+            Func<T, UniTask> actionAsync)
+        {
+            return MaybeUtilExtensions.Execute<T>(new UniTask<Maybe<T>>(maybe), actionAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> Execute<T>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable> actionAwaitable)
         {
             if (maybe._hasValue)
-                await action$Async(maybe._value);
+                await actionAwaitable(maybe._value);
             return maybe;
         }
+@end
 
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has no value.
@@ -24,14 +35,25 @@
         /// <param name="maybe">The <see cref="Maybe{T}"/> instance.</param>
         /// <param name="action$Async">The action to execute if the value is not present.</param>
         /// <returns>The original <see cref="Maybe{T}"/> instance.</returns>
-        public static async $Task<Maybe<T>> ExecuteNoValue<T>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<T>> ExecuteNoValue<T>(
             this Maybe<T> maybe,
-            Func<$Task> action$Async)
+            Func<UniTask> actionAsync)
+        {
+            return MaybeUtilExtensions.ExecuteNoValue<T>(new UniTask<Maybe<T>>(maybe), actionAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> ExecuteNoValue<T>(
+            this Maybe<T> maybe,
+            Func<Awaitable> actionAwaitable)
         {
             if (!maybe._hasValue)
-                await action$Async();
+                await actionAwaitable();
             return maybe;
         }
+@end
 
         /// <summary>
         /// Executes an action if the <see cref="Maybe{T}"/> has a value.

@@ -52,15 +52,11 @@ namespace NOPE.Runtime.Core.Result
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Map.template
         /// <summary>Maps the value of a successful Result into a new form.</summary>
-        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<TNew>> asyncSelector)
         {
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
-
-            var newVal = await asyncSelector(result._value);
-            return new Result<TNew, E>(newVal, true, default);
+            return ResultExtensions.Map<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector);
         }
 
         /// <summary>Maps the value of a successful Result into a new form.</summary>
@@ -146,16 +142,12 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
-
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+            return ResultExtensions.Map<TOriginal, TNew, E, TState>(new UniTask<Result<TOriginal, E>>(result), state, asyncSelector);
         }
 
         /// <summary>

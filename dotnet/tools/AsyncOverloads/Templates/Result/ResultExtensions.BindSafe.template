@@ -6,37 +6,24 @@
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
-            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncBinder, errorHandler);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
-@// #99: an async callback of the UniTask flavor that fails before it is pending goes through FailedBeforeSuspension; the Awaitable flavor awaits it in AwaitWhereStarted (both in ResultExtensions.MapSafe.template).
-@uniTask
-            UniTask<Result<TNew, E>> task;
-            try
-            {
-                task = asyncBinder(result._value);
-                var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return awaiter.GetResult();
-            }
-            catch (Exception ex)
-            {
-                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
-            }
-
-            try
-            {
-                return await task;
-            }
-            catch (Exception ex)
-            {
-                return new Result<TNew, E>(default, false, errorHandler(ex));
-            }
-@end
-@awaitable
             try
             {
                 return await AwaitWhereStarted(asyncBinder, result._value);
@@ -45,8 +32,8 @@
             {
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
-@end
         }
+@end
 
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,

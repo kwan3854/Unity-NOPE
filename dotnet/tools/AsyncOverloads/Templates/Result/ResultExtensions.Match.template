@@ -5,43 +5,79 @@
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async $Task<TResult> Match<T, E, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
             Func<T, TResult> onSuccess,
-            Func<E, $Task<TResult>> onFailure$Async)
+            Func<E, UniTask<TResult>> onFailureAsync)
+        {
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccess, onFailureAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, E, TResult>(
+            this Result<T, E> result,
+            Func<T, TResult> onSuccess,
+            Func<E, Awaitable<TResult>> onFailureAwaitable)
         {
             if (result.IsSuccess)
                 return onSuccess(result._value);
-            return await onFailure$Async(result._error);
+            return await onFailureAwaitable(result._error);
         }
+@end
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async $Task<TResult> Match<T, E, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
-            Func<T, $Task<TResult>> onSuccess$Async,
+            Func<T, UniTask<TResult>> onSuccessAsync,
+            Func<E, TResult> onFailure)
+        {
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccessAsync, onFailure);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, E, TResult>(
+            this Result<T, E> result,
+            Func<T, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TResult> onFailure)
         {
             if (result.IsSuccess)
-                return await onSuccess$Async(result._value);
+                return await onSuccessAwaitable(result._value);
             return onFailure(result._error);
         }
+@end
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async $Task<TResult> Match<T, E, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
-            Func<T, $Task<TResult>> onSuccess$Async,
-            Func<E, $Task<TResult>> onFailure$Async)
+            Func<T, UniTask<TResult>> onSuccessAsync,
+            Func<E, UniTask<TResult>> onFailureAsync)
+        {
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccessAsync, onFailureAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, E, TResult>(
+            this Result<T, E> result,
+            Func<T, Awaitable<TResult>> onSuccessAwaitable,
+            Func<E, Awaitable<TResult>> onFailureAwaitable)
         {
             if (result.IsSuccess)
-                return await onSuccess$Async(result._value);
-            return await onFailure$Async(result._error);
+                return await onSuccessAwaitable(result._value);
+            return await onFailureAwaitable(result._error);
         }
+@end
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
@@ -109,16 +145,29 @@
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async $Task<TResult> Match<T, E, TResult, TState>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
-            Func<T, TState, $Task<TResult>> onSuccess$Async,
-            Func<E, TState, $Task<TResult>> onFailure$Async)
+            Func<T, TState, UniTask<TResult>> onSuccessAsync,
+            Func<E, TState, UniTask<TResult>> onFailureAsync)
+        {
+            return ResultExtensions.Match<T, E, TResult, TState>(new UniTask<Result<T, E>>(result), state, onSuccessAsync, onFailureAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
+            Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
             if (result.IsSuccess)
-                return await onSuccess$Async(result._value, state);
-            return await onFailure$Async(result._error, state);
+                return await onSuccessAwaitable(result._value, state);
+            return await onFailureAwaitable(result._error, state);
         }
+@end
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions: one for handling success, and one for

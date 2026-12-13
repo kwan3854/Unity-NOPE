@@ -1,9 +1,20 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapSafe.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
-            Func<T, $Task> asyncAction,
+            Func<T, UniTask> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<T, Awaitable> asyncAction,
             Func<Exception, E> errorHandler)
         {
             try
@@ -17,6 +28,7 @@
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
+@end
 
         public static async $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,
@@ -54,9 +66,20 @@
             }
         }
 
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
-            Func<$Task> asyncAction,
+            Func<UniTask> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<Awaitable> asyncAction,
             Func<Exception, E> errorHandler)
         {
             try
@@ -70,6 +93,7 @@
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
+@end
 
         public static async $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,

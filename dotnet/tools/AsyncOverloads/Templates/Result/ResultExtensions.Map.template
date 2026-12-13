@@ -2,9 +2,19 @@
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block
         /// <summary>Maps the value of a successful Result into a new form.</summary>
-        public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
-            Func<TOriginal, $Task<TNew>> asyncSelector)
+            Func<TOriginal, UniTask<TNew>> asyncSelector)
+        {
+            return ResultExtensions.Map<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, Awaitable<TNew>> asyncSelector)
         {
             if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
@@ -12,6 +22,7 @@
             var newVal = await asyncSelector(result._value);
             return new Result<TNew, E>(newVal, true, default);
         }
+@end
 
         /// <summary>Maps the value of a successful Result into a new form.</summary>
 @fastpath
@@ -70,10 +81,21 @@
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
-            Func<TOriginal, TState, $Task<TNew>> asyncSelector)
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            return ResultExtensions.Map<TOriginal, TNew, E, TState>(new UniTask<Result<TOriginal, E>>(result), state, asyncSelector);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+            this Result<TOriginal, E> result,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
             if (!result.IsSuccess)
                 return new Result<TNew, E>(default, false, result._error);
@@ -81,6 +103,7 @@
             var newVal = await asyncSelector(result._value, state);
             return new Result<TNew, E>(newVal, true, default);
         }
+@end
 
         /// <summary>
         /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its

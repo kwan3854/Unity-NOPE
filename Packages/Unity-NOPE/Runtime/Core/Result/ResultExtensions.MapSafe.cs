@@ -47,33 +47,12 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
-            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
-
-            UniTask<TNew> task;
-            try
-            {
-                task = asyncSelector(result._value);
-                var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return new Result<TNew, E>(awaiter.GetResult(), true, default);
-            }
-            catch (Exception ex)
-            {
-                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
-            }
-
-            try
-            {
-                return new Result<TNew, E>(await task, true, default);
-            }
-            catch (Exception ex)
-            {
-                return new Result<TNew, E>(default, false, errorHandler(ex));
-            }
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector, errorHandler);
         }
 
         /// <summary>

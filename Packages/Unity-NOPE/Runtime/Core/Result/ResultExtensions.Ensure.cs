@@ -64,18 +64,12 @@ namespace NOPE.Runtime.Core.Result
         /// If this Result is successful but fails the predicate, transforms it into a failure with the given error.
         /// Otherwise, returns the original Result.
         /// </summary>
-        public static async UniTask<Result<T, E>> Ensure<T, E>(
+        public static UniTask<Result<T, E>> Ensure<T, E>(
             this Result<T, E> result,
             Func<T, UniTask<bool>> asyncPredicate,
             E error)
         {
-            if (result.IsSuccess)
-            {
-                bool valid = await asyncPredicate(result._value);
-                if (!valid)
-                    return new Result<T, E>(default, false, error);
-            }
-            return result;
+            return ResultExtensions.Ensure<T, E>(new UniTask<Result<T, E>>(result), asyncPredicate, error);
         }
 
         /// <summary>
@@ -151,19 +145,13 @@ namespace NOPE.Runtime.Core.Result
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
-        public static async UniTask<Result<T, E>> Ensure<T, E, TState>(
+        public static UniTask<Result<T, E>> Ensure<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, UniTask<bool>> asyncPredicate,
             E error)
         {
-            if (result.IsSuccess)
-            {
-                bool valid = await asyncPredicate(result._value, state);
-                if (!valid)
-                    return new Result<T, E>(default, false, error);
-            }
-            return result;
+            return ResultExtensions.Ensure<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncPredicate, error);
         }
 
         /// <summary>

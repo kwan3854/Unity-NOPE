@@ -60,42 +60,36 @@ namespace NOPE.Runtime.Core.Result
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async UniTask<TResult> Match<T, E, TResult>(
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
             Func<T, TResult> onSuccess,
             Func<E, UniTask<TResult>> onFailureAsync)
         {
-            if (result.IsSuccess)
-                return onSuccess(result._value);
-            return await onFailureAsync(result._error);
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccess, onFailureAsync);
         }
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async UniTask<TResult> Match<T, E, TResult>(
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
             Func<T, UniTask<TResult>> onSuccessAsync,
             Func<E, TResult> onFailure)
         {
-            if (result.IsSuccess)
-                return await onSuccessAsync(result._value);
-            return onFailure(result._error);
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccessAsync, onFailure);
         }
 
         /// <summary>
         /// Transforms a Result into a single value by providing two functions:
         /// one for handling success, and one for handling failure.
         /// </summary>
-        public static async UniTask<TResult> Match<T, E, TResult>(
+        public static UniTask<TResult> Match<T, E, TResult>(
             this Result<T, E> result,
             Func<T, UniTask<TResult>> onSuccessAsync,
             Func<E, UniTask<TResult>> onFailureAsync)
         {
-            if (result.IsSuccess)
-                return await onSuccessAsync(result._value);
-            return await onFailureAsync(result._error);
+            return ResultExtensions.Match<T, E, TResult>(new UniTask<Result<T, E>>(result), onSuccessAsync, onFailureAsync);
         }
 
         /// <summary>
@@ -195,15 +189,13 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async UniTask<TResult> Match<T, E, TResult, TState>(
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, UniTask<TResult>> onSuccessAsync,
             Func<E, TState, UniTask<TResult>> onFailureAsync)
         {
-            if (result.IsSuccess)
-                return await onSuccessAsync(result._value, state);
-            return await onFailureAsync(result._error, state);
+            return ResultExtensions.Match<T, E, TResult, TState>(new UniTask<Result<T, E>>(result), state, onSuccessAsync, onFailureAsync);
         }
 
         /// <summary>

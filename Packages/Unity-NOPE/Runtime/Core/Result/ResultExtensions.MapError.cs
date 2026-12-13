@@ -54,16 +54,11 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
-        public static async UniTask<Result<T, E2>> MapError<T, E1, E2>(
+        public static UniTask<Result<T, E2>> MapError<T, E1, E2>(
             this Result<T, E1> result,
             Func<E1, UniTask<E2>> errorSelectorAsync)
         {
-            if (!result.IsSuccess)
-            {
-                var newErr = await errorSelectorAsync(result._error);
-                return new Result<T, E2>(default, false, newErr);
-            }
-            return new Result<T, E2>(result._value, true, default);
+            return ResultExtensions.MapError<T, E1, E2>(new UniTask<Result<T, E1>>(result), errorSelectorAsync);
         }
 
         /// <summary>

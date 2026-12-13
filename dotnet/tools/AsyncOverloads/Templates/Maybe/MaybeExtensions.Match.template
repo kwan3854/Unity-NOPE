@@ -5,24 +5,47 @@
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async $Task<TResult> Match<T, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
             Func<T, TResult> onValue,
-            Func<$Task<TResult>> onNoneAsync)
+            Func<UniTask<TResult>> onNoneAsync)
+        {
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValue, onNoneAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, TResult> onValue,
+            Func<Awaitable<TResult>> onNoneAsync)
         {
             if (maybe._hasValue)
                 return onValue(maybe._value);
             else
                 return await onNoneAsync();
         }
+@end
 
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async $Task<TResult> Match<T, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
-            Func<T, $Task<TResult>> onValueAsync,
+            Func<T, UniTask<TResult>> onValueAsync,
+            Func<TResult> onNone)
+        {
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValueAsync, onNone);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<TResult>> onValueAsync,
             Func<TResult> onNone)
         {
             if (maybe._hasValue)
@@ -30,21 +53,34 @@
             else
                 return onNone();
         }
+@end
 
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async $Task<TResult> Match<T, TResult>(
+@// #262 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
-            Func<T, $Task<TResult>> onValueAsync,
-            Func<$Task<TResult>> onNoneAsync)
+            Func<T, UniTask<TResult>> onValueAsync,
+            Func<UniTask<TResult>> onNoneAsync)
+        {
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValueAsync, onNoneAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<TResult> Match<T, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<TResult>> onValueAsync,
+            Func<Awaitable<TResult>> onNoneAsync)
         {
             if (maybe._hasValue)
                 return await onValueAsync(maybe._value);
             else
                 return await onNoneAsync();
         }
+@end
 
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:

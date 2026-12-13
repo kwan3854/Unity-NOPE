@@ -47,45 +47,36 @@ namespace NOPE.Runtime.Core.Maybe
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async UniTask<TResult> Match<T, TResult>(
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
             Func<T, TResult> onValue,
             Func<UniTask<TResult>> onNoneAsync)
         {
-            if (maybe._hasValue)
-                return onValue(maybe._value);
-            else
-                return await onNoneAsync();
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValue, onNoneAsync);
         }
 
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async UniTask<TResult> Match<T, TResult>(
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
             Func<T, UniTask<TResult>> onValueAsync,
             Func<TResult> onNone)
         {
-            if (maybe._hasValue)
-                return await onValueAsync(maybe._value);
-            else
-                return onNone();
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValueAsync, onNone);
         }
 
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
         /// one for when there is a value, and one for when there is not.
         /// </summary>
-        public static async UniTask<TResult> Match<T, TResult>(
+        public static UniTask<TResult> Match<T, TResult>(
             this Maybe<T> maybe,
             Func<T, UniTask<TResult>> onValueAsync,
             Func<UniTask<TResult>> onNoneAsync)
         {
-            if (maybe._hasValue)
-                return await onValueAsync(maybe._value);
-            else
-                return await onNoneAsync();
+            return MaybeExtensions.Match<T, TResult>(new UniTask<Maybe<T>>(maybe), onValueAsync, onNoneAsync);
         }
 
         /// <summary>

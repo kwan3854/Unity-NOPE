@@ -37,11 +37,11 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
         /// </summary>
-        public static async UniTask<Result<T, E>> Or<T, E>(
+        public static UniTask<Result<T, E>> Or<T, E>(
             this Result<T, E> result,
             UniTask<Result<T, E>> asyncFallbackResult)
         {
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            return ResultExtensions.Or<T, E>(new UniTask<Result<T, E>>(result), asyncFallbackResult);
         }
 
         /// <summary>
