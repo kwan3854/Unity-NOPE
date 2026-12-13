@@ -64,7 +64,7 @@
     {"file": "Maybe/MaybeUtilExtensions.General.cs", "region": "none", "mutants": 11, "killed": 11, "lines": 16, "linesCovered": 16, "branches": 10, "branchesCovered": 10, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeUtilExtensions.General.cs", "region": "NOPE_UNITASK", "mutants": 11, "killed": 11, "lines": 20, "linesCovered": 20, "branches": 18, "branchesCovered": 18, "members": 4, "unreferenced": 0},
     {"file": "Maybe/MaybeUtilExtensions.General.cs", "region": "NOPE_AWAITABLE", "mutants": 11, "killed": 11, "lines": 20, "linesCovered": 20, "branches": 18, "branchesCovered": 18, "members": 4, "unreferenced": 0},
-    {"file": "NOPE.Analyzers/CapturingLambdaAnalyzer.cs", "region": "none", "mutants": 113, "killed": 113, "lines": 130, "linesCovered": 127, "branches": 152, "branchesCovered": 146, "members": 0, "unreferenced": 0},
+    {"file": "NOPE.Analyzers/CapturingLambdaAnalyzer.cs", "region": "none", "mutants": 111, "killed": 111, "lines": 130, "linesCovered": 127, "branches": 150, "branchesCovered": 144, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/IgnoredResultAnalyzer.cs", "region": "none", "mutants": 52, "killed": 52, "lines": 86, "linesCovered": 86, "branches": 88, "branchesCovered": 87, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/NopeRuntime.cs", "region": "none", "mutants": 16, "killed": 16, "lines": 21, "linesCovered": 21, "branches": 20, "branchesCovered": 18, "members": 0, "unreferenced": 0},
     {"file": "NOPE.Analyzers/Rules.cs", "region": "none", "mutants": 17, "killed": 17, "lines": 36, "linesCovered": 36, "branches": 0, "branchesCovered": 0, "members": 0, "unreferenced": 0},
