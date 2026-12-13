@@ -2087,10 +2087,10 @@ class ExclusionTests(Repo):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("UnityRegionAllowedFiles declaration is missing", problems[0])
 
-    # #255 delta 4 B1: repo-wide SuppressMessage scan excludes only docs/ (uncompiled audit/doc templates such as
-    # CallSites.cs) and fails closed on every other tracked *.cs file under dotnet/ or Assets/, including the
-    # reviewer's seeded $(MSBuildProjectDirectory) Compile case in NOPE.BannedApis.targets.
-    def test_suppress_message_scan_excludes_only_docs_and_catches_seeded_targets_case(self):
+    # #255 delta 4 B1 and #279: the SuppressMessage scan reads every tracked *.cs file, docs/ included (a docs/ file it
+    # cannot parse, such as CallSites.cs, is read as text), and catches the reviewer's seeded $(MSBuildProjectDirectory)
+    # Compile case in NOPE.BannedApis.targets.
+    def test_suppress_message_scan_reads_docs_and_catches_seeded_targets_case(self):
         self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test]\npublic void Ok() { }"))
         self.add("dotnet/build/BannedSymbols.txt", "T:System.Random;use Rng\n", meta=False)
         banned_targets = (
@@ -2106,14 +2106,36 @@ class ExclusionTests(Repo):
                  '<Project Sdk="Microsoft.NET.Sdk">\n  <Import Project="../../build/NOPE.BannedApis.targets" />\n</Project>\n',
                  meta=False)
 
-        # Uncompiled docs/ templates (including CallSites.cs with $Sites placeholders) stay green.
+        # Uncompiled docs/ templates that are not C# (CallSites.cs with $Sites placeholders) stay green.
         suppress = (
             'using System.Diagnostics.CodeAnalysis;\n'
             '[assembly: SuppressMessage("ApiDesign", "RS0030", Scope = "namespaceanddescendants", Target = "~N:NOPE.TestKit")]\n'
         )
         self.add("docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs",
                  "$Using\nstatic class CallSites { $Sites }\n", meta=False)
-        self.add("docs/probe/Suppressed.cs", suppress, meta=False)
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # #279: a docs/ file the gate can read is scanned like any other, since a build file could compile it into the
+        # suite (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`); one it cannot read fails on the text
+        # RS0030 or SuppressMessage.
+        for path, content, needle in (
+            ("docs/kit/SuiteNotes.cs", suppress, 'SuppressMessage(... "RS0030" ...)'),
+            ("docs/kit/Escaped.cs", suppress.replace('"RS0030"', '"\\u0052S0030"'), "escape sequence"),
+            ("docs/kit/Template.cs", "$Using\n[assembly: SuppressMessage(\"ApiDesign\", $Id)]\n", "`SuppressMessage`"),
+            ("docs/kit/Template2.cs", "$Using\n// turns rs0030 off\n", "`rs0030`"),
+            # Review of PR #304: a lone CR keeps the lexer out, and C# escapes spell the names; the compiler reads them.
+            ("docs/kit/LoneCr.cs", 'using System;\r[assembly: System.Diagnostics.CodeAnalysis.Suppress\\u004dessage('
+                                   '"ApiDesign", "\\u0052S0030")]\n', "`SuppressMessage`"),
+            ("docs/kit/LoneCrHex.cs", 'using System;\r[assembly: S("ApiDesign", "\\x52S0030")]\n', "`RS0030`"),
+        ):
+            with self.subTest(path=path):
+                self.add(path, content, meta=False)
+                problems = c.check_shape(self.root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(problems[0].startswith(path + ":2: "), problems)
+                self.assertIn(needle, problems[0])
+                os.remove(os.path.join(self.root, path))
+                subprocess.run(["git", "-C", self.root, "rm", "-q", "--cached", path], check=True)
         self.assertEqual(c.check_shape(self.root), [])
 
         # Reviewer's exact seeded case (red on ce40817, green now): NOPE.BannedApis.targets adds a Compile via
