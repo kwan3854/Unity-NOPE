@@ -10,10 +10,11 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// 756 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
-    /// defined (#159; TapError, Check and EnsureWith since #91; the state-passing overloads of #81 in StatePassing, the
-    /// overloads reserved for #105 in Reserved and ReservedProbe): 681 Binds&lt;T&gt; pins (80 in ExplicitForms, 102 in
-    /// StatePassing, 20 in Reserved), the 39 calls of Ambiguous and the 36 of ReservedProbe. Compile-only:
+    /// 795 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// defined (#159; TapError, Check and EnsureWith since #91; the state-passing overloads of #81 in StatePassing, those
+    /// of the async shapes (#105, #212) in AsyncStatePassing, the overloads still reserved for #105 in Reserved and
+    /// ReservedProbe): 721 Binds&lt;T&gt; pins (80 in ExplicitForms, 102 in StatePassing, 46 in AsyncStatePassing, 14 in
+    /// Reserved), the 39 calls of Ambiguous and the 35 of ReservedProbe. Compile-only:
     /// built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both
     /// defines.
     /// </summary>
@@ -27,8 +28,9 @@ namespace NOPE.BothDefines
     /// UniTask and the Awaitable overload both accept it and neither is better, so C# reports CS0121. Those calls are
     /// in <c>Ambiguous</c>, compiled only with NOPE_AMBIGUITY_PROBE; each carries "// expect CS0121", and CI
     /// checks that this build fails with exactly those errors (.github/scripts/check_expected_errors.py).
-    /// <c>ReservedProbe</c>, in the same build, holds the calls that bind an overload reserved for #105: "// expect CS0619",
-    /// or CS0121 where both flavours' reserved overloads fit.
+    /// <c>ReservedProbe</c>, in the same build, holds the calls with a state that do not compile: "// expect CS0619" where
+    /// a call binds an overload still reserved for #105, CS0121 where both flavours' overloads fit or, for the forms of
+    /// behavior-contract.md section 10 (B3), the synchronous and the asynchronous one.
     /// <see cref="ExplicitForms"/> compiles each of them with the delegate type written out, once per flavour.
     /// A callback of the other flavour than its task receiver is not here; it does not depend on the defines
     /// (Documentation~/async.md, footnote 1). 140 were measured once (56 bind to a synchronous overload, 84 do not
@@ -736,8 +738,9 @@ namespace NOPE.BothDefines
         /// <summary>
         /// The state-passing overloads (#81) with both defines: synchronous, on plain receivers, so neither backend is
         /// involved. Each of the 17 with a lambda, a static lambda, a method group, a ValueTuple state, a
-        /// CancellationToken state and a typed null state (102 pins). A callback that returns a task binds an overload
-        /// reserved for #105 instead (<see cref="Reserved"/>, <c>ReservedProbe</c>).
+        /// CancellationToken state and a typed null state (102 pins). A callback that returns a task binds an asynchronous
+        /// state overload instead (#105, <see cref="AsyncStatePassing"/>), or one still reserved for it
+        /// (<see cref="Reserved"/>, <c>ReservedProbe</c>).
         /// </summary>
         public static void StatePassing()
         {
@@ -864,22 +867,18 @@ namespace NOPE.BothDefines
         }
 
         /// <summary>
-        /// The overloads reserved for #105, one per backend for each of the 10 state overloads whose callback returns a
-        /// type parameter or void: obsolete as errors, so a callback that returns a task, given with a state, does not
-        /// compile (CS0619, <c>ReservedProbe</c>) instead of binding the synchronous overload with the task as its value
-        /// or dropping it. This method is obsolete itself, so C# compiles its calls, and each pin shows the reserved
-        /// overload a call binds (20 pins). The synchronous lambdas, method groups and typed null states of
-        /// <see cref="StatePassing"/> still bind the synchronous overloads.
+        /// The overloads still reserved for #105, one per backend for each of the 7 state overloads whose callback
+        /// returns a type parameter or void and whose asynchronous form is not shipped yet: obsolete as errors, so a
+        /// callback that returns a task, given with a state, does not compile (CS0619, <c>ReservedProbe</c>) instead of
+        /// binding the synchronous overload with the task as its value or dropping it. This method is obsolete itself,
+        /// so C# compiles its calls, and each pin shows the reserved overload a call binds (14 pins). The reserved
+        /// overloads of Result's Map, Tap and Match became the asynchronous state overloads with the same signatures in
+        /// 1.8.0 (#105); their pins are in <see cref="AsyncStatePassing"/>. The synchronous lambdas, method groups and
+        /// typed null states of <see cref="StatePassing"/> still bind the synchronous overloads.
         /// </summary>
         [Obsolete("Pins the overloads reserved for #105, which a call outside an obsolete member cannot reach.")]
         public static void Reserved()
         {
-            Binds<UniTask<Result<int, string>>>(_result.Map(_context, static (x, c) => NextU(x)));
-            Binds<Awaitable<Result<int, string>>>(_result.Map(_context, static (x, c) => NextA(x)));
-            Binds<UniTask<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogU(x)));
-            Binds<Awaitable<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogA(x)));
-            Binds<UniTask<int>>(_result.Match(_context, static (x, c) => NextU(x), static (e, c) => CodeU(e)));
-            Binds<Awaitable<int>>(_result.Match(_context, static (x, c) => NextA(x), static (e, c) => CodeA(e)));
             Binds<UniTask<Result<int, int>>>(_result.MapError(_context, static (e, c) => CodeU(e)));
             Binds<Awaitable<Result<int, int>>>(_result.MapError(_context, static (e, c) => CodeA(e)));
             Binds<UniTask<int>>(_result.Finally(_context, static (r, c) => DescribeU(r)));
@@ -894,6 +893,71 @@ namespace NOPE.BothDefines
             Binds<Awaitable<int>>(_maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()));
             Binds<UniTask<Result<int, string>>>(_maybe.ToResultWith(_context, static c => MissingU(c.Bonus)));
             Binds<Awaitable<Result<int, string>>>(_maybe.ToResultWith(_context, static c => MissingA(c.Bonus)));
+        }
+
+        /// <summary>
+        /// The state-passing overloads of the async shapes with both defines (#105, #212): Result's Map, Bind, Tap, Ensure
+        /// and Match, once per backend. On a plain receiver a callback that returns a task picks the backend (the
+        /// reserved Map, Tap and Match of 1.7.0 bind the same signatures); on a task receiver the receiver does, so a
+        /// synchronous callback (#212), a callback that returns a task and an async lambda (#105) all bind that
+        /// backend's overload. With named arguments, a CancellationToken state and in a chain too (46 pins). An async
+        /// lambda on a plain receiver, and the forms of behavior-contract.md section 10 (B3), are in <c>ReservedProbe</c>.
+        /// </summary>
+        public static void AsyncStatePassing()
+        {
+            var token = System.Threading.CancellationToken.None;
+
+            Binds<UniTask<Result<int, string>>>(_result.Map(_context, static (x, c) => NextU(x + c.Bonus)));
+            Binds<Awaitable<Result<int, string>>>(_result.Map(_context, static (x, c) => NextA(x + c.Bonus)));
+            Binds<UniTask<Result<int, string>>>(_result.Bind(_context, static (x, c) => HalfU(x + c.Bonus)));
+            Binds<Awaitable<Result<int, string>>>(_result.Bind(_context, static (x, c) => HalfA(x + c.Bonus)));
+            Binds<UniTask<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogU(x)));
+            Binds<Awaitable<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogA(x)));
+            Binds<UniTask<Result<int, string>>>(_result.Ensure(_context, static (x, c) => PositiveU(x - c.Bonus), "negative"));
+            Binds<Awaitable<Result<int, string>>>(_result.Ensure(_context, static (x, c) => PositiveA(x - c.Bonus), "negative"));
+            Binds<UniTask<int>>(_result.Match(_context, static (x, c) => NextU(x), static (e, c) => CodeU(e)));
+            Binds<Awaitable<int>>(_result.Match(_context, static (x, c) => NextA(x), static (e, c) => CodeA(e)));
+
+            Binds<UniTask<Result<int, string>>>(_result.Map(state: _context, asyncSelector: static (x, c) => NextU(x)));
+            Binds<Awaitable<Result<int, string>>>(_result.Map(state: _context, asyncSelector: static (x, c) => NextA(x)));
+            Binds<UniTask<Result<int, string>>>(_result.Bind(token, static (x, ct) => HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(_result.Bind(token, static (x, ct) => HalfA(x)));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Map(_context, static (x, c) => x + c.Bonus));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Map(_context, static (x, c) => x + c.Bonus));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Bind(_context, HalfWith));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Bind(_context, HalfWith));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Tap(_context, static (x, c) => c.Seen = x));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Tap(_context, static (x, c) => c.Seen = x));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Ensure(_context, AboveBonus, "below"));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(_context, AboveBonus, "below"));
+            Binds<UniTask<int>>(LoadResultU().Match(_context, static (x, c) => x + c.Bonus, CodeWith));
+            Binds<Awaitable<int>>(LoadResultA().Match(_context, static (x, c) => x + c.Bonus, CodeWith));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Map(_context, static (x, c) => NextU(x + c.Bonus)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Map(_context, static (x, c) => NextA(x + c.Bonus)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Bind(_context, static (x, c) => HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Bind(_context, static (x, c) => HalfA(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Tap(_context, static (x, c) => LogU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Tap(_context, static (x, c) => LogA(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Ensure(_context, static (x, c) => PositiveU(x), "negative"));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(_context, static (x, c) => PositiveA(x), "negative"));
+            Binds<UniTask<int>>(LoadResultU().Match(_context, static (x, c) => NextU(x), static (e, c) => CodeU(e)));
+            Binds<Awaitable<int>>(LoadResultA().Match(_context, static (x, c) => NextA(x), static (e, c) => CodeA(e)));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Map(token, static async (x, ct) => await NextU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Map(token, static async (x, ct) => await NextA(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Bind(token, static async (x, ct) => await HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Bind(token, static async (x, ct) => await HalfA(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Tap(token, static async (x, ct) => await LogU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Tap(token, static async (x, ct) => await LogA(x)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Ensure(token, static async (x, ct) => await PositiveU(x), "negative"));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Ensure(token, static async (x, ct) => await PositiveA(x), "negative"));
+            Binds<UniTask<int>>(LoadResultU().Match(token, static async (x, ct) => await NextU(x), static async (e, ct) => await CodeU(e)));
+            Binds<Awaitable<int>>(LoadResultA().Match(token, static async (x, ct) => await NextA(x), static async (e, ct) => await CodeA(e)));
+
+            Binds<UniTask<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogU(x)).Map(x => x + 1));
+            Binds<Awaitable<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogA(x)).Map(x => x + 1));
         }
 
         /// <summary>
@@ -1073,20 +1137,17 @@ namespace NOPE.BothDefines
         }
 
         /// <summary>
-        /// The calls that the overloads reserved for #105 refuse. A callback that returns a task, given with a state,
-        /// binds a reserved overload, which is obsolete as an error: CS0619, as a statement and in a chain too. An
-        /// async lambda, or a lambda that only throws, fits the reserved overloads of both backends and neither is
-        /// better: CS0121, as in <c>Ambiguous</c>. With one backend those are CS0619 as well
-        /// (dotnet/tests/NOPE.Analyzers.Tests/ReservedStateOverloadTests.cs).
+        /// The calls with a state that do not compile. A callback that returns a task, given with a state to one of
+        /// the 7 shapes still reserved for #105, binds a reserved overload, which is obsolete as an error: CS0619. An
+        /// async lambda, or a lambda that only throws, fits the reserved or the asynchronous state overloads (#105) of
+        /// both backends and neither is better: CS0121, as in <c>Ambiguous</c>; with one backend, the reserved ones are
+        /// CS0619 (dotnet/tests/NOPE.Analyzers.Tests/ReservedStateOverloadTests.cs) and the others bind that backend's
+        /// overload. The last five are the forms of behavior-contract.md section 10 (B3) that fail with CS0121 with any
+        /// defines since #105: an untyped null, default or throw-only callback given with a state to Ensure, or to Bind
+        /// with explicit type arguments, fits the synchronous and the asynchronous overload alike.
         /// </summary>
         public static void ReservedProbe()
         {
-            _ = _result.Map(_context, static (x, c) => NextU(x)); // expect CS0619
-            _ = _result.Map(_context, static (x, c) => NextA(x)); // expect CS0619
-            _ = _result.Tap(_context, static (x, c) => LogU(x)); // expect CS0619
-            _ = _result.Tap(_context, static (x, c) => LogA(x)); // expect CS0619
-            _ = _result.Match(_context, static (x, c) => NextU(x), static (e, c) => CodeU(e)); // expect CS0619
-            _ = _result.Match(_context, static (x, c) => NextA(x), static (e, c) => CodeA(e)); // expect CS0619
             _ = _result.MapError(_context, static (e, c) => CodeU(e)); // expect CS0619
             _ = _result.MapError(_context, static (e, c) => CodeA(e)); // expect CS0619
             _ = _result.Finally(_context, static (r, c) => DescribeU(r)); // expect CS0619
@@ -1101,8 +1162,6 @@ namespace NOPE.BothDefines
             _ = _maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()); // expect CS0619
             _ = _maybe.ToResultWith(_context, static c => MissingU(c.Bonus)); // expect CS0619
             _ = _maybe.ToResultWith(_context, static c => MissingA(c.Bonus)); // expect CS0619
-            _result.Tap(_context, static (x, c) => LogU(x)); // expect CS0619
-            _ = _result.Tap(_context, static (x, c) => LogU(x)).Map(x => x + 1); // expect CS0619
             _ = _result.Map(_context, async (x, c) => await NextU(x)); // expect CS0121
             _ = _result.Tap(_context, async (x, c) => await LogU(x)); // expect CS0121
             _ = _result.Match(_context, async (x, c) => await NextU(x), async (e, c) => await CodeU(e)); // expect CS0121
@@ -1117,6 +1176,13 @@ namespace NOPE.BothDefines
             _ = _result.Tap(_context, static (x, c) => { throw new InvalidOperationException(); }); // expect CS0121
             _ = _result.TapError(_context, static (e, c) => throw new InvalidOperationException()); // expect CS0121
             _ = _maybe.Tap(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
+            _ = _result.Bind(_context, async (x, c) => await HalfU(x)); // expect CS0121
+            _ = _result.Ensure(_context, async (x, c) => await PositiveU(x), "negative"); // expect CS0121
+            _ = _result.Ensure(_context, static (x, c) => throw new InvalidOperationException(), "negative"); // expect CS0121
+            _ = _result.Ensure(_context, null, "negative"); // expect CS0121
+            _ = _result.Ensure(_context, default, "negative"); // expect CS0121
+            _ = _result.Bind<int, int, string, Context>(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
+            _ = _result.Bind<int, int, string, Context>(_context, null); // expect CS0121
         }
 #endif
     }
