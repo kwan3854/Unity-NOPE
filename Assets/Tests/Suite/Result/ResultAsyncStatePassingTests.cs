@@ -119,8 +119,13 @@ namespace NOPE.Tests.Suite.Results
             }
         }
 
+        /// <summary>
+        /// What OrElse_UniTask_X1_AFallbackThatThrowsOrIsNull_ThrowsSynchronously_WithAValueReceiver_Issue58 (OrElseTests)
+        /// pins for the overload without a state: on a plain Result the fallback's exception, or the null fallback's,
+        /// is thrown at the call; on a UniTask of a Result it faults the returned task.
+        /// </summary>
         [Test]
-        public void OrElseState_UniTask_X1_AFallbackThatThrowsOrIsNull_ThrowsSynchronously_WithAValueReceiver_Issue238()
+        public void OrElseState_UniTask_X1_AFallbackThatThrowsOrIsNull_DoesWhatOrElseWithoutAStateDoes_WithAValueReceiver_Issue238()
         {
             var boom = new System.InvalidOperationException("fallback");
             System.Func<string, UniTask<Result<int, string>>> throwing = s => throw boom;
@@ -245,6 +250,35 @@ namespace NOPE.Tests.Suite.Results
                     (t, f) => t.OrElse(f, static g => ManualAwaitable<Result<int, string>>.Completed(g())),
                     (t, f) => t.OrElse(f, static g => g()));
             }
+        }
+
+        /// <summary>
+        /// What OrElse_Awaitable_X1_AFallbackThatThrowsOrIsNull_FaultsTheReturnedTask_WithAValueReceiver_Issue58 (OrElseTests)
+        /// pins for the overload without a state: the fallback's exception, or the null fallback's, faults the returned
+        /// task, on a plain Result as on an Awaitable of one (rule A1, not X1).
+        /// </summary>
+        [Test]
+        public void OrElseState_Awaitable_X1_AFallbackThatThrowsOrIsNull_DoesWhatOrElseWithoutAStateDoes_WithAValueReceiver_Issue238()
+        {
+            var boom = new System.InvalidOperationException("fallback");
+            System.Func<string, UnityEngine.Awaitable<Result<int, string>>> throwing = s => throw boom;
+            System.Func<string, UnityEngine.Awaitable<Result<int, string>>> missing = null;
+            var failed = Result<int, string>.Failure("e1");
+            var ok = Result<int, string>.Success(3);
+
+            Expect.Equal(AwaitableProbe.Observe(() => failed.OrElse("state", throwing)).Outcome,
+                Outcome<Result<int, string>>.Faulted(boom), "OrElse(Result, state, async fallback that throws): a faulted task (not X1)");
+            var nullFaultedValue = AwaitableProbe.Observe(() => failed.OrElse("state", missing)).Outcome;
+            Assert.That(nullFaultedValue.Kind, Is.EqualTo(OutcomeKind.Faulted), "OrElse(Result, state, null async fallback): a faulted task (not X1)");
+            Assert.That(nullFaultedValue.Exception, Is.TypeOf<System.NullReferenceException>());
+            AwaitableRules.CompletesSynchronously("OrElse(Result success, state, async fallback that throws): not invoked", () => ok.OrElse("state", throwing), ok);
+            AwaitableRules.CompletesSynchronously("OrElse(Result success, state, null async fallback): not invoked", () => ok.OrElse("state", missing), ok);
+
+            Expect.Equal(AwaitableProbe.Observe(() => AwaitableRules.Completed(failed).OrElse("state", throwing)).Outcome,
+                Outcome<Result<int, string>>.Faulted(boom), "OrElse(Awaitable<Result>, state, async fallback that throws): a faulted task");
+            var nullFaulted = AwaitableProbe.Observe(() => AwaitableRules.Completed(failed).OrElse("state", missing)).Outcome;
+            Assert.That(nullFaulted.Kind, Is.EqualTo(OutcomeKind.Faulted), "OrElse(Awaitable<Result>, state, null async fallback): a faulted task");
+            Assert.That(nullFaulted.Exception, Is.TypeOf<System.NullReferenceException>());
         }
 
         [Test]

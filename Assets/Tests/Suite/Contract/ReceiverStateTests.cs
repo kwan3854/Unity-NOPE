@@ -333,10 +333,16 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>
         /// Which shape of the 28 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
         /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each, except the
-        /// entries of a shared core, which the next test covers. Without them,
+        /// entries of a shared core. Without them,
         /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
         /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
         /// defines is required: without it the fast path would be gone with every other test still passing.
+        /// <para>
+        /// The entries of a shared core (#238) have no core of their own to count. A receiver that is still pending tells
+        /// their two shapes apart, in Unity as well: where the fast path is compiled the entry reads the status once and
+        /// the await of the shared core reads it again; elsewhere the await alone reads it. (A completed receiver cannot
+        /// tell: both shapes read its status once and complete within the call.)
+        /// </para>
         /// </summary>
         [Test]
         public void SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82()
@@ -345,27 +351,14 @@ namespace NOPE.Tests.Suite.Contract
             Assert.Fail("Unity before Unity 7 runs NOPE on Mono or IL2CPP, but this build defines neither ENABLE_MONO nor ENABLE_IL2CPP, so the fast path of #82 is not compiled");
 #endif
 #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
-            const int expected = FastPathOverloads - SharedCoreEntries;
-#else
-            const int expected = 0;
-#endif
-            Assert.That(CoresWithReceiver(typeof(UniTask<>)), Is.EqualTo(expected), "private cores of the UniTask task-receiver overloads");
-        }
-
-        /// <summary>
-        /// The same for the entries of a shared core (#238), which have no core of their own to count. A receiver that is
-        /// still pending tells the two shapes apart, in Unity as well: where the fast path is compiled the entry reads the
-        /// status once and the await of the shared core reads it again; elsewhere the await alone reads it. (A completed
-        /// receiver cannot tell: both shapes read its status once and complete within the call.)
-        /// </summary>
-        [Test]
-        public void SyncFastPath_UniTask_OfTheEntriesOfASharedCore_ExistsExactlyInTheBuildsThatSelectIt_Issue238()
-        {
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+            const int expectedCores = FastPathOverloads - SharedCoreEntries;
             const int expected = 2;
 #else
+            const int expectedCores = 0;
             const int expected = 1;
 #endif
+            Assert.That(CoresWithReceiver(typeof(UniTask<>)), Is.EqualTo(expectedCores), "private cores of the UniTask task-receiver overloads");
+
             var reads = new[]
             {
                 PendingStatusReads("Map(UniTask<Result>, state, selector)", t => t.Map(1, static (x, s) => x + s)),
@@ -643,7 +636,9 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>
         /// The Awaitable overloads have no fast path in any build (#82): an Awaitable has no allocation-free completed task
         /// to return, and in Unity whether one has completed depends on the kind of thread that reads it. So no private
-        /// core takes an Awaitable receiver.
+        /// core takes an Awaitable receiver. An entry of a shared core (#238) has none either: the generator writes the
+        /// fast path into the UniTask entries only (dotnet/tools/AsyncOverloads/FastPath.cs), and an Awaitable does not
+        /// count the reads of its status, so there is nothing to read here as the UniTask test does.
         /// </summary>
         [Test]
         public void SyncFastPath_Awaitable_ExistsExactlyInTheBuildsThatSelectIt_Issue82()
@@ -1176,7 +1171,7 @@ namespace NOPE.Tests.Suite.Contract
         /// (#238: "&lt;Then&gt;d__3", nested in AsyncCoreUniTask). A synchronous callback asks for that: every UniTask
         /// overload that takes one has a fast path. An asynchronous callback does not: Map, Ensure, Tap and Match with a
         /// state run it in the shared core by design, and Bind's entry, which has a fast path, is covered by the reads of
-        /// the status (one for a completed receiver, two for a pending one: SyncFastPath_UniTask_OfTheEntriesOfASharedCore).
+        /// the status (one for a completed receiver, two for a pending one: SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt).
         /// </summary>
         private static bool InCore(bool orShared)
         {
