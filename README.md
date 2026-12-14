@@ -75,7 +75,7 @@ Or in **Window › Package Manager › + › Add package from git URL…**:
 https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 ```
 
-Append a tag to pin a version, for example `#v1.8.0`. The package depends on no other package. For async code, add one scripting define:
+Append a tag to pin a version, for example `#v1.9.0`. The package depends on no other package. For async code, add one scripting define:
 
 | Define | Adds | Needs |
 |---|---|---|

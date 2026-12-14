@@ -382,7 +382,7 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 ¹ 自 1.8.0 起也可用于异步管道：配合返回任务的回调，以及在 `UniTask<Result<…>>` 或 `Awaitable<Result<…>>` 上（见下文）。
 
-² 也可配合返回任务的回调使用：在普通接收者上，以及在 `UniTask<…>` 或 `Awaitable<…>` 上（1.8.0 之后，#238；见下文）。
+² 也可配合返回任务的回调使用：在普通接收者上，以及在 `UniTask<…>` 或 `Awaitable<…>` 上（1.9.0，#238；见下文）。
 
 每个方法的行为都与捕获了 state 的无 state 方法相同：回调在同一路径上运行、次数相同，异常原样传出。`ToResultWith` 只在 `None` 时运行工厂。
 
@@ -406,7 +406,7 @@ UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct
 
 在普通的 `Result` 上，同样的重载接收返回任务的回调：`result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`。UniTask 和 `Awaitable` 都有这些重载，每个的行为都与同一形式的无 state 异步重载相同。任务已完成时，管道不分配任何内存（[分配基线](../../../../docs/testing/allocation-baseline.md)；回归套件的场景 A5）。
 
-**需要令牌的回退与错误上报（1.8.0 之后，#238）。** `Result` 的 `OrElse`、`TapError` 和 `Check`，以及 `Maybe` 的 `Map`、`Bind`、`Tap` 和 `Match`，可以配合返回任务的回调接收 state，在普通接收者上以及在 `UniTask<…>` 或 `Awaitable<…>` 上都可以：
+**需要令牌的回退与错误上报（1.9.0，#238）。** `Result` 的 `OrElse`、`TapError` 和 `Check`，以及 `Maybe` 的 `Map`、`Bind`、`Tap` 和 `Match`，可以配合返回任务的回调接收 state，在普通接收者上以及在 `UniTask<…>` 或 `Awaitable<…>` 上都可以：
 
 ```csharp
 UniTask<Result<Profile, GameError>> LoadProfileAsync(Api api, int id, CancellationToken ct) =>
@@ -432,8 +432,8 @@ UniTask<Result<Profile, GameError>> LoadProfileAsync(Api api, int id, Cancellati
 
 说明：
 
-- **异步形式。** 自 1.8.0 起，`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在异步形式中也接收 state：接收返回任务的回调的 `Result`，以及接收同步回调或返回任务的回调的任务接收者（#105、#212）。`Match` 没有混合同步与异步回调的 state 重载。1.8.0 之后，`Result` 的 `OrElse`、`TapError` 和 `Check`，以及 `Maybe` 的 `Map`、`Bind`、`Tap` 和 `Match`，也可以配合返回任务的回调接收 state，在普通接收者和任务接收者上都可以（#238）；不过在任务接收者上，它们还不能同时接收 state 和同步回调。其他方法只在普通接收者上接收同步回调，它们的异步形式计划在 #238 中加入。其中三个方法，返回任务的回调无论是否带 `async`，与 state 一起使用时都无法编译：`Result` 的 `MapError`、`Finally`，以及 `Maybe` 的 `ToResultWith` 会报错误 CS0619“Reserved for #105”，这样它们的异步重载以后加入时，今天能编译的任何调用都不会悄悄改变行为。对这些方法，请继续使用带捕获 lambda 的异步重载，或者先 `await` 再同步继续。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像无 state 的 `Finally` 一样返回该任务。
-- **在 1.8.0 中变为 CS0121 的调用。** 与 state 一起传给 `Ensure`（`Bind` 仅在显式写出类型参数时）的无类型 `null`、`default` 或只抛出异常的 lambda，现在同时适用于同步和异步重载，就像不带 state 的形式已经如此。请传入带类型的委托。同时有同步和异步重载的方法组（`Ensure(context, Check, error)`）也是如此：用强制转换指明要用的那个。同时定义两个后端时，在普通 `Result` 上与 state 一起传入的 `async` lambda 同时适用于 UniTask 和 `Awaitable`（CS0121）；在任务接收者上，由接收者决定后端。1.8.0 之后，带 state 的 `OrElse`，以及带 state 并显式写出类型参数的 `Check` 和 `Maybe` 的 `Bind`，同样的形式也是 CS0121，因为它们有了异步重载（#238）；`result.OrElse(state, null)` 在 1.8.0 中可以编译。
-- **新形式的自有辅助方法。** 异步 state 重载为每个后端新增了 1.7.0 未预留的十二种形式：`Result` 上接收返回任务的回调的 `Bind` 和 `Ensure`，以及 `UniTask<Result<…>>` 或 `Awaitable<Result<…>>` 上的全部五个方法。1.8.0 之后又增加了十种（#238）：普通接收者上接收返回任务的回调的 `OrElse`、`Check` 和 `Maybe` 的 `Bind`，以及任务接收者上脚注 ² 的七个方法。你的项目中可能已有其中某种形式的扩展方法，例如 `Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`。C# 查找扩展方法时，从调用所在的 `namespace` 块向外逐层查找，直到文件本身：每一层先看该命名空间中声明的类型，再看该层的 `using`。第一个有适用方法的层胜出，更外层不再查找。因此，如果 `using NOPE.Runtime.Core.Result;` 位于你的 `namespace` 块内，而辅助方法的 `using` 位于文件顶部，调用会绑定到 NOPE 的重载，没有错误也没有警告，辅助方法额外做的事也不再执行。要保留你的辅助方法，请把它的 `using` 移到与 NOPE 的 `using` 相同的 `namespace` 块中，或者以静态方法调用它：`MyExtensions.Bind(result, ct, …)`。在同一个块中，参数比 NOPE 更具体的辅助方法（在 NOPE 的 `TState` 位置用 `CancellationToken`）会被调用，参数与 NOPE 相同的辅助方法会使调用产生歧义（CS0121）。在调用所在命名空间或全局命名空间中声明的辅助方法会保留其调用。
+- **异步形式。** 自 1.8.0 起，`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在异步形式中也接收 state：接收返回任务的回调的 `Result`，以及接收同步回调或返回任务的回调的任务接收者（#105、#212）。`Match` 没有混合同步与异步回调的 state 重载。自 1.9.0 起，`Result` 的 `OrElse`、`TapError` 和 `Check`，以及 `Maybe` 的 `Map`、`Bind`、`Tap` 和 `Match`，也可以配合返回任务的回调接收 state，在普通接收者和任务接收者上都可以（#238）；不过在任务接收者上，它们还不能同时接收 state 和同步回调。其他方法只在普通接收者上接收同步回调，它们的异步形式计划在 #238 中加入。其中三个方法，返回任务的回调无论是否带 `async`，与 state 一起使用时都无法编译：`Result` 的 `MapError`、`Finally`，以及 `Maybe` 的 `ToResultWith` 会报错误 CS0619“Reserved for #105”，这样它们的异步重载以后加入时，今天能编译的任何调用都不会悄悄改变行为。对这些方法，请继续使用带捕获 lambda 的异步重载，或者先 `await` 再同步继续。有一种形式没有预留：接收返回无结果任务的回调的 `Finally(state, …)` 会像无 state 的 `Finally` 一样返回该任务。
+- **在 1.8.0 中变为 CS0121 的调用。** 与 state 一起传给 `Ensure`（`Bind` 仅在显式写出类型参数时）的无类型 `null`、`default` 或只抛出异常的 lambda，现在同时适用于同步和异步重载，就像不带 state 的形式已经如此。请传入带类型的委托。同时有同步和异步重载的方法组（`Ensure(context, Check, error)`）也是如此：用强制转换指明要用的那个。同时定义两个后端时，在普通 `Result` 上与 state 一起传入的 `async` lambda 同时适用于 UniTask 和 `Awaitable`（CS0121）；在任务接收者上，由接收者决定后端。自 1.9.0 起，带 state 的 `OrElse`，以及带 state 并显式写出类型参数的 `Check` 和 `Maybe` 的 `Bind`，同样的形式也是 CS0121，因为它们有了异步重载（#238）；`result.OrElse(state, null)` 在 1.8.0 中可以编译。
+- **新形式的自有辅助方法。** 异步 state 重载为每个后端新增了 1.7.0 未预留的十二种形式：`Result` 上接收返回任务的回调的 `Bind` 和 `Ensure`，以及 `UniTask<Result<…>>` 或 `Awaitable<Result<…>>` 上的全部五个方法。1.9.0 又增加了十种（#238）：普通接收者上接收返回任务的回调的 `OrElse`、`Check` 和 `Maybe` 的 `Bind`，以及任务接收者上脚注 ² 的七个方法。你的项目中可能已有其中某种形式的扩展方法，例如 `Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`。C# 查找扩展方法时，从调用所在的 `namespace` 块向外逐层查找，直到文件本身：每一层先看该命名空间中声明的类型，再看该层的 `using`。第一个有适用方法的层胜出，更外层不再查找。因此，如果 `using NOPE.Runtime.Core.Result;` 位于你的 `namespace` 块内，而辅助方法的 `using` 位于文件顶部，调用会绑定到 NOPE 的重载，没有错误也没有警告，辅助方法额外做的事也不再执行。要保留你的辅助方法，请把它的 `using` 移到与 NOPE 的 `using` 相同的 `namespace` 块中，或者以静态方法调用它：`MyExtensions.Bind(result, ct, …)`。在同一个块中，参数比 NOPE 更具体的辅助方法（在 NOPE 的 `TState` 位置用 `CancellationToken`）会被调用，参数与 NOPE 相同的辅助方法会使调用产生歧义（CS0121）。在调用所在命名空间或全局命名空间中声明的辅助方法会保留其调用。
 - **IL2CPP 代码体积。** 引用类型的 state 在每个方法上共享一份编译后的方法体。值类型的 state（包括元组）可能在它用到的每个方法上都有自己的一份副本。在上面的购买管道中，向已有类版本的构建再加入元组版本，节只增加了 312 B（Unity 6000.0.85f2 IL2CPP，Managed Stripping Level Minimal，macOS arm64；[定位，4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 - state 位于回调之前，是第一个参数（与 R3 的 `Select(state, …)` 顺序相同）。`TState` 是最后一个类型参数，因此显式写出类型参数时，仍保持无 state 方法的顺序。

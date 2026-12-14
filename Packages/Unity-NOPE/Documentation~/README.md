@@ -56,14 +56,14 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too.
+- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too, and since 1.9.0 **OrElse**, **TapError** and **Check** take one with a callback that returns a task.
 - **BindSafe**, **MapSafe**, **TapSafe**. With `CatchPolicy.PropagateCancellation`, these and **Of** let a cancellation leave instead of turning it into a failure ([Cancellation: failure or cancellation](async.md#cancellation-failure-or-cancellation)).
 - Overloads for sync→async bridging.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
-- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](result.md#6-pipelines-that-need-context)).
+- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.9.0, **Map**, **Bind**, **Tap** and **Match** take one with a callback that returns a task too.
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - **SerializableMaybe\<T\>** (`NOPE.Runtime.UnityKit`): an optional Inspector field, a toggle and the value; **ToMaybe** reads it ([Inspector fields](maybe.md#6-inspector-fields-serializablemaybet)).
 - LINQ operators: **Select**, **SelectMany**, **Where**.

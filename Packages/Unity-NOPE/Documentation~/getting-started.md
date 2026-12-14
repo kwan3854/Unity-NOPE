@@ -16,14 +16,14 @@ Pick one way. Each installs the same package, `com.kwanjoong.nope`, which depend
 ```json
 {
   "dependencies": {
-    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.8.0"
+    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.9.0"
   }
 }
 ```
 
 ### Versions
 
-A Git URL without a tag installs the latest commit of `main`, which is always the latest release. Unity pins the commit it installed in `Packages/packages-lock.json`, so a newer release arrives only when you update the package. To pin a version, append its tag, as above. Tags have a `v` prefix (`#v1.8.0`, not `#1.8.0`); every version is listed under [Releases](https://github.com/kwan3854/Unity-NOPE/releases).
+A Git URL without a tag installs the latest commit of `main`, which is always the latest release. Unity pins the commit it installed in `Packages/packages-lock.json`, so a newer release arrives only when you update the package. To pin a version, append its tag, as above. Tags have a `v` prefix (`#v1.9.0`, not `#1.9.0`); every version is listed under [Releases](https://github.com/kwan3854/Unity-NOPE/releases).
 
 ### Defines
 

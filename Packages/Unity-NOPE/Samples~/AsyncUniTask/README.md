@@ -20,7 +20,7 @@ simulated delay. The second lookup finds both in the cache and finishes in the f
 
 - UniTask, and the scripting define `NOPE_UNITASK` (*Project Settings > Player > Scripting Define Symbols*), as for
   NOPE's own UniTask operators.
-- The state-passing overloads of async pipelines, new in NOPE 1.8.0, and `CatchPolicy`, new in the release after it.
+- The state-passing overloads of async pipelines, new in NOPE 1.8.0, and `CatchPolicy`, new in NOPE 1.9.0.
   Import the sample from the NOPE version you use.
 
 The assembly definition compiles only when `NOPE_UNITASK` is set and NOPE is installed (*Define Constraints*;
