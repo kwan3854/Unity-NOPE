@@ -2876,6 +2876,17 @@ class PackageItemMetadataTests(MsBuildRepo):
             ("a child of an Update by a wildcard", "<PrivateAssets>all</PrivateAssets>\n    </PackageReference>\n    <Add",
              "<ExcludeAssets>analyzers</ExcludeAssets>\n    </PackageReference>\n    <Add",
              "was added or changed (a package item that removes"),
+            # #332 review: odd casing, whitespace, Condition on a child element, and MSBuild %XX hex escapes in Update.
+            ("odd casing on ExcludeAssets child", "      <IncludeAssets>",
+             "      <EXCLUDEASSETS>analyzers</EXCLUDEASSETS>\n      <IncludeAssets>",
+             "was changed or removed (the banned-API analyzer's"),
+            ("Condition attribute on IncludeAssets child", "<IncludeAssets>runtime; build; analyzers</IncludeAssets>",
+             "<IncludeAssets Condition=\"'$(X)' == '1'\">runtime; build; analyzers</IncludeAssets>",
+             "was changed or removed (the banned-API analyzer's"),
+            ("MSBuild %42 hex escape in PackageReference Update", "  </ItemGroup>\n",
+             '    <PackageReference Update="Microsoft.CodeAnalysis.%42annedApiAnalyzers">\n'
+             "      <ExcludeAssets>all</ExcludeAssets>\n    </PackageReference>\n  </ItemGroup>\n",
+             "was added or changed (a package item that removes"),
         ):
             with self.subTest(edit=name):
                 self.reset()
@@ -2955,6 +2966,55 @@ class PerProjectPathPropertyTests(MsBuildRepo):
                 self.write(KIT, KIT_DEFAULT)
                 self.assertEqual(self.flags(), [], name)
 
+    def test_non_default_or_non_property_definitions_do_not_count_as_defaults(self):
+        # #332 review: item metadata inside <ItemGroup>, a property inside an existing <Target>, or a property inside
+        # an existing conditional <PropertyGroup> is not evaluated by MSBuild as a top-level unconditional default.
+        with self.subTest(case="ItemGroup metadata"):
+            self.reset()
+            self.base(SUITE_279, KIT_PROPS)
+            self.write(self.SUITE, SUITE_279.replace(GUARD, "").replace(
+                "</Project>",
+                '  <ItemGroup><None Include="README.md"><NopeSuiteDir>Suite/</NopeSuiteDir></None></ItemGroup>\n</Project>'))
+            flags = self.flags()
+            self.assertTrue(any("now compiles `$(NopeTestsDir)**/*.cs`" in f for f in flags), flags)
+        with self.subTest(case="existing multiline Target"):
+            self.reset()
+            with_target = SUITE_279.replace(
+                "</Project>", '  <Target Name="Existing">\n    <Message Text="hi" />\n  </Target>\n</Project>')
+            self.base(with_target, KIT_PROPS)
+            self.write(self.SUITE, with_target.replace(GUARD, "").replace(
+                '    <Message Text="hi" />',
+                "    <PropertyGroup>\n      <NopeSuiteDir>Suite/</NopeSuiteDir>\n    </PropertyGroup>"))
+            flags = self.flags()
+            self.assertTrue(any("now compiles `$(NopeTestsDir)**/*.cs`" in f for f in flags), flags)
+        with self.subTest(case="existing multiline conditional PropertyGroup"):
+            self.reset()
+            with_cond = SUITE_279.replace(
+                "</Project>", "  <PropertyGroup Condition=\"'$(Never)' == '1'\">\n    <X>1</X>\n  </PropertyGroup>\n</Project>")
+            self.base(with_cond, KIT_PROPS)
+            self.write(self.SUITE, with_cond.replace(GUARD, "").replace(
+                "    <X>1</X>", "    <NopeSuiteDir>Suite/</NopeSuiteDir>"))
+            flags = self.flags()
+            self.assertTrue(any("now compiles `$(NopeTestsDir)**/*.cs`" in f for f in flags), flags)
+        with self.subTest(case="IsImplicitlyTriggeredBuild and SDK import redirects in build files"):
+            for prop_xml, needle in (
+                ("  <PropertyGroup><IsImplicitlyTriggeredBuild>true</IsImplicitlyTriggeredBuild>"
+                 "<OptimizeImplicitlyTriggeredBuild>true</OptimizeImplicitlyTriggeredBuild></PropertyGroup>\n",
+                 "IsImplicitlyTriggeredBuild"),
+                ("  <PropertyGroup><AfterMicrosoftNETSdkTargets>evil.targets</AfterMicrosoftNETSdkTargets></PropertyGroup>\n",
+                 "AfterMicrosoftNETSdkTargets"),
+                ("  <PropertyGroup><CustomAfterDirectoryBuildProps>evil.props</CustomAfterDirectoryBuildProps></PropertyGroup>\n",
+                 "CustomAfterDirectoryBuildProps"),
+                ("  <PropertyGroup><MSBuildUserExtensionsPath>ext</MSBuildUserExtensionsPath></PropertyGroup>\n",
+                 "MSBuildUserExtensionsPath"),
+                ("  <PropertyGroup><ArtifactsPath>art</ArtifactsPath></PropertyGroup>\n",
+                 "ArtifactsPath"),
+            ):
+                self.reset()
+                self.add_to("dotnet/Directory.Build.props", prop_xml)
+                flags = self.flags()
+                self.assertTrue(any(needle in f for f in flags), (needle, flags))
+
 
 # #311 item 3 (#161): a static scan of the lines added to a workflow.
 WORKFLOW = ".github/workflows/ci.yml"
@@ -3011,6 +3071,74 @@ class WorkflowTests(MsBuildRepo):
              BUILD_LINE.rstrip("\n") + " -p:NopeSuiteDir=../../docs/\n", "NopeSuiteDir"),
             ("the banned list deleted", STEP, STEP + "      - run: rm dotnet/build/BannedSymbols.txt\n", "BannedSymbols"),
             ("the analyzer config rewritten", STEP, STEP + "      - run: sed -i 's/error/none/' .editorconfig\n", ".editorconfig"),
+            # #332 review: YAML anchors on name:, name:/# inside run: |, folded/plain multiline scalars, PowerShell
+            # backticks, YAML double-quoted escapes, path/quoted tools, @response files, and extra SDK/CLI switches.
+            ("YAML anchor on name: line", STEP,
+             STEP + "      - name: &cmd dotnet build NOPE.sln -c Release -p:RunAnalyzers=false\n        run: *cmd\n",
+             "RunAnalyzers=false"),
+            ("name: inside run: | script", STEP,
+             STEP + "      - run: |\n          name:() { \"$@\"; }\n          name: dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "RunAnalyzers=false"),
+            ("multiline bash quote hiding # line", STEP,
+             STEP + "      - run: |\n          dotnet build NOPE.sln -p:X=\"\n          # \" -p:RunAnalyzers=false\n",
+             "RunAnalyzers=false"),
+            ("backslash continuation into # line", STEP,
+             STEP + "      - run: |\n          dotnet build NOPE.sln -p:X=\\\n          # -p:RunAnalyzers=false\n",
+             "RunAnalyzers=false"),
+            ("folded run: >- splitting dotnet and --packages", STEP,
+             STEP + "      - run: >-\n          dotnet restore NOPE.sln\n          --packages ./pkgs\n",
+             "--packages ./pkgs"),
+            ("plain multiline run: splitting dotnet and --packages", STEP,
+             STEP + "      - run: dotnet restore NOPE.sln\n          --packages ./pkgs\n",
+             "--packages ./pkgs"),
+            ("path-qualified dotnet with --packages", STEP,
+             STEP + "      - run: /usr/bin/dotnet restore NOPE.sln --packages ./pkgs\n",
+             "--packages ./pkgs"),
+            ("quoted dotnet with --packages", STEP,
+             STEP + "      - run: \"dotnet\" restore NOPE.sln --packages ./pkgs\n",
+             "--packages ./pkgs"),
+            ("PowerShell backtick continuation", STEP,
+             STEP + "      - shell: pwsh\n        run: |\n          dotnet build NOPE.sln -p:Run`\n          Analyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("YAML double-quoted hex escape in env", job_env,
+             job_env + "    env:\n      \"Run\\x41nalyzers\": false\n",
+             "RunAnalyzers"),
+            ("YAML double-quoted unicode escape in run", STEP,
+             STEP + "      - run: \"dotnet build NOPE.sln -p:\\u0052unAnalyzers=false\"\n",
+             "RunAnalyzers=false"),
+            ("YAML multiline double-quoted backslash fold", job_env,
+             job_env + "    env:\n      \"Run\\\n      Analyzers\": false\n",
+             "RunAnalyzers"),
+            ("IsImplicitlyTriggeredBuild in env", job_env,
+             job_env + "    env:\n      IsImplicitlyTriggeredBuild: true\n      OptimizeImplicitlyTriggeredBuild: true\n",
+             "IsImplicitlyTriggeredBuild"),
+            ("@response file passed to dotnet build", STEP,
+             STEP + "      - run: dotnet build NOPE.sln @ci.args\n",
+             "@ci.args"),
+            ("--lock-file-path on dotnet restore", STEP,
+             STEP + "      - run: dotnet restore NOPE.sln --lock-file-path other.lock.json\n",
+             "--lock-file-path"),
+            ("--artifacts-path on dotnet build", STEP,
+             STEP + "      - run: dotnet build NOPE.sln --artifacts-path ../art\n",
+             "--artifacts-path"),
+            ("ArtifactsPath in workflow env", job_env,
+             job_env + "    env:\n      artifactsPath: ./art\n",
+             "artifactsPath"),
+            ("nuget single-dash -ConfigFile", STEP,
+             STEP + "      - run: nuget restore -ConfigFile ./NuGet.config\n",
+             "-ConfigFile"),
+            ("nuget single-dash -PackagesDirectory", STEP,
+             STEP + "      - run: nuget restore -PackagesDirectory ./pkgs\n",
+             "-PackagesDirectory"),
+            ("_DirectoryBuildPropsFile via -p:", BUILD_LINE,
+             BUILD_LINE.rstrip("\n") + " -p:_DirectoryBuildPropsFile=evil.props\n",
+             "_DirectoryBuildPropsFile"),
+            ("ResolvePackageDependenciesForBuildDependsOn via -p:", BUILD_LINE,
+             BUILD_LINE.rstrip("\n") + " -p:ResolvePackageDependenciesForBuildDependsOn=ResolveLockFileReferences\n",
+             "ResolvePackageDependenciesForBuildDependsOn"),
+            ("unpacking an archive into .nuget/packages", STEP,
+             STEP + "      - run: unzip -o ../vendor/cache.zip -d ../.nuget/packages\n",
+             ".nuget/packages"),
         ):
             with self.subTest(vector=name):
                 self.reset()
@@ -3037,6 +3165,19 @@ class WorkflowTests(MsBuildRepo):
             ("a script's --packages in a nuget folder", lambda: self.edit(
                 STEP, STEP + "      - run: python3 -B other.py --packages \"$RUNNER_TEMP/nuget\" --verbose\n")),
             ("another property", lambda: self.edit(BUILD_LINE, BUILD_LINE.rstrip("\n") + " -p:NopeSeededLeak=true\n")),
+            ("Unity runner with: artifactsPath and upload-artifact outputs.artifactsPath", lambda: self.edit(
+                STEP, STEP + "      - uses: game-ci/unity-test-runner@v4\n        with:\n"
+                             "          artifactsPath: TestResults/ci-mono-6000.0\n"
+                             "      - uses: actions/upload-artifact@v7\n        with:\n"
+                             "          path: ${{ steps.tests.outputs.artifactsPath }}\n")),
+            ("folded name: >- mentioning RS0030", lambda: self.edit(
+                STEP, STEP + "      - name: >-\n          Gate 7 (RS0030 stays on)\n        run: echo ok\n")),
+            ("step name with plain ampersand and apostrophe", lambda: self.edit(
+                STEP, STEP + "      - name: Don't break & check RS0030\n        run: echo ok\n")),
+            ("bash backtick command substitution before a script's --packages", lambda: self.edit(
+                STEP, STEP + "      - run: |\n          v=`dotnet --version`\n"
+                             "          python3 -B other.py --packages \"$RUNNER_TEMP/nuget\"\n")),
+            ("pytest -p flag", lambda: self.edit(STEP, STEP + "      - run: pytest -p no:cacheprovider\n")),
             ("the workflow deleted", lambda: self.remove(WORKFLOW)),
             ("a YAML file elsewhere", lambda: self.write("docs/example.yml", "env:\n  RunAnalyzers: false\n")),
         ):
@@ -3050,13 +3191,30 @@ class PackageFileTests(Repo):
     def test_a_package_file_added_to_the_repository_is_flagged(self):
         for path in (".nuget/packages/microsoft.codeanalysis.bannedapianalyzers/3.3.4/.nupkg.metadata",
                      "pkgs/other/1.0.0/other.1.0.0.nupkg.sha512", "vendor/Other.1.0.0.NUPKG",
-                     "cache/Microsoft.CodeAnalysis.BannedApiAnalyzers/3.3.4/readme.txt"):
+                     "cache/Microsoft.CodeAnalysis.BannedApiAnalyzers/3.3.4/readme.txt",
+                     "pkgs/microsoft.codeanalysis.bannedapianalyzers",
+                     ".nuget/packages/dummy/readme.txt"):
             with self.subTest(path=path):
                 self.write(path, "{}")
                 self.assertEqual(self.flags(), ["{}: was added (a NuGet package file in the repository: a restore into a "
                                                 "package folder of the checkout takes it as the package, which can "
                                                 "leave out the banned-API analyzer's DLLs)".format(path)])
                 self.remove(path)
+        # #332 review: a symlink whose final segment names the analyzer must also be flagged.
+        with self.subTest(path="symlink named after the analyzer"):
+            link = Path(self.root, "pkgs/microsoft.codeanalysis.bannedapianalyzers")
+            link.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.symlink("../vendor/pkg", link)
+            except OSError:
+                self.skipTest("symlinks unavailable on this platform")
+            try:
+                self.assertEqual(self.flags(), ["pkgs/microsoft.codeanalysis.bannedapianalyzers: was added (a NuGet package "
+                                                "file in the repository: a restore into a package folder of the checkout "
+                                                "takes it as the package, which can leave out the banned-API analyzer's "
+                                                "DLLs)"])
+            finally:
+                link.unlink()
         self.write("docs/nupkg-notes.md", "how a .nupkg is built\n")
         self.assertEqual(self.flags(), [])
 
