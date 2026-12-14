@@ -976,6 +976,147 @@ public class Shop
         }
 
         [Test]
+        public void TryGetFix_NameofOfTheRead_IsNotReplaced()
+        {
+            Fixes.One(Id, TryGet, @"
+    void Show()
+    {
+        var result = Save();
+        Log(result.Value + nameof(result.Value).Length + nameof(result.Value.ToString).Length); // expect NOPE003
+    }", @"
+    void Show()
+    {
+        var result = Save();
+        if (result.TryGetValue(out var value))
+        {
+            Log(value + nameof(result.Value).Length + nameof(result.Value.ToString).Length);
+        }
+    }");
+        }
+
+        [Test]
+        public void TryGetFix_MutableStructReadMoreThanOnceOrInALoopHead_IsNotOffered()
+        {
+            const string structs = @"
+    public struct Counter
+    {
+        public int N;
+        public int Next() => ++N;
+    }
+
+    public readonly struct FixedCounter
+    {
+        public readonly int N;
+        public int Peek() => N;
+    }
+
+    Result<Counter, string> Counted() => throw null;
+    Result<FixedCounter, string> FixedCount() => throw null;";
+
+            // Each read of Value copies a mutable struct; one out variable would share one copy across reads or iterations.
+            CollectionAssert.AreEqual(new[] { Guard }, Fixes.Keys(Id, structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        Log(result.Value.Next() + result.Value.Next()); // expect NOPE003
+    }"), "mutable struct read twice in one statement");
+            CollectionAssert.AreEqual(new[] { Guard }, Fixes.Keys(Id, structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        while (result.Value.Next() < 2) // expect NOPE003
+        {
+            Work();
+        }
+    }"), "mutable struct in while condition");
+            CollectionAssert.AreEqual(new[] { Guard }, Fixes.Keys(Id, structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        for (var i = 0; i < result.Value.Next(); i++) // expect NOPE003
+        {
+            Work();
+        }
+    }"), "mutable struct in for condition");
+
+            // A single read outside a loop, a declaration that already copied the struct once, and a readonly struct keep TryGetValue.
+            Fixes.One(Id, TryGet, structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        Log(result.Value.Next()); // expect NOPE003
+    }", structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        if (result.TryGetValue(out var value))
+        {
+            Log(value.Next());
+        }
+    }");
+            Fixes.One(Id, TryGet, structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        var counter = result.Value; // expect NOPE003
+        Log(counter.Next() + counter.Next());
+    }", structs + @"
+
+    void Show()
+    {
+        var result = Counted();
+        if (result.TryGetValue(out var counter))
+        {
+            Log(counter.Next() + counter.Next());
+        }
+    }");
+            Fixes.One(Id, TryGet, structs + @"
+
+    void Show()
+    {
+        var result = FixedCount();
+        Log(result.Value.Peek() + result.Value.Peek()); // expect NOPE003
+    }", structs + @"
+
+    void Show()
+    {
+        var result = FixedCount();
+        if (result.TryGetValue(out var value))
+        {
+            Log(value.Peek() + value.Peek());
+        }
+    }");
+            Fixes.One(Id, TryGet, structs + @"
+
+    void Show()
+    {
+        var result = FixedCount();
+        while (result.Value.Peek() > Count()) // expect NOPE003
+        {
+            Work();
+        }
+    }", structs + @"
+
+    void Show()
+    {
+        var result = FixedCount();
+        if (result.TryGetValue(out var value))
+        {
+            while (value.Peek() > Count())
+            {
+                Work();
+            }
+        }
+    }");
+        }
+
+        [Test]
         public void Fixes_HaveNoFixAll()
         {
             // What to do on a failure is decided read by read.

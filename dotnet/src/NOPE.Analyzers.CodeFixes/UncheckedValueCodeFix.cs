@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace NOPE.Analyzers.CodeFixes
@@ -213,6 +214,9 @@ namespace NOPE.Analyzers.CodeFixes
                 }
                 else
                 {
+                    // A mutable struct read more than once, or in a loop's head, gave a fresh copy each time: one out variable would share one copy.
+                    if (CapturingLambdaAnalyzer.Captures.IsMutableStruct(_property.Type)
+                        && (_statement is WhileStatementSyntax || _statement is ForStatementSyntax || Reads().Skip(1).Any())) return null;
                     var taken = new HashSet<string>(Member(_statement).DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken)).Select(token => token.ValueText));
                     taken.UnionWith(_model.LookupSymbols(_statement.SpanStart).Select(symbol => symbol.Name));
                     var name = Free(_variable, taken);
@@ -252,14 +256,15 @@ namespace NOPE.Analyzers.CodeFixes
                 return true;
             }
 
-            /// <summary>The reads of the same value in the statement: this one, and for a variable every other read of the same property.</summary>
+            /// <summary>The reads of the same value in the statement: this one, and for a variable every other runtime read of the same property (not <c>nameof</c>).</summary>
             private IEnumerable<SyntaxNode> Reads()
             {
                 if (_local == null) return new[] { _access };
                 return _statement.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Where(access =>
                     access.Name.Identifier.ValueText == _property.Name
                     && access.Expression is IdentifierNameSyntax
-                    && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(access.Expression).Symbol, _local));
+                    && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(access.Expression).Symbol, _local)
+                    && !access.Ancestors().OfType<InvocationExpressionSyntax>().Any(call => _model.GetOperation(call) is INameOfOperation));
             }
 
             /// <summary>The root with <paramref name="guard"/> in the place of what it holds. The comment above the statement stays above the guard.</summary>

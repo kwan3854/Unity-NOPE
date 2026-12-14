@@ -101,9 +101,8 @@ namespace NOPE.Analyzers.CodeFixes
             private readonly List<AnonymousFunctionExpressionSyntax> _lambdas = new List<AnonymousFunctionExpressionSyntax>();
             private readonly List<IOperation> _uses = new List<IOperation>();
             private readonly HashSet<SyntaxNode> _instance = new HashSet<SyntaxNode>();
-            private readonly List<string> _names = new List<string>();
-            private readonly Dictionary<string, string> _written = new Dictionary<string, string>();
-            private readonly Dictionary<string, ITypeSymbol> _types = new Dictionary<string, ITypeSymbol>();
+            private readonly List<Capture> _captures = new List<Capture>();
+            private readonly HashSet<ISymbol> _seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             private string _parameter;
             private string _self;
             private string _stateType;
@@ -132,8 +131,8 @@ namespace NOPE.Analyzers.CodeFixes
                 // (an optional parameter that is left out, several arguments for a params parameter) and the place
                 // of the state among the written arguments is not known.
                 var written = call.ArgumentList.Arguments;
-                var receiver = method.Parameters.Length - written.Count;
-                if (receiver < 0 || receiver > 1 || written.Any(argument => argument.NameColon != null)) return null;
+                var receiver = ((IMethodSymbol)model.GetSymbolInfo(call, cancellation).Symbol).ReducedFrom != null ? 1 : 0;
+                if (written.Count != method.Parameters.Length - receiver || written.Any(argument => argument.NameColon != null)) return null;
 
                 var rewrite = new Rewrite(call, overloads.StateIndex(method.OriginalDefinition) - receiver, @static);
                 foreach (var argument in invocation.Arguments)
@@ -167,54 +166,66 @@ namespace NOPE.Analyzers.CodeFixes
             {
                 foreach (var use in _uses)
                 {
-                    string name;
                     switch (use)
                     {
                         case ILocalReferenceOperation local:
-                            name = Written(local.Local.Name, use);
+                            Add(local.Local, local.Local.Name, use.Syntax.GetFirstToken().Text, use.Type);
                             break;
                         case IParameterReferenceOperation parameter:
-                            name = Written(parameter.Parameter.Name, use);
+                            Add(parameter.Parameter, parameter.Parameter.Name, use.Syntax.GetFirstToken().Text, use.Type);
                             break;
                         default:
                             // The instance: written, or implied by a member that is named without it (Count for this.Count).
-                            name = This;
+                            Add(use.Type, null, This, use.Type);
                             _instance.Add(use.Syntax);
                             break;
                     }
-
-                    if (_types.ContainsKey(name)) continue;
-                    _names.Add(name);
-                    _types.Add(name, use.Type);
                 }
 
                 // Nothing captured (a call that is only given a captured value) is the state (), which no compiler takes.
                 var taken = new HashSet<string>(_lambdas.SelectMany(lambda => lambda.DescendantTokens()).Where(token => token.IsKind(SyntaxKind.IdentifierToken)).Select(token => token.ValueText));
-                if (_names.Count == 1)
+                if (_captures.Count == 1)
                 {
-                    _parameter = _names[0] == This ? Free("self", taken) : _written[_names[0]];
-                    State = _names[0] == This ? This : _written[_names[0]];
-                    _stateType = Type(_names[0], model);
+                    var only = _captures[0];
+                    _parameter = only.IsThis ? Free("self", taken) : only.Written;
+                    State = only.Written;
+                    _stateType = Type(only.Type, model);
                     return true;
                 }
 
-                if (_names.Any(name => name != This && !IsElementName(name))) return false;
+                if (_captures.Any(capture => !capture.IsThis && !IsElementName(capture.Name))) return false;
                 _parameter = Free("state", taken);
-                _self = Free("self", _names);
-                State = "(" + string.Join(", ", _names.Select(name => name == This ? _self + ": " + This : _written[name])) + ")";
-                _stateType = "(" + string.Join(", ", _names.Select(name => Type(name, model) + " " + (name == This ? _self : _written[name]))) + ")";
+                _self = Free("self", _captures.Select(capture => capture.Name).ToList());
+                State = "(" + string.Join(", ", _captures.Select(capture => capture.IsThis ? _self + ": " + This : capture.Written)) + ")";
+                _stateType = "(" + string.Join(", ", _captures.Select(capture => Type(capture.Type, model) + " " + (capture.IsThis ? _self : capture.Written))) + ")";
                 return true;
             }
 
-            /// <summary>Keeps a variable's name as the code writes it (<c>@class</c> for the name class), and returns the name.</summary>
-            private string Written(string name, IOperation use)
+            private void Add(ISymbol symbol, string name, string written, ITypeSymbol type)
             {
-                _written[name] = use.Syntax.GetFirstToken().Text;
-                return name;
+                if (_seen.Add(symbol)) _captures.Add(new Capture(name, written, type));
             }
 
             /// <summary>The type of a captured variable as the code at the call can write it, for a lambda that declares the types of its parameters.</summary>
-            private string Type(string name, SemanticModel model) => _types[name].ToMinimalDisplayString(model, _call.SpanStart);
+            private string Type(ITypeSymbol type, SemanticModel model) => type.ToMinimalDisplayString(model, _call.SpanStart);
+
+            private sealed class Capture
+            {
+                public Capture(string name, string written, ITypeSymbol type)
+                {
+                    Name = name;
+                    Written = written;
+                    Type = type;
+                }
+
+                public bool IsThis => Name == null;
+
+                public string Name { get; }
+
+                public string Written { get; }
+
+                public ITypeSymbol Type { get; }
+            }
 
             private static bool IsElementName(string name)
             {
@@ -226,7 +237,7 @@ namespace NOPE.Analyzers.CodeFixes
             public SyntaxNode Applied()
             {
                 var replaced = new List<SyntaxNode>(_lambdas) { _call.ArgumentList };
-                if (!(_names.Count == 1 && _names[0] != This)) replaced.AddRange(_uses.Select(use => use.Syntax));
+                if (!(_captures.Count == 1 && !_captures[0].IsThis)) replaced.AddRange(_uses.Select(use => use.Syntax));
                 return _call.SyntaxTree.GetRoot().ReplaceNodes(replaced, (original, rewritten) =>
                 {
                     switch (rewritten)

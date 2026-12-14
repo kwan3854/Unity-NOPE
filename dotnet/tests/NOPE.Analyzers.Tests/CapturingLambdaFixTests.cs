@@ -567,6 +567,61 @@ namespace NOPE.Analyzers.Tests
         }
 
         [Test]
+        public void StateFix_AVariableNamedThis_IsNotConfusedWithTheInstance()
+        {
+            Fixes.One(Id, Key, @"
+    int @this;
+
+    Result<int, string> Local()
+    {
+        var @this = 5;
+        return Save().Map(x => x + @this); // expect NOPE004
+    }", @"
+    int @this;
+
+    Result<int, string> Local()
+    {
+        var @this = 5;
+        return Save().Map(@this, static (x, @this) => x + @this);
+    }");
+            Fixes.One(Id, Key, @"
+    int @this;
+
+    Result<int, string> Parameter(int @this)
+    {
+        return Save().Map(x => x + @this); // expect NOPE004
+    }", @"
+    int @this;
+
+    Result<int, string> Parameter(int @this)
+    {
+        return Save().Map(@this, static (x, @this) => x + @this);
+    }");
+            Fixes.One(Id, Key, @"
+    Result<int, string> WithAnother(int bonus)
+    {
+        var @this = 5;
+        return Save().Map(x => x + @this + bonus); // expect NOPE004
+    }", @"
+    Result<int, string> WithAnother(int bonus)
+    {
+        var @this = 5;
+        return Save().Map((@this, bonus), static (x, state) => x + state.@this + state.bonus);
+    }");
+            Fixes.One(Id, Key, @"
+    Result<int, string> WithInstance()
+    {
+        var @this = 5;
+        return Save().Map((int x) => x + @this + Count()); // expect NOPE004
+    }", @"
+    Result<int, string> WithInstance()
+    {
+        var @this = 5;
+        return Save().Map((@this, self: this), static (int x, (int @this, Game self) state) => x + state.@this + state.self.Count());
+    }");
+        }
+
+        [Test]
         public void StateFix_ANameThatATupleDoesNotInfer_IsNotOfferedAsATuple()
         {
             // (Item2, Rest) would not have these names; alone, each of them is a state like any other.
@@ -809,6 +864,12 @@ namespace NOPE.Runtime.Core.Shapes
         public static int Several<T>(this T x, Func<T, int> f, params int[] n) => 0;
         public static int Several<T, TState>(this T x, TState state, Func<T, TState, int> f, params int[] n) => 0;
     }
+
+    public sealed class Box
+    {
+        public int Opt(Func<int, int> f, int n = 0) => 0;
+        public int Opt<TState>(TState state, Func<int, TState, int> f, int n = 0) => 0;
+    }
 }
 ";
 
@@ -843,11 +904,21 @@ public class Game
         [Test]
         public void StateFix_ACallThatLeavesAnArgumentOut_IsNotOffered()
         {
-            // The written arguments do not say where the overload's state is among them.
+            // The written arguments do not say where the overload's state is among them, whether called as an extension, static or instance method.
             Fixes.NoneSource(Id, Shaped("return 5.Optional(v => v + bonus); // expect NOPE004"), ShapesRuntime);
+            Fixes.NoneSource(Id, Shaped("return Shape.Optional(5, v => v + bonus); // expect NOPE004"), ShapesRuntime);
+            Fixes.NoneSource(Id, Shaped("return new Box().Opt(v => v + bonus); // expect NOPE004"), ShapesRuntime);
             Fixes.OneSource(Id, Key,
                 Shaped("return 5.Optional(v => v + bonus, 1); // expect NOPE004"),
                 Shaped("return 5.Optional(bonus, static (v, bonus) => v + bonus, 1);"),
+                references: ShapesRuntime);
+            Fixes.OneSource(Id, Key,
+                Shaped("return Shape.Optional(5, v => v + bonus, 1); // expect NOPE004"),
+                Shaped("return Shape.Optional(5, bonus, static (v, bonus) => v + bonus, 1);"),
+                references: ShapesRuntime);
+            Fixes.OneSource(Id, Key,
+                Shaped("return new Box().Opt(v => v + bonus, 1); // expect NOPE004"),
+                Shaped("return new Box().Opt(bonus, static (v, bonus) => v + bonus, 1);"),
                 references: ShapesRuntime);
         }
 
@@ -855,6 +926,8 @@ public class Game
         public void StateFix_ACallWithSeveralArgumentsForOneParameter_IsNotOffered()
         {
             Fixes.NoneSource(Id, Shaped("return 5.Several(v => v + bonus, 1, 2, 3); // expect NOPE004"), ShapesRuntime);
+            Fixes.NoneSource(Id, Shaped("return 5.Several(v => v + bonus, 1, 2); // expect NOPE004"), ShapesRuntime);
+            Fixes.NoneSource(Id, Shaped("return Shape.Several(5, v => v + bonus); // expect NOPE004"), ShapesRuntime);
             Fixes.OneSource(Id, Key,
                 Shaped("return 5.Several(v => v + bonus, 1); // expect NOPE004"),
                 Shaped("return 5.Several(bonus, static (v, bonus) => v + bonus, 1);"),

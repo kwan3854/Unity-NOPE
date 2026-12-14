@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -35,7 +36,7 @@ namespace NOPE.Analyzers.CodeFixes
         internal override IReadOnlyList<Offer> Offers(Code code, TextSpan span, ImmutableDictionary<string, string> properties, CancellationToken cancellation)
         {
             var node = code.Root.FindNode(span, getInnermostNodeForTie: true);
-            var rewritten = Converted(code, node, cancellation) ?? Renamed(code.Root, node);
+            var rewritten = Converted(code, node, cancellation) ?? Renamed(code, node, cancellation);
             return rewritten == null ? Nothing : Offered(Title, Key, Checked(code, node, rewritten, cancellation));
         }
 
@@ -72,13 +73,30 @@ namespace NOPE.Analyzers.CodeFixes
             return null;
         }
 
-        /// <summary>The root with <c>From</c> renamed, or null when <paramref name="node"/> is not the name of a call (or, with <c>using static</c>, the call).</summary>
-        private static SyntaxNode Renamed(SyntaxNode root, SyntaxNode node)
+        /// <summary>The root with <c>From</c> renamed, or null when <paramref name="node"/> is not a call to NOPE's <c>Maybe&lt;T&gt;.From</c>.</summary>
+        private static SyntaxNode Renamed(Code code, SyntaxNode node, CancellationToken cancellation)
         {
-            var name = node is InvocationExpressionSyntax call ? call.Expression as IdentifierNameSyntax : node as IdentifierNameSyntax;
+            var name = node is InvocationExpressionSyntax direct ? direct.Expression as IdentifierNameSyntax : node as IdentifierNameSyntax;
             if (name == null || name.Identifier.ValueText != "From") return null;
+            if (!(node is InvocationExpressionSyntax call)) call = name.Parent?.Parent as InvocationExpressionSyntax;
+            if (call == null || !(code.Model.GetOperation(call, cancellation) is IInvocationOperation invocation)) return null;
+            var result = NopeRuntime.FindResult(code.Model.Compilation);
+            if (result == null || !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType.OriginalDefinition, NopeRuntime.FindMaybe(result))) return null;
+
+            if (node is InvocationExpressionSyntax && Shadowed(code.Model, name.SpanStart, invocation.TargetMethod.ContainingType))
+            {
+                var type = invocation.TargetMethod.ContainingType.ToMinimalDisplayString(code.Model, name.SpanStart);
+                return code.Root.ReplaceNode(name, SyntaxFactory.ParseExpression(type + ".FromAlive").WithTriviaFrom(name));
+            }
+
             var alive = SyntaxFactory.Identifier(name.Identifier.LeadingTrivia, "FromAlive", name.Identifier.TrailingTrivia);
-            return root.ReplaceNode(name, name.WithIdentifier(alive));
+            return code.Root.ReplaceNode(name, name.WithIdentifier(alive));
+        }
+
+        private static bool Shadowed(SemanticModel model, int position, INamedTypeSymbol maybe)
+        {
+            return model.LookupSymbols(position, name: "FromAlive")
+                .Any(symbol => !SymbolEqualityComparer.Default.Equals(symbol.ContainingType, maybe));
         }
     }
 }

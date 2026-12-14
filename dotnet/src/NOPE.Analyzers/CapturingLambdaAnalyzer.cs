@@ -202,7 +202,7 @@ namespace NOPE.Analyzers
             private bool IsOuterLocalFunction(IMethodSymbol method) => method.MethodKind == MethodKind.LocalFunction && !method.IsStatic && !Inside(method);
 
             /// <summary>A copy of a struct is another variable: a state would not see what is done to the captured one.</summary>
-            private static bool IsMutableStruct(ITypeSymbol type)
+            internal static bool IsMutableStruct(ITypeSymbol type)
             {
                 if (type.IsReferenceType || type.TypeKind == TypeKind.Enum || type.SpecialType != SpecialType.None) return false;
                 if (type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) return IsMutableStruct(named.TypeArguments[0]);
@@ -243,6 +243,8 @@ namespace NOPE.Analyzers
                         return _variables.Contains(parameter.Parameter);
                     case ITupleOperation tuple:
                         return tuple.Elements.Any(Writes);
+                    case IConditionalOperation conditional:
+                        return Writes(conditional.WhenTrue) || Writes(conditional.WhenFalse);
                     default:
                         return false;
                 }
