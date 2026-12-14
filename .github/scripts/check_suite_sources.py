@@ -19,17 +19,20 @@
           TimeProvider, ITimer, PeriodicTimer, Task.Yield, YieldAwaitable, Task.ContinueWith,
           CancellationTokenSource.CancelAfter and delayed CancellationTokenSource(...) constructors,
           Task.WaitAsync, timed/blocking/spinning waits (.Wait / .Wait(...), .WaitOne(...) / .WaitOne method groups,
-          Task.WaitAll/WaitAny, WaitHandle.WaitAll/WaitAny, .SpinUntil, .SignalAndWait, .TryEnter),
+          Task.WaitAll/WaitAny, WaitHandle.WaitAll/WaitAny, .SpinUntil, .SignalAndWait, .TryEnter, and the timed
+          ReaderWriterLockSlim/ReaderWriterLock waits .TryEnterReadLock, .TryEnterWriteLock,
+          .TryEnterUpgradeableReadLock, .AcquireReaderLock, .AcquireWriterLock, .UpgradeToWriterLock),
           PLINQ (ParallelEnumerable, ParallelQuery, .AsParallel), BackgroundWorker,
           SynchronizationContext.Post / new SynchronizationContext(...), TaskCompletionSource,
           RunContinuationsAsynchronously / TaskCreationOptions / TaskContinuationOptions / ConfigureAwaitOptions,
           Activator.CreateInstance / Activator.CreateInstanceFrom (1-arg Activator.CreateInstance(Type) is allowed
           only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), Thread.CurrentThread,
           Type.GetType / Assembly.GetType (.GetType(...) and .GetType method groups), typeof(...) mentioning banned
-          types (including arrays and generic arguments), references to type names declared in Suite/UnitySmoke (#299),
-          and instantiating a SynchronizationContext or banned-base subclass declared outside non-smoke Suite and
-          TestKit (#299). An object creation is read with or without an argument list: `new X { ... }` creates X as
-          `new X(...)` does (#283).
+          types (including arrays and generic arguments), references to type names declared in Suite/UnitySmoke, to
+          their attribute classes by the short name (`[Hop]` for HopAttribute) and to their extension methods (#299),
+          and any use (creating it, `RegTask.Run(...)`, `RegContext.Instance`) of the name of a SynchronizationContext
+          or banned-base subclass declared outside non-smoke Suite and TestKit (#299). An object creation is read with
+          or without an argument list: `new X { ... }` creates X as `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
           tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay, Task<...>.Yield, Task<...>.WaitAll/WaitAny and
@@ -38,10 +41,11 @@
         - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
           or `typeof(...)`, and no type declaration deriving (directly or across files, including from any tracked
           source outside non-smoke Suite and TestKit) from a banned type (such as Task, TaskScheduler,
-          TaskCompletionSource, Thread, Timer, WaitHandle, Barrier, CountdownEvent, Time or Assert), outside
-          Suite/UnitySmoke (#181, #283, #299). A `SynchronizationContext` subclass must override Post, Send and
-          CreateCopy; parts of a `partial` type in the same file (and same conditional-compilation branch) are merged
-          before the override check, while parts split across files are not merged (#299). A `using` alias is resolved
+          TaskCompletionSource, Thread, Timer, WaitHandle, EventWaitHandle, Barrier, CountdownEvent, SemaphoreSlim,
+          ManualResetEventSlim, ReaderWriterLockSlim, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299). A `SynchronizationContext`
+          subclass must override Post, Send and CreateCopy; parts of a `partial` type in the same file (and same
+          conditional-compilation branch) are merged before the override check, while parts split across files are not
+          merged, and an override inside an #if of the type body does not count (#299). A `using` alias is resolved
           wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that declares a type and
           in the file that uses it, as C# reads it: in the namespace body where the name is written, through an alias of
           an alias, and past the type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias
@@ -210,10 +214,11 @@ THREAD_CURRENT = ("Thread.CurrentThread exposes a Thread instance for reflection
 DYNAMIC_GET_TYPE = ("Type.GetType and Assembly.GetType resolve types by string and can reach banned "
                     "Thread/Timer/SynchronizationContext types (#283, #299)")
 UNITY_SMOKE_REF = ("Suite/UnitySmoke is exempt from gate 7 (#283, #299); non-smoke suite and kit code may not "
-                   "reference types declared in Suite/UnitySmoke")
+                   "reference types declared in Suite/UnitySmoke, their attributes by the short name or their "
+                   "extension methods")
 OUTSIDE_DERIVED_REF = ("types declared outside the checked Suite and TestKit files are outside gate 7 (#283, #299); "
-                       "non-smoke suite and kit code may not instantiate a SynchronizationContext or banned-type "
-                       "subclass declared there")
+                       "non-smoke suite and kit code may not name a SynchronizationContext or banned-type subclass "
+                       "declared there (create it, read its static members, call its static methods)")
 SYNC_CONTEXT_REQUIRED_OVERRIDES = ("Post", "Send", "CreateCopy")
 BANNED_TYPEOF_TYPES = (
     "Thread", "ThreadPool", "Timer", "SynchronizationContext", "Task", "TaskScheduler", "TaskFactory",
@@ -249,7 +254,8 @@ BANNED = [
     (re.compile(r"\bTaskCompletionSource\b"), TASK_COMPLETION_SOURCE),
     (re.compile(r"\.\s*Wait\b(?:\s*\()?"), TIMED_WAIT),
     (re.compile(r"\.\s*WaitOne\s*\(\s*[^)\s]|\.\s*WaitOne\b(?!\s*\()"), TIMED_WAIT),
-    (re.compile(r"\.\s*(?:SpinUntil|SignalAndWait|TryEnter)\b"), TIMED_WAIT),
+    (re.compile(r"\.\s*(?:SpinUntil|SignalAndWait|TryEnter|TryEnterReadLock|TryEnterWriteLock|TryEnterUpgradeableReadLock"
+                r"|AcquireReaderLock|AcquireWriterLock|UpgradeToWriterLock)\b"), TIMED_WAIT),
     (re.compile(r"\b(?:Task|WaitHandle)\s*\.\s*(?:WaitAll|WaitAny)\b"), TIMED_WAIT),
     (re.compile(r"\bThread\s*\.\s*CurrentThread\b"), THREAD_CURRENT),
     (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]|\.\s*GetType\b(?!\s*\()"), DYNAMIC_GET_TYPE),
@@ -314,9 +320,13 @@ DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskSch
 # derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted here and
 # checked by `incomplete_sync_context_sites` instead: QueueContext legitimately derives from it to queue callbacks
 # synchronously on the test's thread, provided it overrides Post, Send and CreateCopy (and Post calls are still checked).
+# The unsealed waits of the BCL are here too (#299): inside `class W : ManualResetEventSlim` an unqualified `Wait(10)`
+# has no `.` before it, and EventWaitHandle is the unsealed WaitHandle whose subclass calls `WaitOne(10)` the same way
+# (ReaderWriterLockSlim: `TryEnterWriteLock(10)`).
 BANNED_BASE_TYPES = ("Task", "TaskScheduler", "TaskFactory", "TaskCompletionSource", "Thread", "ThreadPool", "Timer",
                      "PeriodicTimer", "ITimer", "TimeProvider", "BackgroundWorker", "CancellationTokenSource",
-                     "WaitHandle", "Barrier", "CountdownEvent", "Parallel", "ParallelEnumerable", "ParallelQuery",
+                     "WaitHandle", "EventWaitHandle", "Barrier", "CountdownEvent", "SemaphoreSlim",
+                     "ManualResetEventSlim", "ReaderWriterLockSlim", "Parallel", "ParallelEnumerable", "ParallelQuery",
                      "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
 CONDITIONAL_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif)(?![\w\\])")
 # A line of THREAD_HOPS: the file, Namespace.Type.Method, pragma or unity-only, the statement in backquotes, #issue, reason.
@@ -607,15 +617,31 @@ def outside_instantiation_sites(tokens, code, outside_derived_names, smoke_decla
     return sites
 
 
-def smoke_type_sites(tokens, smoke_declared_names):
-    """[(offset, construct, why)] for any reference to a type name declared inside exempt Suite/UnitySmoke (#299)."""
-    if not smoke_declared_names:
+def declared_name_sites(tokens, smoke_declared_names, outside_derived_names=()):
+    """[(offset, construct, why)] for each name that non-smoke suite and kit code may not write (#299): a name that
+    smoke_reachable_names gives for Suite/UnitySmoke, and a SynchronizationContext or banned-base subclass declared
+    outside non-smoke Suite and TestKit, whatever the use (`RegTask.Run(...)` reaches Task.Run under another name, and
+    `RegContext.Instance` is a context nothing checked). The type of `new X(...)` for such an X is left to
+    outside_instantiation_sites, which reports it once. A `using` alias of either names it in its directive."""
+    smoke = set(smoke_declared_names)
+    outside = set(outside_derived_names)
+    if not (smoke or outside):
         return []
     sites = []
     for tl in token_lists(tokens):
+        created = set()
+        for k, tok in enumerate(tl):
+            if tok.is_("new"):
+                last, j = qualified_type(tl, k + 1)
+                if last is not None and last.text in outside and j < len(tl) and creation_follows(tl[j]):
+                    created.add(id(last))
         for tok in tl:
-            if tok.kind == "ident" and tok.text in smoke_declared_names:
+            if tok.kind != "ident" or id(tok) in created:
+                continue
+            if tok.text in smoke:
                 sites.append((tok.start, tok.text, UNITY_SMOKE_REF))
+            elif tok.text in outside:
+                sites.append((tok.start, tok.text, OUTSIDE_DERIVED_REF))
     return sites
 
 
@@ -623,15 +649,15 @@ def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), 
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
     Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, instantiations of SynchronizationContext
     or banned-base subclasses declared outside non-smoke Suite/TestKit (`new X(...)` or `new X { ... }`, also through a
-    file-local alias), references to Suite/UnitySmoke-declared type names, `where T : new()` constraints, and every
-    target-typed new(."""
+    file-local alias) and every other use of their names, the names that reach Suite/UnitySmoke code (its type names,
+    attribute short names and extension methods), `where T : new()` constraints, and every target-typed new(."""
     aliases = UsingAliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
     sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
     sites += activator_sites(tokens, code, rel=rel)
     sites += outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names, aliases)
-    sites += smoke_type_sites(tokens, smoke_declared_names)
+    sites += declared_name_sites(tokens, smoke_declared_names, outside_derived_names)
     sites += [(pos, "new()", NEW_CONSTRAINT) for pos in new_constraint_sites(tokens)]
     sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
     return sites
@@ -784,11 +810,42 @@ def resolved_base_names(decl, tokens, aliases):
     return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in aliases.names(tok)]
 
 
+def is_extension_method(decl, parser):
+    """The member declaration is a method whose parameter list holds `this`: an extension method, which a call reaches
+    as `x.Name(...)`, with no type name written (#299)."""
+    tokens = parser.tokens
+    a, b = decl.header
+    k = next((i for i in range(a, b) if tokens[i] is decl.name_token), None)
+    if k is None:
+        return False
+    k = skip_type_arguments(tokens, k + 1)
+    if k >= b or not tokens[k].is_("(") or k not in parser.match:
+        return False
+    return any(tokens[i].is_("this") for i in range(k + 1, parser.match[k]))
+
+
+def smoke_reachable_names(declarations, parser):
+    """The names that non-smoke code writes to reach code declared in a Suite/UnitySmoke file (#299): every type name,
+    the name of an attribute class without its `Attribute` suffix as well (`[Hop]` applies HopAttribute), and every
+    extension method (`x.BaseContext()` names no type, and its namespace may be any)."""
+    names = set()
+    for decl in cs_source.walk(declarations):
+        if not decl.name:
+            continue
+        if decl.kind == "type":
+            names.add(decl.name)
+            if decl.name.endswith("Attribute") and len(decl.name) > len("Attribute"):
+                names.add(decl.name[:-len("Attribute")])
+        elif decl.is_method and is_extension_method(decl, parser):
+            names.add(decl.name)
+    return names
+
+
 def collect_derived_types(root, parsed_suite, suite_sources=()):
     """Cross-file transitive closure of types deriving from SynchronizationContext or BANNED_BASE_TYPES across
     every tracked *.cs file (#283, #299). Also returns:
       - outside_derived: SynchronizationContext or banned-base subclasses declared outside non-smoke Suite/TestKit;
-      - smoke_declared: every type name declared inside exempt Suite/UnitySmoke;
+      - smoke_declared: every name that reaches code declared inside exempt Suite/UnitySmoke (smoke_reachable_names);
       - unreadable_problems: parse_types() errors on non-docs files whose lex() succeeded."""
     suite_set = set(suite_sources) | set(parsed_suite)
     non_smoke_set = {rel for rel in suite_set if not rel.startswith(SMOKE_DIR)}
@@ -815,11 +872,10 @@ def collect_derived_types(root, parsed_suite, suite_sources=()):
                 continue
         aliases = UsingAliases(parser.tokens)
         is_outside = rel not in non_smoke_set
-        is_smoke = rel.startswith(SMOKE_DIR)
+        if rel.startswith(SMOKE_DIR):
+            smoke_declared |= smoke_reachable_names(declarations, parser)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and decl.name:
-                if is_smoke:
-                    smoke_declared.add(decl.name)
                 bases = {name for _, name in resolved_base_names(decl, parser.tokens, aliases)}
                 if bases:
                     all_types.append((decl.name, is_outside, bases))
@@ -997,7 +1053,9 @@ def sync_context_subclasses(declarations, tokens, known_sync_context_names=None)
 def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names=None, branch_regions=None):
     """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy
     (#181, #283, #299). Parts of a partial type in one file (and same conditional branch) are merged; cross-file
-    partial types are not merged."""
+    partial types are not merged. With branch_regions, an override counts only in the conditional branch of its own
+    part: one inside an #if of the type body may never be compiled (`#if NEVER_DEFINED` around all three leaves the
+    inherited Post), and the gate cannot tell which symbols are defined, so it fails closed (#299)."""
     sites = []
     for group in sync_context_groups(declarations, tokens, known_sync_context_names, branch_regions=branch_regions):
         overrides = {
@@ -1005,6 +1063,8 @@ def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names
             for decl in group
             for member in decl.children
             if member.kind == "member" and member.is_method and "override" in member.modifiers
+            and (branch_regions is None or branch_at(branch_regions, member.name_token.start)
+                 == branch_at(branch_regions, tokens[decl.header[0]].start))
         }
         missing = [name for name in SYNC_CONTEXT_REQUIRED_OVERRIDES if name not in overrides]
         if missing:
@@ -1266,7 +1326,9 @@ def check_shape(root):
                 declarations, parser.tokens, sync_context_names, branch_regions=branch_regions):
             problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181, #283): an "
                             "inherited Post, Send or CreateCopy can queue work to the thread pool or return a base "
-                            "SynchronizationContext (test-architecture.md section 3)".format(
+                            "SynchronizationContext; an override counts in its part's own #if branch, not inside an "
+                            "#if of the type body, and partial parts merge within one file only (#299) "
+                            "(test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, ", ".join(missing)))
         for pos, what in split_access_sites(text, parser):
             problems.append("{}:{}: {} (#181): a preprocessor branch inside a member access, `new` or `typeof` can hide a "

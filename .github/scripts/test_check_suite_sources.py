@@ -1706,6 +1706,150 @@ class ThreadHopTests(Repo):
                 problems = c.check_shape(self.root)
                 self.assertTrue(any(needle in p for p in problems), (needle, problems))
 
+    def test_issue_299_review_names_waits_and_conditional_overrides(self):
+        # Review of #331: probes that passed both halves at 844f11f.
+        reg = ("namespace NOPE.Tests.Regression { "
+               "public class RegContext : System.Threading.SynchronizationContext { "
+               "public static readonly RegContext Instance = new RegContext(); } "
+               "public class RegTask : System.Threading.Tasks.Task { public RegTask() : base(() => { }) { } } }")
+        smoke_ext = ("namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeExt { "
+                     "public static System.Threading.SynchronizationContext BaseContext(this object o) => "
+                     "new System.Threading.SynchronizationContext(); "
+                     "public static T Hop<T>(this T value, int ms) { return value; } } }")
+        smoke_ext_suite_ns = ("namespace NOPE.Tests.Suite { public static class SmokeExt2 { "
+                              "public static System.Threading.SynchronizationContext Base2(this object o) => "
+                              "new System.Threading.SynchronizationContext(); } }")
+        smoke_attr = ("using System; using NUnit.Framework; using NUnit.Framework.Interfaces;\n"
+                      "namespace NOPE.Tests.Suite { public sealed class HopAttribute : Attribute, ITestAction { "
+                      "public ActionTargets Targets => ActionTargets.Test; "
+                      "public void BeforeTest(ITest t) => System.Threading.SynchronizationContext.SetSynchronizationContext("
+                      "new System.Threading.SynchronizationContext()); public void AfterTest(ITest t) { } } }")
+        for extra, prefix, body, needles in (
+            # An outside-declared subclass is reached without `new`: a static member, a static call, a declaration.
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(RegContext.Instance); }",
+             ["RegContext:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { RegTask.Run(() => { }); }",
+             ["RegTask:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { RegContext c = null; _ = c; }",
+             ["RegContext:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "using RT = NOPE.Tests.Regression.RegTask;\n",
+             "[Test] public void X() { RT.Run(() => { }); }",
+             ["RegTask:", "outside gate 7"]),
+            # A smoke extension method names no smoke type, in the UnitySmoke namespace or another one.
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext}, "using NOPE.Tests.Suite.UnitySmoke;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(this.BaseContext()); }",
+             ["BaseContext:", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext}, "using NOPE.Tests.Suite.UnitySmoke;\n",
+             "[Test] public void X() { _ = 1.Hop(10); }",
+             ["Hop:", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext_suite_ns}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(this.Base2()); }",
+             ["Base2:", "Suite/UnitySmoke is exempt from gate 7"]),
+            # A smoke attribute applied by its short name.
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_attr}, "",
+             "[Test, Hop] public void X() { }",
+             ["Hop:", "Suite/UnitySmoke is exempt from gate 7"]),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(body=body, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    for rel, content in extra.items():
+                        self.add(rel, content)
+                    self.add("Assets/Tests/Suite/A.cs", prefix + SOURCE.format(body=wrap.format(body)))
+                    problems = c.check_shape(self.root)
+                    for needle in needles:
+                        self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # `new X(...)` of an outside subclass is reported once, by the creation rule.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Regression/R.cs", reg)
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test] public void X() { _ = new RegTask(); }"))
+        self.assertEqual(len(c.check_shape(self.root)), 1)
+
+        # Green: a smoke method that is no extension method, and a smoke name that ends in Attribute only by
+        # coincidence of another name, leave the same words in non-smoke code alone.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/H.cs",
+                 "namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeOnly { "
+                 "public static int Helper(int x) => x; public static int Twice(int x, int y) => x + y; } }")
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(
+            body="private static int Helper(int x) => x;\n"
+                 "[Test] public void X() { var Twice = Helper(1); _ = Twice; }"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # The timed waits of ReaderWriterLockSlim and ReaderWriterLock, in Unity-only code too.
+        for code, needle in (
+            ("rw.TryEnterWriteLock(10);", ".TryEnterWriteLock"),
+            ("rw.TryEnterReadLock(TimeSpan.FromMilliseconds(1));", ".TryEnterReadLock"),
+            ("rw.TryEnterUpgradeableReadLock(10);", ".TryEnterUpgradeableReadLock"),
+            ("Func<int, bool> f = rw.TryEnterWriteLock;", ".TryEnterWriteLock"),
+            ("old.AcquireReaderLock(10);", ".AcquireReaderLock"),
+            ("old.AcquireWriterLock(TimeSpan.FromMilliseconds(1));", ".AcquireWriterLock"),
+            ("old.UpgradeToWriterLock(10);", ".UpgradeToWriterLock"),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(code=code, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X(ReaderWriterLockSlim rw, ReaderWriterLock old) { "
+                                          + wrap.format(code) + " }")
+                    self.assertTrue(any(needle in p and "#299" in p for p in problems), problems)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[Test]\npublic void X(ReaderWriterLockSlim rw) { rw.EnterReadLock(); "
+                                    "rw.ExitReadLock(); }"), [])
+
+        # The unsealed waits of the BCL are banned bases: an unqualified Wait(10) or WaitOne(10) has no `.`.
+        for base in ("ManualResetEventSlim", "SemaphoreSlim", "EventWaitHandle", "ReaderWriterLockSlim"):
+            with self.subTest(base=base):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("private sealed class W : " + base + " { }")
+                self.assertTrue(any("`W : {}`".format(base) in p for p in problems), problems)
+
+        # An override inside an #if of the type body may never be compiled: it does not count.
+        ov = ("public override void Post(SendOrPostCallback d, object s) { } "
+              "public override void Send(SendOrPostCallback d, object s) { d(s); } "
+              "public override SynchronizationContext CreateCopy() => this;")
+        for src, needle in (
+            ("namespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext {\n"
+             "#if NOPE_NEVER_DEFINED\n    " + ov + "\n#endif\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            ("namespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext {\n    "
+             "public override void Post(SendOrPostCallback d, object s) { }\n"
+             "#if UNITY_5_3_OR_NEWER\n    public override void Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "#else\n    public override void Send(SendOrPostCallback d, object s) { d(s); }\n#endif\n"
+             "    public override SynchronizationContext CreateCopy() => this;\n  }\n}",
+             "without overriding Send"),
+            ("namespace NOPE.Tests.Suite {\n  public sealed partial class Ctx : SynchronizationContext { }\n"
+             "  public sealed partial class Ctx {\n#if NOPE_NEVER_DEFINED\n    " + ov + "\n#endif\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+        ):
+            with self.subTest(src=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+        # Green: a context whose declaration and overrides share an #if, as QueueContext does in the adapter tests.
+        for src in (
+            "#if !UNITY_5_3_OR_NEWER\nnamespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext "
+            "{ " + ov + " }\n}\n#endif",
+            "namespace NOPE.Tests.Suite {\n#if NOPE_AWAITABLE\n  public sealed partial class Ctx : SynchronizationContext "
+            "{ }\n  public sealed partial class Ctx { " + ov + " }\n#endif\n}",
+        ):
+            with self.subTest(green=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                self.assertEqual(c.check_shape(self.root), [])
+
     def test_if_split_member_access_new_and_typeof_fail(self):
         # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.
         for body, needle in (
