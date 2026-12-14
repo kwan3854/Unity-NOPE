@@ -208,13 +208,7 @@
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Skip(Maybe<T> maybe)
-            {
-                return default!;
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Finish(Maybe<T> maybe, Func<TState, $Task<TResult>> onNoneAsync, TResult value)
+            public TResult Finish(Maybe<T> maybe, Func<TState, $Task<TResult>> onNoneAsync, bool ran, TResult value)
             {
                 return value;
             }

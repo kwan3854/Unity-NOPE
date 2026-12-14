@@ -240,15 +240,9 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Skip(Result<T, E> result)
+            public Result<T, E> Finish(Result<T, E> result, E error, bool ran, bool value)
             {
-                return result;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Finish(Result<T, E> result, E error, bool value)
-            {
-                return value ? result : new Result<T, E>(default, false, error);
+                return !ran || value ? result : new Result<T, E>(default, false, error);
             }
         }
 #endif
@@ -379,15 +373,9 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Skip(Result<T, E> result)
+            public Result<T, E> Finish(Result<T, E> result, E error, bool ran, bool value)
             {
-                return result;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Finish(Result<T, E> result, E error, bool value)
-            {
-                return value ? result : new Result<T, E>(default, false, error);
+                return !ran || value ? result : new Result<T, E>(default, false, error);
             }
         }
 #endif

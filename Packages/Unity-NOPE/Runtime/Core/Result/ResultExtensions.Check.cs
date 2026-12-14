@@ -183,15 +183,9 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Skip(Result<T, E> result)
+            public Result<T, E> Finish(Result<T, E> result, byte unused, bool ran, Result<K, E> checkResult)
             {
-                return result;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<K, E> checkResult)
-            {
-                return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+                return ran && checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
             }
         }
 #endif
@@ -298,15 +292,9 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Skip(Result<T, E> result)
+            public Result<T, E> Finish(Result<T, E> result, byte unused, bool ran, Result<K, E> checkResult)
             {
-                return result;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<K, E> checkResult)
-            {
-                return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+                return ran && checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
             }
         }
 #endif

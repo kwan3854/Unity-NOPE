@@ -156,13 +156,7 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
-            {
-                return default(Maybe<TNew>);
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, Maybe<TNew> bound)
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, bool ran, Maybe<TNew> bound)
             {
                 return bound;
             }
@@ -258,13 +252,7 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
-            {
-                return default(Maybe<TNew>);
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, Maybe<TNew> bound)
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, bool ran, Maybe<TNew> bound)
             {
                 return bound;
             }

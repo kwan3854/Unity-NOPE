@@ -284,13 +284,7 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public TResult Skip(Result<T, E> result)
-            {
-                return default!;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public TResult Finish(Result<T, E> result, Func<E, TState, UniTask<TResult>> onFailure, TResult value)
+            public TResult Finish(Result<T, E> result, Func<E, TState, UniTask<TResult>> onFailure, bool ran, TResult value)
             {
                 return value;
             }
@@ -471,13 +465,7 @@ namespace NOPE.Runtime.Core.Result
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public TResult Skip(Result<T, E> result)
-            {
-                return default!;
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public TResult Finish(Result<T, E> result, Func<E, TState, Awaitable<TResult>> onFailure, TResult value)
+            public TResult Finish(Result<T, E> result, Func<E, TState, Awaitable<TResult>> onFailure, bool ran, TResult value)
             {
                 return value;
             }

@@ -50,11 +50,12 @@ namespace NOPE.Runtime.Core
             /// <summary>Calls the callback and returns its task. The core calls it only when the step runs.</summary>
             UniTask<TMid> Start(TIn input, TState state, TFunc callback, TExtra extra);
 
-            /// <summary>The outcome of the overload when the step does not run.</summary>
-            TOut Skip(TIn input);
-
-            /// <summary>The outcome of the overload, from the input and the value of the callback's task.</summary>
-            TOut Finish(TIn input, TExtra extra, TMid value);
+            /// <summary>
+            /// The outcome of the overload. With <paramref name="ran"/>, the step ran and <paramref name="value"/> is the
+            /// value of the callback's task; without it, the step did not run and <paramref name="value"/> is
+            /// <c>default</c>.
+            /// </summary>
+            TOut Finish(TIn input, TExtra extra, bool ran, TMid value);
         }
 
         /// <summary>The step of <c>ThenTap</c>, for a callback that returns a task without a value.</summary>
@@ -82,9 +83,9 @@ namespace NOPE.Runtime.Core
             where TStep : struct, IThenAwait<TIn, TState, TFunc, TExtra, TMid, TOut>
         {
             var input = await receiver;
-            if (!default(TStep).Runs(input)) return default(TStep).Skip(input);
+            if (!default(TStep).Runs(input)) return default(TStep).Finish(input, extra, false, default!);
             var value = await default(TStep).Start(input, state, callback, extra);
-            return default(TStep).Finish(input, extra, value);
+            return default(TStep).Finish(input, extra, true, value);
         }
 
         /// <summary>
@@ -141,11 +142,12 @@ namespace NOPE.Runtime.Core
             /// <summary>Calls the callback and returns its task. The core calls it only when the step runs.</summary>
             Awaitable<TMid> Start(TIn input, TState state, TFunc callback, TExtra extra);
 
-            /// <summary>The outcome of the overload when the step does not run.</summary>
-            TOut Skip(TIn input);
-
-            /// <summary>The outcome of the overload, from the input and the value of the callback's task.</summary>
-            TOut Finish(TIn input, TExtra extra, TMid value);
+            /// <summary>
+            /// The outcome of the overload. With <paramref name="ran"/>, the step ran and <paramref name="value"/> is the
+            /// value of the callback's task; without it, the step did not run and <paramref name="value"/> is
+            /// <c>default</c>.
+            /// </summary>
+            TOut Finish(TIn input, TExtra extra, bool ran, TMid value);
         }
 
         /// <summary>The step of <c>ThenTap</c>, for a callback that returns a task without a value.</summary>
@@ -185,9 +187,9 @@ namespace NOPE.Runtime.Core
             where TStep : struct, IThenAwait<TIn, TState, TFunc, TExtra, TMid, TOut>
         {
             if (awaitReceiver) input = await receiver;
-            if (!default(TStep).Runs(input)) return default(TStep).Skip(input);
+            if (!default(TStep).Runs(input)) return default(TStep).Finish(input, extra, false, default!);
             var value = await default(TStep).Start(input, state, callback, extra);
-            return default(TStep).Finish(input, extra, value);
+            return default(TStep).Finish(input, extra, true, value);
         }
 
         /// <summary>

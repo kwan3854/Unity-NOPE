@@ -221,13 +221,7 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Skip(Maybe<T> maybe)
-            {
-                return default!;
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Finish(Maybe<T> maybe, Func<TState, UniTask<TResult>> onNoneAsync, TResult value)
+            public TResult Finish(Maybe<T> maybe, Func<TState, UniTask<TResult>> onNoneAsync, bool ran, TResult value)
             {
                 return value;
             }
@@ -390,13 +384,7 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Skip(Maybe<T> maybe)
-            {
-                return default!;
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public TResult Finish(Maybe<T> maybe, Func<TState, Awaitable<TResult>> onNoneAsync, TResult value)
+            public TResult Finish(Maybe<T> maybe, Func<TState, Awaitable<TResult>> onNoneAsync, bool ran, TResult value)
             {
                 return value;
             }

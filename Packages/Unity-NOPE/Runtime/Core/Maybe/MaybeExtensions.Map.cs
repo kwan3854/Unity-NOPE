@@ -156,15 +156,9 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, bool ran, TNew newValue)
             {
-                return default(Maybe<TNew>);
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, TNew newValue)
-            {
-                return Maybe<TNew>.From(newValue);
+                return ran ? Maybe<TNew>.From(newValue) : default(Maybe<TNew>);
             }
         }
 #endif
@@ -259,15 +253,9 @@ namespace NOPE.Runtime.Core.Maybe
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, bool ran, TNew newValue)
             {
-                return default(Maybe<TNew>);
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, TNew newValue)
-            {
-                return Maybe<TNew>.From(newValue);
+                return ran ? Maybe<TNew>.From(newValue) : default(Maybe<TNew>);
             }
         }
 #endif
