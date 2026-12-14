@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+
+## [1.9.0] - 2026-12-15
 ### Added
 - **Code fixes for `NOPE003`, `NOPE004` and `NOPE005`** (#305). Where one of these rules reports, the IDE offers to rewrite the code: the light bulb, `Alt+Enter` in Rider, `Ctrl+.` in Visual Studio and VS Code. The rule has to be on (all three are off by default; `suggestion` is enough). The [analyzers guide](https://github.com/kwan3854/Unity-NOPE/blob/main/Packages/Unity-NOPE/Documentation~/analyzers.md) has the details, in four languages.
   - `NOPE003`: guard the statement with `if (result.IsSuccess)` (`IsFailure` for a read of `Error`, `HasValue` for a `Maybe`), or read through `TryGetValue(out var value)` or `TryGetError`. Either way the code then skips on a failure what it threw on before. That is a decision for each read, so `NOPE003` has no Fix All.
@@ -258,7 +260,8 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 ### Added
 - Initial release: `Result<T, E>`, `Maybe<T>`, core extension methods (`Map`, `Bind`, `Tap`, `Ensure`, `Match`, ...) and UniTask / Awaitable async support (#13, #14, #15).
 
-[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...v1.6.0
