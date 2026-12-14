@@ -2,7 +2,7 @@
 
 <sub>[← ガイド](README.md) · [README](../../../../README-JP.md) · [English](../analyzers.md) · [한국어](../ko/analyzers.md) · **日本語** · [中文](../zh-CN/analyzers.md)</sub>
 
-パッケージには Roslyn アナライザーが 8 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。
+パッケージには Roslyn アナライザーが 8 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。`NOPE003`、`NOPE004`、`NOPE005` には IDE 用のコード修正が付いています。末尾の **コード修正** を参照してください。
 
 | ルール | 既定 | 報告する内容 |
 |---|---|---|
@@ -158,3 +158,30 @@ ruleset では `<Rule Id="NOPE006" Action="Warning" />` で、`NOPE007` と `NOP
 - `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。`-warnaserror+:NOPE003` から `-warnaserror+:NOPE008` も同様です。このオプションは通常の `-warnaserror+` の後に書いてください。コンパイラーは、通常の `-warnaserror+` より前にある `-warnaserror+:<id>` オプションを捨てます。
 
 **1 か所だけ抑制する。** 該当行を `#pragma warning disable NOPE001` で囲むか、メンバーに `[SuppressMessage("NOPE", "NOPE001")]` を付けます。`csc.rsp` の `-nowarn:NOPE001` はそのアセンブリでルールをオフにします。
+
+**コード修正。** `NOPE003`、`NOPE004`、`NOPE005` では、IDE がコードの書き換えを提案します。電球アイコン、Rider の `Alt+Enter`、Visual Studio と VS Code の `Ctrl+.` から選びます。修正は 2 つ目の DLL、`Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll` に入っています。修正はルールが報告した箇所に出るので、ルールがオンである必要があります（**重大度** を参照）。`suggestion` で十分です。
+
+| ルール | 修正 | 修正前 | 修正後 |
+|---|---|---|---|
+| `NOPE003` | 確認で囲む | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | `TryGetValue` を使う | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | ラムダがキャプチャするものを状態として渡す | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | `FromAlive` を使う | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`: `Error` を読む箇所では `IsFailure` または `TryGetError`、`Maybe` では `HasValue` を使います。文が変数を宣言している場合は、その変数が生きているブロックの残りも確認の中に入れます。読み取りだけの宣言（`var item = level.Value;`、`var item = Load(id).Value;`）は `TryGetValue` の `out` 変数になります。どちらの修正も失敗時の動作を変えます。以前は例外が投げられ、修正後は確認の中のコードを飛ばします。これは読み取りごとに決めることなので、`NOPE003` に Fix All はありません。
+- `NOPE004`: キャプチャする変数が 1 つなら、その変数が状態になり、ラムダの新しいパラメーターは同じ名前になるので、本体はそのままです。`this` だけの場合は `this` を状態として渡し、ラムダの中では `self` と呼びます。複数ある場合はタプルになります: `Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`。その呼び出しで状態を受け取るラムダはすべてパラメーターを得て、ラムダの中で同じキャプチャを渡される呼び出しもそれを自分の状態として受け取り、C# 9 以降ではラムダが `static` になります。この修正には C# 8 が必要です。
+- `NOPE005`: 変換される値は、明示的に書いた `FromAlive` の引数になります。`Maybe<Transform> anchor = transform;` は `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);` になります。
+- `NOPE004` と `NOPE005` には、ドキュメント、プロジェクト、ソリューションの Fix All があります。
+- **書き換えると元のコードと違う動作になる箇所や、コンパイルできなくなる箇所では、修正を提案しません。** `NOPE003`: 文が必ず評価するとは限らない読み取り（`&&`、`||`、`??` の後、`?:` の分岐、ラムダの中）、ほかのコードの途中でその場で読む値（`Show(Load(id).Value)`）、状態が確実に逆である箇所の読み取り、修正すると戻り値なしで終わることになるメソッド。`NOPE004`: 引数に名前を付けた呼び出しや型引数を明示した呼び出し、同じ呼び出しの別のコールバックがメソッドであるか、後で書き込まれる変数をキャプチャする場合、タプルの要素名にできないキャプチャ名（`Item1`、`Rest`）。診断は残るので、こうした箇所は手で書き換えてください。
+
+Unity はアナライザーと同じように、生成するプロジェクトファイルにこの DLL を書き込むので、インストール作業は不要です。パッケージの更新後に IDE が修正を提案しない場合は、プロジェクトファイルを再生成してください（Preferences > External Tools > Regenerate project files）。
+
+| IDE | 確認したこと |
+|---|---|
+| Rider | 生成されたプロジェクトファイルに DLL が含まれます（Unity 2022.3、6000.0、Unity 7 アルファ）。Rider 2025.3 に含まれる Roslyn が、コンソールホストで修正を読み込み、1 つを適用しました。Rider のウィンドウ自体では実行していません。 |
+| Visual Studio | 生成されたプロジェクトファイルは、どちらのプロジェクト形式でも DLL を `<Analyzer>` として記述します。Visual Studio 自体では実行していません。 |
+| VS Code（C# Dev Kit） | 同じプロジェクトファイルを読みます。実行していません。 |
+
+修正はアナライザーと同じく Roslyn 3.8 を対象にビルドし、Roslyn 3.8、4.3、5.6 でテストしています。
+
+**Unity 自体は変わりません。** コンパイラーはアナライザーと同じようにこの DLL を受け取りますが、中にアナライザーが見つからないので読み込みません。DLL がある場合とない場合で、診断もコンパイル時間も同じです（Unity 2022.3、6000.0、Unity 7 アルファで計測）。DLL はプレイヤービルドにコピーされません。エディターフックも設定もないので、オフにするものはありません。修正がコードを変えるのは、IDE で選んだときだけです。

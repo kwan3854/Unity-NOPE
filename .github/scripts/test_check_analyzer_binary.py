@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_analyzer_binary as c  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-META = (REPO / c.COMMITTED).with_name("NOPE.Analyzers.dll.meta")
+META = Path(str(REPO / c.ANALYZERS.committed) + ".meta")
+FIXES_META = Path(str(REPO / c.CODE_FIXES.committed) + ".meta")
 
 
 class CompareTests(unittest.TestCase):
@@ -39,6 +41,14 @@ class MetaTests(unittest.TestCase):
 
     def test_committed_meta_is_accepted(self):
         self.assertEqual([], c.meta_problems(self.meta))
+
+    def test_committed_meta_of_the_code_fixes_is_accepted_and_is_another_asset(self):
+        # The same import settings (#305): the label is what puts the DLL into the project files an IDE reads.
+        fixes = FIXES_META.read_text(encoding="utf-8")
+        self.assertEqual([], c.meta_problems(fixes))
+        guid = re.compile(r"^guid: ([0-9a-f]{32})$", re.M)
+        self.assertNotEqual(guid.search(self.meta).group(1), guid.search(fixes).group(1))
+        self.assertEqual(guid.sub("guid: x", self.meta), guid.sub("guid: x", fixes))
 
     def test_missing_label_fails(self):
         problems = c.meta_problems(self.meta.replace("labels:\n- RoslynAnalyzer\n", ""))
@@ -117,13 +127,14 @@ class BinaryKindTests(unittest.TestCase):
 
 
 class StrayTests(unittest.TestCase):
-    """A second binary, plugin or analyzer in the package. The byte comparison of the one DLL cannot see it."""
+    """Another binary, plugin or analyzer in the package. The byte comparison of the two DLLs cannot see it."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.package = Path(self.tmp.name) / c.PACKAGE
-        self.write(c.ALLOWED, b"MZ\x00built")
-        self.write(c.ALLOWED + ".meta", META.read_bytes())
+        for binary, meta in ((c.ANALYZERS, META), (c.CODE_FIXES, FIXES_META)):
+            self.write(binary.allowed, b"MZ\x00built")
+            self.write(binary.allowed + ".meta", meta.read_bytes())
         self.write("Runtime/Result.cs", b"class Result {}\n")
         self.write("Runtime/Result.cs.meta", b"fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n")
         self.write("package.json", b"{}\n")
@@ -139,10 +150,14 @@ class StrayTests(unittest.TestCase):
     def problems(self):
         return c.stray_problems(str(self.package), c.package_files(str(self.package)))
 
-    def test_the_package_with_its_one_analyzer_has_no_problem(self):
+    def test_the_package_with_its_two_dlls_has_no_problem(self):
         self.assertEqual([], self.problems())
 
-    def test_a_second_analyzer_dll_fails_twice(self):
+    def test_the_allowlist_is_the_analyzers_and_their_code_fixes(self):
+        self.assertEqual(("Runtime/Analyzers/NOPE.Analyzers.dll", "Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll"), c.ALLOWED)
+        self.assertEqual(["dotnet/src/NOPE.Analyzers", "dotnet/src/NOPE.Analyzers.CodeFixes"], [binary.source for binary in c.BINARIES])
+
+    def test_another_analyzer_dll_fails_three_times(self):
         # The seeded case of the review: a DLL nobody builds from source, labelled so that Unity runs it in the compiler.
         self.write("Runtime/Analyzers/Extra.dll", b"MZ\x00anything")
         self.write("Runtime/Analyzers/Extra.dll.meta", META.read_bytes())
@@ -165,8 +180,9 @@ class StrayTests(unittest.TestCase):
     def test_the_analyzer_at_another_path_fails(self):
         self.write("Runtime/NOPE.Analyzers.dll", b"MZ\x00built")
         self.write("runtime/analyzers/nope.analyzers.dll", b"MZ\x00built")
+        self.write("Editor/NOPE.Analyzers.CodeFixes.dll", b"MZ\x00built")
         self.assertTrue(all("is a binary" in p for p in self.problems()))
-        self.assertGreaterEqual(len(self.problems()), 1)
+        self.assertGreaterEqual(len(self.problems()), 2)
 
     def test_a_label_on_another_meta_fails_whatever_its_case(self):
         for label in ("RoslynAnalyzer", "roslynanalyzer"):
@@ -283,13 +299,17 @@ class MainTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name)
-        self.built = self.repo / c.BUILT
-        self.committed = self.repo / c.COMMITTED
-        self.built.parent.mkdir(parents=True)
-        self.committed.parent.mkdir(parents=True)
-        self.built.write_bytes(b"MZ\x00built")
-        self.committed.write_bytes(b"MZ\x00built")
-        Path(str(self.committed) + ".meta").write_text(META.read_text(encoding="utf-8"), encoding="utf-8")
+        for binary, meta in ((c.ANALYZERS, META), (c.CODE_FIXES, FIXES_META)):
+            built, committed = self.repo / binary.built, self.repo / binary.committed
+            built.parent.mkdir(parents=True, exist_ok=True)
+            committed.parent.mkdir(parents=True, exist_ok=True)
+            built.write_bytes(b"MZ\x00built " + binary.name.encode())
+            committed.write_bytes(b"MZ\x00built " + binary.name.encode())
+            Path(str(committed) + ".meta").write_text(meta.read_text(encoding="utf-8"), encoding="utf-8")
+        self.built = self.repo / c.ANALYZERS.built
+        self.committed = self.repo / c.ANALYZERS.committed
+        self.fixes_built = self.repo / c.CODE_FIXES.built
+        self.fixes_committed = self.repo / c.CODE_FIXES.committed
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -303,13 +323,25 @@ class MainTests(unittest.TestCase):
     def test_equal_passes(self):
         code, out, err = self.run_main("--no-build")
         self.assertEqual(0, code, err)
-        self.assertIn("ok: ", out)
+        self.assertIn("ok: Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll is the build output of dotnet/src/NOPE.Analyzers (".replace("/", os.sep).replace("dotnet" + os.sep + "src" + os.sep, "dotnet/src/"), out)
+        self.assertIn("NOPE.Analyzers.CodeFixes.dll is the build output of dotnet/src/NOPE.Analyzers.CodeFixes (", out)
 
     def test_different_fails(self):
         self.committed.write_bytes(b"MZ\x00stale")
         code, _out, err = self.run_main("--no-build")
         self.assertEqual(1, code)
-        self.assertIn("is not the build output of its sources", err)
+        self.assertIn("the committed Runtime/Analyzers/NOPE.Analyzers.dll is not the build output of its sources", err)
+        self.assertIn("the change to dotnet/src/NOPE.Analyzers.", err)
+        self.assertNotIn("CodeFixes.dll is not the build output", err)
+
+    def test_different_code_fixes_fail(self):
+        # The second DLL is compared like the first (#305): a stale one fails, and the message names it and its sources.
+        self.fixes_committed.write_bytes(b"MZ\x00stale")
+        code, _out, err = self.run_main("--no-build")
+        self.assertEqual(1, code)
+        self.assertIn("the committed Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll is not the build output of its sources", err)
+        self.assertIn("the change to dotnet/src/NOPE.Analyzers.CodeFixes.", err)
+        self.assertNotIn("NOPE.Analyzers.dll is not the build output", err)
 
     def test_missing_build_output_fails(self):
         self.built.unlink()
@@ -317,12 +349,28 @@ class MainTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("no build output", err)
 
+    def test_missing_code_fixes_fail(self):
+        self.fixes_built.unlink()
+        code, _out, err = self.run_main("--no-build")
+        self.assertEqual(1, code)
+        self.assertIn("no build output at " + c.CODE_FIXES.built, err)
+        self.fixes_built.write_bytes(self.fixes_committed.read_bytes())
+        self.fixes_committed.unlink()
+        code, _out, err = self.run_main("--no-build")
+        self.assertEqual(1, code)
+        self.assertIn("NOPE.Analyzers.CodeFixes.dll does not exist; run with --write", err)
+        self.fixes_committed.write_bytes(self.fixes_built.read_bytes())
+        Path(str(self.fixes_committed) + ".meta").write_text("fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n", encoding="utf-8")
+        code, _out, err = self.run_main("--no-build")
+        self.assertEqual(1, code)
+        self.assertIn("NOPE.Analyzers.CodeFixes.dll.meta: the asset label RoslynAnalyzer is missing", err)
+
     def test_missing_committed_dll_or_meta_fails(self):
         self.committed.unlink()
         code, _out, err = self.run_main("--no-build")
         self.assertEqual(1, code)
         self.assertIn("does not exist; run with --write", err)
-        self.committed.write_bytes(b"MZ\x00built")
+        self.committed.write_bytes(self.built.read_bytes())
         Path(str(self.committed) + ".meta").unlink()
         code, _out, err = self.run_main("--no-build")
         self.assertEqual(1, code)
@@ -344,12 +392,15 @@ class MainTests(unittest.TestCase):
         self.assertIn("Extra.dll.meta carries the label RoslynAnalyzer", err)
         self.assertNotIn("is not the build output", err)
 
-    def test_write_copies_the_build_output(self):
+    def test_write_copies_the_build_outputs(self):
         self.committed.write_bytes(b"MZ\x00stale")
+        self.fixes_committed.write_bytes(b"MZ\x00stale")
         code, out, err = self.run_main("--no-build", "--write")
         self.assertEqual(0, code, err)
-        self.assertEqual(b"MZ\x00built", self.committed.read_bytes())
-        self.assertIn("wrote ", out)
+        self.assertEqual(self.built.read_bytes(), self.committed.read_bytes())
+        self.assertEqual(self.fixes_built.read_bytes(), self.fixes_committed.read_bytes())
+        self.assertNotEqual(self.committed.read_bytes(), self.fixes_committed.read_bytes())
+        self.assertEqual(2, out.count("wrote "))
 
 
 class RepositoryTests(unittest.TestCase):
@@ -357,8 +408,9 @@ class RepositoryTests(unittest.TestCase):
         attributes = (REPO / ".gitattributes").read_text(encoding="utf-8")
         self.assertIn("*.dll binary", attributes.splitlines())
 
-    def test_committed_dll_is_a_pe_file(self):
-        self.assertEqual(b"MZ", (REPO / c.COMMITTED).read_bytes()[:2])
+    def test_committed_dlls_are_pe_files(self):
+        for binary in c.BINARIES:
+            self.assertEqual(b"MZ", (REPO / binary.committed).read_bytes()[:2], binary.name)
 
 
 if __name__ == "__main__":

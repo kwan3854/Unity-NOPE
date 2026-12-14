@@ -31,7 +31,8 @@ lists are the measurement's.
 The analyzers of the package (#146) are measured by the same command and held to the same ratchet: their entries
 are the files that start with NOPE.Analyzers/ (region none, relative to dotnet/src/). They are a build of their own
 in the summary and in the check for an empty build, and the advice names --target analyzers. A baseline without
-analyzer entries has no such build.
+analyzer entries has no such build. The same holds for their code fixes (#305): the files that start with
+NOPE.Analyzers.CodeFixes/, a build of their own, --target codefixes.
 
 Nothing measured is never 100% (#133 review): a measurement (or a baseline) with no entry, or a build whose
 entries add up to 0 mutants, 0 lines or 0 branches, fails; so does an entry measured with 0 mutants, lines or
@@ -68,21 +69,32 @@ METRICS = (("mutation score", "killed", "mutants"),
            ("branch coverage", "branchesCovered", "branches"))
 # The prefix of every analyzer file (Target.AnalyzerFilePrefix in dotnet/tools/Measure), and of no runtime file.
 ANALYZER_PREFIX = "NOPE.Analyzers/"
-# (name, regions, analyzers): a runtime build takes the runtime files of its regions; the analyzers have region none.
-BUILDS = (("UniTask build", ("none", "NOPE_UNITASK"), False), ("Awaitable build", ("NOPE_AWAITABLE",), False),
-          ("Analyzers", ("none",), True))
+# The prefix of every file of the analyzers' code fixes (Target.CodeFixFilePrefix, #305), and of no other file.
+CODE_FIX_PREFIX = "NOPE.Analyzers.CodeFixes/"
+# prefix -> (what a message calls the files, the --target of Measure). None is the runtime, whose target is its region's.
+PREFIXES = {ANALYZER_PREFIX: ("analyzers", "analyzers"), CODE_FIX_PREFIX: ("code fixes", "codefixes")}
+# (name, regions, prefix): a runtime build (prefix None) takes the runtime files of its regions; the analyzers and
+# their code fixes have region none and are told apart by their prefix.
+BUILDS = (("UniTask build", ("none", "NOPE_UNITASK"), None), ("Awaitable build", ("NOPE_AWAITABLE",), None),
+          ("Analyzers", ("none",), ANALYZER_PREFIX), ("Code fixes", ("none",), CODE_FIX_PREFIX))
+
+
+def prefix_of(file):
+    """The prefix of a file of the analyzers or of their code fixes; None for a runtime file."""
+    return next((prefix for prefix in PREFIXES if file.startswith(prefix)), None)
 
 
 def is_analyzer(file):
-    return file.startswith(ANALYZER_PREFIX)
+    """True for a file below dotnet/src/ (the analyzers and their code fixes), false for a runtime file."""
+    return prefix_of(file) is not None
 
 
-def in_build(key, regions, analyzers):
-    return key[1] in regions and is_analyzer(key[0]) == analyzers
+def in_build(key, regions, prefix):
+    return key[1] in regions and prefix_of(key[0]) == prefix
 
 
-def build_label(name, regions, analyzers):
-    return "{} ({})".format(name, ANALYZER_PREFIX if analyzers else ", ".join(regions))
+def build_label(name, regions, prefix):
+    return "{} ({})".format(name, prefix or ", ".join(regions))
 
 
 def low(value):
@@ -226,16 +238,16 @@ def empty(entries, source):
     if not entries:
         return ["{} has no entry: nothing was measured, and nothing measured is not 100%".format(source)]
     problems = []
-    for build, regions, analyzers in BUILDS:
-        members = [e for key, e in entries.items() if in_build(key, regions, analyzers)]
-        if analyzers and not members:
+    for build, regions, prefix in BUILDS:
+        members = [e for key, e in entries.items() if in_build(key, regions, prefix)]
+        if prefix and not members:
             continue
         for label, num, den in METRICS:
             if sum(high(e[den]) for e in members) == 0:
                 problems.append("{}: the {} has 0 {} in all: the measurement is empty (a report without the {}, "
                                 "or every file excluded), and nothing measured is not 100%".format(
-                                    source, build_label(build, regions, analyzers), den,
-                                    "analyzers" if analyzers else "runtime"))
+                                    source, build_label(build, regions, prefix), den,
+                                    PREFIXES[prefix][0] if prefix else "runtime"))
     return problems
 
 
@@ -266,7 +278,8 @@ def compare(baseline, measured):
 
 
 def advice(label, key):
-    target = "analyzers" if is_analyzer(key[0]) else "awaitable" if key[1] == "NOPE_AWAITABLE" else "unitask"
+    prefix = prefix_of(key[0])
+    target = PREFIXES[prefix][1] if prefix else "awaitable" if key[1] == "NOPE_AWAITABLE" else "unitask"
     if label == "mutation score":
         return ("Kill the new survivors (in dotnet/: dotnet run -c Release --project tools/Measure -- mutation --target {} "
                 "--survivors lists them)".format(target))
@@ -276,10 +289,10 @@ def advice(label, key):
 
 # --- Summary -----------------------------------------------------------------------------------------------------
 
-def totals(entries, regions, analyzers, num, den, best=False):
+def totals(entries, regions, prefix, num, den, best=False):
     """The sum of a build: the lowest counts a baseline allows, or (best) the highest a measurement reached."""
-    n = sum((high if best else low)(e[num]) for key, e in entries.items() if in_build(key, regions, analyzers))
-    d = sum((low if best else high)(e[den]) for key, e in entries.items() if in_build(key, regions, analyzers))
+    n = sum((high if best else low)(e[num]) for key, e in entries.items() if in_build(key, regions, prefix))
+    d = sum((low if best else high)(e[den]) for key, e in entries.items() if in_build(key, regions, prefix))
     return n, d
 
 
@@ -316,18 +329,18 @@ def summary(baseline, measured, problems, notices, tests, not_measured=None, dif
         out.append("")
     out += ["| Build | Mutation score | Line coverage | Branch coverage | Members no test references |",
             "|---|---|---|---|---|"]
-    for build, regions, analyzers in BUILDS:
-        if analyzers and not any(in_build(key, regions, True) for key in list(measured) + list(baseline)):
+    for build, regions, prefix in BUILDS:
+        if prefix and not any(in_build(key, regions, prefix) for key in list(measured) + list(baseline)):
             continue
         cells = []
         for _, num, den in METRICS + (("members", "unreferenced", "members"),):
-            now, then = totals(measured, regions, analyzers, num, den, best), totals(baseline, regions, analyzers, num, den)
+            now, then = totals(measured, regions, prefix, num, den, best), totals(baseline, regions, prefix, num, den)
             if num == "unreferenced":
                 cells.append("{} of {} (baseline {} of {})".format(now[0], now[1], then[0], then[1]))
             else:
                 cells.append("{} ({} of {}; baseline {}, {})".format(
                     percent(*now), now[0], now[1], percent(*then), delta(now, then) or "–"))
-        out.append("| {} | {} |".format(build_label(build, regions, analyzers), " | ".join(cells)))
+        out.append("| {} | {} |".format(build_label(build, regions, prefix), " | ".join(cells)))
     if not not_measured:
         out += ["", "Measured with five coverage runs (the gate and this table take the best single run of each entry, "
                 "never their union) and one mutation run; the baseline's numbers are the lowest of its runs. "

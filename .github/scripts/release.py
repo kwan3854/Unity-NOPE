@@ -745,7 +745,7 @@ def symbolic_links(files):
 
 
 def check_binaries(files):
-    """The package may hold one binary, the analyzer that CI rebuilds and compares (check_analyzer_binary.py)."""
+    """The package may hold only the allowlisted analyzer DLLs that CI rebuilds and compares (check_analyzer_binary.py)."""
     rels = [f[len(PACKAGE_DIR) + 1:] for f in files]
     return check_analyzer_binary.stray_problems(PACKAGE_DIR, rels)
 

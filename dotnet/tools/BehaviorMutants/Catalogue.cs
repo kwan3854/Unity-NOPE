@@ -20,7 +20,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>The #if region of the mutated code: none, NOPE_UNITASK or NOPE_AWAITABLE.</summary>
         public string Region { get; set; }
 
-        /// <summary>What the mutated code belongs to: <see cref="Catalogue.Runtime"/> (the field is absent) or <see cref="Catalogue.Analyzers"/>.</summary>
+        /// <summary>What the mutated code belongs to: <see cref="Catalogue.Runtime"/> (the field is absent), <see cref="Catalogue.Analyzers"/> or <see cref="Catalogue.CodeFixes"/>.</summary>
         public string Target { get; set; } = Catalogue.Runtime;
 
         /// <summary>Text that selects the anchored member; empty searches the whole file.</summary>
@@ -60,7 +60,12 @@ namespace NOPE.Tools.BehaviorMutants
 
         public const string AnalyzersRoot = "dotnet/src/NOPE.Analyzers/";
 
-        private static readonly string[] KnownTargets = { Runtime, Analyzers };
+        /// <summary>The code fixes of the package (#305): sources in <see cref="CodeFixesRoot"/>, tests in dotnet/tests/NOPE.Analyzers.Tests, where the analyzers' are.</summary>
+        public const string CodeFixes = "codefixes";
+
+        public const string CodeFixesRoot = "dotnet/src/NOPE.Analyzers.CodeFixes/";
+
+        private static readonly string[] KnownTargets = { Runtime, Analyzers, CodeFixes };
 
         public const string Killed = "killed";
         public const string Survived = "survived";
@@ -94,7 +99,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>The directory the file name of <paramref name="mutant"/> is relative to, itself relative to the repository root.</summary>
         public string RootOf(Mutant mutant)
         {
-            return mutant.Target == Analyzers ? AnalyzersRoot : Root;
+            return mutant.Target == Analyzers ? AnalyzersRoot : mutant.Target == CodeFixes ? CodeFixesRoot : Root;
         }
 
         public IReadOnlyList<Mutant> Mutants { get; }
@@ -140,7 +145,7 @@ namespace NOPE.Tools.BehaviorMutants
                 {
                     mutant.Target = target.GetString();
                     if (!KnownTargets.Contains(mutant.Target)) throw new InvalidDataException(mutant.Id + ": \"target\" is \"" + mutant.Target + "\"; expected " + string.Join(" or ", KnownTargets) + ".");
-                    if (mutant.Target == Analyzers && mutant.Region != "none") throw new InvalidDataException(mutant.Id + ": the analyzers have no build regions; \"region\" must be none.");
+                    if (mutant.Target != Runtime && mutant.Region != "none") throw new InvalidDataException(mutant.Id + ": the analyzers and their code fixes have no build regions; \"region\" must be none.");
                 }
                 foreach (var selection in TestSelection.All)
                 {

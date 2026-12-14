@@ -207,6 +207,8 @@ NOPE는 Minimal(Unity 기본값)에서 더 작고 High에서 더 큽니다([자�
 | `NOPE007` | Off | `default(Result<T, E>)` 또는 `new Result<T, E>()`: 어떤 코드도 고르지 않은 실패. |
 | `NOPE008` | Off | `Success(null)`, `Failure(null)`, 또는 `Result`로 변환되는 상수 `null`. |
 
+`NOPE003`, `NOPE004`, `NOPE005`에는 코드 수정이 딸려 있습니다. Rider, Visual Studio, VS Code가 코드를 고쳐 쓰는 수정을 제안합니다. 예를 들어 `Map(x => x + bonus)`를 `Map(bonus, static (x, bonus) => x + bonus)`로 바꿉니다.
+
 ```csharp
 Save(data);       // NOPE001: 실패가 사라짐
 _ = Save(data);   // 괜찮음: 명시적으로 버림
@@ -224,7 +226,7 @@ _ = Save(data);   // 괜찮음: 명시적으로 버림
 | <a id="maybet-사용법"></a><a id="1-maybe-생성하기"></a><a id="2-주요-maybe-메서드"></a><a id="3-컬렉션-헬퍼"></a><a id="4-linq-통합"></a><a id="5-unity-오브젝트-생존-확인-파괴된-오브젝트"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ko/maybe.md) | Maybe 생성, 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
 | <a id="비동기-지원"></a><a id="nope_unitask-또는-nope_awaitable"></a><a id="두-심볼을-함께-정의하기"></a><a id="동기--비동기-브리징"></a>[비동기](Packages/Unity-NOPE/Documentation~/ko/async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
 | <a id="unity-어댑터-unitywebrequest와-jsonutility"></a>[Unity 어댑터](Packages/Unity-NOPE/Documentation~/ko/unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 Result로 |
-| [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`~`NOPE008`이 보고하는 것과 건너뛰는 것, 심각도, 억제 |
+| [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`~`NOPE008`이 보고하는 것과 건너뛰는 것, 심각도, 억제, 코드 수정 |
 | <a id="간단한-이전--이후-비교"></a><a id="nope-없이"></a><a id="nope-사용"></a><a id="사용-예제"></a>[예제](Packages/Unity-NOPE/Documentation~/ko/examples.md) | 이전과 이후, 그리고 짧은 레시피 |
 | [성능](Packages/Unity-NOPE/Documentation~/ko/performance.md) | head-to-head 숫자 전체, 라이브러리보다 중요한 설정, 그리고 Burst(타입만) |
 | [CFE가 더 나은 경우](Packages/Unity-NOPE/Documentation~/ko/when-cfe-is-better.md) | 위의 각 경우와 그 숫자 |

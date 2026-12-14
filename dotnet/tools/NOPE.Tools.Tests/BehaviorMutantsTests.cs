@@ -573,6 +573,7 @@ namespace NOPE.Tools.Tests
             // KA67-KA78 and KA96: issue #84 (NOPE004; KA96: test code per class).
             // KA79-KA92, KA97 and KA98: issue #84 (NOPE005; KA97, KA98: test code per class).
             // KA99-KA118: issue #306 (NOPE006 to NOPE008; KA80-KA99 in PR #313, renumbered after #84's in batch 8b).
+            // KF01-KF20: issue #305 (the code fixes of NOPE003, NOPE004 and NOPE005; the target codefixes).
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
@@ -610,6 +611,8 @@ namespace NOPE.Tools.Tests
                     "KA91", "KA92", "KA93", "KA94", "KA95", "KA96", "KA97", "KA98", "KA99", "KA100",
                     "KA101", "KA102", "KA103", "KA104", "KA105", "KA106", "KA107", "KA108", "KA109", "KA110",
                     "KA111", "KA112", "KA113", "KA114", "KA115", "KA116", "KA117", "KA118",
+                    "KF01", "KF02", "KF03", "KF04", "KF05", "KF06", "KF07", "KF08", "KF09", "KF10",
+                    "KF11", "KF12", "KF13", "KF14", "KF15", "KF16", "KF17", "KF18", "KF19", "KF20",
                     "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
@@ -656,6 +659,50 @@ namespace NOPE.Tools.Tests
             Assert.That(catalogue.RootOf(runtime), Is.EqualTo(catalogue.Root));
             Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime.Region)));
             Assert.That(File.Exists(Path.Combine(Repository.Root, NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject)), Is.True);
+        }
+
+        [Test]
+        public void CodeFixMutants_ArePatchedInTheFixSources_AndRunAgainstTheAnalyzerTests()
+        {
+            var catalogue = LoadCatalogue();
+            var fixes = catalogue.Mutants.Where(mutant => mutant.Target == Catalogue.CodeFixes).ToList();
+
+            Assert.That(fixes.Select(mutant => mutant.Id), Is.All.StartsWith("KF"), "the prefix of #305");
+            Assert.That(fixes, Is.Not.Empty);
+            foreach (var mutant in fixes)
+            {
+                Assert.That(catalogue.RootOf(mutant), Is.EqualTo("dotnet/src/NOPE.Analyzers.CodeFixes/"), mutant.Id);
+                Assert.That(mutant.Region, Is.EqualTo(BuildRegions.None), mutant.Id);
+                Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(mutant), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject), mutant.Id);
+            }
+
+            // Every fix source has a mutant: the three fixes, what they share, and Fix All.
+            var sources = Directory.GetFiles(Path.Combine(Repository.Root, Catalogue.CodeFixesRoot), "*.cs")
+                .Select(Path.GetFileName)
+                .Where(name => name != "AssemblyInfo.cs")
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList();
+            Assert.That(fixes.Select(mutant => mutant.File).Distinct().OrderBy(name => name, StringComparer.Ordinal), Is.EqualTo(sources));
+        }
+
+        [Test]
+        public void Catalogue_ATargetWithoutBuildRegions_MustNameTheRegionNone()
+        {
+            foreach (var target in new[] { Catalogue.Analyzers, Catalogue.CodeFixes })
+            {
+                var json = "{\"root\": \"r/\", \"mutants\": [{\"id\": \"K1\", \"class\": \"c\", \"target\": \"" + target + "\", \"file\": \"F.cs\", \"region\": \"NOPE_UNITASK\", \"anchor\": \"\", \"old\": \"a\", \"new\": \"b\", \"description\": \"d\"}]}";
+                var path = Path.Combine(Path.GetTempPath(), "nope-catalogue-test-" + Guid.NewGuid().ToString("N") + ".json");
+                File.WriteAllText(path, json);
+                try
+                {
+                    var error = Assert.Throws<InvalidDataException>(() => Catalogue.Load(path));
+                    Assert.That(error.Message, Does.Contain("no build regions"), target);
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
+            }
         }
 
         [Test]

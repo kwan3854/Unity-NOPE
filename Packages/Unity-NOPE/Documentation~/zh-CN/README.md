@@ -13,7 +13,7 @@
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
 | [R3 适配器](r3.md) | 面向 `Observable<Result<T, E>>` 与 `Maybe<T>` 流的可选程序集 `NOPE.R3`，每元素 0 B |
 | [MemoryPack 适配器](memorypack.md) | 适用于 `Result<T, E>` 和 `Maybe<T>` 的可选 `NOPE.MemoryPack` 格式化器与 IL2CPP 安全注册 |
-| [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）、`NOPE002`（吞掉取消的 catch）、`NOPE003`（未经检查的 `Value` 读取）、`NOPE004`（可以传 state 却有捕获的 lambda）、`NOPE005`（`UnityEngine.Object` 的 `Maybe.From`）、`NOPE006`（作为同步回调传入的 async lambda）、`NOPE007`（默认的 `Result`）和 `NOPE008`（`Result` 中的常量 `null`）：报告什么、严重级别、抑制 |
+| [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）、`NOPE002`（吞掉取消的 catch）、`NOPE003`（未经检查的 `Value` 读取）、`NOPE004`（可以传 state 却有捕获的 lambda）、`NOPE005`（`UnityEngine.Object` 的 `Maybe.From`）、`NOPE006`（作为同步回调传入的 async lambda）、`NOPE007`（默认的 `Result`）和 `NOPE008`（`Result` 中的常量 `null`）：报告什么、严重级别、抑制，以及 `NOPE003` 至 `NOPE005` 的代码修复 |
 | [示例](examples.md) | 前后对比和简短的用法 |
 | [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
 | [CSharpFunctionalExtensions 更合适的情况](when-cfe-is-better.md) | CFE 相当或更好的每一种情况及其数字 |

@@ -2,7 +2,7 @@
 
 <sub>[← Guides](README.md) · [README](../../../README.md) · **English** · [한국어](ko/analyzers.md) · [日本語](ja/analyzers.md) · [中文](zh-CN/analyzers.md)</sub>
 
-The package ships eight Roslyn analyzers (`Runtime/Analyzers/NOPE.Analyzers.dll`). There is nothing to install: Unity runs them in the assemblies that reference `NOPE.Runtime`, on Unity 2022.3, 6000.0, 6000.6 and the Unity 7 alpha. `NOPE.Runtime` is auto-referenced, so these are `Assembly-CSharp` and every assembly whose `.asmdef` references `NOPE.Runtime`. An assembly that does not reference `NOPE.Runtime` is never reported in, and the DLL is not copied into a player build.
+The package ships eight Roslyn analyzers (`Runtime/Analyzers/NOPE.Analyzers.dll`). There is nothing to install: Unity runs them in the assemblies that reference `NOPE.Runtime`, on Unity 2022.3, 6000.0, 6000.6 and the Unity 7 alpha. `NOPE.Runtime` is auto-referenced, so these are `Assembly-CSharp` and every assembly whose `.asmdef` references `NOPE.Runtime`. An assembly that does not reference `NOPE.Runtime` is never reported in, and the DLL is not copied into a player build. `NOPE003`, `NOPE004` and `NOPE005` come with a code fix for the IDE: see **Code fixes** at the end.
 
 | Rule | Default | What it reports |
 |---|---|---|
@@ -158,3 +158,30 @@ In the ruleset, the lines are `<Rule Id="NOPE006" Action="Warning" />`, and the 
 - In an assembly compiled with `-warnaserror+`, `-warnaserror-:NOPE001` in the same `csc.rsp` keeps `NOPE001` a warning. `-warnaserror+:NOPE002` names the rule, so it turns it on as an error; so do `-warnaserror+:NOPE003` to `-warnaserror+:NOPE008`. Write it after a plain `-warnaserror+`: the compiler drops the `-warnaserror+:<id>` options that come before one.
 
 **Suppressing one place.** `#pragma warning disable NOPE001` around the lines, or `[SuppressMessage("NOPE", "NOPE001")]` on the member. `-nowarn:NOPE001` in a `csc.rsp` switches the rule off for that assembly.
+
+**Code fixes.** For `NOPE003`, `NOPE004` and `NOPE005` the IDE offers to rewrite the code: the light bulb, `Alt+Enter` in Rider, `Ctrl+.` in Visual Studio and VS Code. The fixes are a second DLL, `Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll`. A fix is offered where its rule reports, so the rule has to be on (see **Severity**); `suggestion` is enough.
+
+| Rule | Fix | Before | After |
+|---|---|---|---|
+| `NOPE003` | Guard with a check | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | Use `TryGetValue` | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | Pass what the lambda captures as the state | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | Use `FromAlive` | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`: the check is `IsFailure` or `TryGetError` for a read of `Error`, and `HasValue` for a `Maybe`. When the statement declares a variable, the guard holds the rest of the block too, where the variable lives. A declaration that is only the read, `var item = level.Value;` or `var item = Load(id).Value;`, becomes the `out` variable of `TryGetValue`. Both fixes change what happens on a failure: the code now skips what the guard holds, where it threw before. That is a decision for each read, so `NOPE003` has no Fix All.
+- `NOPE004`: one captured variable is the state, and the lambda's new parameter has its name, so the body stays as it is. `this` alone is passed as the state and named `self` in the lambda. Several captures become a tuple: `Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`. Every lambda of the call that takes the state gets the parameter, a call inside the lambda that is given the same captures takes them as its own state, and the lambdas become `static` from C# 9 on. The fix needs C# 8.
+- `NOPE005`: a value that is converted becomes the argument of a `FromAlive` that is written out. `Maybe<Transform> anchor = transform;` becomes `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`.
+- `NOPE004` and `NOPE005` have Fix All for the document, the project and the solution.
+- **No fix is offered where the rewrite would do something the code does not do, or would not compile.** `NOPE003`: a read that the statement does not always evaluate (after `&&`, `||` or `??`, in a branch of `?:`, inside a lambda), a value read at once in the middle of other code (`Show(Load(id).Value)`), a read where the state is sure to be the wrong one, a method that would then end without a return value. `NOPE004`: a call that names an argument or writes its type arguments, another callback of the call that is a method or captures a variable that is written, captured names that a tuple cannot have (`Item1`, `Rest`). The diagnostic stays; rewrite those by hand.
+
+Unity names the DLL in the project files it generates, as it names the analyzers, so there is nothing to install. If the IDE does not offer the fixes after an update of the package, regenerate the project files (Preferences > External Tools > Regenerate project files).
+
+| IDE | What was checked |
+|---|---|
+| Rider | The generated project files name the DLL (Unity 2022.3, 6000.0 and the Unity 7 alpha). The Roslyn that Rider 2025.3 brings loaded the fixes and applied one in a console host. The Rider window itself was not run. |
+| Visual Studio | The generated project files name the DLL as an `<Analyzer>`, in both project styles. Visual Studio itself was not run. |
+| VS Code with C# Dev Kit | It reads the same project files. It was not run. |
+
+The fixes are built against Roslyn 3.8, like the analyzers, and tested on Roslyn 3.8, 4.3 and 5.6.
+
+**Unity itself does not change.** The compiler is handed the DLL as it is handed the analyzers, finds no analyzer in it and does not load it: the same diagnostics and the same compile time with and without it, measured on Unity 2022.3, 6000.0 and the Unity 7 alpha. The DLL is not copied into a player build. There is no Editor hook and no setting, so there is nothing to turn off: a fix changes code only when you choose it in the IDE.

@@ -8,6 +8,17 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+### Added
+- **Code fixes for `NOPE003`, `NOPE004` and `NOPE005`** (#305). Where one of these rules reports, the IDE offers to rewrite the code: the light bulb, `Alt+Enter` in Rider, `Ctrl+.` in Visual Studio and VS Code. The rule has to be on (all three are off by default; `suggestion` is enough). The [analyzers guide](Documentation~/analyzers.md) has the details, in four languages.
+  - `NOPE003`: guard the statement with `if (result.IsSuccess)` (`IsFailure` for a read of `Error`, `HasValue` for a `Maybe`), or read through `TryGetValue(out var value)` or `TryGetError`. Either way the code then skips on a failure what it threw on before. That is a decision for each read, so `NOPE003` has no Fix All.
+  - `NOPE004`: `Map(x => x + bonus)` becomes `Map(bonus, static (x, bonus) => x + bonus)`. One captured variable is the state, several are a tuple, `this` is passed and named `self`; a call inside the lambda that is given the same captures takes them as its own state; the lambdas become `static` from C# 9 on. Needs C# 8. Fix All for the document, the project or the solution.
+  - `NOPE005`: `Maybe<T>.From(x)` becomes `Maybe<T>.FromAlive(x)`, and a value that is converted to a `Maybe<T>` becomes the argument of a `FromAlive` that is written out. Fix All as for `NOPE004`.
+  - A fix is offered only where the rewritten code compiles and does what the code did, apart from what the fix is for. Elsewhere the finding stays and the rewrite is yours: for example a `Value` read after `&&`, a call that names its arguments, a captured variable that is written later.
+  - Measured on the purchase pipeline of the positioning benchmark "as most people write it" (`Purchase_Closure`, three capturing lambdas): Fix All of `NOPE004` gives the state-passing form, which allocates 0 B per call where the closures allocated 224 B on .NET 9 and 416 B on Unity's Mono (JIT).
+  - **How they arrive: a second DLL, no setup.** `Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll` (37,888 B; about 18 KB of the package download) has the import settings of the analyzer DLL. Unity names it in the project files it generates, which is where an IDE finds it; if the fixes do not show after the update, regenerate the project files (Preferences > External Tools). There is no Editor hook and no setting, so there is nothing to turn off.
+  - **Unity itself does not change.** The compiler is handed the DLL like the analyzers, finds no analyzer in it and does not load it: the same diagnostics and the same compile time with and without it on Unity 2022.3.62f2, 6000.0.85f2 and 7000.0.0a23. Nothing reaches a player build.
+  - Checked: the project files of those three Unity versions name the DLL (in Unity 7, the `.Analyzers.gen.props` files), and the Roslyn that Rider 2025.3 brings loaded the fixes and applied one in a console host. Not run: the windows of Rider, Visual Studio and VS Code themselves, and Unity 6000.6 outside CI.
+  - `NOPE.Analyzers.dll` is rebuilt (its own version is 1.5.0): it shows the fixes what the rules found. What the rules report does not change.
 
 ## [1.8.0] - 2026-12-14
 ### Added

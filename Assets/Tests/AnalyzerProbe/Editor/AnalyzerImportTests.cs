@@ -1,6 +1,10 @@
 // What only Unity can say about the analyzer that ships in the package (#146): how its DLL is imported
 // and which assemblies it is handed to. The diagnostics themselves are checked in the compiler output
 // of the probe assemblies next to this folder (.github/scripts/check_analyzer_probe.py).
+//
+// The code fixes (#305) are a second DLL with the same import: the label is what puts a DLL into the
+// project files an IDE reads. Unity hands it to the same compilations, where the compiler finds nothing
+// in it; a message about it in a compiler log fails the same script.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,6 +23,8 @@ namespace NOPE.AnalyzerProbe
     {
         private const string AnalyzerPath = "Packages/com.kwanjoong.nope/Runtime/Analyzers/NOPE.Analyzers.dll";
         private const string AnalyzerFile = "NOPE.Analyzers.dll";
+        private const string CodeFixesPath = "Packages/com.kwanjoong.nope/Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll";
+        private const string CodeFixesFile = "NOPE.Analyzers.CodeFixes.dll";
         private const string Runtime = "NOPE.Runtime";
 
         [Test]
@@ -34,8 +40,52 @@ namespace NOPE.AnalyzerProbe
         [Test]
         public void Analyzer_Import_IsExcludedFromEveryPlatform()
         {
-            var importer = AssetImporter.GetAtPath(AnalyzerPath) as PluginImporter;
-            Assert.IsNotNull(importer, AnalyzerPath + " is not imported as a plugin");
+            AssertExcludedFromEveryPlatform(AnalyzerPath);
+        }
+
+        [Test]
+        public void Analyzer_IsNotAReferenceOfAnyAssembly()
+        {
+            AssertNotAReference(AnalyzerFile);
+        }
+
+        [Test]
+        public void CodeFixes_Import_HasTheRoslynAnalyzerLabel()
+        {
+            var guid = AssetDatabase.GUIDFromAssetPath(CodeFixesPath);
+            Assert.IsFalse(guid.Empty(), CodeFixesPath + " is not an asset of this project");
+
+            CollectionAssert.Contains(AssetDatabase.GetLabels(guid), "RoslynAnalyzer");
+        }
+
+        [Test]
+        public void CodeFixes_Import_IsExcludedFromEveryPlatform()
+        {
+            AssertExcludedFromEveryPlatform(CodeFixesPath);
+        }
+
+        [Test]
+        public void CodeFixes_AreNotAReferenceOfAnyAssembly()
+        {
+            AssertNotAReference(CodeFixesFile);
+        }
+
+        // An IDE loads the fixes for the assemblies whose project file lists them, and they fix what the
+        // analyzers report: both DLLs have to reach the same assemblies.
+        [Test]
+        public void CodeFixes_Reach_IsTheAnalyzersReach()
+        {
+            var assemblies = Assemblies();
+
+            CollectionAssert.AreEquivalent(
+                assemblies.Where(GetsTheAnalyzer).Select(assembly => assembly.name).ToList(),
+                assemblies.Where(assembly => Gets(assembly, CodeFixesFile)).Select(assembly => assembly.name).ToList());
+        }
+
+        private static void AssertExcludedFromEveryPlatform(string path)
+        {
+            var importer = AssetImporter.GetAtPath(path) as PluginImporter;
+            Assert.IsNotNull(importer, path + " is not imported as a plugin");
 
             Assert.IsFalse(importer.GetCompatibleWithAnyPlatform(), "Any Platform");
             Assert.IsFalse(importer.GetCompatibleWithEditor(), "Editor");
@@ -48,18 +98,17 @@ namespace NOPE.AnalyzerProbe
                 if (importer.GetCompatibleWithPlatform(target)) included.Add(name);
             }
 
-            CollectionAssert.IsEmpty(included, "The analyzer would be copied into a player for these targets");
+            CollectionAssert.IsEmpty(included, path + " would be copied into a player for these targets");
         }
 
-        [Test]
-        public void Analyzer_IsNotAReferenceOfAnyAssembly()
+        private static void AssertNotAReference(string file)
         {
             var precompiled = CompilationPipeline.GetPrecompiledAssemblyPaths(CompilationPipeline.PrecompiledAssemblySources.All);
-            CollectionAssert.IsEmpty(precompiled.Where(IsAnalyzer).ToList(), "precompiled assemblies");
+            CollectionAssert.IsEmpty(precompiled.Where(path => Path.GetFileName(path) == file).ToList(), "precompiled assemblies");
 
             foreach (var assembly in Assemblies())
             {
-                CollectionAssert.IsEmpty(assembly.compiledAssemblyReferences.Where(IsAnalyzer).ToList(), "references of " + assembly.name);
+                CollectionAssert.IsEmpty(assembly.compiledAssemblyReferences.Where(path => Path.GetFileName(path) == file).ToList(), "references of " + assembly.name);
             }
         }
 
@@ -137,15 +186,15 @@ namespace NOPE.AnalyzerProbe
         }
 #endif
 
-        private static bool IsAnalyzer(string path)
-        {
-            return Path.GetFileName(path) == AnalyzerFile;
-        }
-
         private static bool GetsTheAnalyzer(Assembly assembly)
         {
+            return Gets(assembly, AnalyzerFile);
+        }
+
+        private static bool Gets(Assembly assembly, string file)
+        {
             var analyzers = assembly.compilerOptions.RoslynAnalyzerDllPaths;
-            return analyzers != null && analyzers.Any(IsAnalyzer);
+            return analyzers != null && analyzers.Any(path => Path.GetFileName(path) == file);
         }
 
         private static bool Uses(Assembly assembly, string name, HashSet<string> seen)
