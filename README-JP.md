@@ -77,7 +77,7 @@ openupm add com.kwanjoong.nope
 https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 ```
 
-バージョンを固定するにはタグを付けます（例: `#v1.7.0`）。このパッケージはほかのパッケージに依存しません。非同期コードには、スクリプティングシンボルを 1 つ定義します:
+バージョンを固定するにはタグを付けます（例: `#v1.9.0`）。このパッケージはほかのパッケージに依存しません。非同期コードには、スクリプティングシンボルを 1 つ定義します:
 
 | シンボル | 追加されるもの | 必要なもの |
 |---|---|---|
@@ -207,6 +207,8 @@ NOPE は Minimal（Unity のデフォルト）では小さく、High では大�
 | `NOPE007` | Off | `default(Result<T, E>)` または `new Result<T, E>()`: どのコードも選んでいない失敗。 |
 | `NOPE008` | Off | `Success(null)`、`Failure(null)`、または `Result` に変換される定数の `null`。 |
 
+`NOPE003`、`NOPE004`、`NOPE005` にはコード修正が付いています。Rider、Visual Studio、VS Code がコードの書き換えを提案します。たとえば `Map(x => x + bonus)` を `Map(bonus, static (x, bonus) => x + bonus)` に書き換えます。
+
 ```csharp
 Save(data);       // NOPE001: 失敗が消える
 _ = Save(data);   // OK: 明示的に捨てている
@@ -222,9 +224,9 @@ _ = Save(data);   // OK: 明示的に捨てている
 | <a id="サンプルプロジェクト"></a><a id="csharpfunctionalextensions-からの移行"></a>[はじめに](Packages/Unity-NOPE/Documentation~/ja/getting-started.md) | 詳しいインストール、シンボル、ストリッピングされたプレイヤー、サンプル、同じファイルでの R3 |
 | <a id="resultteの使い方"></a><a id="1-resultの作成"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-表示と分解"></a><a id="6-コンテキストが必要なパイプライン"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ja/result.md) | Result の作成、結合、連結、表示と分解、ステート渡しオーバーロード |
 | <a id="maybetの使い方"></a><a id="1-maybeの作成"></a><a id="2-主要なmaybeメソッド"></a><a id="3-コレクションヘルパー"></a><a id="4-linq連携"></a><a id="5-unityオブジェクトの生存確認破棄されたオブジェクト"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ja/maybe.md) | Maybe の作成、メソッド、コレクションヘルパー、LINQ、Unity オブジェクトの生存確認 |
-| <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
+| <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング、キャンセルをキャンセルのまま残す（`CatchPolicy`） |
 | <a id="unityアダプター-unitywebrequestとjsonutility"></a>[Unity アダプター](Packages/Unity-NOPE/Documentation~/ja/unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を Result として |
-| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001`〜`NOPE008` が報告するものとしないもの、重大度、抑制 |
+| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001`〜`NOPE008` が報告するものとしないもの、重大度、抑制、コード修正 |
 | <a id="簡単なビフォーアフター"></a><a id="nopeなし"></a><a id="nopeあり"></a><a id="使用例"></a>[使用例](Packages/Unity-NOPE/Documentation~/ja/examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](Packages/Unity-NOPE/Documentation~/ja/performance.md) | head-to-head の数値の全体、ライブラリより効く設定、そして Burst（型のみ） |
 | [CFE のほうが適している場合](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md) | 上の各ケースとその数値 |

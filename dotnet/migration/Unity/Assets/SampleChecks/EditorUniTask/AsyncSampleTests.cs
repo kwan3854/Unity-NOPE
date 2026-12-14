@@ -53,7 +53,7 @@ namespace NOPE.Migration.SampleChecks
             using var cancel = new CancellationTokenSource();
             cancel.Cancel();
             var leader = ProfileExamples.LeaderNameAsync(Cached(), 7, 0, cancel.Token);
-            Assert.That(leader.Status, Is.EqualTo(UniTaskStatus.Canceled), "Result.Of's error handler rethrows the cancellation");
+            Assert.That(leader.Status, Is.EqualTo(UniTaskStatus.Canceled), "Result.Of with CatchPolicy.PropagateCancellation lets the cancellation leave");
         }
     }
 }

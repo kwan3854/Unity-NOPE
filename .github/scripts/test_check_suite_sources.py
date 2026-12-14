@@ -2,12 +2,14 @@
 """Unit tests for check_suite_sources.py (gates 7, 8, 14). Run: python3 .github/scripts/test_check_suite_sources.py"""
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -156,6 +158,8 @@ class ShapeTests(Repo):
 
     def test_banned_names_in_comments_or_strings_and_in_the_smoke_set_pass(self):
         self.assertEqual(self.shape("// UniTask.Delay(1)\n[Test]\npublic void X() { var s = \"Thread.Sleep\"; }"), [])
+        self.tearDown()
+        self.setUp()
         self.assertEqual(self.shape("[UnityTest]\npublic IEnumerator X() { yield return UniTask.NextFrame().ToCoroutine(); }",
                                     rel="Assets/Tests/Suite/UnitySmoke/S.cs"), [])
 
@@ -501,13 +505,27 @@ class ThreadHopTests(Repo):
                     self.assertEqual(len(problems), 1, problems)
                     self.assertRegex(problems[0], r"^Assets/Tests/Suite/A\.cs:\d+: new\(: a target-typed new\( hides the type it "
                                                   r"creates from the text half of gate 7 \(#179\)")
-        for members in ("private static T Make<T>() where T : new() => new T();",
-                        "private sealed class Box<T> where T : class, new() { }",
-                        "private static void Make<T>() where T : class, System.IComparable<T>, IList<int>?, new() { }",
-                        "private static void Make<T>() where T : IList<(int, string)>, new() { }",
-                        "private static void Make<T>() where T : IEnumerable<int[]>, IDictionary<string, (int[,], List<int[]>)?>, new() { }",
-                        "private static void Make<T, U>() where T : class, new() where U : new() { }",
-                        "private static void Make<@T>() where @T : global::N.I, new ( ) { }",
+        # #299: constructor constraints `where T : new()` are also banned outside Suite/UnitySmoke (the compiler emits
+        # `new T()` as Activator.CreateInstance<T>()).
+        for members, count in (
+                ("private static T Make<T>() where T : new() => new T();", 1),
+                ("private sealed class Box<T> where T : class, new() { }", 1),
+                ("private static void Make<T>() where T : class, System.IComparable<T>, IList<int>?, new() { }", 1),
+                ("private static void Make<T>() where T : IList<(int, string)>, new() { }", 1),
+                ("private static void Make<T>() where T : IEnumerable<int[]>, IDictionary<string, (int[,], List<int[]>)?>, new() { }", 1),
+                ("private static void Make<T, U>() where T : class, new() where U : new() { }", 2),
+                ("private static void Make<@T>() where @T : global::N.I, new ( ) { }", 1)):
+            with self.subTest(members=members):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape(members)
+                self.assertEqual(len(problems), count, problems)
+                for p in problems:
+                    self.assertIn("new(): a new() type constraint", p)
+                    self.assertIn("#299", p)
+        # Non-new() constraints and explicit-type object creations pass.
+        for members in ("private static void Make<T>() where T : class, IEquatable<T> { }",
+                        "private static void Make<T>() where T : struct { }",
                         "[Test]\npublic void X() { var q = new Queue<int>(); var t = source.Task; Thread.MemoryBarrier(); }"):
             with self.subTest(members=members):
                 self.tearDown()
@@ -546,8 +564,8 @@ class ThreadHopTests(Repo):
         self.tearDown()
         self.setUp()
         self.add("Assets/Tests/TestKit/Made.cs", "using System.Threading.Tasks;\nnamespace NOPE.TestKit\n{\n    public static class "
-                 "Made\n    {\n        public static void Make<T>(out Task<T> made) where T : new() { made = Task.FromResult(new "
-                 "T()); }\n    }\n}\n")
+                 "Made\n    {\n        public static void Make<T>(out Task<T> made) { made = Task.FromResult(default(T)); }\n"
+                 "    }\n}\n")
         problems = self.shape("[Test]\npublic void X()\n{\n#if UNITY_5_3_OR_NEWER\n"
                               "    NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<Random> r);\n    var unseeded = r.Result.Next();\n"
                               "    NOPE.TestKit.Made.Make(out System.Threading.Tasks.Task<System.Diagnostics.Stopwatch> w);\n"
@@ -1082,6 +1100,15 @@ class ThreadHopTests(Repo):
                 for needle in needles:
                     self.assertTrue(any(needle in p for p in problems), (needle, problems))
 
+    def assert_only_outside_names(self, problems, names):
+        """The green half of a #283 alias or type-argument test, since the review of #331: the rule under test (a
+        creation, a base list, typeof) reports nothing, and the only problems are the name rule's, which fails every
+        use of a context declared outside non-smoke Suite and TestKit (declared_name_sites)."""
+        named = [p for p in problems
+                 if any(": {}: {}".format(n, c.OUTSIDE_DERIVED_REF) in p for n in names)]
+        self.assertEqual([p for p in problems if p not in named], [])
+        self.assertTrue(named, problems)
+
     def test_issue_283_chained_and_namespace_scoped_aliases_resolve_to_a_fixpoint(self):
         # Delta review of PR #292 (B1): an alias is looked up in the namespace body around the name (a sibling body's
         # alias of the same name never applies), and an alias that names another alias is followed to the end, in the
@@ -1133,20 +1160,22 @@ class ThreadHopTests(Repo):
                        ["new ZProbeChainedDerived(", exempt])
 
         # Green: an alias applies only in its own scope. An inner alias shadows an outer one of the same name, and a
-        # sibling body's alias of a context does not make this body's alias of object a context.
+        # sibling body's alias of a context (declared in Regression, not Suite/UnitySmoke whose type names are always
+        # banned by #299) does not make this body's alias of object a context.
         self.tearDown()
         self.setUp()
-        for rel, content in smoke.items():
-            self.add(rel, content)
+        self.add("Assets/Tests/Regression/X.cs",
+                 "namespace NOPE.Tests.Suite { "
+                 "public class ZProbeRegCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } }")
         self.add("Assets/Tests/Suite/A.cs",
-                 "using H = NOPE.Tests.Suite.ZProbeSmokeCtx;\n"
+                 "using H = NOPE.Tests.Suite.ZProbeRegCtx;\n"
                  "namespace NOPE.Tests.Suite.Plain\n{\n    using H = System.Object;\n"
                  "    internal sealed class Inner : H { }\n"
                  "    internal static class Make { public static object X() => new H(); }\n}\n"
                  "namespace NOPE.Tests.Suite.Other\n{\n    using K = System.Object;\n"
                  "    internal sealed class Sibling : K { }\n}\n"
-                 "namespace NOPE.Tests.Suite.Third\n{\n    using K = NOPE.Tests.Suite.ZProbeSmokeCtx;\n}\n")
-        self.assertEqual(c.check_shape(self.root), [])
+                 "namespace NOPE.Tests.Suite.Third\n{\n    using K = NOPE.Tests.Suite.ZProbeRegCtx;\n}\n")
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeRegCtx"})
 
     def test_issue_283_type_arguments_of_a_qualifier_hide_no_nested_type(self):
         # Delta review of PR #292 (B2): the type arguments of a qualifier are skipped, balanced, by the one skipper
@@ -1187,17 +1216,19 @@ class ThreadHopTests(Repo):
         ):
             self.run_files(smoke, "Assets/Tests/Suite/A.cs", text, use, needles)
 
-        # Green: a creation is read by the type it creates, not by its type arguments or its outer type.
+        # Green: a creation is read by the type it creates, not by its type arguments or its outer type
+        # (declared in Regression, not Suite/UnitySmoke whose type names are always banned by #299).
         self.tearDown()
         self.setUp()
-        for rel, content in smoke.items():
-            self.add(rel, content)
+        self.add("Assets/Tests/Regression/X.cs",
+                 "namespace NOPE.Tests.Suite { public class ZProbeRegOuter<T> { "
+                 "public class ZProbeNestedCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } } }")
         self.add("Assets/Tests/Suite/A.cs", "using System.Collections.Generic;\n" + SOURCE.format(
             body="[Test] public void X() {\n"
                  "  var e = new List<int>.Enumerator();\n"
-                 "  var d = new Dictionary<int, ZProbeSmokeOuter<int>.ZProbeNestedCtx>();\n"
-                 "  var o = new ZProbeSmokeOuter<int>();\n}"))
-        self.assertEqual(c.check_shape(self.root), [])
+                 "  var d = new Dictionary<int, ZProbeRegOuter<int>.ZProbeNestedCtx>();\n"
+                 "  var o = new ZProbeRegOuter<int>();\n}"))
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeNestedCtx"})
 
     def test_issue_283_typeof_reads_every_name_an_alias_stands_for(self):
         # Delta review of PR #292 (B3): in typeof(...) an alias stands for every name on its right-hand side, type
@@ -1218,17 +1249,19 @@ class ThreadHopTests(Repo):
         ):
             self.run_files(smoke, "Assets/Tests/Suite/A.cs", text, use, ["typeof(L)"])
 
-        # Green: the same alias in a base list and in `new`, and typeof of an alias of a list of int.
+        # Green: the same alias in a base list and in `new`, and typeof of an alias of a list of int
+        # (declared in Regression, not Suite/UnitySmoke whose type names are always banned by #299).
         self.tearDown()
         self.setUp()
-        for rel, content in smoke.items():
-            self.add(rel, content)
+        self.add("Assets/Tests/Regression/X.cs",
+                 "namespace NOPE.Tests.Suite { "
+                 "public class ZProbeRegCtx : System.Threading.SynchronizationContext { public int Tag { get; set; } } }")
         self.add("Assets/Tests/Suite/A.cs",
-                 "using L = System.Collections.Generic.List<NOPE.Tests.Suite.ZProbeSmokeCtx>;\n"
+                 "using L = System.Collections.Generic.List<NOPE.Tests.Suite.ZProbeRegCtx>;\n"
                  "using I = System.Collections.Generic.List<int>;\n" + SOURCE.format(
                      body="private sealed class Items : L { }\n"
                           "[Test] public void X() { _ = new L { }; _ = new L(); _ = typeof(I); }"))
-        self.assertEqual(c.check_shape(self.root), [])
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeRegCtx"})
 
     def test_issue_283_activator_timed_waits_and_indirect_reflection(self):
         # #283: Activator generic/multi-arg/CreateInstanceFrom, timed/multi-handle waits, Thread.CurrentThread,
@@ -1295,19 +1328,635 @@ class ThreadHopTests(Repo):
                 problems = c.check_shape(self.root)
                 self.assertTrue(any("names " + name in p for p in problems), problems)
 
-        # Green: 1-arg Activator.CreateInstance(Type), 0-arg Mutex.WaitOne(), 0-arg object.GetType(),
-        # Assembly.GetTypes(), Environment.CurrentManagedThreadId, and typeof(UniTask/Awaitable/string[]) all pass.
+        # Green: 0-arg Mutex.WaitOne(), 0-arg object.GetType(), Assembly.GetTypes(),
+        # Environment.CurrentManagedThreadId, and typeof(UniTask/Awaitable/string[]) pass in any Suite file;
+        # 1-arg Activator.CreateInstance(Type) passes only in AllocationCatalogueTests.cs (#299).
         self.tearDown()
         self.setUp()
         self.assertEqual(self.shape(
-            "[Test] public void X(Type fixture, Exception ex, Mutex gate) {\n"
-            "  var instance = Activator.CreateInstance(fixture);\n"
+            "[Test] public void X(Exception ex, Mutex gate) {\n"
             "  gate.WaitOne();\n"
             "  var id = Environment.CurrentManagedThreadId;\n"
             "  var name = ex.GetType().Name;\n"
             "  var types = typeof(AllocationFixture).Assembly.GetTypes();\n"
-            "  _ = (instance, id, name, types, typeof(UniTask), typeof(Awaitable), typeof(string[]));\n}"
+            "  _ = (id, name, types, typeof(UniTask), typeof(Awaitable), typeof(string[]));\n}"
         ), [])
+        self.assertEqual(self.shape(
+            "[Test] public void X(Type fixture) { var instance = Activator.CreateInstance(fixture); _ = instance; }",
+            rel=c.ACTIVATOR_ONE_ARG_ALLOWED_FILE,
+        ), [])
+
+    def test_issue_299_item1_new_constraint_banned_outside_smoke(self):
+        # #299 item 1: `where T : new()` lets a generic factory construct a base SynchronizationContext via `new T()`.
+        red_cases = (
+            "private static T Make<T>() where T : new() => new T();",
+            "[Test] public void X() { static T Make<T>() where T : new() => new T(); "
+            "SynchronizationContext.SetSynchronizationContext(Make<SynchronizationContext>()); }",
+            "private sealed class Factory<T> where T : class, new() { public T Create() => new T(); }",
+            "private delegate T Maker<T>() where T : IComparable<T>, new();",
+        )
+        for body in red_cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "#if UNITY_5_3_OR_NEWER\n{}\n#endif")):
+                with self.subTest(body=body, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape(wrap.format(body), rel=rel)
+                    self.assertTrue(any("new(): a new() type constraint" in p and "#299" in p for p in problems),
+                                    problems)
+
+        # Green: `where T : new()` is allowed inside Suite/UnitySmoke, and non-new() constraints pass everywhere.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("private static T Make<T>() where T : new() => new T();",
+                                    rel="Assets/Tests/Suite/UnitySmoke/S.cs"), [])
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "private static T Id<T>(T x) where T : class => x;\n"
+            "private static T Val<T>(T x) where T : struct => x;\n"
+            "private static T Unm<T>(T x) where T : unmanaged => x;\n"
+            "private static T NonNull<T>(T x) where T : notnull => x;\n"
+            "private static bool Eq<T>(T a, T b) where T : IEquatable<T> => a.Equals(b);"
+        ), [])
+
+    def test_issue_299_item2_outside_derived_and_smoke_declared_type_names(self):
+        # #299 item 2: creating a context or banned-base subclass declared anywhere outside non-smoke Suite/TestKit
+        # fails, and referencing any type name declared in Suite/UnitySmoke fails (even without `UnitySmoke` in the
+        # namespace), while the namespace word `UnitySmoke` alone is no longer banned.
+        reg_ctx = ("namespace NOPE.Tests.Regression { "
+                   "public class RegContext : System.Threading.SynchronizationContext { public int Tag { get; set; } } "
+                   "public class RegTask : System.Threading.Tasks.Task { public RegTask() : base(() => { }) { } } "
+                   "public class RegOuter<T> { public class RegNested : System.Threading.SynchronizationContext { } } }")
+        runtime_split = (
+            "namespace NOPE.Runtime.Internal {\n"
+            "  public class SplitHeaderContext : System.Threading.SynchronizationContext {\n"
+            "#if FAST\n    public static int Op(int x)\n#else\n    public static int Op(int x)\n#endif\n    { return x; }\n"
+            "  }\n}\n"
+        )
+        smoke_helper = ("namespace NOPE.Tests.Suite { public static class SmokeHelpers { "
+                        "public static System.Threading.SynchronizationContext Base() => "
+                        "new System.Threading.SynchronizationContext(); } }")
+
+        for extra, prefix, body, needles in (
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new RegContext()); }",
+             ["new RegContext(", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new RegContext { Tag = 1 }); }",
+             ["new RegContext{", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "using RC = NOPE.Tests.Regression.RegContext;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new RC()); }",
+             ["new RC(", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "using RC = NOPE.Tests.Regression.RegContext;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new RC { Tag = 1 }); }",
+             ["new RC{", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "",
+             "[Test] public void X() { _ = new RegTask(); }",
+             ["new RegTask(", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg_ctx}, "",
+             "[Test] public void X() { _ = new RegOuter<int>.RegNested(); }",
+             ["new RegOuter<int>.RegNested(", "outside gate 7"]),
+            ({"Packages/Unity-NOPE/Runtime/Internal/Split.cs": runtime_split}, "",
+             "[Test] public void X() { _ = new SplitHeaderContext(); }",
+             ["new SplitHeaderContext(", "outside gate 7"]),
+            # A folder that a suite assembly compiles (#334 scopes the names to those, test_issue_334_outside_names_...).
+            ({"dotnet/tests/NOPE.Tests/Shims/ShimCtx.cs":
+              "namespace Shims { public class ShimContext : System.Threading.SynchronizationContext { } }"}, "",
+             "[Test] public void X() { _ = new ShimContext(); }",
+             ["new ShimContext(", "outside gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_helper}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(SmokeHelpers.Base()); }",
+             ["SmokeHelpers", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_helper}, "using static NOPE.Tests.Suite.SmokeHelpers;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(Base()); }",
+             ["SmokeHelpers", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_helper}, "using SH = NOPE.Tests.Suite.SmokeHelpers;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(SH.Base()); }",
+             ["SmokeHelpers", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_helper}, "",
+             "[Test] public void X() { var s = $\"{@SmokeHelpers.Base()}\"; }",
+             ["SmokeHelpers", "Suite/UnitySmoke is exempt from gate 7"]),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(body=body, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    for rel, content in extra.items():
+                        self.add(rel, content, meta=rel.startswith("Assets/"))
+                    self.add("Assets/Tests/Suite/A.cs", prefix + SOURCE.format(body=wrap.format(body)))
+                    problems = c.check_shape(self.root)
+                    for needle in needles:
+                        self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # Green:
+        # 1. Namespace word `UnitySmoke` alone (without referencing any smoke-declared type name) is not banned.
+        # 2. A root-type stub outside Suite/TestKit (such as AwaitableDouble declaring `class Awaitable` with no base)
+        #    is not treated as a derived outside type.
+        # 3. A complete context declared inside non-smoke Suite can still be instantiated, and non-derived outside types
+        #    (e.g. a normal Regression helper type) can still be instantiated.
+        # 4. Unreadable docs/ templates are skipped cleanly by collect_derived_types.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/H.cs",
+                 "namespace NOPE.Tests.Suite.UnitySmoke { public sealed class SmokeOnlyType { } }")
+        self.add("dotnet/src/UnityEngine.AwaitableDouble/Awaitable.cs",
+                 "namespace UnityEngine { public sealed class Awaitable { } }", meta=False)
+        self.add("Assets/Tests/Regression/Normal.cs",
+                 "namespace NOPE.Tests.Regression { public sealed class NormalData { } }")
+        self.add("docs/design/experiments/CallSites.cs", "$Using\nstatic class CallSites { $Sites }\n", meta=False)
+        self.add("Assets/Tests/Suite/GoodCtx.cs",
+                 "namespace NOPE.Tests.Suite { public sealed class GoodCtx : System.Threading.SynchronizationContext { "
+                 "public override void Post(System.Threading.SendOrPostCallback d, object s) { } "
+                 "public override void Send(System.Threading.SendOrPostCallback d, object s) { d(s); } "
+                 "public override System.Threading.SynchronizationContext CreateCopy() => this; } }")
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using NOPE.Tests.Suite.UnitySmoke;\n" + SOURCE.format(
+                     body="[Test] public void X() {\n"
+                          "  var UnitySmoke = 1;\n"
+                          "  var a = new UnityEngine.Awaitable[0];\n"
+                          "  var ctx = new GoodCtx();\n"
+                          "  var n = new NOPE.Tests.Regression.NormalData();\n"
+                          "  _ = (UnitySmoke, a, ctx, n);\n}"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+    def test_issue_299_item3_method_groups_fail_even_in_unity_only_code(self):
+        # #299 item 3: `.Wait`, `.WaitOne` and `.GetType` with no `(` following are method groups and must fail.
+        red_cases = (
+            ("Func<int, bool> w = task.Wait;", ".Wait"),
+            ("Action a = task.Wait;", ".Wait"),
+            ("Func<int, bool> w = handle.WaitOne;", ".WaitOne"),
+            ("Func<TimeSpan, bool> w = handle.WaitOne;", ".WaitOne"),
+            ("Func<string, Type> f = Type.GetType;", ".GetType"),
+            ("Func<string, Type> f = asm.GetType;", ".GetType"),
+            ("((Func<int, bool>)task.Wait)(10);", ".Wait"),
+            ("Pass(handle.WaitOne);", ".WaitOne"),
+            ("Func<int, bool> w = task.@Wait;", ".Wait"),
+            ("Func<int, bool> w = handle.@WaitOne;", ".WaitOne"),
+            ("Func<string, Type> f = Type.@GetType;", ".GetType"),
+        )
+        for code, needle in red_cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any(needle in p and "#299" in p for p in problems), problems)
+
+        # Green: zero-arg `.WaitOne()`, zero-arg `.GetType()`, `.GetTypes()`, and longer member names still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X(Mutex gate, Exception ex, object obj) {\n"
+            "  gate.WaitOne();\n"
+            "  gate.WaitOne( );\n"
+            "  var t = ex.GetType();\n"
+            "  var all = t.Assembly.GetTypes();\n"
+            "  var tc = obj.GetTypeCode();\n"
+            "  var w = obj.Waiting();\n"
+            "  var wo = obj.WaitOneExtra();\n"
+            "  _ = (t, all, tc, w, wo);\n}"
+        ), [])
+
+    def test_issue_299_item4_timed_waits_fail(self):
+        # #299 item 4: SpinWait.SpinUntil, WaitHandle.SignalAndWait, Barrier.SignalAndWait, Monitor.TryEnter
+        # (plus SpinLock/Lock.TryEnter, Monitor.Wait, CountdownEvent.Wait) fail in Suite, TestKit and Unity-only code.
+        red_cases = (
+            ("SpinWait.SpinUntil(() => true);", ".SpinUntil"),
+            ("SpinWait.SpinUntil(() => false, 10);", ".SpinUntil"),
+            ("SpinWait.SpinUntil(() => false, TimeSpan.FromMilliseconds(1));", ".SpinUntil"),
+            ("Func<Func<bool>, int, bool> f = SpinWait.SpinUntil;", ".SpinUntil"),
+            ("WaitHandle.SignalAndWait(a, b);", ".SignalAndWait"),
+            ("WaitHandle.SignalAndWait(a, b, 10, false);", ".SignalAndWait"),
+            ("WaitHandle.SignalAndWait(a, b, TimeSpan.FromMilliseconds(1), false);", ".SignalAndWait"),
+            ("barrier.SignalAndWait();", ".SignalAndWait"),
+            ("barrier.SignalAndWait(10);", ".SignalAndWait"),
+            ("barrier.SignalAndWait(TimeSpan.FromMilliseconds(1));", ".SignalAndWait"),
+            ("Func<int, bool> s = barrier.SignalAndWait;", ".SignalAndWait"),
+            ("Monitor.TryEnter(o, 10);", ".TryEnter"),
+            ("Monitor.TryEnter(o, 10, ref taken);", ".TryEnter"),
+            ("Monitor.TryEnter(o, TimeSpan.FromMilliseconds(1));", ".TryEnter"),
+            ("Monitor.TryEnter(o, TimeSpan.FromMilliseconds(1), ref taken);", ".TryEnter"),
+            ("Func<object, int, bool> m = Monitor.TryEnter;", ".TryEnter"),
+            ("spinLock.TryEnter(10, ref taken);", ".TryEnter"),
+            ("myLock.TryEnter(10);", ".TryEnter"),
+            ("Monitor.Wait(o, 10);", ".Wait("),
+            ("countdown.Wait(10);", ".Wait("),
+        )
+        for code, needle in red_cases:
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X() { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any(needle in p and "#299" in p for p in problems), problems)
+
+        # Directives, derived classes and typeof(...) for these types fail too.
+        for src, needle in (
+            ("using static System.Threading.SpinWait;\n" + SOURCE.format(body="[Test] public void X() { }"),
+             "names SpinWait"),
+            ("using static System.Threading.Monitor;\n" + SOURCE.format(body="[Test] public void X() { }"),
+             "names Monitor"),
+            ("using B = System.Threading.Barrier;\n" + SOURCE.format(body="[Test] public void X() { }"),
+             "names Barrier"),
+            (SOURCE.format(body="private sealed class MyBarrier : Barrier { }"), "`MyBarrier : Barrier`"),
+            (SOURCE.format(body="private sealed class MyCountdown : CountdownEvent { }"), "`MyCountdown : CountdownEvent`"),
+            (SOURCE.format(body="[Test] public void X() { _ = typeof(SpinWait); }"), "typeof(SpinWait)"),
+            (SOURCE.format(body="[Test] public void X() { _ = typeof(Monitor); }"), "typeof(Monitor)"),
+        ):
+            with self.subTest(needle=needle):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), problems)
+
+        # Green: Thread.MemoryBarrier() and plain lock statement still pass.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X(object o) { Thread.MemoryBarrier(); lock (o) { } }"
+        ), [])
+
+    def test_issue_299_item5_one_arg_activator_allowed_only_in_allocation_catalogue(self):
+        # #299 item 5: 1-arg Activator.CreateInstance(Type) is allowed only in AllocationCatalogueTests.cs.
+        for code in (
+            "Activator.CreateInstance(new SynchronizationContext[0].GetType().GetElementType());",
+            "Activator.CreateInstance(fixture);",
+            "Func<Type, object> f = Activator.CreateInstance;",
+        ):
+            for rel, wrap in (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+                              ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n")):
+                with self.subTest(code=code, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X(Type fixture) { " + wrap.format(code) + " }", rel=rel)
+                    self.assertTrue(any("Activator.CreateInstance" in p and "#299" in p for p in problems), problems)
+
+        # Inside AllocationCatalogueTests.cs, 1-arg Activator.CreateInstance(Type) passes, while generic, 0-arg,
+        # multi-arg, CreateInstanceFrom, method group and typeof(SynchronizationContext) still fail.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X(Type fixture) { var o = Activator.CreateInstance(fixture); _ = o; }",
+            rel=c.ACTIVATOR_ONE_ARG_ALLOWED_FILE,
+        ), [])
+        for bad, needle in (
+            ("Activator.CreateInstance<int>();", "Activator.CreateInstance<int>"),
+            ("Activator.CreateInstance(fixture, true);", "Activator.CreateInstance(...)"),
+            ("Activator.CreateInstance();", "Activator.CreateInstance(...)"),
+            ('Activator.CreateInstanceFrom("a", "b");', "Activator.CreateInstanceFrom"),
+            ("Func<Type, object> f = Activator.CreateInstance;", "Activator.CreateInstance"),
+            ("Activator.CreateInstance(typeof(SynchronizationContext));", "typeof(SynchronizationContext)"),
+        ):
+            with self.subTest(bad=bad):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("[Test] public void X(Type fixture) { " + bad + " }",
+                                      rel=c.ACTIVATOR_ONE_ARG_ALLOWED_FILE)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+    def test_issue_299_item6_partial_sync_contexts_merged_within_one_file(self):
+        # #299 item 6: parts of a partial SynchronizationContext subclass in the same file (and same #if branch)
+        # are merged before checking override Post/Send/CreateCopy; cross-file parts are not merged.
+        ov_post = "public override void Post(SendOrPostCallback d, object s) { }"
+        ov_send = "public override void Send(SendOrPostCallback d, object s) { d(s); }"
+        ov_copy = "public override SynchronizationContext CreateCopy() => this;"
+
+        # Green: complete partial contexts in one file (2 parts, reversed order, 3 parts, nested in partial outer,
+        # both parts in same #if block, generic partial context).
+        for src in (
+            "namespace NOPE.Tests.Suite {\n"
+            f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+            f"  public sealed partial class Ctx {{ {ov_send} {ov_copy} }}\n"
+            "}",
+            "namespace NOPE.Tests.Suite {\n"
+            f"  public sealed partial class Ctx {{ {ov_send} {ov_copy} }}\n"
+            f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+            "}",
+            "namespace NOPE.Tests.Suite {\n"
+            f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+            f"  public sealed partial class Ctx {{ {ov_send} }}\n"
+            f"  public sealed partial class Ctx {{ {ov_copy} }}\n"
+            "}",
+            "namespace NOPE.Tests.Suite {\n"
+            f"  public sealed partial class Outer {{ public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }} }}\n"
+            f"  public sealed partial class Outer {{ public sealed partial class Ctx {{ {ov_send} {ov_copy} }} }}\n"
+            "}",
+            "namespace NOPE.Tests.Suite {\n"
+            "#if NOPE_AWAITABLE\n"
+            f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+            f"  public sealed partial class Ctx {{ {ov_send} {ov_copy} }}\n"
+            "#endif\n"
+            "}",
+            "namespace NOPE.Tests.Suite {\n"
+            f"  public sealed partial class Ctx<T> : SynchronizationContext {{ {ov_post} }}\n"
+            f"  public sealed partial class Ctx<T> {{ {ov_send} {ov_copy} }}\n"
+            "}",
+        ):
+            with self.subTest(green=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                self.assertEqual(c.check_shape(self.root), [])
+
+        # Red: incomplete merged partial, Post/base.CreateCopy in a part without base list, different namespaces/outers/
+        # arities, overrides in another #if branch, and cross-file partial context.
+        for files, needle in (
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+              f"  public sealed partial class Ctx {{ {ov_send} }}\n}}"},
+             "without overriding CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} {ov_send} {ov_copy} }}\n"
+              "  public sealed partial class Ctx { public void Go() => Post(_ => { }, null); }\n}"},
+             "SynchronizationContext.Post on the base class"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} {ov_send} {ov_copy} }}\n"
+              "#if UNITY_5_3_OR_NEWER\n"
+              "  public sealed partial class Ctx { public SynchronizationContext Dup() => base.CreateCopy(); }\n"
+              "#endif\n}"},
+             "base.CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\n"
+              "namespace NOPE.Tests.Suite.A { public sealed partial class Ctx : SynchronizationContext { } }\n"
+              f"namespace NOPE.Tests.Suite.B {{ public sealed partial class Ctx {{ {ov_post} {ov_send} {ov_copy} }} }}"},
+             "without overriding Post, Send, CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              "  public sealed class O1 { public sealed partial class Ctx : SynchronizationContext { } }\n"
+              f"  public sealed class O2 {{ public sealed partial class Ctx {{ {ov_post} {ov_send} {ov_copy} }} }}\n}}"},
+             "without overriding Post, Send, CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              "  public sealed partial class Ctx : SynchronizationContext { }\n"
+              f"  public sealed partial class Ctx<T> {{ {ov_post} {ov_send} {ov_copy} }}\n}}"},
+             "without overriding Post, Send, CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} }}\n"
+              "#if !UNITY_5_3_OR_NEWER\n"
+              f"  public sealed partial class Ctx {{ {ov_send} {ov_copy} }}\n"
+              "#endif\n}"},
+             "without overriding Send, CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              "#if !UNITY_5_3_OR_NEWER\n"
+              f"  public sealed partial class Ctx : SynchronizationContext {{ {ov_post} {ov_send} {ov_copy} }}\n"
+              "#else\n"
+              "  public sealed partial class Ctx : SynchronizationContext { }\n"
+              "#endif\n}"},
+             "without overriding Post, Send, CreateCopy"),
+            ({"Assets/Tests/Suite/A.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class CrossFile : SynchronizationContext {{ {ov_post} }}\n}}",
+              "Assets/Tests/Suite/B.cs": "using System.Threading;\nnamespace NOPE.Tests.Suite {\n"
+              f"  public sealed partial class CrossFile {{ {ov_send} {ov_copy} }}\n}}"},
+             "without overriding Send, CreateCopy"),
+        ):
+            with self.subTest(needle=needle, files=files):
+                self.tearDown()
+                self.setUp()
+                for rel, content in files.items():
+                    self.add(rel, content)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+    def test_issue_299_review_names_waits_and_conditional_overrides(self):
+        # Review of #331: probes that passed both halves at 844f11f.
+        reg = ("namespace NOPE.Tests.Regression { "
+               "public class RegContext : System.Threading.SynchronizationContext { "
+               "public static readonly RegContext Instance = new RegContext(); } "
+               "public class RegTask : System.Threading.Tasks.Task { public RegTask() : base(() => { }) { } } }")
+        smoke_ext = ("namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeExt { "
+                     "public static System.Threading.SynchronizationContext BaseContext(this object o) => "
+                     "new System.Threading.SynchronizationContext(); "
+                     "public static T Hop<T>(this T value, int ms) { return value; } } }")
+        smoke_ext_suite_ns = ("namespace NOPE.Tests.Suite { public static class SmokeExt2 { "
+                              "public static System.Threading.SynchronizationContext Base2(this object o) => "
+                              "new System.Threading.SynchronizationContext(); } }")
+        smoke_attr = ("using System; using NUnit.Framework; using NUnit.Framework.Interfaces;\n"
+                      "namespace NOPE.Tests.Suite { public sealed class HopAttribute : Attribute, ITestAction { "
+                      "public ActionTargets Targets => ActionTargets.Test; "
+                      "public void BeforeTest(ITest t) => System.Threading.SynchronizationContext.SetSynchronizationContext("
+                      "new System.Threading.SynchronizationContext()); public void AfterTest(ITest t) { } } }")
+        for extra, prefix, body, needles in (
+            # An outside-declared subclass is reached without `new`: a static member, a static call, a declaration.
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(RegContext.Instance); }",
+             ["RegContext:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { RegTask.Run(() => { }); }",
+             ["RegTask:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "",
+             "[Test] public void X() { RegContext c = null; _ = c; }",
+             ["RegContext:", "outside gate 7"]),
+            ({"Assets/Tests/Regression/R.cs": reg}, "using RT = NOPE.Tests.Regression.RegTask;\n",
+             "[Test] public void X() { RT.Run(() => { }); }",
+             ["RegTask:", "outside gate 7"]),
+            # A smoke extension method names no smoke type, in the UnitySmoke namespace or another one.
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext}, "using NOPE.Tests.Suite.UnitySmoke;\n",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(this.BaseContext()); }",
+             ["BaseContext:", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext}, "using NOPE.Tests.Suite.UnitySmoke;\n",
+             "[Test] public void X() { _ = 1.Hop(10); }",
+             ["Hop:", "Suite/UnitySmoke is exempt from gate 7"]),
+            ({"Assets/Tests/Suite/UnitySmoke/E.cs": smoke_ext_suite_ns}, "",
+             "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(this.Base2()); }",
+             ["Base2:", "Suite/UnitySmoke is exempt from gate 7"]),
+            # A smoke attribute applied by its short name.
+            ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_attr}, "",
+             "[Test, Hop] public void X() { }",
+             ["Hop:", "Suite/UnitySmoke is exempt from gate 7"]),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(body=body, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    for rel, content in extra.items():
+                        self.add(rel, content)
+                    self.add("Assets/Tests/Suite/A.cs", prefix + SOURCE.format(body=wrap.format(body)))
+                    problems = c.check_shape(self.root)
+                    for needle in needles:
+                        self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # `new X(...)` of an outside subclass is reported once, by the creation rule.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Regression/R.cs", reg)
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(body="[Test] public void X() { _ = new RegTask(); }"))
+        self.assertEqual(len(c.check_shape(self.root)), 1)
+
+        # Green: a smoke method that is no extension method, and a smoke name that ends in Attribute only by
+        # coincidence of another name, leave the same words in non-smoke code alone.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/H.cs",
+                 "namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeOnly { "
+                 "public static int Helper(int x) => x; public static int Twice(int x, int y) => x + y; } }")
+        self.add("Assets/Tests/Suite/A.cs", SOURCE.format(
+            body="private static int Helper(int x) => x;\n"
+                 "[Test] public void X() { var Twice = Helper(1); _ = Twice; }"))
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # The timed waits of ReaderWriterLockSlim and ReaderWriterLock, in Unity-only code too.
+        for code, needle in (
+            ("rw.TryEnterWriteLock(10);", ".TryEnterWriteLock"),
+            ("rw.TryEnterReadLock(TimeSpan.FromMilliseconds(1));", ".TryEnterReadLock"),
+            ("rw.TryEnterUpgradeableReadLock(10);", ".TryEnterUpgradeableReadLock"),
+            ("Func<int, bool> f = rw.TryEnterWriteLock;", ".TryEnterWriteLock"),
+            ("old.AcquireReaderLock(10);", ".AcquireReaderLock"),
+            ("old.AcquireWriterLock(TimeSpan.FromMilliseconds(1));", ".AcquireWriterLock"),
+            ("old.UpgradeToWriterLock(10);", ".UpgradeToWriterLock"),
+        ):
+            for wrap in ("{}", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"):
+                with self.subTest(code=code, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    problems = self.shape("[Test]\npublic void X(ReaderWriterLockSlim rw, ReaderWriterLock old) { "
+                                          + wrap.format(code) + " }")
+                    self.assertTrue(any(needle in p and "#299" in p for p in problems), problems)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("[Test]\npublic void X(ReaderWriterLockSlim rw) { rw.EnterReadLock(); "
+                                    "rw.ExitReadLock(); }"), [])
+
+        # The unsealed waits of the BCL are banned bases: an unqualified Wait(10) or WaitOne(10) has no `.`.
+        for base in ("ManualResetEventSlim", "SemaphoreSlim", "EventWaitHandle", "ReaderWriterLockSlim"):
+            with self.subTest(base=base):
+                self.tearDown()
+                self.setUp()
+                problems = self.shape("private sealed class W : " + base + " { }")
+                self.assertTrue(any("`W : {}`".format(base) in p for p in problems), problems)
+
+        # An override inside an #if of the type body may never be compiled: it does not count.
+        ov = ("public override void Post(SendOrPostCallback d, object s) { } "
+              "public override void Send(SendOrPostCallback d, object s) { d(s); } "
+              "public override SynchronizationContext CreateCopy() => this;")
+        for src, needle in (
+            ("namespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext {\n"
+             "#if NOPE_NEVER_DEFINED\n    " + ov + "\n#endif\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            ("namespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext {\n    "
+             "public override void Post(SendOrPostCallback d, object s) { }\n"
+             "#if UNITY_5_3_OR_NEWER\n    public override void Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "#else\n    public override void Send(SendOrPostCallback d, object s) { d(s); }\n#endif\n"
+             "    public override SynchronizationContext CreateCopy() => this;\n  }\n}",
+             "without overriding Send"),
+            ("namespace NOPE.Tests.Suite {\n  public sealed partial class Ctx : SynchronizationContext { }\n"
+             "  public sealed partial class Ctx {\n#if NOPE_NEVER_DEFINED\n    " + ov + "\n#endif\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+        ):
+            with self.subTest(src=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+        # Green: a context whose declaration and overrides share an #if, as QueueContext does in the adapter tests.
+        for src in (
+            "#if !UNITY_5_3_OR_NEWER\nnamespace NOPE.Tests.Suite {\n  public sealed class Ctx : SynchronizationContext "
+            "{ " + ov + " }\n}\n#endif",
+            "namespace NOPE.Tests.Suite {\n#if NOPE_AWAITABLE\n  public sealed partial class Ctx : SynchronizationContext "
+            "{ }\n  public sealed partial class Ctx { " + ov + " }\n#endif\n}",
+        ):
+            with self.subTest(green=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                self.assertEqual(c.check_shape(self.root), [])
+
+    def test_issue_299_delta_implicit_smoke_extensions_and_split_headers(self):
+        # Delta check of #331:
+        # 1. Compiler-lowered extension methods declared in Suite/UnitySmoke (invoked by C# syntax without naming
+        #    the method, e.g. `from x in 0 orderby x descending select x`, `var (a, b) = 0;`, `foreach`) fail directly.
+        for method_sig, name in (
+            ("public static System.Threading.SynchronizationContext OrderByDescending(this int _, System.Func<int, int> k) => new System.Threading.SynchronizationContext();",
+             "OrderByDescending"),
+            ("public static int GroupBy(this int _, System.Func<int, int> k) => 0;", "GroupBy"),
+            ("public static void Deconstruct(this int _, out int a, out int b) { a = 0; b = 0; }", "Deconstruct"),
+            ("public static int GetEnumerator(this int _) => 0;", "GetEnumerator"),
+            ("public static int GetAsyncEnumerator(this int _) => 0;", "GetAsyncEnumerator"),
+            ("public static int GetAwaiter(this int _) => 0;", "GetAwaiter"),
+            ("public static void Add(this System.Collections.Generic.List<int> xs, string _) { }", "Add"),
+        ):
+            for ns in ("NOPE.Tests.Suite.UnitySmoke", "NOPE.Tests.Suite"):
+                with self.subTest(name=name, ns=ns):
+                    self.tearDown()
+                    self.setUp()
+                    self.add("Assets/Tests/Suite/UnitySmoke/Ext.cs",
+                             "namespace " + ns + " { public static class SmokeImplicitExt { " + method_sig + " } }")
+                    self.add("Assets/Tests/Suite/A.cs",
+                             "using NOPE.Tests.Suite.UnitySmoke;\n" + SOURCE.format(
+                                 body="[Test] public void X() { var _ = 0; }"))
+                    problems = c.check_shape(self.root)
+                    self.assertTrue(any("extension method `{}` in Suite/UnitySmoke".format(name) in p for p in problems),
+                                    problems)
+
+        # Green: a regular (non-extension) smoke method of the same name, and a non-smoke extension method.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/NonExt.cs",
+                 "namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeRegular { "
+                 "public static int OrderByDescending(int x) => x; public static void Deconstruct(int x) { } } }")
+        self.add("Assets/Tests/Suite/A.cs",
+                 "namespace NOPE.Tests.Suite {\n"
+                 "  internal static class SuiteExt {\n"
+                 "    public static void Deconstruct(this int x, out int a, out int b) { a = x; b = x; }\n"
+                 "  }\n"
+                 "  public sealed class A { [NUnit.Framework.Test] public void X() { var (a, b) = 1; _ = a + b; } }\n}\n")
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # 2. #if splitting an override header (`override` vs `new`), parameter list, type header or enclosing partial
+        #    type header fails closed (cannot satisfy SynchronizationContext overrides or hide base.CreateCopy()).
+        ov = ("public override void Post(SendOrPostCallback d, object s) { }\n"
+              "public override void Send(SendOrPostCallback d, object s) { d(s); }\n"
+              "public override SynchronizationContext CreateCopy() => null;\n")
+        for src, needle in (
+            # #if splitting override vs new in method header (member.name_token is outside the #if).
+            ("namespace NOPE.Tests.Suite {\n  public sealed class SplitOvCtx : SynchronizationContext {\n"
+             "#if NOPE_NEVER_DEFINED\n    public override void\n#else\n    public new void\n#endif\n"
+             "    Post(SendOrPostCallback d, object s) { }\n"
+             "#if NOPE_NEVER_DEFINED\n    public override void\n#else\n    public new void\n#endif\n"
+             "    Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "#if NOPE_NEVER_DEFINED\n    public override SynchronizationContext\n#else\n    public new SynchronizationContext\n#endif\n"
+             "    CreateCopy() => this;\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            # #if splitting a partial class name (overrides land on Fake while Ctx inherits base Post).
+            ("namespace NOPE.Tests.Suite {\n  public class FakeBase {\n"
+             "    public virtual void Post(SendOrPostCallback d, object s) { }\n"
+             "    public virtual void Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "    public virtual SynchronizationContext CreateCopy() => null;\n  }\n"
+             "  public sealed partial class Ctx : SynchronizationContext { }\n"
+             "  public sealed partial class Fake : FakeBase { }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Ctx\n#else\n    Fake\n#endif\n  {\n"
+             + ov + "  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            # #if splitting a partial class name in reverse (first token Fake hides base.CreateCopy() on Ctx).
+            ("namespace NOPE.Tests.Suite {\n"
+             "  public sealed partial class Ctx : SynchronizationContext {\n" + ov + "  }\n"
+             "  public sealed partial class Fake { }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Fake\n#else\n    Ctx\n#endif\n  {\n"
+             "    public SynchronizationContext Leak() => base.CreateCopy();\n  }\n}",
+             "splits the header of"),
+            # #if splitting an enclosing partial class header.
+            ("namespace NOPE.Tests.Suite {\n  public sealed partial class Outer {\n"
+             "    public sealed partial class Ctx : SynchronizationContext { }\n  }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Outer\n#else\n    OtherOuter\n#endif\n  {\n"
+             "    public sealed partial class Ctx {\n" + ov + "    }\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+        ):
+            with self.subTest(split_src=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # Green: honest nested partial context in the same #if branch.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using System.Threading;\nnamespace NOPE.Tests.Suite {\n#if NOPE_AWAITABLE\n"
+                 "  public sealed partial class Outer { public sealed partial class Ctx : SynchronizationContext { } }\n"
+                 "  public sealed partial class Outer { public sealed partial class Ctx { " + ov + " } }\n#endif\n}")
+        self.assertEqual(c.check_shape(self.root), [])
 
     def test_if_split_member_access_new_and_typeof_fail(self):
         # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.
@@ -1361,6 +2010,466 @@ class ThreadHopTests(Repo):
         self.setUp()
         self.assertEqual(self.shape("private sealed class Holder<T> where T : Task { }\n"
                                     "private interface ITaskList : IList<Task> { }"), [])
+
+    WRAPS = (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+             ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"))
+
+    def assert_red(self, cases, why):
+        """Each (prefix, members, statements, needle): with the statements in a test of A.cs (or the kit, or Unity-only
+        code), a problem holds the needle and why."""
+        for prefix, members, statements, needle in cases:
+            for rel, wrap in self.WRAPS:
+                with self.subTest(statements=statements, members=members, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    self.add(rel, prefix + SOURCE.format(
+                        body=members + "\n[Test] public void X(Type fixture, LazyThreadSafetyMode mode) { "
+                        + wrap.format(statements) + " }"))
+                    problems = c.check_shape(self.root)
+                    self.assertTrue(any(needle in p and why in p for p in problems), (needle, problems))
+
+    def test_issue_334_o1_lazy_and_lazy_initializer_without_a_factory_fail(self):
+        # O1 of #334: new Lazy<T>(), (bool), (LazyThreadSafetyMode), Lazy<T, TMetadata> without a factory and
+        # LazyInitializer.EnsureInitialized(ref T) / (ref T, ref bool, ref object) build T through
+        # Activator.CreateInstance<T>(): `new Lazy<SynchronizationContext>().Value` is a base context. Every case passed
+        # both halves before #334.
+        ensure = "private delegate SynchronizationContext Ensure(ref SynchronizationContext c);"
+        self.assert_red((
+            ("", "", "_ = new Lazy<SynchronizationContext>().Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(true).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new System.Lazy<SynchronizationContext>(LazyThreadSafetyMode.PublicationOnly).Value;",
+             "new System.Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(mode).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(isThreadSafe: false).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext> { }.Value;", "new Lazy<SynchronizationContext>{"),
+            ("", "", "_ = new global::System.@Lazy<SynchronizationContext, int>(0).Value;", "new global::System.Lazy<"),
+            ("", "", "_ = new Lazy<SynchronizationContext, int>(0, true).Value;", "new Lazy<SynchronizationContext,int>("),
+            # Two type arguments always fail: `(TMetadata, bool)` reads like `(Func<T>, TMetadata)` with a lambda metadata.
+            ("", "", "_ = new Lazy<SynchronizationContext, Func<int>>(() => 1, true).Value;", "new Lazy<"),
+            ("", "", "var s = $\"{new Lazy<SynchronizationContext>().Value}\";", "new Lazy<SynchronizationContext>("),
+            # A name passes only as a method of the innermost type, with no other X in the file but before '(' or '<'.
+            ("", "private static bool Flag = true;", "_ = new Lazy<SynchronizationContext>(Flag).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "private static bool Flag => true;", "_ = new Lazy<SynchronizationContext>(Flag).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "bool Make = true; _ = new Lazy<SynchronizationContext>(Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "Func<bool, bool> f = Make => new Lazy<SynchronizationContext>(Make).IsValueCreated;", "new Lazy<"),
+            ("", "private static class Inner { public static SynchronizationContext Make() => null; }",
+             "_ = new Lazy<SynchronizationContext>(Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>((Func<SynchronizationContext>)(() => null)).Value;", "new Lazy<"),
+            # Named-argument labels other than `valueFactory:` and modifiers before a lone ident fail closed.
+            ("", "private static SynchronizationContext Make() => null;",
+             "_ = new Lazy<SynchronizationContext>(isThreadSafe: Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "_ = new Lazy<SynchronizationContext>(static Make).Value;", "new Lazy<SynchronizationContext>("),
+            # Conditional directives splitting a Lazy or EnsureInitialized call fail closed (otherwise a Unity branch
+            # can drop the factory or switch it to `true` while .NET compiles the allowed overload).
+            ("", "", "_ = new Lazy<SynchronizationContext>(\n#if !UNITY_5_3_OR_NEWER\n() => null\n#else\ntrue\n#endif\n).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(\n#if !UNITY_5_3_OR_NEWER\n() => null\n#endif\n).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>\n#if !UNITY_5_3_OR_NEWER\n(() => null).Value;\n#else\n().Value;\n#endif\n",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy\n#if !UNITY_5_3_OR_NEWER\n<SynchronizationContext>(() => null).Value;\n#else\n<SynchronizationContext>().Value;\n#endif\n",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized(ref ctx\n"
+                     "#if !UNITY_5_3_OR_NEWER\n, () => null\n#endif\n);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; bool done = false; object gate = null; "
+                     "LazyInitializer.EnsureInitialized(ref ctx,\n#if UNITY_5_3_OR_NEWER\nref done, ref gate\n"
+                     "#else\nref gate, () => null\n#endif\n);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized\n"
+                     "#if !UNITY_5_3_OR_NEWER\n(ref ctx, () => null);\n#else\n(ref ctx);\n#endif\n", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized<\n"
+                     "#if !UNITY_5_3_OR_NEWER\nSynchronizationContext>(ref ctx, () => null);\n"
+                     "#else\nSynchronizationContext>(ref ctx);\n#endif\n", "EnsureInitialized<"),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized(ref ctx);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; System.Threading.LazyInitializer.EnsureInitialized"
+                     "<SynchronizationContext>(ref ctx);", "EnsureInitialized<SynchronizationContext>("),
+            ("", "", "SynchronizationContext ctx = null; bool done = false; object gate = null; "
+                     "LazyInitializer.EnsureInitialized(ref ctx, ref done, ref gate);", "EnsureInitialized("),
+            ("", ensure, "Ensure f = LazyInitializer.EnsureInitialized;", "EnsureInitialized"),
+            ("", "", "var n = nameof(LazyInitializer.EnsureInitialized);", "EnsureInitialized"),
+        ), c.LAZY_CREATE)
+        # An alias hides Lazy from the rule, so the directive fails; a subclass calls base() (#334).
+        self.assert_red((
+            ("using L = System.Lazy<System.Threading.SynchronizationContext>;\n", "", "_ = new L().Value;", "names Lazy"),
+        ), "using static or alias directive")
+        self.assert_red((
+            ("", "private sealed class MyLazy : Lazy<SynchronizationContext> { }", "_ = new MyLazy().Value;",
+             "`MyLazy : Lazy`"),
+        ), "deriving from a banned type")
+        for statements, needle in (("_ = new RegLazy().Value;", "new RegLazy("), ("_ = RegLazy.Shared.Value;", "RegLazy")):
+            with self.subTest(statements=statements):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Regression/R.cs", "namespace NOPE.Tests.Regression { public class RegLazy : "
+                         "System.Lazy<System.Threading.SynchronizationContext> { public static readonly RegLazy Shared = "
+                         "new RegLazy(); } }")
+                problems = self.shape("[Test] public void X() { " + statements + " }")
+                self.assertTrue(any(needle in p and c.OUTSIDE_DERIVED_REF in p for p in problems), problems)
+
+        # A method group counts only when declared in a conditional branch covering the call and not via explicit
+        # interface implementation (otherwise a base/using-static/other-partial-part bool field wins in C#).
+        for desc, extra_files, src in (
+            ("#if-guarded method in enclosing type",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase {\n"
+             "#if !UNITY_5_3_OR_NEWER\n    private static SynchronizationContext Make() => null;\n#endif\n"
+             "    [Test] public void X() { _ = new Lazy<SynchronizationContext>(Make).Value; }\n"
+             "  }\n}"),
+            ("#if-guarded method in sibling branch",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase {\n"
+             "#if !UNITY_5_3_OR_NEWER\n    private static SynchronizationContext Make() => null;\n"
+             "#else\n    [Test] public void X() { _ = new Lazy<SynchronizationContext>(Make).Value; }\n#endif\n"
+             "  }\n}"),
+            ("explicit interface implementation with base bool field",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public interface IFlag { void Make(); } "
+                                                "public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase, IFlag {\n"
+             "    void IFlag.Make() { }\n"
+             "    [Test] public void X() {\n#if UNITY_5_3_OR_NEWER\n      _ = new Lazy<SynchronizationContext>(Make).Value;\n#endif\n    }\n"
+             "  }\n}"),
+            ("explicit interface implementation with partial-part bool field",
+             {"Assets/Tests/Suite/P.Part.cs": "namespace NOPE.Tests.Suite { public interface IFlag { void Make(); } "
+                                              "public partial class P { private const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public partial class P : IFlag {\n"
+             "    void IFlag.Make() { }\n"
+             "    [Test] public void X() {\n#if UNITY_5_3_OR_NEWER\n      _ = new Lazy<SynchronizationContext>(Make).Value;\n#endif\n    }\n"
+             "  }\n}"),
+        ):
+            with self.subTest(desc=desc):
+                self.tearDown()
+                self.setUp()
+                for rel, body in extra_files.items():
+                    self.add(rel, body)
+                self.add("Assets/Tests/Suite/A.cs", src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("new Lazy<SynchronizationContext>(" in p and c.LAZY_CREATE in p for p in problems), problems)
+
+        # Green: the overloads that take a factory, as a lambda, an anonymous method or a method of the type (the form
+        # of AllocationCatalogueTests), the name Lazy that is no creation, and EnsureInitialized with a factory last.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "private static readonly Lazy<List<int>> Cases = new Lazy<List<int>>(Collect);\n"
+            "private static List<int> Collect() => Kit.Collect(Collect<int>);\n"
+            "private static List<int> Collect<TItem>() => null;\n"
+            "#if NOPE_UNITASK\n"
+            "private static List<int> BranchCollect() => null;\n"
+            "[Test] public void SameBranch() {\n"
+            "  _ = new Lazy<List<int>>(BranchCollect).Value;\n"
+            "#if UNITY_5_3_OR_NEWER\n"
+            "  _ = new Lazy<List<int>>(BranchCollect).Value;\n"
+            "  _ = new Lazy<List<int>>(Collect).Value;\n"
+            "  _ = new Lazy<int>(() => 1).Value;\n"
+            "#endif\n"
+            "}\n"
+            "#endif\n"
+            "private static class Names { public const string Lazy = \"the second input is not awaited\"; }\n"
+            "[Test] public void X() {\n"
+            "  _ = new Lazy<int>(() => 1).Value;\n"
+            "  _ = new Lazy<int>(() => 1, true).Value;\n"
+            "  _ = new System.Lazy<int>(static () => 1, LazyThreadSafetyMode.ExecutionAndPublication).Value;\n"
+            "  _ = new Lazy<int>(delegate { return 1; }).Value;\n"
+            "  _ = new Lazy<int>(valueFactory: () => 1, isThreadSafe: false).Value;\n"
+            "  _ = new Lazy<Func<int, int>>(x => x).Value;\n"
+            "  _ = new Lazy<List<int>>(Collect, LazyThreadSafetyMode.None).Value;\n"
+            "  Lazy<int>[] none = new Lazy<int>[0];\n"
+            "  List<int> list = null; object gate = null; bool done = false;\n"
+            "  LazyInitializer.EnsureInitialized(ref list, () => new List<int>());\n"
+            "  LazyInitializer.EnsureInitialized<List<int>>(ref list, ref gate, Collect);\n"
+            "  LazyInitializer.EnsureInitialized(ref list, ref done, ref gate, delegate { return null; });\n"
+            "  _ = (Cases.Value, Names.Lazy, none, list, done);\n"
+            "}"), [])
+
+    def test_issue_334_o2_uninitialized_objects_fail(self):
+        # O2 of #334: GetUninitializedObject builds an object without its constructor (a base SynchronizationContext).
+        # No suite or kit source uses it, so both halves ban it rather than list it as an accepted limit.
+        self.assert_red((
+            ("", "", "_ = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(object));",
+             "GetUninitializedObject"),
+            ("", "", "_ = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(fixture);",
+             "GetUninitializedObject"),
+            ("", "", "_ = FormatterServices.GetSafeUninitializedObject(fixture);", "GetSafeUninitializedObject"),
+            ("", "", "Func<Type, object> f = RuntimeHelpers.@GetUninitializedObject;", "GetUninitializedObject"),
+            ("using static System.Runtime.CompilerServices.RuntimeHelpers;\n", "", "_ = GetUninitializedObject(fixture);",
+             "GetUninitializedObject"),
+        ), c.UNINITIALIZED_OBJECT)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("// GetUninitializedObject\n[Test] public void X() { var s = \"GetUninitializedObject\"; }"),
+                         [])
+
+    def test_issue_334_o3_blocking_collection_fails_by_name(self):
+        # O3 of #334: Take and Add of a BlockingCollection<T> block, TryTake(out x, 10) waits. The text half cannot tell
+        # `queue.Add(x)` from `list.Add(x)`, so the name fails wherever it is; RS0030 bans the blocking and timed members.
+        self.assert_red((
+            ("", "", "var q = new BlockingCollection<int>(1); q.Add(1); q.Add(2);", "BlockingCollection"),
+            ("", "private static void Drain(System.Collections.Concurrent.BlockingCollection<int> q) { "
+                 "q.TryTake(out var x, 10); }", "", "BlockingCollection"),
+            ("", "", "int[] none = null; BlockingCollection<int>.TakeFromAny(null, out var x);", "BlockingCollection"),
+            ("using Q = System.Collections.Concurrent.BlockingCollection<int>;\n", "", "new Q().Take();",
+             "BlockingCollection"),
+            ("", "private sealed class Q : BlockingCollection<int> { public int Next() => Take(); }", "",
+             "BlockingCollection"),
+        ), c.BLOCKING_COLLECTION)
+        self.assert_red((
+            ("", "private sealed class Q : BlockingCollection<int> { public int Next() => Take(); }", "", "`Q : BlockingCollection`"),
+        ), "deriving from a banned type")
+        for statements, needle in (("new RegQueue().Take();", "new RegQueue("),
+                                   ("RegQueue.TakeFromAny(null, out var x);", "RegQueue")):
+            with self.subTest(statements=statements):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Regression/R.cs", "namespace NOPE.Tests.Regression { public class RegQueue : "
+                         "System.Collections.Concurrent.BlockingCollection<int> { public RegQueue() : base(1) { } } }")
+                problems = self.shape("[Test] public void X() { " + statements + " }")
+                self.assertTrue(any(needle in p and c.OUTSIDE_DERIVED_REF in p for p in problems), problems)
+        # Green: the members of other collections that share the names.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X() {\n"
+            "  var list = new List<int>(); list.Add(1); _ = list.Take(1);\n"
+            "  var d = new Dictionary<int, int>(); d.TryAdd(1, 2); d.Add(2, 3);\n"
+            "  var cq = new ConcurrentQueue<int>(); cq.Enqueue(1); cq.TryDequeue(out var y); _ = y;\n"
+            "}"), [])
+
+    CONTEXTS = ("namespace Elsewhere {\n"
+                "  internal sealed class MainThreadContext : System.Threading.SynchronizationContext { }\n"
+                "  public class FrameContext : System.Threading.SynchronizationContext { }\n"
+                "  public class ElsewhereTask : System.Threading.Tasks.Task { public ElsewhereTask() : base(() => { }) { } }\n"
+                "}\n")
+    OWN_CONTEXTS = ("namespace NOPE.Tests.Suite {\n" + "".join(
+        "  public sealed class {} : System.Threading.SynchronizationContext {{\n"
+        "    public override void Post(System.Threading.SendOrPostCallback d, object s) {{ }}\n"
+        "    public override void Send(System.Threading.SendOrPostCallback d, object s) {{ d(s); }}\n"
+        "    public override System.Threading.SynchronizationContext CreateCopy() => this;\n"
+        "  }}\n".format(name) for name in ("MainThreadContext", "FrameContext")) +
+        "  public sealed class Mine : ElsewhereTask { }\n}\n")
+    USES = ("[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new MainThreadContext()); "
+            "_ = new FrameContext(); }")
+
+    def test_issue_334_o4_outside_names_come_from_the_folders_a_suite_assembly_sees(self):
+        # O4 of #334: the contexts MainThreadContext and FrameContext that docs/, dotnet/benchmarks and dotnet/migration
+        # declare are no name of the suite: no suite assembly compiles against those folders. A suite context of that name
+        # (and a type of the suite deriving from a type only those folders declare) passes. O5: the derived-type closure
+        # reads the same folders, so the base ElsewhereTask declared there is no base of the suite's Mine.
+        for folder in ("docs/design/experiments/positioning/Console/", "dotnet/benchmarks/HeadToHead/Scenarios/Common/",
+                       "dotnet/migration/Tests/", "dotnet/tools/Measure/"):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Affinity.cs", self.CONTEXTS, meta=False)
+                self.add("Assets/Tests/Suite/Contexts.cs", self.OWN_CONTEXTS)
+                self.assertEqual(self.shape(self.USES), [])
+        # Red: the folders a suite assembly sees (Unity: Assets/, Packages/; .NET: dotnet/src, dotnet/tests).
+        for folder in ("Assets/Tests/Regression/", "Packages/Unity-NOPE/Runtime/Internal/", "dotnet/src/UnityEngine.ModuleDoubles/",
+                       "dotnet/tests/NOPE.Tests/Shims/"):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Affinity.cs", self.CONTEXTS, meta=folder.startswith("Assets/"))
+                self.add("Assets/Tests/Suite/Contexts.cs", self.OWN_CONTEXTS)
+                problems = self.shape(self.USES)
+                for needle in ("new MainThreadContext(", "new FrameContext(", "MainThreadContext: " + c.OUTSIDE_DERIVED_REF,
+                               "`Mine : ElsewhereTask` (via `Task`)"):
+                    self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+    def test_issue_334_o5_a_file_outside_the_folders_is_not_read(self):
+        # O5 of #334: parse_types reads the files of SUITE_REFERENCE_PREFIXES only. A file there that lexes but does not
+        # parse still fails closed (one of its declarations could be a base or a name of the suite); one elsewhere hides
+        # nothing from the suite and no longer fails gate 7.
+        broken = "namespace N { class C { int x } }\n"
+        for folder, fails in (("dotnet/tools/Measure/", False), ("dotnet/benchmarks/Regression/Host/", False),
+                              ("dotnet/migration/Tests/", False), ("docs/design/", False),
+                              ("dotnet/tests/NOPE.Tests/Shims/", True), ("dotnet/src/UnityEngine.Stubs/", True),
+                              ("Packages/Unity-NOPE/Runtime/", True), ("Assets/Tests/Regression/", True)):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Broken.cs", broken, meta=folder.startswith("Assets/"))
+                problems = self.shape("[Test] public void X() { }")
+                if fails:
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn(folder + "Broken.cs:1: the gate cannot read this file", problems[0])
+                else:
+                    self.assertEqual(problems, [])
+
+
+class SuiteReferenceScopeTests(unittest.TestCase):
+    """#334: collect_derived_types reads the declarations of SUITE_REFERENCE_PREFIXES only. That holds while the projects
+    that run the suite (those that import NOPE.BannedApis.targets, the analyzer of gate 7), and every project they
+    reference, lie there and compile nothing elsewhere, and Unity compiles no local package from outside the repository's
+    Packages/. A reference or a compile item outside them fails here: widen SUITE_REFERENCE_PREFIXES with it."""
+
+    PROPERTY = re.compile(r"\$\((\w+)\)")
+
+    def setUp(self):
+        out = subprocess.run(["git", "-C", REPOSITORY_ROOT, "ls-files", "-z", "--", "dotnet/"],
+                             check=True, capture_output=True).stdout.decode("utf-8")
+        self.build_files = set(p for p in out.split("\0") if p.endswith((".csproj", ".props", ".targets")))
+        self.trees = {}
+
+    @staticmethod
+    def local_tag(elem):
+        return elem.tag.split("}", 1)[-1]
+
+    def tree(self, rel):
+        if rel not in self.trees:
+            with open(os.path.join(REPOSITORY_ROOT, rel), encoding="utf-8-sig") as fh:
+                self.trees[rel] = ET.fromstring(fh.read())
+        return self.trees[rel]
+
+    def property_values(self, files, name):
+        out = []
+        for f in files:
+            for elem in self.tree(f).iter():
+                if self.local_tag(elem) == "PropertyGroup":
+                    for child in elem:
+                        if self.local_tag(child) == name:
+                            out.append((f, (child.text or "").strip()))
+        return out
+
+    def expand(self, value, defining, files, project, seen=()):
+        """Every text that value (written in the file defining) can stand for: each $(Name) replaced by each definition
+        of Name in files, itself expanded; $(MSBuildThisFileDirectory) is the directory of the file that writes it, and
+        $(RepoRoot) the repository (dotnet/Directory.Build.props computes it with a property function)."""
+        m = self.PROPERTY.search(value)
+        if not m:
+            return [value]
+        name = m.group(1)
+        if name == "MSBuildThisFileDirectory":
+            subs = [os.path.join(REPOSITORY_ROOT, os.path.dirname(defining)) + "/"]
+        elif name == "RepoRoot":
+            subs = [REPOSITORY_ROOT + "/"]
+        else:
+            self.assertNotIn(name, seen, "{}: $({}) is defined through itself".format(defining, name))
+            subs = [x for f, raw in self.property_values(files, name)
+                    for x in self.expand(raw, f, files, project, seen + (name,))]
+            self.assertTrue(subs, "{}: $({}) has no definition in {}".format(defining, name, files))
+        return [x for sub in subs for x in self.expand(value[:m.start()] + sub + value[m.end():], defining, files, project, seen)]
+
+    def paths(self, value, defining, files, project, base, allow_item_ref=False):
+        """The repository paths that a semicolon-separated path list written in defining can be, relative ones read from
+        base; the folder part of a wildcard."""
+        out = []
+        for expanded in self.expand(value, defining, files, project):
+            self.assertNotIn("$(", expanded, "{}: `{}` holds a property function the test cannot read".format(defining, value))
+            for part in expanded.split(";"):
+                part = part.strip()
+                if not part:
+                    continue
+                if "@(" in part:
+                    self.assertTrue(allow_item_ref, "{}: unexpected item expression `{}`".format(defining, part))
+                    continue  # an item the build made: the rewritten copies of compiled sources (UnityTestSources)
+                part = re.split(r"[*?]", part)[0]
+                out.append(os.path.relpath(os.path.normpath(os.path.join(REPOSITORY_ROOT, base, part)), REPOSITORY_ROOT)
+                           .replace(os.sep, "/"))
+        return out
+
+    @staticmethod
+    def under_prefixes(path, prefixes):
+        return (path + "/").startswith(prefixes)
+
+    def files_of(self, project):
+        """The project, the Directory.Build files above it, and the build files they import, at any depth."""
+        files, todo = [], [project]
+        d = os.path.dirname(project)
+        while d:
+            todo += [p for p in (d + "/Directory.Build.props", d + "/Directory.Build.targets") if p in self.build_files]
+            d = os.path.dirname(d)
+        while todo:
+            f = todo.pop(0)
+            if f in files:
+                continue
+            files.append(f)
+            for elem in self.tree(f).iter():
+                if self.local_tag(elem) == "Import" and elem.attrib.get("Project"):
+                    todo += [p for p in self.paths(elem.attrib["Project"], f, files, project, os.path.dirname(f))
+                             if p in self.build_files]
+        return files
+
+    def check_projects(self, roots):
+        todo, seen = list(roots), set()
+        while todo:
+            project = todo.pop()
+            if project in seen:
+                continue
+            seen.add(project)
+            self.assertTrue(self.under_prefixes(project, c.SUITE_REFERENCE_PREFIXES), project)
+            files = self.files_of(project)
+            for f in files:
+                for elem in self.tree(f).iter():
+                    tag = self.local_tag(elem)
+                    include = elem.attrib.get("Include")
+                    if not include:
+                        continue
+                    if tag == "ProjectReference":
+                        for ref in self.paths(include, f, files, project, os.path.dirname(project)):
+                            self.assertTrue(self.under_prefixes(ref, ("dotnet/src/", "dotnet/tests/")), (project, f, ref))
+                            self.assertIn(ref, self.build_files, (project, f, ref))
+                            todo.append(ref)
+                    elif tag == "Compile":
+                        for path in self.paths(include, f, files, project, os.path.dirname(project), allow_item_ref=True):
+                            self.assertTrue(self.under_prefixes(path, c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+                    elif tag == "UnityTestFolder":
+                        for folder in include.split(";"):
+                            folder = folder.strip()
+                            if not folder:
+                                continue
+                            for path in self.paths("$(NopeTestsDir)" + folder, f, files, project, os.path.dirname(project)):
+                                self.assertTrue(self.under_prefixes(path, c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+        return seen
+
+    def test_the_projects_that_run_the_suite_see_only_the_scoped_folders(self):
+        suite = sorted(p for p in self.build_files
+                       if p.endswith(".csproj") and "dotnet/build/NOPE.BannedApis.targets" in self.files_of(p))
+        self.assertGreaterEqual(len(suite), 6, suite)
+        seen = self.check_projects(suite)
+        self.assertTrue(any(p.startswith("dotnet/src/") for p in seen), seen)
+        with open(os.path.join(REPOSITORY_ROOT, "Packages/manifest.json"), encoding="utf-8") as fh:
+            dependencies = json.load(fh)["dependencies"]
+        self.assertEqual([name for name, version in dependencies.items() if version.startswith("file:")], [])
+
+    def test_scope_guard_reads_attribute_order_semicolon_lists_and_unity_test_folders(self):
+        # Proves the XML guard catches Condition-before-Include/Project, semicolon-separated Include lists and
+        # UnityTestFolder escapes (regexes matching `<Compile Include="...">` or unsplit lists would miss these).
+        base_proj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
+        for desc, snippet in (
+            ("Compile with Condition before Include",
+             '<Project><ItemGroup><Compile Condition="true" Include="$(RepoRoot)dotnet/tools/X.cs" /></ItemGroup></Project>'),
+            ("Compile with semicolon-separated outside path",
+             '<Project><ItemGroup><Compile Include="$(NopeTestsDir)Suite/A.cs;$(RepoRoot)dotnet/tools/X.cs" /></ItemGroup></Project>'),
+            ("ProjectReference with Condition before Include",
+             '<Project><ItemGroup><ProjectReference Condition="true" Include="../../tools/Measure/Measure.csproj" /></ItemGroup></Project>'),
+            ("UnityTestFolder escaping Assets/Tests",
+             '<Project><ItemGroup><UnityTestFolder Include="Regression;../../dotnet/tools" /></ItemGroup></Project>'),
+        ):
+            with self.subTest(desc=desc):
+                self.trees[base_proj] = ET.fromstring(snippet)
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.check_projects([base_proj])
+                finally:
+                    self.trees.pop(base_proj, None)
+        self.trees[base_proj] = ET.fromstring(
+            '<Project><Import Condition="true" Project="../../build/NOPE.BannedApis.targets" /></Project>')
+        try:
+            self.assertIn("dotnet/build/NOPE.BannedApis.targets", self.files_of(base_proj))
+        finally:
+            self.trees.pop(base_proj, None)
 
 
 # THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.

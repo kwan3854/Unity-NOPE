@@ -139,6 +139,55 @@ namespace NOPE.Runtime.Core.Result
             }
             return result;
         }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
+        {
+            return ResultExtensions.Check<T, K, E, TState>(new UniTask<Result<T, E>>(result), state, asyncBinder);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> Check<T, K, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepUniTask<T, K, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCoreUniTask.NoExtra);
+        }
+
+        private struct CheckStateAsyncStepUniTask<T, K, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>, byte, Result<K, E>, Result<T, E>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsSuccess;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<Result<K, E>> Start(Result<T, E> result, TState state, Func<T, TState, UniTask<Result<K, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, bool ran, Result<K, E> checkResult)
+            {
+                return ran && checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
@@ -196,6 +245,57 @@ namespace NOPE.Runtime.Core.Result
                     return new Result<T, E>(default, false, checkResult._error);
             }
             return result;
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                default!, false, result, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
+        }
+
+        private struct CheckStateAsyncStepAwaitable<T, K, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsSuccess;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<Result<K, E>> Start(Result<T, E> result, TState state, Func<T, TState, Awaitable<Result<K, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, bool ran, Result<K, E> checkResult)
+            {
+                return ran && checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+            }
         }
 #endif
     }

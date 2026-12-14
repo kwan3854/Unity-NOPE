@@ -114,6 +114,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("false", () => Keep(Result.FailureIf(() => false, 1, "e1"))),
                 Member("Result.Of(Func<T>, Func<Exception, E>)")
                     .Zero("the function returns", () => Keep(Result.Of(() => 1, e => e.Message)))
+                    .NotMeasured("the function throws", Throws),
+                Member("Result.Of(Func<T>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("the function returns", () => Keep(Result.Of(() => 1, e => e.Message, CatchPolicy.PropagateCancellation)))
                     .NotMeasured("the function throws", Throws));
         }
 
@@ -185,6 +188,10 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message)))
                     .Zero("failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message)))
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Ok.MapSafe(x => x + 1, e => e.Message, CatchPolicy.PropagateCancellation)))
+                    .Zero("failure", () => Keep(Err.MapSafe(x => x + 1, e => e.Message, CatchPolicy.PropagateCancellation)))
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -213,6 +220,10 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
                     .Zero("failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message)))
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Ok.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))
+                    .Zero("failure", () => Keep(Err.BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))
                     .NotMeasured("the binder throws", Throws));
         }
 
@@ -248,6 +259,14 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Ok.TapSafe(x => Keep(x), e => e.Message)))
                     .Zero("failure", () => Keep(Err.TapSafe(x => Keep(x), e => e.Message)))
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Ok.TapSafe(() => { }, e => e.Message, CatchPolicy.PropagateCancellation)))
+                    .Zero("failure", () => Keep(Err.TapSafe(() => { }, e => e.Message, CatchPolicy.PropagateCancellation)))
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Ok.TapSafe(x => Keep(x), e => e.Message, CatchPolicy.PropagateCancellation)))
+                    .Zero("failure", () => Keep(Err.TapSafe(x => Keep(x), e => e.Message, CatchPolicy.PropagateCancellation)))
                     .NotMeasured("the action throws", Throws));
         }
 

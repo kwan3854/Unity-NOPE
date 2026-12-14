@@ -41,4 +41,25 @@ public static partial class AwaitableSites
     private static Awaitable<int> Zero(object s) { P.Hit("Zero", "", s); return Done(0); }
 
     private static Awaitable<string> Missing(object s) { P.Hit("Missing", "", s); return Done("missing"); }
+
+    // Method groups with one overload per shape: the synchronous one takes the Context, the asynchronous one an object.
+    private static Result<int, string> FallbackMixed(Context c) { P.Hit("FallbackMixed", "", c); return Result<int, string>.Success(0); }
+
+    private static Awaitable<Result<int, string>> FallbackMixed(object s) => Fallback(s);
+
+    private static Result<int, string> HalfMixed(int x, Context c) => P.Half(x, c);
+
+    private static Awaitable<Result<int, string>> HalfMixed(int x, object s) => Half(x, s);
+
+    private static Maybe<int> SomeMixed(int x, Context c) { P.Hit("SomeMixed", x, c); return Maybe<int>.From(x); }
+
+    private static Awaitable<Maybe<int>> SomeMixed(int x, object s) => Some(x, s);
+
+    private static void ReportMixed(string e, Context c) => P.Report(e, c);
+
+    private static Awaitable ReportMixed(string e, object s) => Report(e, s);
+
+    private static void LogMixed(int x, Context c) => P.Log(x, c);
+
+    private static Awaitable LogMixed(int x, object s) => Log(x, s);
 }

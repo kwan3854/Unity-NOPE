@@ -274,7 +274,10 @@ namespace NOPE.Tests.Suite.Results
             Func<Token, Result<int, string>> nullFallback = null;
             AssertThrowsTheNullReference(() => Err.OrElse(State, nullFallback));
             Expect.Equal(Ok.OrElse(State, nullFallback), Ok);
-            AssertThrowsBoom(() => Err.OrElse(State, (Token s) => throw Boom));
+            // A typed delegate: since #238 a lambda that only throws fits the fallback of the asynchronous state overload
+            // as well, so the call would be CS0121 (behavior-contract.md, section 10, B3).
+            Func<Token, Result<int, string>> thrower = s => throw Boom;
+            AssertThrowsBoom(() => Err.OrElse(State, thrower));
         }
 
         // ---- Finally -------------------------------------------------------------------------------

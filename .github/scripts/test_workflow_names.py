@@ -396,11 +396,11 @@ class CodeSizeWorkflowTests(unittest.TestCase):
         self.assertIn("    permissions:\n      contents: read\n      actions: read", self.text.split("\n  verdict:\n")[1])
         self.assertEqual(re.findall(r"^ +[a-z-]+: write$", self.text, re.MULTILINE), ["      issues: write"])
         self.assertIn("      issues: write\n", self.text.split("\n  tracking-issue:\n")[1].split("\n  tracking-issue-dry-run:")[0])
-        # The two IL2CPP size builds, the stripped players' three Mono builds and IL2CPP build (#224), and the check that
-        # tells whether the secrets are there.
+        # The two IL2CPP size builds, the stripped players' three Mono builds and IL2CPP build (#224), each with one
+        # il2cpp/UnityLinker segfault retry (#328), and the check that tells whether the secrets are there.
         for secret in ("UNITY_LICENSE", "UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL"):
-            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 7, secret)
-        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 6)
+            self.assertEqual(self.text.count("${{ secrets." + secret + " }}"), 13, secret)
+        self.assertEqual(self.text.count("uses: game-ci/unity-builder@"), 12)
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
@@ -592,7 +592,8 @@ MONO_JOBS = {"mono-tests": "TestResults/ci-mono-${{ matrix.unityVersion }}",
 GAME_CI = "game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2"
 GATE_CONDITION = "${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}"
 RETRY_IDS = ("tests", "missing1", "retry1", "missing2", "retry2")
-NO_JOB_COE_WORKFLOWS = ("unity-tests.yml", "unity-samples.yml", "dotnet-ci.yml", "package-gate.yml", "ratchet.yml")
+NO_JOB_COE_WORKFLOWS = ("unity-tests.yml", "unity-samples.yml", "dotnet-ci.yml", "package-gate.yml", "ratchet.yml",
+                        "code-size.yml")
 
 
 def workflow_jobs(text):

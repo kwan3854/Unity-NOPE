@@ -84,10 +84,10 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | Unity 6000.0 Mono | Awaitable API, completed inputs | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 6000.0 Mono | Unity adapters: NopeError | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 16 |
 | Unity 6000.0 Mono | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono | editor (OSXEditor) | Mac OS X 26.4.1, Apple M4 Max | 3ebba48 | 2026-12-09 | 7 |
-| Unity 6000.0 Mono (debug C#) | Synchronous API | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | e62a89e5 | 2026-12-13 | 274 |
-| Unity 6000.0 Mono (debug C#) | UniTask API, completed inputs | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | e62a89e5 | 2026-12-13 | 312 |
-| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeError | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | e62a89e5 | 2026-12-13 | 16 |
-| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | e62a89e5 | 2026-12-13 | 8 |
+| Unity 6000.0 Mono (debug C#) | Synchronous API | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 38ffb77d | 2026-12-14 | 281 |
+| Unity 6000.0 Mono (debug C#) | UniTask API, completed inputs | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 38ffb77d | 2026-12-14 | 354 |
+| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeError | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 38ffb77d | 2026-12-14 | 16 |
+| Unity 6000.0 Mono (debug C#) | Unity adapters: NopeJson and ToResult | 6000.0.85f2 | Mono (debug C#) | editor (OSXEditor) | Mac OS X 27.2.1, Apple M4 Max | 38ffb77d | 2026-12-14 | 8 |
 | Unity 7000.0 alpha CoreCLR | Synchronous API | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 173 |
 | Unity 7000.0 alpha CoreCLR | UniTask API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
 | Unity 7000.0 alpha CoreCLR | Awaitable API, completed inputs | 7000.0.0a23 | CoreCLR | development player (OSXPlayer) | Mac OS X 26.4.1, Apple M4 Max | 347a841 | 2026-12-09 | 249 |
@@ -97,7 +97,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-121 members, 290 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+126 members, 304 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -147,10 +147,10 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeDictionaryExtensions.TryFind(IDictionary<TKey, TValue>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeDictionaryExtensions.TryFind(IReadOnlyDictionary<TKey, TValue>, in TKey)` | the key exists | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeDictionaryExtensions.TryFind(IReadOnlyDictionary<TKey, TValue>, in TKey)` | the key is missing | 0 | 0 | – | – | 0 | – | – | |
-| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, the call alone | 56 | 56 | 56 | 56 | 64 | 56 | 56 | the lazy sequence |
-| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, enumerated | 88 | 88 | 88 | 88 | 96 | 88 | 88 | the lazy sequence and the enumerator of the array |
-| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, the call alone | 72 | 72 | 72 | 72 | 80 | 72 | 72 | the lazy sequence |
-| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, enumerated | 104 | 104 | 104 | 104 | 112 | 104 | 104 | the lazy sequence and the enumerator of the array |
+| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, the call alone | 56 | 56 | 56 | 56 | ~67 | 56 | 56 | the lazy sequence |
+| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>)` | an array, enumerated | 88 | 88 | 88 | 88 | ~116 | 88 | 88 | the lazy sequence and the enumerator of the array |
+| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, the call alone | 72 | 72 | 72 | 72 | ~122 | 72 | 72 | the lazy sequence |
+| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, TResult>)` | an array, enumerated | 104 | 104 | 104 | 104 | ~142 | 104 | 104 | the lazy sequence and the enumerator of the array |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an array | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | a List<T> | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -162,11 +162,11 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an array | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a List<T> | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | an empty array | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a HashSet<T> | 40 | 40 | – | – | 40 | – | – | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>)` | a HashSet<T> | 40 | 40 | – | – | ~40 | – | – | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, an element matches | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | an array, no element matches | 0 | 0 | – | – | 0 | – | – | |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a List<T>, an element matches | 0 | 0 | – | – | 0 | – | – | |
-| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a HashSet<T>, an element matches | 40 | 40 | – | – | 40 | – | – | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, bool>)` | a HashSet<T>, an element matches | 40 | 40 | – | – | ~43 | – | – | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, Func<TOriginal, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Maybe<TNew>>)` | value, a reference state | 0 | 0 | – | – | 0 | – | – | |
@@ -259,6 +259,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.FailureIf(bool, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<T>, Func<Exception, E>)` | the function returns | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<T>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.Of(Func<T>, Func<Exception, E>, CatchPolicy)` | the function returns | 0 | 0 | – | – | – | – | – | |
+| `Result.Of(Func<T>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result.SuccessIf(Func<bool>, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(Func<bool>, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -302,6 +304,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | 0 | – | – | |
@@ -342,6 +347,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>)` | success, a reference state | 0 | 0 | – | – | 0 | – | – | |
@@ -369,20 +377,26 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `SerializableMaybe<T>..ctor(T)` | a value | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>..ctor(T)` | a reference | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>.None` | read | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>.ToMaybe()` | a value | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>.ToMaybe()` | toggle off | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>.ToMaybe()` | a reference | 0 | 0 | – | – | – | – | – | |
-| `SerializableMaybe<T>.ToMaybe()` | a null reference | 0 | 0 | – | – | – | – | – | |
+| `SerializableMaybe<T>..ctor(T)` | a value | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>..ctor(T)` | a reference | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>.None` | read | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a value | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | toggle off | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a reference | 0 | 0 | – | – | 0 | – | – | |
+| `SerializableMaybe<T>.ToMaybe()` | a null reference | 0 | 0 | – | – | 0 | – | – | |
 | `Unit.Equals(object)` | a boxed Unit | 0 | 0 | – | – | 0 | – | – | |
 | `Unit.Equals(object)` | another type | 0 | 0 | – | – | 0 | – | – | |
 | `Unit.Equals(object)` | null | 0 | 0 | – | – | 0 | – | – | |
@@ -394,7 +408,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, completed inputs
 
-144 members, 326 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
+172 members, 408 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -405,21 +419,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `(input: a completed UniTask<bool>)` | created and read | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `(input: a completed UniTask<int>)` | created and read | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `(input: an array of three completed UniTask<Result<int, string>>)` | created and read | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | 240 | 104 | 112 | the List<T> of the results and the enumerator of the array |
-| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>)` | an array with two values | 104 | 104 | 120 | 120 | 264 | 104 | 112 | the List<T> of the results and the enumerator of the array |
-| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, TResult>)` | an array with two values | 104 | 104 | 120 | 120 | 272 | 104 | 112 | the List<T> of the results and the enumerator of the array |
-| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | 296 | 104 | 112 | the List<T> of the results and the enumerator of the array |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 136 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 136 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 160 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 192 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | ~122 | 0 | 0 | |
+| `MaybeAliveExtensions.WhereAlive(UniTask<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | ~122 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key exists | 0 | 0 | 0 | 0 | 195 | 0 | 0 | |
+| `MaybeDictionaryExtensions.TryFind(UniTask<IDictionary<TKey, TValue>>, TKey)` | the key is missing | 0 | 0 | 0 | 0 | ~189 | 0 | 0 | |
+| `MaybeEnumerableExtensions.Choose(IEnumerable<Maybe<T>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | ~260 | 104 | 112 | the List<T> of the results and the enumerator of the array |
+| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>)` | an array with two values | 104 | 104 | 120 | 120 | ~308 | 104 | 112 | the List<T> of the results and the enumerator of the array |
+| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, TResult>)` | an array with two values | 104 | 104 | 120 | 120 | ~345 | 104 | 112 | the List<T> of the results and the enumerator of the array |
+| `MaybeEnumerableExtensions.Choose(UniTask<IEnumerable<Maybe<T>>>, Func<T, UniTask<TResult>>)` | an array with two values | 104 | 104 | 120 | 120 | ~458 | 104 | 112 | the List<T> of the results and the enumerator of the array |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | ~218 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | ~148 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | ~169 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 307 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 192 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
-| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | ~285 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
+| `MaybeEnumerableExtensions.TryFirst(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | ~325 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, an element matches | 32 | 32 | 32 | 32 | 144 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(IEnumerable<T>, Func<T, UniTask<bool>>)` | an array, no element matches | 32 | 32 | 32 | 32 | 144 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>)` | an array | 32 | 32 | 32 | 32 | 168 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
@@ -428,37 +442,55 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, an element matches | 32 | 32 | 32 | 32 | 176 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeEnumerableExtensions.TryLast(UniTask<IEnumerable<T>>, Func<T, bool>)` | an array, no element matches | 32 | 32 | 32 | 32 | 176 | 32 | 32 | the enumerator of the sequence, behind IEnumerable<T> |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
-| `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
+| `MaybeExtensions.Bind(Maybe<T>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | ~176 | 0 | 0 | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | value, a reference state | 0 | 0 | – | – | ~309 | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | value, a ValueTuple state | 0 | 0 | – | – | ~200 | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | none, a reference state | 0 | 0 | – | – | 176 | – | – | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, Maybe<TNew>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
-| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
-| `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | value | 0 | 0 | 0 | 0 | ~188 | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TNew>>>)` | none | 0 | 0 | 0 | 0 | ~203 | 0 | 0 | |
+| `MaybeExtensions.Bind(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | value, a reference state | 0 | 0 | – | – | ~185 | – | – | |
+| `MaybeExtensions.Bind(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | value, a ValueTuple state | 0 | 0 | – | – | ~246 | – | – | |
+| `MaybeExtensions.Bind(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>)` | none, a reference state | 0 | 0 | – | – | ~203 | – | – | |
+| `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | ~222 | 0 | 0 | |
+| `MaybeExtensions.Finally(Maybe<T>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | ~158 | 0 | 0 | |
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Action<Maybe<T>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(UniTask<Maybe<T>>, Action<Maybe<T>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
+| `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | value | 0 | 0 | 0 | 0 | ~187 | 0 | 0 | |
+| `MaybeExtensions.Finally(UniTask<Maybe<T>>, Func<Maybe<T>, UniTask>)` | none | 0 | 0 | 0 | 0 | ~204 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | value, a reference state | 0 | 0 | – | – | 160 | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | 168 | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | none, a reference state | 0 | 0 | – | – | 160 | – | – | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, TNew>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
 | `MaybeExtensions.Map(UniTask<Maybe<T>>, Func<T, UniTask<TNew>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
+| `MaybeExtensions.Map(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | value, a reference state | 0 | 0 | – | – | 160 | – | – | |
+| `MaybeExtensions.Map(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | value, a ValueTuple state | 0 | 0 | – | – | ~188 | – | – | |
+| `MaybeExtensions.Map(UniTask<Maybe<TOriginal>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | none, a reference state | 0 | 0 | – | – | ~180 | – | – | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~169 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | ~198 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
-| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 233 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~171 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | value, a reference state | 0 | 0 | – | – | ~199 | – | – | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | value, a ValueTuple state | 0 | 0 | – | – | 176 | – | – | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | none, a reference state | 0 | 0 | – | – | ~179 | – | – | |
 | `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, TResult>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, TResult>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, TResult>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, TResult>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | ~174 | 0 | 0 | |
 | `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, TResult>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
 | `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<TResult>)` | value | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
-| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 160 | 0 | 0 | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<TResult>)` | none | 0 | 0 | 0 | 0 | ~180 | 0 | 0 | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | ~227 | 0 | 0 | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>, Func<UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 226 | 0 | 0 | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | value, a reference state | 0 | 0 | – | – | ~190 | – | – | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | value, a ValueTuple state | 0 | 0 | – | – | ~203 | – | – | |
+| `MaybeExtensions.Match(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>)` | none, a reference state | 0 | 0 | – | – | ~207 | – | – | |
 | `MaybeExtensions.OrElse(Maybe<T>, Func<UniTask<Maybe<T>>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.OrElse(Maybe<T>, Func<UniTask<Maybe<T>>>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.OrElse(Maybe<T>, Func<UniTask<Result<T, E>>>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -471,89 +503,99 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.OrElse(UniTask<Maybe<T>>, Func<UniTask<Maybe<T>>>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
 | `MaybeExtensions.OrElse(UniTask<Maybe<T>>, Func<UniTask<Result<T, E>>>)` | value | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `MaybeExtensions.OrElse(UniTask<Maybe<T>>, Func<UniTask<Result<T, E>>>)` | none | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
-| `MaybeExtensions.Tap(Maybe<T>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.Tap(Maybe<T>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
+| `MaybeExtensions.Tap(Maybe<T>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | ~230 | 0 | 0 | |
+| `MaybeExtensions.Tap(Maybe<T>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | ~213 | 0 | 0 | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, UniTask>)` | value, a reference state | 0 | 0 | – | – | ~198 | – | – | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, UniTask>)` | value, a ValueTuple state | 0 | 0 | – | – | ~232 | – | – | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, UniTask>)` | none, a reference state | 0 | 0 | – | – | 213 | – | – | |
 | `MaybeExtensions.Tap(UniTask<Maybe<T>>, Action<T>)` | value | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Tap(UniTask<Maybe<T>>, Action<T>)` | none | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `MaybeExtensions.Tap(UniTask<Maybe<T>>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.Tap(UniTask<Maybe<T>>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | value | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
-| `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | none | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
+| `MaybeExtensions.Tap(UniTask<Maybe<T>>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | ~150 | 0 | 0 | |
+| `MaybeExtensions.Tap(UniTask<Maybe<T>>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | ~200 | 0 | 0 | |
+| `MaybeExtensions.Tap(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask>)` | value, a reference state | 0 | 0 | – | – | ~194 | – | – | |
+| `MaybeExtensions.Tap(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask>)` | value, a ValueTuple state | 0 | 0 | – | – | ~197 | – | – | |
+| `MaybeExtensions.Tap(UniTask<Maybe<T>>, TState, Func<T, TState, UniTask>)` | none, a reference state | 0 | 0 | – | – | ~209 | – | – | |
+| `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | value | 0 | 0 | 0 | 0 | ~180 | 0 | 0 | |
+| `MaybeExtensions.ToResult(UniTask<Maybe<T>>, E)` | none | 0 | 0 | 0 | 0 | ~152 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Maybe<T>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 256 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Maybe<T>, Func<T, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 256 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | 272 | 0 | 0 | |
-| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 272 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, TResult>)` | none | 0 | 0 | 0 | 0 | 171 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | value | 0 | 0 | 0 | 0 | ~307 | 0 | 0 | |
+| `MaybeSelectExtensions.Select(UniTask<Maybe<T>>, Func<T, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~322 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | ~288 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(Maybe<T>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~229 | 0 | 0 | |
 | `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 168 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
-| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Action<T>)` | value | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Action<T>)` | none | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Func<UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Func<UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Action)` | value | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Action)` | none | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Func<UniTask>)` | value | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | ~164 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | ~178 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, Maybe<TIntermediate>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~241 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | value, then value | 0 | 0 | 0 | 0 | ~264 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, TResult>)` | none | 0 | 0 | 0 | 0 | ~207 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | value, then value | 0 | 0 | 0 | 0 | ~257 | 0 | 0 | |
+| `MaybeSelectManyExtensions.SelectMany(UniTask<Maybe<T>>, Func<T, UniTask<Maybe<TIntermediate>>>, Func<T, TIntermediate, UniTask<TResult>>)` | none | 0 | 0 | 0 | 0 | ~214 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | ~253 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(Maybe<T>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | ~210 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Action<T>)` | value | 0 | 0 | 0 | 0 | ~173 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Action<T>)` | none | 0 | 0 | 0 | 0 | ~188 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Func<T, UniTask>)` | value | 0 | 0 | 0 | 0 | ~203 | 0 | 0 | |
+| `MaybeUtilExtensions.Execute(UniTask<Maybe<T>>, Func<T, UniTask>)` | none | 0 | 0 | 0 | 0 | ~176 | 0 | 0 | |
+| `MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Func<UniTask>)` | value | 0 | 0 | 0 | 0 | ~202 | 0 | 0 | |
+| `MaybeUtilExtensions.ExecuteNoValue(Maybe<T>, Func<UniTask>)` | none | 0 | 0 | 0 | 0 | ~148 | 0 | 0 | |
+| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Action)` | value | 0 | 0 | 0 | 0 | ~196 | 0 | 0 | |
+| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Action)` | none | 0 | 0 | 0 | 0 | ~180 | 0 | 0 | |
+| `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Func<UniTask>)` | value | 0 | 0 | 0 | 0 | ~166 | 0 | 0 | |
 | `MaybeUtilExtensions.ExecuteNoValue(UniTask<Maybe<T>>, Func<UniTask>)` | none | 0 | 0 | 0 | 0 | 144 | 0 | 0 | |
-| `MaybeUtilExtensions.GetValueOrDefault(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
+| `MaybeUtilExtensions.GetValueOrDefault(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | ~152 | 0 | 0 | |
 | `MaybeUtilExtensions.GetValueOrDefault(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
 | `MaybeUtilExtensions.GetValueOrThrow(UniTask<Maybe<T>>, Exception)` | value | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
 | `MaybeUtilExtensions.GetValueOrThrow(UniTask<Maybe<T>>, Exception)` | none | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | value | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | 120 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | value | 0 | 0 | 0 | 0 | ~164 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | ~159 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | ~168 | 0 | 0 | |
+| `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | ~153 | 0 | 0 | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | not canceled | 0 | 0 | – | – | – | – | – | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | canceled | 0 | 0 | – | – | – | – | – | |
+| `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | ~184 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | ~170 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | value, the predicate holds | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | none | 0 | 0 | 0 | 0 | 128 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | all success | 0 | 0 | 0 | 0 | 256 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a failure | 0 | 0 | 0 | 0 | 256 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | all success | 0 | 0 | 0 | 0 | 352 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | a failure | 0 | 0 | 0 | 0 | 352 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | all success | 0 | 0 | 0 | 0 | 448 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | a failure | 0 | 0 | 0 | 0 | 448 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | all success | 0 | 0 | 0 | 0 | 544 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | a failure | 0 | 0 | 0 | 0 | 544 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<Unit, E>>[])` | all success, an existing array | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
-| `Result.Combine(UniTask<Result<Unit, E>>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | 136 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T, E>>[])` | all success, an existing array | 40 | 40 | 44 | 44 | 196 | 40 | 44 | the array of the values, created before the first input is read |
-| `Result.CombineValues(UniTask<Result<T, E>>[])` | a failure, an existing array | 40 | 40 | 44 | 44 | 196 | 40 | 44 | the array of the values, created before the first input is read |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | all success | 0 | 0 | 0 | 0 | 264 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a failure | 0 | 0 | 0 | 0 | 264 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | all success | 0 | 0 | 0 | 0 | 360 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | ~161 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | 167 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, UniTask<bool>>)` | none | 0 | 0 | 0 | 0 | 157 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | value, the predicate holds | 0 | 0 | 0 | 0 | ~160 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | value, the predicate fails | 0 | 0 | 0 | 0 | ~143 | 0 | 0 | |
+| `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | none | 0 | 0 | 0 | 0 | ~142 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | all success | 0 | 0 | 0 | 0 | ~277 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a failure | 0 | 0 | 0 | 0 | ~283 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | all success | 0 | 0 | 0 | 0 | ~358 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | a failure | 0 | 0 | 0 | 0 | ~388 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | all success | 0 | 0 | 0 | 0 | ~601 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | a failure | 0 | 0 | 0 | 0 | ~514 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | all success | 0 | 0 | 0 | 0 | ~551 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | a failure | 0 | 0 | 0 | 0 | ~549 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<Unit, E>>[])` | all success, an existing array | 0 | 0 | 0 | 0 | ~319 | 0 | 0 | |
+| `Result.Combine(UniTask<Result<Unit, E>>[])` | a failure, an existing array | 0 | 0 | 0 | 0 | ~164 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T, E>>[])` | all success, an existing array | 40 | 40 | 44 | 44 | 345 | 40 | 44 | the array of the values, created before the first input is read |
+| `Result.CombineValues(UniTask<Result<T, E>>[])` | a failure, an existing array | 40 | 40 | 44 | 44 | ~303 | 40 | 44 | the array of the values, created before the first input is read |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | all success | 0 | 0 | 0 | 0 | ~293 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a failure | 0 | 0 | 0 | 0 | ~270 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | all success | 0 | 0 | 0 | 0 | ~366 | 0 | 0 | |
 | `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>)` | a failure | 0 | 0 | 0 | 0 | 360 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | all success | 0 | 0 | 0 | 0 | 464 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | a failure | 0 | 0 | 0 | 0 | 464 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | all success | 0 | 0 | 0 | 0 | 560 | 0 | 0 | |
-| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | a failure | 0 | 0 | 0 | 0 | 560 | 0 | 0 | |
-| `Result.FailureIf(Func<UniTask<bool>>, T, E)` | true | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
-| `Result.FailureIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
-| `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | the function returns | 0 | 0 | 0 | 0 | 112 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | all success | 0 | 0 | 0 | 0 | ~464 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>)` | a failure | 0 | 0 | 0 | 0 | ~478 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | all success | 0 | 0 | 0 | 0 | ~596 | 0 | 0 | |
+| `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>, UniTask<Result<T3, E>>, UniTask<Result<T4, E>>, UniTask<Result<T5, E>>)` | a failure | 0 | 0 | 0 | 0 | ~568 | 0 | 0 | |
+| `Result.FailureIf(Func<UniTask<bool>>, T, E)` | true | 0 | 0 | 0 | 0 | ~104 | 0 | 0 | |
+| `Result.FailureIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
+| `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | the function returns | 0 | 0 | 0 | 0 | ~130 | 0 | 0 | |
 | `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | true | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
-| `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | 104 | 0 | 0 | |
+| `Result.Of(Func<UniTask<T>>, Func<Exception, E>, CatchPolicy)` | the function returns | 0 | 0 | – | – | – | – | – | |
+| `Result.Of(Func<UniTask<T>>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | true | 0 | 0 | 0 | 0 | ~113 | 0 | 0 | |
+| `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | ~138 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<Result<TNew, E>>>)` | success, a reference state | 0 | 0 | – | – | 0 | – | – | |
@@ -572,84 +614,108 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 184 | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | ~245 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 184 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
-| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | 256 | – | – | |
-| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | 256 | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | ~282 | – | – | |
+| `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | 260 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | 256 | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | success, the binder succeeds, a reference state | 0 | 0 | – | – | ~360 | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | success, the binder fails, a ValueTuple state | 0 | 0 | – | – | ~273 | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | failure, a reference state | 0 | 0 | – | – | ~274 | – | – | |
 | `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | 256 | – | – | |
-| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | 256 | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | ~263 | – | – | |
 | `ResultExtensions.Check(UniTask<Result<T, E>>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | 256 | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | success, the binder succeeds, a reference state | 0 | 0 | – | – | ~326 | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | success, the binder fails, a ValueTuple state | 0 | 0 | – | – | ~380 | – | – | |
+| `ResultExtensions.Check(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<Result<K, E>>>)` | failure, a reference state | 0 | 0 | – | – | 264 | – | – | |
 | `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate holds, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate fails, a ValueTuple state | 0 | 0 | – | – | 208 | – | – | |
-| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | failure, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
+| `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | ~251 | 0 | 0 | |
+| `ResultExtensions.Ensure(Result<T, E>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | ~202 | 0 | 0 | |
+| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate holds, a reference state | 0 | 0 | – | – | ~237 | – | – | |
+| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate fails, a ValueTuple state | 0 | 0 | – | – | ~219 | – | – | |
+| `ResultExtensions.Ensure(Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E)` | failure, a reference state | 0 | 0 | – | – | ~317 | – | – | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | ~202 | 0 | 0 | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | ~252 | 0 | 0 | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, UniTask<bool>>, E)` | failure | 0 | 0 | 0 | 0 | ~223 | 0 | 0 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | success, the predicate holds | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | success, the predicate fails | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, Func<T, bool>, E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate holds, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate fails, a ValueTuple state | 0 | 0 | – | – | 208 | – | – | |
-| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | failure, a reference state | 0 | 0 | – | – | 200 | – | – | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate holds, a reference state | 0 | 0 | – | – | ~234 | – | – | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | success, the predicate fails, a ValueTuple state | 0 | 0 | – | – | ~230 | – | – | |
+| `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<bool>>, E)` | failure, a reference state | 0 | 0 | – | – | ~234 | – | – | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, bool>, E)` | success, the predicate holds, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, bool>, E)` | success, the predicate fails, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Ensure(UniTask<Result<T, E>>, TState, Func<T, TState, bool>, E)` | failure, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate holds | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | success, the predicate fails | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.EnsureWith(UniTask<Result<T, E>>, Func<T, bool>, Func<T, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
-| `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | success | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | failure | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
+| `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | success | 0 | 0 | 0 | 0 | 218 | 0 | 0 | |
+| `ResultExtensions.Finally(Result<T, E>, Func<Result<T, E>, UniTask<TOut>>)` | failure | 0 | 0 | 0 | 0 | ~222 | 0 | 0 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, TOut>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, UniTask<TOut>>)` | success | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, UniTask<TOut>>)` | failure | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
-| `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)` | success | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a ValueTuple state | 0 | 0 | – | – | 208 | – | – | |
+| `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, UniTask<TOut>>)` | success | 0 | 0 | 0 | 0 | ~187 | 0 | 0 | |
+| `ResultExtensions.Finally(UniTask<Result<T, E>>, Func<Result<T, E>, UniTask<TOut>>)` | failure | 0 | 0 | 0 | 0 | ~211 | 0 | 0 | |
+| `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)` | success | 0 | 0 | 0 | 0 | ~449 | 0 | 0 | |
+| `ResultExtensions.Map(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>)` | failure | 0 | 0 | 0 | 0 | ~587 | 0 | 0 | |
+| `ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a reference state | 0 | 0 | – | – | ~225 | – | – | |
+| `ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a ValueTuple state | 0 | 0 | – | – | ~211 | – | – | |
 | `ResultExtensions.Map(Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | failure, a reference state | 0 | 0 | – | – | 200 | – | – | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>)` | success | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
+| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>)` | success | 0 | 0 | 0 | 0 | ~344 | 0 | 0 | |
+| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>)` | failure | 0 | 0 | 0 | 0 | ~275 | 0 | 0 | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, TNew>)` | success, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, TNew>)` | success, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, TNew>)` | failure, a reference state | 0 | 0 | – | – | 0 | – | – | |
-| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a ValueTuple state | 0 | 0 | – | – | 208 | – | – | |
-| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | failure, a reference state | 0 | 0 | – | – | 200 | – | – | |
-| `ResultExtensions.MapError(Result<T, E1>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.MapError(Result<T, E1>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
+| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a reference state | 0 | 0 | – | – | ~214 | – | – | |
+| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | success, a ValueTuple state | 0 | 0 | – | – | 229 | – | – | |
+| `ResultExtensions.Map(UniTask<Result<TOriginal, E>>, TState, Func<TOriginal, TState, UniTask<TNew>>)` | failure, a reference state | 0 | 0 | – | – | ~213 | – | – | |
+| `ResultExtensions.MapError(Result<T, E1>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | 0 | 0 | ~281 | 0 | 0 | |
+| `ResultExtensions.MapError(Result<T, E1>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | 0 | 0 | ~235 | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, E2>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
-| `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
+| `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | success | 0 | 0 | 0 | 0 | ~229 | 0 | 0 | |
+| `ResultExtensions.MapError(UniTask<Result<T, E1>>, Func<E1, UniTask<E2>>)` | failure | 0 | 0 | 0 | 0 | ~203 | 0 | 0 | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | 184 | – | – | |
-| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 184 | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | ~197 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
-| `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
+| `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | ~205 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, TResult>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
-| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, TResult>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
-| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
-| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | 192 | 0 | 0 | |
+| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, TResult>)` | failure | 0 | 0 | 0 | 0 | ~242 | 0 | 0 | |
+| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | 0 | 0 | ~234 | 0 | 0 | |
+| `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | ~216 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, UniTask<TResult>>, Func<E, TState, UniTask<TResult>>)` | success, a reference state | 0 | 0 | – | – | 200 | – | – | |
 | `ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, UniTask<TResult>>, Func<E, TState, UniTask<TResult>>)` | success, a ValueTuple state | 0 | 0 | – | – | 208 | – | – | |
 | `ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, UniTask<TResult>>, Func<E, TState, UniTask<TResult>>)` | failure, a reference state | 0 | 0 | – | – | 200 | – | – | |
@@ -675,10 +741,16 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Or(UniTask<Result<T, E>>, UniTask<Result<T, E>>)` | failure | 0 | 0 | 0 | 0 | 224 | 0 | 0 | |
 | `ResultExtensions.OrElse(Result<T, E>, Func<UniTask<Result<T, E>>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(Result<T, E>, Func<UniTask<Result<T, E>>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>)` | failure, a reference state | 0 | 0 | – | – | 0 | – | – | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>)` | failure, a ValueTuple state | 0 | 0 | – | – | 0 | – | – | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>)` | success, a reference state | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<Result<T, E>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<Result<T, E>>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<UniTask<Result<T, E>>>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.OrElse(UniTask<Result<T, E>>, Func<UniTask<Result<T, E>>>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
+| `ResultExtensions.OrElse(UniTask<Result<T, E>>, TState, Func<TState, UniTask<Result<T, E>>>)` | failure, a reference state | 0 | 0 | – | – | 240 | – | – | |
+| `ResultExtensions.OrElse(UniTask<Result<T, E>>, TState, Func<TState, UniTask<Result<T, E>>>)` | failure, a ValueTuple state | 0 | 0 | – | – | 248 | – | – | |
+| `ResultExtensions.OrElse(UniTask<Result<T, E>>, TState, Func<TState, UniTask<Result<T, E>>>)` | success, a reference state | 0 | 0 | – | – | 240 | – | – | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, UniTask>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<T, UniTask>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.Tap(Result<T, E>, Func<UniTask>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
@@ -702,35 +774,60 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.Tap(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask>)` | failure, a reference state | 0 | 0 | – | – | 192 | – | – | |
 | `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | success | 0 | 0 | – | – | 184 | – | – | |
 | `ResultExtensions.TapError(Result<T, E>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | 184 | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, UniTask>)` | failure, a reference state | 0 | 0 | – | – | 192 | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, UniTask>)` | failure, a ValueTuple state | 0 | 0 | – | – | 200 | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, UniTask>)` | success, a reference state | 0 | 0 | – | – | 192 | – | – | |
 | `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.TapError(UniTask<Result<T, E>>, Action<E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | success | 0 | 0 | – | – | 184 | – | – | |
 | `ResultExtensions.TapError(UniTask<Result<T, E>>, Func<E, UniTask>)` | failure | 0 | 0 | – | – | 184 | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, TState, Func<E, TState, UniTask>)` | failure, a reference state | 0 | 0 | – | – | 192 | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, TState, Func<E, TState, UniTask>)` | failure, a ValueTuple state | 0 | 0 | – | – | 200 | – | – | |
+| `ResultExtensions.TapError(UniTask<Result<T, E>>, TState, Func<E, TState, UniTask>)` | success, a reference state | 0 | 0 | – | – | 192 | – | – | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## UniTask API, pending inputs
 
-40 members, 45 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+41 members, 47 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
+| `(input: a pending UniTask<(bool IsCanceled, int Result)>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<IEnumerable<int>>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<Maybe<int>>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<Result<int, string>>)` | created, completed and read | 104 | 104 | |
@@ -755,6 +852,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.GetValueOrDefault(UniTask<Maybe<T>>, T)` | a pending receiver, then a value | 96 | 96 | |
 | `MaybeUtilExtensions.GetValueOrThrow(UniTask<Maybe<T>>, Exception)` | a pending receiver, then a value | 96 | 96 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | a pending receiver, then none | 96 | 96 | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | a pending task, then not canceled | 96 | 96 | |
 | `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | a pending receiver, then a value | 96 | 96 | |
 | `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a pending first task, then success | 104 | 104 | |
 | `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a pending first task, then success | 104 | 104 | |
@@ -779,7 +877,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, completed inputs
 
-144 members, 326 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
+171 members, 406 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -816,8 +914,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Bind(Awaitable<Maybe<T>>, Func<T, Awaitable<Maybe<TNew>>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Awaitable<Maybe<T>>, Func<T, Maybe<TNew>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Awaitable<Maybe<T>>, Func<T, Maybe<TNew>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Bind(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | value, a reference state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Bind(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | value, a ValueTuple state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Bind(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | none, a reference state | 160 | 160 | – | – | – | – | |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, Awaitable<Maybe<TNew>>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Bind(Maybe<T>, Func<T, Awaitable<Maybe<TNew>>>)` | none | 80 | 80 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | value, a reference state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | value, a ValueTuple state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)` | none, a reference state | 80 | 80 | – | – | – | – | |
 | `MaybeExtensions.Finally(Awaitable<Maybe<T>>, Action<Maybe<T>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Awaitable<Maybe<T>>, Action<Maybe<T>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Finally(Awaitable<Maybe<T>>, Func<Maybe<T>, Awaitable>)` | value | 232 | 232 | 0 | 0 | 0 | 0 | |
@@ -828,8 +932,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Map(Awaitable<Maybe<T>>, Func<T, Awaitable<TNew>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Awaitable<Maybe<T>>, Func<T, TNew>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Awaitable<Maybe<T>>, Func<T, TNew>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Map(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | value, a reference state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Map(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | value, a ValueTuple state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Map(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | none, a reference state | 160 | 160 | – | – | – | – | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, Awaitable<TNew>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Map(Maybe<T>, Func<T, Awaitable<TNew>>)` | none | 80 | 80 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | value, a reference state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | value, a ValueTuple state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>)` | none, a reference state | 80 | 80 | – | – | – | – | |
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)` | value | 240 | 240 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)` | none | 240 | 240 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>, Func<TResult>)` | value | 240 | 240 | 0 | 0 | 0 | 0 | |
@@ -838,12 +948,18 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, TResult>, Func<Awaitable<TResult>>)` | none | 240 | 240 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, TResult>, Func<TResult>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Awaitable<Maybe<T>>, Func<T, TResult>, Func<TResult>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Match(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | value, a reference state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Match(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | value, a ValueTuple state | 240 | 240 | – | – | – | – | |
+| `MaybeExtensions.Match(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | none, a reference state | 240 | 240 | – | – | – | – | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<Awaitable<TResult>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<TResult>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, Awaitable<TResult>>, Func<TResult>)` | none | 80 | 80 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<Awaitable<TResult>>)` | value | 80 | 80 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Match(Maybe<T>, Func<T, TResult>, Func<Awaitable<TResult>>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | value, a reference state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | value, a ValueTuple state | 160 | 160 | – | – | – | – | |
+| `MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)` | none, a reference state | 160 | 160 | – | – | – | – | |
 | `MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Awaitable<Maybe<T>>>)` | value | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Awaitable<Maybe<T>>>)` | none | 240 | 240 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.OrElse(Awaitable<Maybe<T>>, Func<Awaitable<Result<T, E>>>)` | value | 168 | 168 | 0 | 0 | 0 | 0 | |
@@ -860,8 +976,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeExtensions.Tap(Awaitable<Maybe<T>>, Action<T>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Tap(Awaitable<Maybe<T>>, Func<T, Awaitable>)` | value | 232 | 232 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Tap(Awaitable<Maybe<T>>, Func<T, Awaitable>)` | none | 160 | 160 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Tap(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable>)` | value, a reference state | 232 | 232 | – | – | – | – | |
+| `MaybeExtensions.Tap(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable>)` | value, a ValueTuple state | 232 | 232 | – | – | – | – | |
+| `MaybeExtensions.Tap(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable>)` | none, a reference state | 160 | 160 | – | – | – | – | |
 | `MaybeExtensions.Tap(Maybe<T>, Func<T, Awaitable>)` | value | 152 | 152 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.Tap(Maybe<T>, Func<T, Awaitable>)` | none | 80 | 80 | 0 | 0 | 0 | 0 | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, Awaitable>)` | value, a reference state | 152 | 152 | – | – | – | – | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, Awaitable>)` | value, a ValueTuple state | 152 | 152 | – | – | – | – | |
+| `MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, Awaitable>)` | none, a reference state | 80 | 80 | – | – | – | – | |
 | `MaybeExtensions.ToResult(Awaitable<Maybe<T>>, E)` | value | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `MaybeExtensions.ToResult(Awaitable<Maybe<T>>, E)` | none | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `MaybeSelectExtensions.Select(Awaitable<Maybe<T>>, Func<T, Awaitable<TResult>>)` | value | 320 | 320 | 0 | 0 | 0 | 0 | |
@@ -937,6 +1059,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.FailureIf(Func<Awaitable<bool>>, T, E)` | false | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<Awaitable<T>>, Func<Exception, E>)` | the function returns | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<Awaitable<T>>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.Of(Func<Awaitable<T>>, Func<Exception, E>, CatchPolicy)` | the function returns | 168 | 168 | – | – | – | – | |
+| `Result.Of(Func<Awaitable<T>>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | true | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | false | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | success | 264 | 264 | 0 | 0 | 0 | 0 | |
@@ -957,21 +1081,36 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 352 | 352 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 352 | 352 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 272 | 272 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 272 | 272 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder succeeds | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | success, the binder fails | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Result<K, E>>)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | success, the binder succeeds, a reference state | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | success, the binder fails, a ValueTuple state | 272 | 272 | – | – | – | – | |
+| `ResultExtensions.Check(Awaitable<Result<T, E>>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | failure, a reference state | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 184 | 184 | – | – | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 184 | 184 | – | – | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Awaitable<Result<K, E>>>)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | success, the binder succeeds, a reference state | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | success, the binder fails, a ValueTuple state | 184 | 184 | – | – | – | – | |
+| `ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>)` | failure, a reference state | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate holds | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | success, the predicate fails | 256 | 256 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Ensure(Awaitable<Result<T, E>>, Func<T, Awaitable<bool>>, E)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
@@ -1023,12 +1162,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 336 | 336 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 336 | 336 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 248 | 248 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | failure | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, TResult>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
@@ -1062,8 +1210,14 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Awaitable<Result<T, E>>>)` | failure | 264 | 264 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(Awaitable<Result<T, E>>, Func<Result<T, E>>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.OrElse(Awaitable<Result<T, E>>, TState, Func<TState, Awaitable<Result<T, E>>>)` | failure, a reference state | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.OrElse(Awaitable<Result<T, E>>, TState, Func<TState, Awaitable<Result<T, E>>>)` | failure, a ValueTuple state | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.OrElse(Awaitable<Result<T, E>>, TState, Func<TState, Awaitable<Result<T, E>>>)` | success, a reference state | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.OrElse(Result<T, E>, Func<Awaitable<Result<T, E>>>)` | success | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.OrElse(Result<T, E>, Func<Awaitable<Result<T, E>>>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>)` | failure, a reference state | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>)` | failure, a ValueTuple state | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>)` | success, a reference state | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Tap(Awaitable<Result<T, E>>, Action<T>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
@@ -1089,26 +1243,50 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TapError(Awaitable<Result<T, E>>, Action<E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.TapError(Awaitable<Result<T, E>>, Func<E, Awaitable>)` | failure | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, TState, Func<E, TState, Awaitable>)` | failure, a reference state | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, TState, Func<E, TState, Awaitable>)` | failure, a ValueTuple state | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapError(Awaitable<Result<T, E>>, TState, Func<E, TState, Awaitable>)` | success, a reference state | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | success | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.TapError(Result<T, E>, Func<E, Awaitable>)` | failure | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, Awaitable>)` | failure, a reference state | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, Awaitable>)` | failure, a ValueTuple state | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, Awaitable>)` | success, a reference state | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## Awaitable API, pending inputs
 
@@ -1180,25 +1358,25 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `NopeError.Message` | a message | 0 | 0 | 0 | 0 | 0 | |
 | `NopeError.Message` | default(NopeError): the empty string | 0 | 0 | 0 | 0 | 0 | |
 | `NopeError.ResponseCode` | an error | 0 | 0 | 0 | 0 | 0 | |
-| `NopeError.ToString()` | a response code | 232 | 232 | 236 | 248 | 248 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
-| `NopeError.ToString()` | no response code | 96 | 96 | 94 | 110 | 110 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
+| `NopeError.ToString()` | a response code | 232 | 232 | 236 | 248 | ~266 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
+| `NopeError.ToString()` | no response code | 96 | 96 | 94 | 110 | 176 | the text it returns, and the name of the kind; on CoreCLR, the first call after a GC that evicted the runtime's weakly held type cache also rebuilds the enum's name table (~608 B, BCL behaviour, #170) |
 | `NopeError.op_Equality(NopeError, NopeError)` | equal | 0 | 0 | 0 | 0 | 0 | |
 | `NopeError.op_Inequality(NopeError, NopeError)` | another kind | 0 | 0 | 0 | 0 | 0 | |
 
 ## Unity adapters: NopeJson and ToResult
 
-3 members, 14 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its Unity cells are not measured here: the release players of the code-size gate measure `ToResult` and the requests over frames, against the same calls by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
+3 members, 14 rows. The synchronous members of the module adapters (#147), in a build with the module defines. On .NET, `JsonUtility` and `UnityWebRequest` are doubles of the test suite, and the rows in parentheses call the double directly: a member with their number adds nothing of its own. In Unity the numbers are the engine's and NOPE's together. `ToResult` reads a request that has finished; a request finishes in a later frame, which the suite does not wait for, so its test runs on .NET only and its Unity cells are not measured here: the release players of the code-size gate measure `ToResult` and the requests over frames, against the same calls by hand, in the gate's job summary on each pull request (#281; dotnet/benchmarks/HeadToHead/README.md). The Editor cannot measure them (#317).
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `(JsonUtility.FromJson(String, Type), called directly)` | an object with two int fields | 736 | 736 | 24 | 24 | 24 | on .NET the double; in Unity the engine: the object it creates |
+| `(JsonUtility.FromJson(String, Type), called directly)` | an object with two int fields | 736 | 736 | 24 | 24 | ~52 | on .NET the double; in Unity the engine: the object it creates |
 | `(JsonUtility.FromJsonOverwrite(String, Object), called directly)` | two int fields | 712 | 712 | 0 | 0 | 0 | Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
-| `NopeJson.FromJson(String)` | an object with two int fields | 736 | 736 | 24 | 24 | 24 | what JsonUtility allocates (the row in parentheses) |
-| `NopeJson.FromJson(String)` | a text after a byte order mark | 808 | 808 | 94 | 90 | 90 | the text without the mark, then what JsonUtility allocates |
+| `NopeJson.FromJson(String)` | an object with two int fields | 736 | 736 | 24 | 24 | ~68 | what JsonUtility allocates (the row in parentheses) |
+| `NopeJson.FromJson(String)` | a text after a byte order mark | 808 | 808 | 94 | 90 | ~171 | the text without the mark, then what JsonUtility allocates |
 | `NopeJson.FromJson(String)` | white space | 0 | 0 | 0 | 0 | 0 | |
 | `NopeJson.FromJson(String)` | invalid JSON | – | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | two int fields | 712 | 712 | 0 | 0 | 0 | what JsonUtility allocates (the row in parentheses); Unity's JsonUtility writes the int fields in native code without a managed allocation; the .NET double parses the text in managed code |
-| `NopeJson.FromJsonOverwrite(String, T)` | a text after a byte order mark | 784 | 784 | – | – | 66 | the text without the mark, then what JsonUtility allocates (expected in Unity: only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation) |
+| `NopeJson.FromJsonOverwrite(String, T)` | a text after a byte order mark | 784 | 784 | – | – | ~176 | the text without the mark, then what JsonUtility allocates (expected in Unity: only the copy without the mark, since JsonUtility overwrites int fields without a managed allocation) |
 | `NopeJson.FromJsonOverwrite(String, T)` | white space | 0 | 0 | 0 | 0 | 0 | |
 | `NopeJson.FromJsonOverwrite(String, T)` | invalid JSON | – | – | – | – | – | JsonUtility throws ArgumentException, which the runtime allocates with its stack trace; NopeJson returns its message as InvalidJson |
 | `NopeJson.FromJsonOverwrite(String, T)` | a null object | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
@@ -1208,7 +1386,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: UniTask requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so Unity does not compile the test. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#281; dotnet/benchmarks/HeadToHead/README.md). The Editor cannot measure them (#317).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
@@ -1228,7 +1406,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Unity adapters: Awaitable requests
 
-3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so the test is skipped there with that reason. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#164; dotnet/benchmarks/HeadToHead/README.md).
+3 members, 13 rows. One call that sends a request, which the `UnityWebRequest` double of .NET completes after the call, and its result read. The rows in parentheses make the same request by hand. .NET only: in Unity a request completes in a later frame, and the suite measures calls that complete within one frame, so Unity does not compile the test. The release players of the code-size gate measure the requests over frames, Mono and IL2CPP, against the same request by hand, in the gate's job summary on each pull request (#281; dotnet/benchmarks/HeadToHead/README.md). The Editor cannot measure them (#317).
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |

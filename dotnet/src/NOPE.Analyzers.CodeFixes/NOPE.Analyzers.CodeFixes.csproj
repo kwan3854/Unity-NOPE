@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The code fixes of the analyzers (#305), for the IDE:
+      NOPE003  guard the read with a check, or read through TryGetValue / TryGetError
+      NOPE004  pass what the lambda captures as a state
+      NOPE005  Maybe.From and the conversion become Maybe.FromAlive
+
+    The build output is committed as Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll, next to
+    NOPE.Analyzers.dll and with the same RoslynAnalyzer label: the label is what puts a DLL into the project
+    files an IDE reads (on Unity 7 the only way, because Unity writes those files itself). The label also hands
+    the DLL to Unity's compiler, which does nothing with it: a compiler reads the metadata, finds no analyzer
+    and no generator, and never loads the assembly (CodeFixHostTests; the design note of #305 has the Unity
+    runs). That is why the fixes are an assembly of their own. They need Microsoft.CodeAnalysis.Workspaces,
+    which an IDE has and no compiler has, and NOPE.Analyzers.dll must stay loadable by a compiler (AN4).
+
+    CI rebuilds this DLL and compares the bytes (.github/scripts/check_analyzer_binary.py), so everything that
+    could change the bytes is pinned as in NOPE.Analyzers.csproj:
+
+      * Microsoft.CodeAnalysis.CSharp.Workspaces 3.8.0, the version of the analyzers' own reference. A host
+        loads an extension built against an older Roslyn, never a newer one, and every IDE is newer: Rider and
+        Visual Studio 2022 bring 4.x or later. The tests run the fixes on Workspaces 3.8.0, 4.3.1 and 5.6.0.
+      * The pinned compiler, no generated assembly attributes, no PDB, a mapped source path.
+
+    The fixes read what the rules found (what a lambda captures, where an overload takes its state) through the
+    analyzer assembly's internals, so the two DLLs belong together: an IDE loads NOPE.Analyzers.dll from the same
+    folder when it loads this one.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>NOPE.Analyzers.CodeFixes</AssemblyName>
+    <RootNamespace>NOPE.Analyzers.CodeFixes</RootNamespace>
+    <IsPackable>false</IsPackable>
+
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PathMap>$(MSBuildProjectDirectory)=/_/NOPE.Analyzers.CodeFixes</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../NOPE.Analyzers/NOPE.Analyzers.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.Net.Compilers.Toolset" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+</Project>

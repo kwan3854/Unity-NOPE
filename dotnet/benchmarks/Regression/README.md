@@ -80,7 +80,7 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | C1 | Maybe to Result to Maybe to Result | yes | conversions |
 | A1, A2, A3 | async (UniTask): source completed, source pending, one real await mid-chain | yes | the async paths of #82 |
 | A4 | async MapSafe, source completed | yes | |
-| A5 | A1 with a CancellationToken that Bind, Ensure and Tap take as their state (`since` v1.8.0) | yes | the state-passing overloads of the async shapes (#105, #212): a token without a closure |
+| A5 | A1 with a CancellationToken that Bind, Ensure and Tap take as their state | yes | the state-passing overloads of the async shapes (#105, #212): a token without a closure |
 | X1 | MapSafe, every call throws | no | **reported separately**: an exception's cost swamps the library's; isolated mode only |
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim, judged
@@ -99,8 +99,8 @@ net8.0, net9.0 (both is `true`). Marked `true`, such a scenario would fail on ne
 net9.0.
 
 **A scenario for new API** (`since`). The catalogue compiles against the last release, so a scenario that uses API
-the release does not have needs two things in one commit: its entry says `"since": "v1.8.0"` (the release that brings
-the API, newer than `release`), and its registration in `Catalogue/*.cs` sits inside `#if NOPE_SINCE_1_8_0`.
+the release does not have needs two things in one commit: its entry says `"since": "v1.9.0"` (the release that brings
+the API, newer than `release`), and its registration in `Catalogue/*.cs` sits inside `#if NOPE_SINCE_1_9_0`.
 `regression.py run` defines that symbol for the **Candidate** variant only (`NopeSinceDefines`,
 [`Variants/Variant.targets`](Variants/Variant.targets)), so the Baseline variant, the release, leaves the scenario out;
 `players.py setup` does the same for the players ([Players](#players-phase-2)).
@@ -174,9 +174,9 @@ instantiation of `System.*` code for whichever variant reaches it first, and tha
 - **mixed**: one process per variant, scenario order and pass (the candidate's without its `since` scenarios);
 - **isolated**: BenchmarkDotNet, one process per scenario and variant, for the scenarios the baseline has.
 
-**Baseline** is the release in `baseline.json` (now `v1.7.0`). `regression.py fetch-baseline` runs
+**Baseline** is the release in `baseline.json` (now `v1.8.0`). `regression.py fetch-baseline` runs
 `git archive` of the tag into `Variants/Baseline/obj/source/` (git-ignored), fetching the tag first when the
-checkout lacks it (`git fetch --depth=1 origin +refs/tags/v1.7.0:refs/tags/v1.7.0`, which a shallow CI
+checkout lacks it (`git fetch --depth=1 origin +refs/tags/v1.8.0:refs/tags/v1.8.0`, which a shallow CI
 checkout needs), and warns when origin has a newer release. Without those sources the Baseline project
 compiles a stub whose catalogue says to run `fetch-baseline`, so `dotnet build NOPE.sln` works everywhere. The
 extracted sources are marked generated code, so `dotnet format` and the analyzers leave the release as it was
@@ -279,13 +279,13 @@ A run that cannot be judged stops the report with one `::error` and a job summar
 
 ```json
 {
-  "release": "v1.7.0",
-  "commit": "5d68f381e1d0d74404a446edac6ec2d7b3313505",
+  "release": "v1.8.0",
+  "commit": "6b9f1d2d8748d48d65227b9814e7a80893ff23d0",
   "catalogue": {
     "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S6.params": {"kind": "sync", "ops": 1000, "zero_allocation": ["net9.0"]},
     "A1": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
-    "S8": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.8.0"}
+    "S8": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.9.0"}
   },
   "allocation_ceilings": [],
   "allocation_increases": [],
@@ -294,7 +294,7 @@ A run that cannot be judged stops the report with one `::error` and a job summar
 ```
 
 (The catalogue is shortened here, and S6.params's list and S8 show the two forms that the file does not use yet: a
-mark on one framework, a scenario for new API. The file lists all twenty-five scenarios.)
+mark on one framework, a scenario for new API. The file lists all twenty-six scenarios.)
 
 `release` is the last release: the Baseline variant's tag, and what every entry is against. `commit` pins it:
 `fetch-baseline` refuses a tag that resolves to any other commit (a release tag never moves, CONTRIBUTING.md), and

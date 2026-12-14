@@ -22,11 +22,12 @@ namespace NOPE.Tools.Tests
 
             var required = Coexistence.Required(runtime.MainModule, enums);
 
-            // The runtime of this assembly is the NOPE_UNITASK build with the Unity adapters. 81 extension families: 46 on
-            // values and sequences (TryFind on Dictionary and on IReadOnlyDictionary from #103 among them), 35 on UniTask
-            // receivers. The same counts come out of dotnet/api/{core,modules,unitask}.
-            Assert.That(Count(required, Coexistence.TypeKind), Is.EqualTo(18)); // 17, and SerializableMaybe<T> (#85)
-            Assert.That(Count(required, Coexistence.ExtensionKind), Is.EqualTo(81));
+            // The runtime of this assembly is the NOPE_UNITASK build with the Unity adapters. 82 extension families: 46 on
+            // values and sequences (TryFind on Dictionary and on IReadOnlyDictionary from #103 among them), 36 on UniTask
+            // receivers (ToMaybe on the tuple of SuppressCancellationThrow() from #106 among them). The same counts come
+            // out of dotnet/api/{core,modules,unitask}.
+            Assert.That(Count(required, Coexistence.TypeKind), Is.EqualTo(19)); // 17, SerializableMaybe<T> (#85) and CatchPolicy (#106)
+            Assert.That(Count(required, Coexistence.ExtensionKind), Is.EqualTo(82));
             Assert.That(
                 required.Where(key => key.StartsWith(Coexistence.StaticKind + " ", StringComparison.Ordinal)),
                 Is.EqualTo(new[]
@@ -44,7 +45,8 @@ namespace NOPE.Tools.Tests
             Assert.That(required, Does.Contain("extension NOPE.Runtime.Core.Result.ResultExtensions.Map(this UniTask<Result<_, _>>)"));
             Assert.That(required, Does.Contain("extension NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.Choose(this IEnumerable<Maybe<_>>)"));
             Assert.That(required, Does.Contain("extension NOPE.Runtime.UnityKit.NopeWebRequest.ToResult(this UnityWebRequest)"));
-            Assert.That(enums, Is.EquivalentTo(new[] { "NOPE.Runtime.UnityKit.NopeErrorKind" }));
+            Assert.That(required, Does.Contain("extension NOPE.Runtime.Core.Maybe.MaybeUtilExtensions.ToMaybe(this UniTask<ValueTuple<Boolean, _>>)"));
+            Assert.That(enums, Is.EquivalentTo(new[] { "NOPE.Runtime.Core.Result.CatchPolicy", "NOPE.Runtime.UnityKit.NopeErrorKind" }));
         }
 
         [Test]

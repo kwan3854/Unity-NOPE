@@ -9,11 +9,11 @@
 | [快速开始](getting-started.md) | 安装（OpenUPM、Git URL、版本标签）、定义符号 `NOPE_UNITASK` 和 `NOPE_AWAITABLE`、经过裁剪的播放器、可为 null 的引用类型、示例（Samples）、在同一文件中使用 R3 |
 | [Result\<T, E\>](result.md) | 创建和组合 Result；`Bind`、`Map`、`Ensure`、`Tap`、`Match`、`Finally` 等；输出与解构；状态传递重载 |
 | [Maybe\<T\>](maybe.md) | 创建 Maybe、核心方法、集合辅助方法、LINQ、Unity 对象存活检查、Inspector 字段（`SerializableMaybe<T>`） |
-| [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
+| [异步](async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接、让取消保持为取消（`CatchPolicy`） |
 | [Unity 适配器](unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成使用同一个错误类型 `NopeError` 的 Result |
 | [R3 适配器](r3.md) | 面向 `Observable<Result<T, E>>` 与 `Maybe<T>` 流的可选程序集 `NOPE.R3`，每元素 0 B |
 | [MemoryPack 适配器](memorypack.md) | 适用于 `Result<T, E>` 和 `Maybe<T>` 的可选 `NOPE.MemoryPack` 格式化器与 IL2CPP 安全注册 |
-| [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）、`NOPE002`（吞掉取消的 catch）、`NOPE003`（未经检查的 `Value` 读取）、`NOPE004`（可以传 state 却有捕获的 lambda）、`NOPE005`（`UnityEngine.Object` 的 `Maybe.From`）、`NOPE006`（作为同步回调传入的 async lambda）、`NOPE007`（默认的 `Result`）和 `NOPE008`（`Result` 中的常量 `null`）：报告什么、严重级别、抑制 |
+| [分析器](analyzers.md) | `NOPE001`（被丢弃的 Result）、`NOPE002`（吞掉取消的 catch）、`NOPE003`（未经检查的 `Value` 读取）、`NOPE004`（可以传 state 却有捕获的 lambda）、`NOPE005`（`UnityEngine.Object` 的 `Maybe.From`）、`NOPE006`（作为同步回调传入的 async lambda）、`NOPE007`（默认的 `Result`）和 `NOPE008`（`Result` 中的常量 `null`）：报告什么、严重级别、抑制，以及 `NOPE003` 至 `NOPE005` 的代码修复 |
 | [示例](examples.md) | 前后对比和简短的用法 |
 | [性能](performance.md) | 完整的 head-to-head 数字、比选择哪个库影响更大的设置，以及 Burst（仅限类型） |
 | [CSharpFunctionalExtensions 更合适的情况](when-cfe-is-better.md) | CFE 相当或更好的每一种情况及其数字 |
@@ -56,14 +56,14 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state。
-- **BindSafe**, **MapSafe**, **TapSafe**
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state；自 1.9.0 起，**OrElse**、**TapError** 和 **Check** 也可配合返回任务的回调接收 state。
+- **BindSafe**, **MapSafe**, **TapSafe**。传入 `CatchPolicy.PropagateCancellation` 时，它们和 **Of** 不会把取消变成失败，而是让它离开这次调用（[取消：失败还是取消](async.md#取消失败还是取消)）。
 - 用于同步→异步桥接的重载
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, **GetValueOrDefault** 等（以及 `NOPE.Runtime.UnityKit` 中可选的 Unity 存活检查扩展 **WhereAlive** 和 **TryGetAlive**）
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](result.md#6-需要上下文的管道)）
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.9.0 起，**Map**、**Bind**、**Tap** 和 **Match** 也可配合返回任务的回调接收 state。
 - 集合操作: **TryFind**, **TryFirst**, **TryLast**, **Choose**
 - **SerializableMaybe\<T\>**（`NOPE.Runtime.UnityKit`）：由开关和值组成的可选 Inspector 字段，用 **ToMaybe** 读取（[Inspector 字段](maybe.md#6-inspector-字段serializablemaybet)）。
 - LINQ操作符: **Select**, **SelectMany**, **Where**

@@ -573,6 +573,7 @@ namespace NOPE.Tools.Tests
             // KA67-KA78 and KA96: issue #84 (NOPE004; KA96: test code per class).
             // KA79-KA92, KA97 and KA98: issue #84 (NOPE005; KA97, KA98: test code per class).
             // KA99-KA118: issue #306 (NOPE006 to NOPE008; KA80-KA99 in PR #313, renumbered after #84's in batch 8b).
+            // KF01-KF20: issue #305 (the code fixes of NOPE003, NOPE004 and NOPE005; the target codefixes).
             // RA01-RA38: issue #66 (RA38: review of PR #155, H19).
             // KM01-KM10: issue #148.
             // AL01-AL09: issue #72 (the class alloc).
@@ -582,10 +583,16 @@ namespace NOPE.Tools.Tests
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
             // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
+            // SC01-SC06: issue #238 (the shared asynchronous core of the state-passing overloads). SV01-SV18: issue
+            // #238 (the asynchronous state overloads of OrElse, TapError, Check and of Maybe's Map, Bind, Tap and Match).
             // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
             // that had no catalogued mutant).
             // G81-G84: issue #103 (the array and List<T> paths of TryFirst(predicate) and TryLast(predicate), twins of
             // G03 and G04).
+            // CP01-CP77: issue #106 (the overloads with a CatchPolicy: the test of the policy, CP01-CP05; every catch
+            // that asks it, CP06-CP25 and CP30-CP42; the four UniTask overloads that pass it on, CP26-CP29; the 26
+            // overloads without a policy, which pass IncludeCancellation, CP43-CP68; the token, the instance and the
+            // handler of a cancellation that leaves, CP69-CP75; ToMaybe, CP76 and CP77).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -610,6 +617,8 @@ namespace NOPE.Tools.Tests
                     "KA91", "KA92", "KA93", "KA94", "KA95", "KA96", "KA97", "KA98", "KA99", "KA100",
                     "KA101", "KA102", "KA103", "KA104", "KA105", "KA106", "KA107", "KA108", "KA109", "KA110",
                     "KA111", "KA112", "KA113", "KA114", "KA115", "KA116", "KA117", "KA118",
+                    "KF01", "KF02", "KF03", "KF04", "KF05", "KF06", "KF07", "KF08", "KF09", "KF10",
+                    "KF11", "KF12", "KF13", "KF14", "KF15", "KF16", "KF17", "KF18", "KF19", "KF20",
                     "RA01", "RA02", "RA03", "RA04", "RA05", "RA06", "RA07", "RA08", "RA09", "RA10",
                     "RA11", "RA12", "RA13", "RA14", "RA15", "RA16", "RA17", "RA18", "RA19", "RA20",
                     "RA21", "RA22", "RA23", "RA24", "RA25", "RA26", "RA27", "RA28", "RA29", "RA30",
@@ -624,8 +633,19 @@ namespace NOPE.Tools.Tests
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
                     "SP01", "SP02", "SP03", "SP04", "SP05", "SP06", "SP07", "SP08", "SP09", "SP10",
+                    "SC01", "SC02", "SC03", "SC04", "SC05", "SC06",
+                    "SV01", "SV02", "SV03", "SV04", "SV05", "SV06", "SV07", "SV08", "SV09", "SV10",
+                    "SV11", "SV12", "SV13", "SV14", "SV15", "SV16", "SV17", "SV18",
                     "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
                     "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
+                    "CP01", "CP02", "CP03", "CP04", "CP05", "CP06", "CP07", "CP08", "CP09", "CP10",
+                    "CP11", "CP12", "CP13", "CP14", "CP15", "CP16", "CP17", "CP18", "CP19", "CP20",
+                    "CP21", "CP22", "CP23", "CP24", "CP25", "CP26", "CP27", "CP28", "CP29", "CP30",
+                    "CP31", "CP32", "CP33", "CP34", "CP35", "CP36", "CP37", "CP38", "CP39", "CP40",
+                    "CP41", "CP42", "CP43", "CP44", "CP45", "CP46", "CP47", "CP48", "CP49", "CP50",
+                    "CP51", "CP52", "CP53", "CP54", "CP55", "CP56", "CP57", "CP58", "CP59", "CP60",
+                    "CP61", "CP62", "CP63", "CP64", "CP65", "CP66", "CP67", "CP68", "CP69", "CP70",
+                    "CP71", "CP72", "CP73", "CP74", "CP75", "CP76", "CP77",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }
@@ -656,6 +676,50 @@ namespace NOPE.Tools.Tests
             Assert.That(catalogue.RootOf(runtime), Is.EqualTo(catalogue.Root));
             Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(runtime.Region)));
             Assert.That(File.Exists(Path.Combine(Repository.Root, NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject)), Is.True);
+        }
+
+        [Test]
+        public void CodeFixMutants_ArePatchedInTheFixSources_AndRunAgainstTheAnalyzerTests()
+        {
+            var catalogue = LoadCatalogue();
+            var fixes = catalogue.Mutants.Where(mutant => mutant.Target == Catalogue.CodeFixes).ToList();
+
+            Assert.That(fixes.Select(mutant => mutant.Id), Is.All.StartsWith("KF"), "the prefix of #305");
+            Assert.That(fixes, Is.Not.Empty);
+            foreach (var mutant in fixes)
+            {
+                Assert.That(catalogue.RootOf(mutant), Is.EqualTo("dotnet/src/NOPE.Analyzers.CodeFixes/"), mutant.Id);
+                Assert.That(mutant.Region, Is.EqualTo(BuildRegions.None), mutant.Id);
+                Assert.That(NOPE.Tools.BehaviorMutants.Program.TestProjectFor(mutant), Is.EqualTo(NOPE.Tools.BehaviorMutants.Program.AnalyzerTestProject), mutant.Id);
+            }
+
+            // Every fix source has a mutant: the three fixes, what they share, and Fix All.
+            var sources = Directory.GetFiles(Path.Combine(Repository.Root, Catalogue.CodeFixesRoot), "*.cs")
+                .Select(Path.GetFileName)
+                .Where(name => name != "AssemblyInfo.cs")
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList();
+            Assert.That(fixes.Select(mutant => mutant.File).Distinct().OrderBy(name => name, StringComparer.Ordinal), Is.EqualTo(sources));
+        }
+
+        [Test]
+        public void Catalogue_ATargetWithoutBuildRegions_MustNameTheRegionNone()
+        {
+            foreach (var target in new[] { Catalogue.Analyzers, Catalogue.CodeFixes })
+            {
+                var json = "{\"root\": \"r/\", \"mutants\": [{\"id\": \"K1\", \"class\": \"c\", \"target\": \"" + target + "\", \"file\": \"F.cs\", \"region\": \"NOPE_UNITASK\", \"anchor\": \"\", \"old\": \"a\", \"new\": \"b\", \"description\": \"d\"}]}";
+                var path = Path.Combine(Path.GetTempPath(), "nope-catalogue-test-" + Guid.NewGuid().ToString("N") + ".json");
+                File.WriteAllText(path, json);
+                try
+                {
+                    var error = Assert.Throws<InvalidDataException>(() => Catalogue.Load(path));
+                    Assert.That(error.Message, Does.Contain("no build regions"), target);
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
+            }
         }
 
         [Test]
@@ -913,10 +977,11 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_EveryFastPathMember_HasAMutant()
         {
-            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 28
-            // public fast-path entries, the 22 of 1.7.0 and the 6 state overloads of #105 and #212, plus the 2
-            // fast-path-only helpers AwaitSelected and AwaitBound; excluding the split-header ...Core bodies whose spans
-            // extend past #endif) must be mutated directly by a catalogued mutant.
+            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (the 22
+            // public fast-path entries of 1.7.0, plus the 2 fast-path-only helpers AwaitSelected and AwaitBound;
+            // excluding the split-header ...Core bodies whose spans extend past #endif) must be mutated directly by a
+            // catalogued mutant. Since #238 the 6 state overloads of #105 and #212 are entries of the shared core and
+            // hold their fast path in their own body: for those the mutant must be inside the block.
             var catalogue = LoadCatalogue();
             var runtimeRoot = Path.GetFullPath(Path.Combine(Repository.Root, catalogue.Root));
             var sources = Directory.GetFiles(runtimeRoot, "*.cs", SearchOption.AllDirectories)
@@ -939,6 +1004,7 @@ namespace NOPE.Tools.Tests
                     StringComparer.Ordinal);
 
             var fastPathMembers = 0;
+            var inlineFastPaths = 0;
             var uncovered = new List<string>();
             var ifDirective = new Regex(@"^[ \t]*#if ENABLE_MONO \|\| ENABLE_IL2CPP \|\| NOPE_SYNC_FAST_PATH\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
             var endDirective = new Regex(@"^[ \t]*#(?:else|endif)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
@@ -958,6 +1024,21 @@ namespace NOPE.Tools.Tests
 
                     foreach (var span in analysis.MemberSpans)
                     {
+                        if (span.Start < directive.Index && span.End > blockEnd)
+                        {
+                            // An entry of the shared core (#238): the block is its fast path.
+                            inlineFastPaths++;
+                            var inBlock = mutantPositionsByFile.TryGetValue(relative, out var inlinePositions)
+                                && inlinePositions.Any(position => position >= directive.Index && position < blockEnd);
+                            if (!inBlock)
+                            {
+                                var blockLine = source.Substring(0, directive.Index).Count(character => character == '\n') + 1;
+                                uncovered.Add(relative + ":" + blockLine);
+                            }
+
+                            continue;
+                        }
+
                         if (span.Start <= directive.Index || span.End > blockEnd) continue;
 
                         fastPathMembers++;
@@ -972,7 +1053,8 @@ namespace NOPE.Tools.Tests
                 }
             }
 
-            Assert.That(fastPathMembers, Is.EqualTo(30));
+            Assert.That(fastPathMembers, Is.EqualTo(24));
+            Assert.That(inlineFastPaths, Is.EqualTo(6));
             Assert.That(uncovered, Is.Empty, "fast-path members without a catalogued mutant");
         }
 

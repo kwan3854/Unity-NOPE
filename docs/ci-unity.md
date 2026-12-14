@@ -23,7 +23,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
-| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (same PlayMode floor as `ci-mono-6000.0.85f2` now that #162 runs the allocation suite on debug C#; `unitySkipped` still pins the exact skipped count (#163), now covering only the two #164 Unity request tests that skip on every Unity job, and goes away when #164 un-skips those tests — *Ratchet* allows raising the debug PlayMode pin without a label only when `ci-mono-6000.0.85f2` PlayMode floor rises by at least the skip increase plus any debug floor increase, and allows lowering it; every other raise or removal is flagged) |
+| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (same PlayMode floor as `ci-mono-6000.0.85f2` now that #162 runs the allocation suite on debug C#; `unitySkipped` pins the exact skipped count (#163) at 0, since the two #164 Unity request tests it covered run on .NET only (#317) — *Ratchet* allows raising the debug PlayMode pin without a label only when `ci-mono-6000.0.85f2` PlayMode floor rises by at least the skip increase plus any debug floor increase, and allows lowering it; every other raise or removal is flagged) |
 | `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
 | `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 | `ci-coexistence-unitask-6000.0.85f2`, `ci-coexistence-awaitable-6000.0.85f2` | `editmode` (the coexistence project's tests) |
@@ -122,8 +122,8 @@ gh run watch --repo kwan3854/Unity-NOPE "$(gh run list --repo kwan3854/Unity-NOP
 | `Check Unity license secrets` | green; the log says "Unity license credentials detected" |
 | `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` | **green**: the project's own editor version (`ProjectSettings/ProjectVersion.txt`), the one `./scripts/test-mono` uses locally |
 | `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` | **green** expected |
-| `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` | **first run ever** of the manifest adaptation step, so unproven. The step was dry-run locally (#119): it now also removes `com.unity.collab-proxy`, whose 2.13.6 requires Unity 6000.0 and would have stopped package resolution. Afterwards every registry package, direct and transitive, resolves for 2022.3. What only a real run shows: Unity 2022.3 opening a project last saved by 6000.0 (a version downgrade), and the URP pipeline asset in `GraphicsSettings` without the URP package (expected: warnings only). If it fails, open an issue with the log; it is not a required check. |
-| `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` | **red** on the known #54 tests (unobserved `UniTask` exceptions in legacy async tests) until #63; not a required check |
+| `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` | **green** since #124. The manifest adaptation step removes `com.unity.collab-proxy`, whose 2.13.6 requires Unity 6000.0 (#119, #120). Unity 2022.3 opens a project last saved by 6000.0 (a version downgrade), and the URP pipeline asset in `GraphicsSettings` without the URP package gives warnings only. A required check (#122) |
+| `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` | **green** since #63 and #124; not a required check (#122) |
 
 If a job fails during activation:
 
@@ -136,7 +136,7 @@ If a job fails during activation:
 Mono (EditMode + PlayMode) — Unity 6000.0.85f2
 ```
 
-(The dash is an em dash, U+2014, as in the job's `name:`.) Not required for now: the 2022.3 and 6000.6 Mono legs, and IL2CPP until #63.
+(The dash is an em dash, U+2014, as in the job's `name:`.) The 2022.3 Mono leg became required too. The 6000.6 leg and the IL2CPP players stay optional (#122). CONTRIBUTING.md, "One-time repository setup", lists every required check.
 
 ---
 
@@ -192,7 +192,7 @@ When `--defines <SYMBOLS>` is used, the filename suffix is `-<lowercase-symbols>
 
 ## Analyzer probe
 
-The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity version's Mono job checks it.
+The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll`, #146). Whether a Unity version loads that DLL, hands it to the right assemblies and prints its diagnostics can only be seen in the compiler output of that Unity version, so every Unity version's Mono job checks it. The code fixes of `NOPE003` to `NOPE005` are a second DLL next to it, `NOPE.Analyzers.CodeFixes.dll` (#305), with the same label: Unity hands it to the same compilations, where the compiler finds no analyzer in it and does not load it. The probe holds it to that: the same import, the same assemblies, and no message about it in a compile log.
 
 `Assets/Tests/AnalyzerProbe` holds assemblies that exist to be compiled, not run:
 
@@ -207,7 +207,7 @@ The package ships Roslyn analyzers (`Packages/Unity-NOPE/Runtime/Analyzers/NOPE.
 | `NOPE.AnalyzerProbe.BulkAll` | References `NOPE.Runtime`; its `.globalconfig` raises every analyzer diagnostic to an error (`dotnet_analyzer_diagnostic.severity`) | It compiles: `NOPE002` to `NOPE008` stay off for the unmarked catch, read of `Value`, lambda, `Maybe` of a texture and shapes of `NOPE006` to `NOPE008`, and the ignored result is silenced with `#pragma warning disable NOPE001` |
 | `NOPE.AnalyzerProbe.Unrelated` | Does not reference `NOPE.Runtime`; the same code against its own `Result` type, with a ruleset that raises every rule | No NOPE diagnostic |
 | `NOPE.AnalyzerProbe.Indirect` | References `NOPE.AnalyzerProbe.Raised`, but not `NOPE.Runtime`; a ruleset raises every rule | No NOPE diagnostic |
-| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option. `CompilerSeverityTests` is the compiler probe (below) |
+| `NOPE.AnalyzerProbe.Tests` | EditMode tests | The DLL has the label `RoslynAnalyzer` and no platform; Unity hands it to the assemblies above that reference `NOPE.Runtime` and not to `Unrelated`; the code-fix DLL has the same import, is a reference of no assembly and reaches exactly the assemblies the analyzers reach; the `Default` probe has no ruleset and no warning option; the `-warnaserror+` probe really is compiled with that option. `CompilerSeverityTests` is the compiler probe (below) |
 
 A compile error in one assembly ends a Unity batch run, so no probe assembly may fail to compile. The error cases are shown by the compiler probe instead, and without Unity by `ProbeSourceTests` on the probe's own sources and options, without the lowering line and without the `#pragma` (`Probe_WarningsAsErrors_WithoutTheLoweringLine_FailsOnTheIgnoredResultOnly`, `Probe_BulkAll_WithoutThePragma_FailsOnTheIgnoredResultOnly`): the compile fails on the ignored result and on nothing else.
 
@@ -216,7 +216,7 @@ All probe assemblies are Editor-only and not referenced by anything, so no playe
 The Mono jobs of the UniTask build (one per Unity version) and its IL2CPP job have two workflow steps for the probe. The Awaitable jobs of #133 and the debug C# job of #72 compile the same probe assemblies (their Mono runs also run these EditMode tests) but do not check the log. A probe line that calls one of NOPE's UniTask or Awaitable overloads is inside an `#if NOPE_UNITASK` or `#if NOPE_AWAITABLE`, because each flavor of `NOPE.Runtime` has only its own (#84: unguarded, they broke the compile of every Unity job). A line whose overload resolution would look at a UniTask overload in an assembly that does not reference UniTask (`RaisedAwaitable`) is inside an `#if !NOPE_UNITASK` (CS0012 otherwise). The check reads the define symbols of the Standalone target in `ProjectSettings/ProjectSettings.asset` (`--project-settings`), the line the Awaitable jobs rewrite, and expects only the markers that the `#if`s leave in; `#if UNITY_<major>_<minor>_OR_NEWER` is evaluated against `--unity-version`, and any other symbol fails the check. `ProbeSourceTests` compiles every probe assembly that references `NOPE.Runtime` with neither define, with each and with both (`Probe_EveryFlavor_Compiles_RaisedReportItsLines`).
 
 1. **Stamp the analyzer probe sources**, before Unity starts: `check_analyzer_probe.py stamp --id <run id>` writes a comment with the run id as the last line of every probe source, so no marker moves. `Library/` comes from a cache, and Unity does not compile an unchanged assembly again; without a change the log of this run would hold no compiler output for the probe.
-2. **Analyzer probe**, after the tests: `check_analyzer_probe.py check --unity-version <version> --logs <results folder>` reads every log of the job and compares the diagnostics with the markers. It fails when a line marked `expect` has no warning (the analyzer did not load, did not reach the assembly, or the assembly was not compiled), when a NOPE warning or error is printed for any other line (a `silent` line, an unmarked line, an assembly the analyzer must not reach), when a probe source has a compile error, when a log says that the compiler could not load the analyzer (`CS8032`, `CS9057` and their relatives) or that the analyzer threw (`AD0001`), and when there is no log. The result is a table in the step summary of the job.
+2. **Analyzer probe**, after the tests: `check_analyzer_probe.py check --unity-version <version> --logs <results folder>` reads every log of the job and compares the diagnostics with the markers. It fails when a line marked `expect` has no warning (the analyzer did not load, did not reach the assembly, or the assembly was not compiled), when a NOPE warning or error is printed for any other line (a `silent` line, an unmarked line, an assembly the analyzer must not reach), when a probe source has a compile error, when a log says that the compiler could not load the analyzer (`CS8032`, `CS9057` and their relatives, for either DLL of the package) or that the analyzer threw (`AD0001`), and when there is no log. The result is a table in the step summary of the job.
 
 The same markers are checked without Unity by `dotnet test` (`ProbeSourceTests` in `dotnet/tests/NOPE.Analyzers.Tests`), on Roslyn 3.8.0 (the API the analyzer is built against), 4.3.1 (Unity 2022.3 and 6000.0) and 5.6.0 (Unity 7). A probe line and its marker therefore change together, in one place.
 
@@ -262,9 +262,22 @@ The .NET tests run the same table on command-line compilers that no supported Un
 
 There is no CI image for Unity 7 (see below), so this version is checked locally: open the project with the Unity 7 Editor in batch mode with `-runTests -testPlatform EditMode -testCategory "!Performance" -logFile <log>`, then run `check_analyzer_probe.py check --unity-version <version> --logs <folder of the log>`. Unity 7 compiles through MSBuild and differs in three places, all covered by the probe:
 
-- It writes `<Assembly>.gen.csproj` and `<Assembly>.Analyzers.gen.props` next to each `.asmdef` (both ignored by git). The props file lists the analyzers of that assembly: `NOPE.Analyzers.dll` is in it for the assemblies that reference `NOPE.Runtime` and missing for `Unrelated`.
+- It writes `<Assembly>.gen.csproj` and `<Assembly>.Analyzers.gen.props` next to each `.asmdef` (both ignored by git). The props file lists the analyzers of that assembly: `NOPE.Analyzers.dll` and `NOPE.Analyzers.CodeFixes.dll` are in it for the assemblies that reference `NOPE.Runtime` and missing for `Unrelated`. That file is how an IDE gets the code fixes in Unity 7 (#305).
 - `csc.rsp` becomes a `<CompilerResponseFile>` of the generated project; `CompilationPipeline.GetAssemblies()` no longer reports response files. The EditMode test reads the generated project on Unity 7.
 - The diagnostics reach the Editor log through MSBuild. The check script reads them there as it does on the other versions.
+
+---
+
+## Transient Unity crashes and retries
+
+Two intermittent Unity/runner crashes have been observed in CI and are retried narrowly so real failures stay red immediately:
+
+- **Code-size player builds (`.github/workflows/code-size.yml`, #328).** The `sizes` (*Code size, IL2CPP players*) and `mono-players` (*Code size, stripped players*) jobs occasionally fail when `il2cpp --convert-to-cpp` or `UnityLinker` dies with `SIGSEGV` (`exit 139`, `Segmentation fault (core dumped)`) inside Bee during `BuildPipeline.BuildPlayer` (for example in runs 49058665189, 49125523800, and 49170361674). Each build passes `-regressionBuildLog build.log` to `RegressionPlayerBuild.cs` and is followed by `.github/scripts/code_size_retry.py`:
+  - `check` retries that build **once** only when no size table (`sizes-*.json`, `stripped-*.json`) has been written yet and either the build log matches an `il2cpp --convert-to-cpp` or `UnityLinker` segfault (Bee `ExitCode` `139` or `Segmentation fault` from that tool) or the Unity process itself exited with `139` without a compile error or clean build failure.
+  - Every other failure stays red at once: C# compile errors, real Unity or Bee build errors, non-139 `UnityLinker`/`il2cpp` errors, a size over budget, a crash after a size table exists, or a second segfault on the retry.
+  - On a retry, the crashed build's log is kept in the job's artifact as `builds/<build>.segfault-1.log`, and `verdict` emits a `::warning::` annotation and appends a `### Code-size build (<build>)` section to the job summary naming the build, the matched crash reason, and the retry outcome.
+  - Every crash seen so far ended Unity with exit code 1, so `build.log` is the only thing `check` can tell a segfault by. `verdict` therefore also fails a build that passed but left no `build.log`, or one without its `[Log] RegressionPlayerBuild: … Succeeded in` entry: every green run proves that the capture still writes what `check` reads. The job's artifact keeps each build's last log as `builds/<build>.log`.
+- **Mono test runs (`.github/workflows/unity-tests.yml`, #320, #322).** The Mono jobs (`mono-tests`, `mono-debug-tests`, `mono-awaitable-tests`) run a test mode again up to twice via `.github/scripts/unity_retry.py` only when the Editor crashed before writing that mode's `<mode>-results.xml`, keeping crashed logs as `<mode>.no-results-<N>.log` and recording every retry in the job summary while keeping all real test or fixture failures red.
 
 ---
 

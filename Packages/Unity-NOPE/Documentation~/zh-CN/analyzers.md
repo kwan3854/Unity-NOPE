@@ -2,7 +2,7 @@
 
 <sub>[← 指南](README.md) · [README](../../../../README-CN.md) · [English](../analyzers.md) · [한국어](../ko/analyzers.md) · [日本語](../ja/analyzers.md) · **中文**</sub>
 
-包内附带八个 Roslyn 分析器（`Runtime/Analyzers/NOPE.Analyzers.dll`）。无需安装：Unity 会在引用 `NOPE.Runtime` 的程序集中运行它们，Unity 2022.3、6000.0、6000.6 和 Unity 7 alpha 都能加载。`NOPE.Runtime` 会被自动引用，所以范围是 `Assembly-CSharp` 以及 `.asmdef` 引用了 `NOPE.Runtime` 的所有程序集。不引用 `NOPE.Runtime` 的程序集不会收到任何报告，DLL 也不会被复制到播放器构建中。
+包内附带八个 Roslyn 分析器（`Runtime/Analyzers/NOPE.Analyzers.dll`）。无需安装：Unity 会在引用 `NOPE.Runtime` 的程序集中运行它们，Unity 2022.3、6000.0、6000.6 和 Unity 7 alpha 都能加载。`NOPE.Runtime` 会被自动引用，所以范围是 `Assembly-CSharp` 以及 `.asmdef` 引用了 `NOPE.Runtime` 的所有程序集。不引用 `NOPE.Runtime` 的程序集不会收到任何报告，DLL 也不会被复制到播放器构建中。`NOPE003`、`NOPE004` 和 `NOPE005` 附带供 IDE 使用的代码修复，见文末的 **代码修复**。
 
 | 规则 | 默认 | 报告的内容 |
 |---|---|---|
@@ -84,7 +84,7 @@ return Result<int?, string>.Success(null);   // 没问题：类型表明 null �
 - `NOPE001`：`_ = 调用`、赋值、`return`、参数，以及最后一个调用返回其他值的链（`Match`、`TryGetValue` 等）。会变成表达式树的 lambda，例如 `mock.Verify(s => s.Save())`：那里什么都不会执行，而且表达式树里的 `_ =` 无法编译。NUnit 作为测试委托接收的 lambda，例如 `Assert.Throws(() => Save())`。
 - `NOPE002`：带任何 `when` 筛选器的 catch。前面已有接收调用方自身取消的子句的 catch：不带筛选器的 `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`，或带有对该取消为真的筛选器的同类子句。这样的筛选器是 `e is OperationCanceledException`、UniTask 的 `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（任何令牌皆可：`source.Token`、`GetToken()`）、`e.CancellationToken == token` 或 `e.CancellationToken.Equals(token)`（与 `CancellationToken.None` 或 `default` 的比较除外：没有任何源会取消它们）、包含其中之一的 `||`，或连接两个的 `&&`；这是区分自身取消与超时的常见写法。重新抛出的 catch 块（`throw;`、`throw e;`、抛出 `OperationCanceledException`、`ExceptionDispatchInfo.Capture(e).Throw()`，也包括块内 `try`/`finally` 中的抛出）；检查取消的 catch 块（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask 的 `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`、UniTask 的 `status.IsCanceled()`）。自身没有 `await` 的 `try` 块，或其 await 只有 UniTask 的 `SuppressCancellationThrow()`（它把取消作为值返回）、或只位于留住取消的内层 `try` 中的 `try` 块：内层 `try` 的某个子句接收取消，且该子句和它之前可能捕获取消的子句都不重新抛出、也不检查取消时，取消就留在那里（之前的 `catch (IOException) { throw; }` 不算）。更窄的 catch，例如 `catch (IOException)`。
 - `NOPE003` 只跟踪方法从调用或 `await` 得到并保存在局部变量中的值，以及立即读取的值（`Load(id).Value`）。来自参数、字段、属性、数组、`foreach`、模式或 `out` 参数的值不予理会：调用方或其他方法可能已经检查过。对该值的其他任何使用都算作检查：传给方法、把 `IsSuccess` 读入变量、解构、调用 `Match`。它不跟踪被 lambda 或局部函数捕获的局部变量、`finally` 块使用的局部变量，以及 `ref` 局部变量指向的局部变量。各路径的状态不一致时（一条是成功，另一条是失败），不报告。`Success(...)` 和转换为 `Result` 的值被视为成功；`Failure(...)`、转换为 `Result` 的错误、`Maybe<T>.None` 被视为失败。它不跟踪 `Maybe<T>.From` 和转换为 `Maybe` 的值：`null` 会得到空的 `Maybe`，而调用方可能知道它不是 `null`。会变成表达式树的 lambda 不会执行，所以不检查。**不分析测试代码**：带有测试的类（其方法带有 NUnit 的 `Test`、`TestCase`、`TestCaseSource`、`Theory`、`SetUp`、`TearDown` 及其 `OneTime` 形式，或 Unity 的 `UnityTest`、`UnitySetUp`、`UnityTearDown`）、带有 `TestFixture` 或 `TestFixtureSource` 的类、从这些类派生或嵌套在其中的类都是测试代码。在那里，`Assert.That(Load(id).Value, Is.EqualTo(level))` 是测试写出预期值的方式，抛出异常的读取会让该测试失败。仅仅引用 NUnit 或 Unity Test Framework 不算：在 Unity 6 中，所有程序集都引用 NUnit，所有 Editor 程序集都引用 `UnityEngine.TestRunner`。因此，没有测试特性的辅助代码即使在测试程序集中也会被分析；要对整个程序集关闭某条规则，请在其 `.asmdef` 旁边的 ruleset 或 `.globalconfig` 中设置。
-- 只有当 NOPE 中有同一运算符的另一个重载，它接收一个 state，并把这个 state 作为同样那些回调的最后一个参数时，`NOPE004` 才报告 lambda，例如 `Map(x => ...)` 对应的 `Map(state, (x, s) => ...)`。不捕获任何东西的 lambda、已经传了 state 的调用、没有这种重载的运算符（例如 `UniTask<Maybe<T>>` 上的 `Map`，或回调不接收值的 `Tap`），以及方法组或保存在变量中的委托，都不报告。改用 state 会改变代码行为的地方也不报告：声明之后还会被写入的捕获变量（state 是副本，lambda 将看不到这个变化）、捕获非 `readonly` 的结构体（同理）、使用 `base` 或调用方法中非 `static` 本地函数的 lambda。与 `NOPE003` 一样，**不分析测试代码**。
+- 只有当 NOPE 中有同一运算符的另一个重载，它接收一个 state，并把这个 state 作为同样那些回调的最后一个参数时，`NOPE004` 才报告 lambda，例如 `Map(x => ...)` 对应的 `Map(state, (x, s) => ...)`。不捕获任何东西的 lambda、已经传了 state 的调用、没有这种重载的运算符（例如 `UniTask<Maybe<T>>` 上接收同步选择器的 `Map`，或回调不接收值的 `Tap`），以及方法组或保存在变量中的委托，都不报告。改用 state 会改变代码行为的地方也不报告：声明之后还会被写入的捕获变量（state 是副本，lambda 将看不到这个变化）、捕获非 `readonly` 的结构体（同理）、使用 `base` 或调用方法中非 `static` 本地函数的 lambda。与 `NOPE003` 一样，**不分析测试代码**。
 - `NOPE005` 看的是按书写形式的值的类型。类型为 `object` 或接口的值（`Maybe<ITarget>.From(target)`）虽然可能装着 `UnityEngine.Object`，也不报告。不可能被销毁的 `null`、`default` 和 `new` 出来的对象不报告；结果 `Maybe` 直接交给 `WhereAlive()` 或 `TryGetAlive(...)` 的 `From` 也不报告，这两者会自己询问 Unity。与 `NOPE003` 一样，**不分析测试代码**：测试会为已销毁的对象创建 `Maybe`，以展示 `From` 的行为。
 - `NOPE006`：被 NOPE 的异步重载接收的 lambda：有 `NOPE_UNITASK` 或 `NOPE_AWAITABLE` 时，`Tap(async x => ...)` 接收 `Func<T, UniTask>` 或 `Func<T, Awaitable>` 并 await 它。方法把任务返回给调用方的 `Func`（`Match`、`Finally`）。作为值而不是回调的 lambda（`Result<Func<Task>, E>.Success(async () => ...)`）。在调用之前创建的委托（`Action<int> a = async x => ...; result.Tap(a);`）：它的类型是代码自己选的。方法组，以及对 `NOPE.Runtime` 之外的方法的调用（`List<T>.ForEach`、你自己的扩展方法）。
 - `NOPE007`：`default` 字面量：在给它赋值的分支之前写 `Result<T, E> r = default;`，或可选参数 `= default`。值为 `null` 的 `default(Result<T, E>?)`。从未赋值的字段。与 `NOPE003` 一样，**不分析测试代码**：测试有意创建默认的 `Result`，以固定它的行为。
@@ -158,3 +158,30 @@ dotnet_diagnostic.NOPE008.severity = warning
 - 在用 `-warnaserror+` 编译的程序集中，同一个 `csc.rsp` 里的 `-warnaserror-:NOPE001` 让 `NOPE001` 保持为警告。`-warnaserror+:NOPE002` 指名了规则，所以会把它作为错误打开。`-warnaserror+:NOPE003` 到 `-warnaserror+:NOPE008` 也一样。请把它写在普通的 `-warnaserror+` 之后：编译器会丢弃写在普通 `-warnaserror+` 之前的 `-warnaserror+:<id>` 选项。
 
 **只抑制一处。** 用 `#pragma warning disable NOPE001` 包住相关行，或在成员上加 `[SuppressMessage("NOPE", "NOPE001")]`。`csc.rsp` 中的 `-nowarn:NOPE001` 会在该程序集中关闭这条规则。
+
+**代码修复。** 对于 `NOPE003`、`NOPE004` 和 `NOPE005`，IDE 会提供改写代码的修复：灯泡图标、Rider 中的 `Alt+Enter`、Visual Studio 和 VS Code 中的 `Ctrl+.`。修复在第二个 DLL 中：`Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll`。修复出现在规则报告的位置，所以规则必须是开启的（见 **严重级别**）；`suggestion` 就够了。
+
+| 规则 | 修复 | 修复前 | 修复后 |
+|---|---|---|---|
+| `NOPE003` | 用检查包住 | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | 改用 `TryGetValue` | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | 把 lambda 捕获的内容作为状态传入 | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | 改用 `FromAlive` | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`：读取 `Error` 时用 `IsFailure` 或 `TryGetError`，`Maybe` 用 `HasValue`。语句声明了变量时，检查会把该变量所在代码块的剩余部分一并包住。只有读取的声明（`var item = level.Value;`、`var item = Load(id).Value;`）会变成 `TryGetValue` 的 `out` 变量。两种修复都会改变失败时的行为：原来会抛出异常，现在跳过检查包住的代码。这要逐处决定，所以 `NOPE003` 没有 Fix All。
+- `NOPE004`：只捕获一个变量时，它就是状态，lambda 的新参数沿用它的名字，所以函数体保持不变。只捕获 `this` 时，把 `this` 作为状态传入，在 lambda 中叫 `self`。捕获多个时变成元组：`Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`。该调用中接收状态的每个 lambda 都会得到这个参数，lambda 内部收到同样捕获内容的调用也会把它作为自己的状态，从 C# 9 起 lambda 会变成 `static`。此修复需要 C# 8。
+- `NOPE005`：被转换的值会变成显式写出的 `FromAlive` 的参数。`Maybe<Transform> anchor = transform;` 变成 `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`。
+- `NOPE004` 和 `NOPE005` 提供文档、项目和解决方案范围的 Fix All。
+- **改写后行为会与原代码不同，或者无法编译的地方，不提供修复。** `NOPE003`：语句不一定会求值的读取（`&&`、`||`、`??` 之后，`?:` 的分支中，lambda 内部），在其他代码中间立即读取的值（`Show(Load(id).Value)`），状态必然不对的读取，修复后会没有返回值就结束的方法。`NOPE004`：给参数命名或显式写出类型参数的调用，同一调用的另一个回调是方法或捕获了之后会被写入的变量，不能作为元组元素名的捕获名（`Item1`、`Rest`）。诊断仍然保留，这些地方请手动改写。
+
+Unity 会像对待分析器一样，把这个 DLL 写进它生成的项目文件，所以无需安装。更新包之后如果 IDE 没有提供修复，请重新生成项目文件（Preferences > External Tools > Regenerate project files）。
+
+| IDE | 已确认的内容 |
+|---|---|
+| Rider | 生成的项目文件中包含该 DLL（Unity 2022.3、6000.0 和 Unity 7 alpha）。Rider 2025.3 自带的 Roslyn 在控制台宿主中加载了修复并应用了其中一个。没有在 Rider 窗口中实际运行。 |
+| Visual Studio | 生成的项目文件在两种项目格式下都把该 DLL 写为 `<Analyzer>`。没有在 Visual Studio 中实际运行。 |
+| VS Code（C# Dev Kit） | 读取同样的项目文件。没有实际运行。 |
+
+修复与分析器一样针对 Roslyn 3.8 构建，并在 Roslyn 3.8、4.3 和 5.6 上测试。
+
+**Unity 本身没有变化。** 编译器会像拿到分析器一样拿到这个 DLL，但在其中找不到分析器，所以不会加载它：有没有它，诊断和编译时间都一样（在 Unity 2022.3、6000.0 和 Unity 7 alpha 上测量）。DLL 不会被复制到播放器构建中。没有编辑器钩子，也没有设置，所以没有需要关闭的东西：只有你在 IDE 中选择时，修复才会改动代码。

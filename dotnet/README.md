@@ -32,6 +32,7 @@ rm -rf TestResults && dotnet test NOPE.sln -c Release --logger trx --results-dir
 | `src/UnityEngine.ModuleDoubles` | Behavioral doubles of the built-in modules the Unity adapters use (#147): `AsyncOperation`, `UnityWebRequest` with its operation and download handlers, `JsonUtility`; plus `NOPE.ModuleDoubles.WebRequestDouble` / `JsonDouble`, through which a test ends each request (no network) or replaces `JsonUtility`'s result. Every variant except Plain compiles against it with `NOPE_WEBREQUEST_SUPPORT` and `NOPE_JSONSERIALIZE_SUPPORT` (the defines Unity sets through the `versionDefines` of `NOPE.Runtime.asmdef`). The adapters (`Runtime/Core/Unity`) are part of `NOPE.Runtime`, in Unity and here. |
 | `src/NOPE.Analyzers` | The Roslyn analyzers that ship in the package (`NOPE001` to `NOPE008`). netstandard2.0, built against Microsoft.CodeAnalysis 3.8.0. Its build output is committed as `Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll` (see below) |
 | `src/NOPE.R3`, `.Plain`, `.Awaitable`, `.Floor` | The optional R3 adapter assembly (`Packages/Unity-NOPE/Integrations/R3`, #88), netstandard2.1 / C# 9 against each runtime variant (`NOPE.Runtime`, `NOPE.Runtime.Plain`, `NOPE.Runtime.Awaitable`) at R3 1.3.1 plus `.Floor` pinned to R3 1.0.4 (matching `NOPE.R3.asmdef`'s `versionDefines` floor), gated by `api/r3/PublicAPI.*.txt` |
+| `src/NOPE.Analyzers.CodeFixes` | The code fixes of `NOPE003`, `NOPE004` and `NOPE005` (#305), an assembly of their own because a fix needs Microsoft.CodeAnalysis.Workspaces, which no compiler has. netstandard2.0, Workspaces 3.8.0; it reads the analyzers' internals. Its build output is committed as `Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll` |
 | `build/NOPE.Runtime.targets` | Shared settings for the variants: netstandard2.1, C# 9 (Unity's language level), linked sources, analyzers, API files |
 | `build/NOPE.Runtime.globalconfig` | Analyzer rule exceptions for the runtime, each with a reason |
 | `api/{core,modules,unitask,awaitable,r3}/PublicAPI.*.txt` | Public API baseline (see below); `modules` holds the members that need a built-in module and no flavor define (`NopeJson`, `ToResult`), `r3` holds `NOPE.R3` |
@@ -57,22 +58,24 @@ Package versions are pinned centrally in `Directory.Packages.props`. Lock files 
 
 ## The analyzers of the package
 
-`src/NOPE.Analyzers` is the only project here whose output ships: Unity cannot build an analyzer, so the DLL is committed. CI builds it again on Linux and on Windows and fails when a byte differs (`.github/scripts/check_analyzer_binary.py`, a step of the build job), so the committed file is always the build of the committed sources.
+`src/NOPE.Analyzers` and `src/NOPE.Analyzers.CodeFixes` are the only projects here whose output ships: Unity cannot build an analyzer or a code fix, so the two DLLs are committed. CI builds them again on Linux and on Windows and fails when a byte differs (`.github/scripts/check_analyzer_binary.py`, a step of the build job), so each committed file is always the build of the committed sources.
 
 ```sh
-python3 .github/scripts/check_analyzer_binary.py           # build, then compare with the DLL in the package
-python3 .github/scripts/check_analyzer_binary.py --write   # build, then copy the DLL into the package
+python3 .github/scripts/check_analyzer_binary.py           # build, then compare with the DLLs in the package
+python3 .github/scripts/check_analyzer_binary.py --write   # build, then copy the DLLs into the package
 ```
 
-After any change to `src/NOPE.Analyzers`, run it with `--write` and commit the DLL with the sources. The same check reads the DLL's `.meta`: the label `RoslynAnalyzer`, no platform enabled, not preloaded, references not validated. It also walks the whole package and fails on every other binary (by extension and by the first bytes of the file) and on every other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label: the DLL above is the only compiled code the package may ship, because it is the only one CI rebuilds and compares. `release.py package-check` runs the same walk, so the release workflows refuse such a package too.
+After any change to either project, run it with `--write` and commit the DLLs with the sources (a change to the analyzers rebuilds the fixes too: they reference the analyzers' version). The same check reads each DLL's `.meta`: the label `RoslynAnalyzer`, no platform enabled, not preloaded, references not validated. It also walks the whole package and fails on every other binary (by extension and by the first bytes of the file) and on every other `.meta` that imports a plugin or carries the `RoslynAnalyzer` label: the two DLLs above are the only compiled code the package may ship, because they are the only ones CI rebuilds and compares. `release.py package-check` runs the same walk, so the release workflows refuse such a package too.
 
-What keeps the bytes the same on every machine (all in `NOPE.Analyzers.csproj` and `Directory.Packages.props`):
+What keeps the bytes the same on every machine (all in the two project files and `Directory.Packages.props`):
 
 - **The compiler is pinned** (`Microsoft.Net.Compilers.Toolset`), because `global.json` admits every 9.0.x SDK and two compilers need not emit the same IL. The pin may not be older than the compiler of the newest SDK band: that SDK's code-style analyzers would not load (CS9057).
-- **No generated assembly attributes** (the SDK would write the commit id into the informational version), **no PDB**, and a path map for the source directory. The version is `1.0.0.0` in `AssemblyInfo.cs`; the package version is not in the DLL.
+- **No generated assembly attributes** (the SDK would write the commit id into the informational version), **no PDB**, and a path map for the source directory. Each assembly has its own version, written by hand in its `AssemblyInfo.cs` and raised when a rule or a fix changes; the package version is not in the DLLs. The fixes reference the analyzers by that version, and both DLLs are always shipped together.
 - **Microsoft.CodeAnalysis 3.8.0** is the API the analyzers are built against. A compiler loads an analyzer built for an older Microsoft.CodeAnalysis and refuses one built for a newer (CS9057, and the analyzer is skipped). The Unity manual asks for 3.8 (for source generators); the editors bring newer compilers: Roslyn 4.3.1 in Unity 2022.3.62f2 and 6000.0, 4.10.0 in 6000.6, 5.6.0 in Unity 7 (the compiler probe of the CI jobs prints them, [ci-unity.md](../docs/ci-unity.md#compiler-probe)). Do not raise it while Unity 2022.3 is supported.
 
 The tests do not use `Microsoft.CodeAnalysis.Testing`: that package fixes the compiler version, and the point of these tests is to run one DLL on three. `tests/NOPE.Analyzers.Tests/Kit` is the equivalent: it compiles a source text against the real `NOPE.Runtime`, UniTask and the Awaitable stub, loads the analyzers the way the compiler does (an analyzer reference on the file), and compares what they report with `// expect NOPE001` comments in the source. The Unity probe sources in `Assets/Tests/AnalyzerProbe` carry the same comments and are compiled by these tests too, so the .NET tests and the Unity compile log are held to one expectation ([docs/ci-unity.md](../docs/ci-unity.md), "Analyzer probe").
+
+**The code fixes** (#305) carry the label `RoslynAnalyzer` too, although they are no analyzer: the label is what makes Unity name a DLL in the project files an IDE reads, and it also puts the DLL on the compiler's command line. That does no harm: a compiler reads the metadata, finds no analyzer and no generator, and never loads the assembly (`CodeFixHostTests`). The fixes are tested by applying them as an IDE does, in a workspace, on the same three hosts (`Kit/FixCase.cs`): the file after a fix must be the expected text, compile, and report what its `// expect` comments say. The design note with the measurements in Unity is on #305.
 
 The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity: they drive the compiler API (`Microsoft.CodeAnalysis.CSharp`), which a Unity test assembly cannot reference. What only Unity can say (the import settings of the DLL, the assemblies it is handed to, the compile log) is checked by the probe.
 
@@ -86,7 +89,7 @@ The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity:
 - `api/awaitable/`: API added by `NOPE_AWAITABLE`
 - `api/r3/`: API of the optional `NOPE.R3` adapter assembly (#88)
 
-`PublicAPI.Shipped.txt` is the released surface (1.7.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
+`PublicAPI.Shipped.txt` is the released surface (1.8.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
 
 - **Adding** public API fails the build with `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`; the IDE code fix or `dotnet format analyzers --diagnostics RS0016` writes the line for you. Reviewers then see the API change as a diff.
 - **Removing or changing** public API fails with `RS0017`. This is a breaking change. Do not edit `PublicAPI.Shipped.txt` to get around it: open a `breaking-change` + `needs-approval` issue instead (see CONTRIBUTING.md).

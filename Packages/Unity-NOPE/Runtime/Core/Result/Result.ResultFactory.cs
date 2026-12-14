@@ -87,6 +87,30 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
+        /// <summary>
+        /// Wraps a function call that may throw, as <see cref="Of{T,E}(Func{T},Func{Exception,E})"/> does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of <paramref name="func"/> is rethrown and
+        /// <paramref name="errorConverter"/> does not run; every other exception becomes Failure(errorConverter(ex)).
+        /// With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without a policy.
+        /// </summary>
+        public static Result<T, E> Of<T, E>(
+            Func<T> func,
+            Func<Exception, E> errorConverter,
+            CatchPolicy policy)
+        {
+            try
+            {
+                var value = func();
+                return new Result<T, E>(value, true, default);
+            }
+            catch (Exception ex)
+            {
+                if (policy.Propagates(ex)) throw;
+                return new Result<T, E>(default, false, errorConverter(ex));
+            }
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/Result.ResultFactory.template#Factories
         /// <summary>
         /// Returns Success(successValue) if conditionAsync is true; otherwise Failure(error).
@@ -119,9 +143,26 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Asynchronously wraps a function that may throw, returning Success or Failure.
         /// </summary>
-        public static async UniTask<Result<T, E>> Of<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> Of<T, E>(
             Func<UniTask<T>> asyncFunc,
             Func<Exception, E> errorConverter)
+        {
+            return Result.Of<T, E>(asyncFunc, errorConverter, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Asynchronously wraps a function that may throw, as Of without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the function, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorConverter"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorConverter(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload
+        /// without a policy.
+        /// </summary>
+        public static async UniTask<Result<T, E>> Of<T, E>(
+            Func<UniTask<T>> asyncFunc,
+            Func<Exception, E> errorConverter,
+            CatchPolicy policy)
         {
             try
             {
@@ -130,6 +171,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<T, E>(default, false, errorConverter(ex));
             }
         }
@@ -167,9 +209,26 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Asynchronously wraps a function that may throw, returning Success or Failure.
         /// </summary>
-        public static async Awaitable<Result<T, E>> Of<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Of<T, E>(
             Func<Awaitable<T>> awaitedFunc,
             Func<Exception, E> errorConverter)
+        {
+            return Result.Of<T, E>(awaitedFunc, errorConverter, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Asynchronously wraps a function that may throw, as Of without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the function, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorConverter"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorConverter(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload
+        /// without a policy.
+        /// </summary>
+        public static async Awaitable<Result<T, E>> Of<T, E>(
+            Func<Awaitable<T>> awaitedFunc,
+            Func<Exception, E> errorConverter,
+            CatchPolicy policy)
         {
             try
             {
@@ -178,6 +237,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<T, E>(default, false, errorConverter(ex));
             }
         }

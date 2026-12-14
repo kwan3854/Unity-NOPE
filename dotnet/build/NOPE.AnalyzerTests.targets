@@ -32,9 +32,11 @@
       HarnessTests declares two analyzers that exist only to make the harness fail. They are created with
       'new' in the test process and never loaded by a compiler, so the rules for shipped analyzers do not
       apply to them: RS2008 (release tracking), RS1036 (EnforceExtendedAnalyzerRules), RS1041 (target
-      framework of a compiler extension). Which of these exist depends on the compiler under test.
+      framework of a compiler extension), RS1038 (a compiler extension in an assembly that references
+      Microsoft.CodeAnalysis.Workspaces: the test assembly does, to run the code fixes of #305). Which of
+      these exist depends on the compiler under test.
     -->
-    <NoWarn>$(NoWarn);RS2008;RS1036;RS1041</NoWarn>
+    <NoWarn>$(NoWarn);RS2008;RS1036;RS1041;RS1038</NoWarn>
   </PropertyGroup>
 
   <!--
@@ -70,6 +72,7 @@
 
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Analyzers/NOPE.Analyzers.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Analyzers.CodeFixes/NOPE.Analyzers.CodeFixes.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/NOPE.Runtime/NOPE.Runtime.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.Stubs/UnityEngine.Stubs.csproj" />
     <!--
@@ -81,6 +84,8 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)../src/UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj" ReferenceOutputAssembly="false" OutputItemType="NopeAwaitableDouble" />
     <!-- The compiler under test. The analyzer keeps its own reference private, so this is the only one here. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(RoslynHostVersion)" />
+    <!-- The workspace layer of the same version: what an IDE brings, and what runs the code fixes (#305). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="$(RoslynHostVersion)" />
     <PackageReference Include="UniTask" GeneratePathProperty="true" />
     <!-- Only downloaded: the reference assembly the analyzed code is compiled against. -->
     <PackageDownload Include="NETStandard.Library.Ref" Version="[$(NetStandardRefVersion)]" />
@@ -101,6 +106,8 @@
     <None Include="$(NopeRuntimeDir)**/*.cs" Link="Runtime/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)TestKit/**/*.cs" Link="Suite/TestKit/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)Suite/**/*.cs" Link="Suite/Suite/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <!-- The purchase scenario of the positioning benchmark: PositioningFixTests runs the fix of NOPE004 on it (#305, the criterion of #84). -->
+    <None Include="$(MSBuildThisFileDirectory)../../docs/design/experiments/positioning/Scenarios/NopeScenarios.cs;$(MSBuildThisFileDirectory)../../docs/design/experiments/positioning/Scenarios/Domain.cs;$(MSBuildThisFileDirectory)../../docs/design/experiments/positioning/Scenarios/Session.cs" Link="Positioning/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(NopeTestsDir)AnalyzerProbe/**/*.cs;$(NopeTestsDir)AnalyzerProbe/**/*.ruleset;$(NopeTestsDir)AnalyzerProbe/**/*.globalconfig;$(NopeTestsDir)AnalyzerProbe/**/csc.rsp" Link="Probe/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 

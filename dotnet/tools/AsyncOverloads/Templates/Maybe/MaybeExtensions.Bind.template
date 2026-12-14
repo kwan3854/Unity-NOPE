@@ -1,5 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Bind.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// This file uses System.Runtime.CompilerServices only in its generated blocks, and a using directive that nothing uses without a backend is IDE0005 there: the attribute is written in full.
 @block Bind
         // ------------------- $Task-based Async Methods (BIND) -------------------
 
@@ -54,4 +55,68 @@
                 return default(Maybe<TNew>);
 
             return await asyncBinder(maybe._value);
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder)
+        {
+            return MaybeExtensions.Bind<TOriginal, TNew, TState>(new UniTask<Maybe<TOriginal>>(maybe), state, asyncBinder);
+        }
+@end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
+@awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
+        }
+@end
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this $Task<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, $Task<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCore$Task.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, $Task<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStep$Task<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncBinder, AsyncCore$Task.NoExtra);
+        }
+
+        private struct BindStateAsyncStep$Task<TOriginal, TNew, TState> : AsyncCore$Task.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, $Task<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>>
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
+            {
+                return maybe._hasValue;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public $Task<Maybe<TNew>> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, $Task<Maybe<TNew>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(maybe._value, state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, bool ran, Maybe<TNew> bound)
+            {
+                return bound;
+            }
         }

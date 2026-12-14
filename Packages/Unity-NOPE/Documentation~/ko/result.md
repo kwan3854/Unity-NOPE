@@ -87,6 +87,8 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
   → "조건이 참이면 → 실패, 그렇지 않으면 → 성공."
 - **`Of(func, errorConverter)`**  
   → try/catch 블록을 래핑하여 예외가 없으면 성공을 반환하고, 그렇지 않으면 fail(error)를 반환합니다.
+- **`Of(func, errorConverter, CatchPolicy.PropagateCancellation)`**  
+  → 위와 같지만, `OperationCanceledException`은 실패가 되지 않고 호출 밖으로 나갑니다. `MapSafe`, `BindSafe`, `TapSafe`도 이 정책을 받습니다: [취소: 실패인가 취소인가](async.md#취소-실패인가-취소인가).
 
 ```csharp
 var x = 10;
@@ -375,10 +377,12 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 | 타입 | state를 받는 메서드 |
 |---|---|
-| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
-| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`², `Finally`, `TapError`², `Check`², `EnsureWith` |
+| `Maybe<T>` | `Map`², `Bind`², `Tap`², `Where`, `Match(state, onValue, onNone)`², `ToResultWith(state, errorFactory)` |
 
 ¹ 1.8.0부터 비동기 파이프라인에서도 쓸 수 있습니다: 태스크를 반환하는 콜백과 함께, 그리고 `UniTask<Result<…>>`나 `Awaitable<Result<…>>` 위에서(아래 참고).
+
+² 태스크를 반환하는 콜백과 함께도 쓸 수 있습니다: 일반 수신자에서, 그리고 `UniTask<…>`나 `Awaitable<…>` 위에서(1.9.0, #238; 아래 참고).
 
 각 메서드는 state를 캡처한 state 없는 메서드와 똑같이 동작합니다. 콜백은 같은 경로에서 같은 횟수만큼 실행되고, 예외는 그대로 전달됩니다. `ToResultWith`는 `None`일 때만 팩토리를 실행합니다.
 
@@ -402,6 +406,17 @@ UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct
 
 일반 `Result`에서는 같은 오버로드가 태스크를 반환하는 콜백을 받습니다: `result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`. UniTask와 `Awaitable` 모두에 있고, 각각 state 없는 같은 형태의 비동기 오버로드와 똑같이 동작합니다. 완료된 태스크라면 파이프라인은 아무것도 할당하지 않습니다([할당 기준선](../../../../docs/testing/allocation-baseline.md), 회귀 스위트의 시나리오 A5).
 
+**토큰이 필요한 대체 경로와 오류 보고(1.9.0, #238).** `Result`의 `OrElse`, `TapError`, `Check`와 `Maybe`의 `Map`, `Bind`, `Tap`, `Match`는 태스크를 반환하는 콜백과 함께 state를 받습니다. 일반 수신자에서도, `UniTask<…>`나 `Awaitable<…>` 위에서도 됩니다:
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadProfileAsync(Api api, int id, CancellationToken ct) =>
+    api.FetchAsync(id, ct)
+        .TapError((api, ct), static (error, s) => s.api.ReportAsync(error, s.ct))
+        .OrElse((api, id, ct), static s => s.api.LoadCachedAsync(s.id, s.ct));
+```
+
+태스크 수신자에서 이 일곱 메서드는 태스크를 반환하는 콜백과 함께일 때만 state를 받습니다. 태스크 수신자에서 state와 동기 콜백을 받는 형태는 #238에서 계획되어 있습니다.
+
 상태 전달 오버로드가 아무것도 할당하지 않는다는 것은 [할당 스위트](../../../../docs/testing/allocation-baseline.md#synchronous-api)가 참조 타입 state와 `ValueTuple` state 모두에 대해 확인합니다: .NET 8과 .NET 9에서 0 B이고, #211 병합 커밋의 [CI 실행 48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491)에 있는 Unity 테스트 잡(Unity 2022.3.62f2, 6000.0.85f2, 6000.6.12f1의 Mono; 6000.0.85f2의 IL2CPP Linux 플레이어)에서 할당이 없었습니다.
 
 속도는 포지셔닝 하네스로 워크스테이션 한 대의 플레이어 네 개에서 측정했습니다: CI가 아니라 macOS arm64(Apple M4 Max)의 로컬 실행이며, 2026-12-11에 PR #211의 헤드인 4bde728의 NOPE로 측정했습니다. 파이프라인은 70 %가 성공하는 구매 파이프라인이고, 각 시간은 하네스의 전체 목록을 한 번 실행했을 때의 가장 작은 값입니다([보고서](../../../../docs/design/experiments/positioning/results/issue81-players/README.md#results)). [벤치마크 페이지](performance.md)는 아직 이 오버로드를 측정하지 않습니다.
@@ -417,8 +432,8 @@ IL2CPP에서 클로저의 비용은 플레이어가 그 밖에 무엇을 실행�
 
 참고:
 
-- **비동기 형태: 아직 다섯 메서드.** 1.8.0부터 `Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 비동기 형태에서도 state를 받습니다: 태스크를 반환하는 콜백을 받는 `Result`, 그리고 동기 콜백이나 태스크를 반환하는 콜백을 받는 태스크 수신자입니다(#105, #212). `Match`에는 동기 콜백과 비동기 콜백을 섞는 state 오버로드가 없습니다. 나머지는 일반 수신자에서 동기 콜백만 받으며, 비동기 형태는 #238에서 계획되어 있습니다. 그중 일곱 개에서는 태스크를 반환하는 콜백이 `async`가 있든 없든 state와 함께 컴파일되지 않습니다: `Result`의 `MapError`, `Finally`, `TapError`와 `Maybe`의 `Map`, `Tap`, `Match`, `ToResultWith`는 오류 CS0619 "Reserved for #105"입니다. 이렇게 해 두면 나중에 비동기 오버로드가 추가되어도 지금 컴파일되는 어떤 호출도 조용히 다르게 동작하지 않습니다. 이 메서드들에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 state 없는 `Finally`처럼 그 태스크를 반환합니다.
-- **1.8.0에서 CS0121이 된 호출.** `Ensure`에(`Bind`는 타입 인수를 명시한 경우만) state와 함께 넘긴 타입 없는 `null`, `default`, 예외만 던지는 람다는 이제 동기 오버로드와 비동기 오버로드에 똑같이 맞습니다. state 없는 형태는 이미 그렇습니다. 타입이 있는 델리게이트를 넘기세요. 동기 오버로드와 비동기 오버로드가 있는 메서드 그룹(`Ensure(context, Check, error)`)도 마찬가지입니다: 캐스트로 원하는 쪽을 지정하세요. 두 백엔드를 모두 정의하면 일반 `Result`에 state와 함께 넘긴 `async` 람다는 UniTask와 `Awaitable`에 똑같이 맞습니다(CS0121). 태스크 수신자에서는 수신자가 백엔드를 정합니다.
-- **새 형태의 직접 만든 헬퍼.** 비동기 state 오버로드는 1.7.0이 예약하지 않은 형태를 백엔드마다 열두 개 추가합니다: `Result`에서 태스크를 반환하는 콜백을 받는 `Bind`와 `Ensure`, 그리고 `UniTask<Result<…>>`나 `Awaitable<Result<…>>` 위의 다섯 메서드 전부입니다. 프로젝트에 그중 한 형태의 확장 메서드가 이미 있을 수 있습니다. 예: `Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`. C#은 확장 메서드를 호출이 있는 `namespace` 블록부터 바깥쪽으로, 파일까지 한 단계씩 찾습니다. 각 단계에서는 먼저 그 네임스페이스에 선언된 타입을, 그다음 그 단계의 `using`을 봅니다. 호출에 맞는 메서드가 있는 첫 단계가 이기고, 그보다 바깥은 찾지 않습니다. 그래서 `using NOPE.Runtime.Core.Result;`가 `namespace` 블록 안에 있고 헬퍼의 `using`이 파일 맨 위에 있으면, 호출은 오류도 경고도 없이 NOPE의 오버로드에 바인딩되고, 헬퍼가 추가로 하던 일은 더 이상 실행되지 않습니다. 헬퍼를 유지하려면 그 `using`을 NOPE의 `using`과 같은 `namespace` 블록으로 옮기거나, 정적 메서드로 호출하세요: `MyExtensions.Bind(result, ct, …)`. 같은 블록에서는 NOPE보다 구체적인 매개변수를 가진 헬퍼(NOPE의 `TState` 자리에 `CancellationToken`)가 호출되고, NOPE와 같은 매개변수를 가진 헬퍼는 호출을 모호하게 만듭니다(CS0121). 호출이 있는 네임스페이스나 전역 네임스페이스에 선언한 헬퍼는 호출을 그대로 유지합니다.
+- **비동기 형태.** 1.8.0부터 `Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 비동기 형태에서도 state를 받습니다: 태스크를 반환하는 콜백을 받는 `Result`, 그리고 동기 콜백이나 태스크를 반환하는 콜백을 받는 태스크 수신자입니다(#105, #212). `Match`에는 동기 콜백과 비동기 콜백을 섞는 state 오버로드가 없습니다. 1.9.0부터는 `Result`의 `OrElse`, `TapError`, `Check`와 `Maybe`의 `Map`, `Bind`, `Tap`, `Match`도 태스크를 반환하는 콜백과 함께 state를 받습니다. 일반 수신자와 태스크 수신자 모두에서 됩니다(#238). 다만 태스크 수신자에서는 아직 state와 동기 콜백을 함께 받지 않습니다. 나머지는 일반 수신자에서 동기 콜백만 받으며, 비동기 형태는 #238에서 계획되어 있습니다. 그중 세 개에서는 태스크를 반환하는 콜백이 `async`가 있든 없든 state와 함께 컴파일되지 않습니다: `Result`의 `MapError`, `Finally`와 `Maybe`의 `ToResultWith`는 오류 CS0619 "Reserved for #105"입니다. 이렇게 해 두면 나중에 비동기 오버로드가 추가되어도 지금 컴파일되는 어떤 호출도 조용히 다르게 동작하지 않습니다. 이 메서드들에서는 캡처하는 람다와 비동기 오버로드를 그대로 쓰거나, 먼저 `await`한 뒤 동기로 이어가세요. 예약되지 않은 형태가 하나 있습니다: 결과 없는 태스크를 반환하는 콜백을 받은 `Finally(state, …)`는 state 없는 `Finally`처럼 그 태스크를 반환합니다.
+- **1.8.0에서 CS0121이 된 호출.** `Ensure`에(`Bind`는 타입 인수를 명시한 경우만) state와 함께 넘긴 타입 없는 `null`, `default`, 예외만 던지는 람다는 이제 동기 오버로드와 비동기 오버로드에 똑같이 맞습니다. state 없는 형태는 이미 그렇습니다. 타입이 있는 델리게이트를 넘기세요. 동기 오버로드와 비동기 오버로드가 있는 메서드 그룹(`Ensure(context, Check, error)`)도 마찬가지입니다: 캐스트로 원하는 쪽을 지정하세요. 두 백엔드를 모두 정의하면 일반 `Result`에 state와 함께 넘긴 `async` 람다는 UniTask와 `Awaitable`에 똑같이 맞습니다(CS0121). 태스크 수신자에서는 수신자가 백엔드를 정합니다. 1.9.0부터는 state를 받는 `OrElse`, 그리고 state와 명시한 타입 인수를 받는 `Check`와 `Maybe`의 `Bind`에서도 같은 형태가 CS0121입니다. 이들에 비동기 오버로드가 생겼기 때문입니다(#238). `result.OrElse(state, null)`은 1.8.0에서는 컴파일되었습니다.
+- **새 형태의 직접 만든 헬퍼.** 비동기 state 오버로드는 1.7.0이 예약하지 않은 형태를 백엔드마다 열두 개 추가합니다: `Result`에서 태스크를 반환하는 콜백을 받는 `Bind`와 `Ensure`, 그리고 `UniTask<Result<…>>`나 `Awaitable<Result<…>>` 위의 다섯 메서드 전부입니다. 1.9.0에서 열 개가 더 생겼습니다(#238): 일반 수신자에서 태스크를 반환하는 콜백을 받는 `OrElse`, `Check`, `Maybe`의 `Bind`, 그리고 태스크 수신자 위의 각주 ²의 일곱 메서드입니다. 프로젝트에 그중 한 형태의 확장 메서드가 이미 있을 수 있습니다. 예: `Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`. C#은 확장 메서드를 호출이 있는 `namespace` 블록부터 바깥쪽으로, 파일까지 한 단계씩 찾습니다. 각 단계에서는 먼저 그 네임스페이스에 선언된 타입을, 그다음 그 단계의 `using`을 봅니다. 호출에 맞는 메서드가 있는 첫 단계가 이기고, 그보다 바깥은 찾지 않습니다. 그래서 `using NOPE.Runtime.Core.Result;`가 `namespace` 블록 안에 있고 헬퍼의 `using`이 파일 맨 위에 있으면, 호출은 오류도 경고도 없이 NOPE의 오버로드에 바인딩되고, 헬퍼가 추가로 하던 일은 더 이상 실행되지 않습니다. 헬퍼를 유지하려면 그 `using`을 NOPE의 `using`과 같은 `namespace` 블록으로 옮기거나, 정적 메서드로 호출하세요: `MyExtensions.Bind(result, ct, …)`. 같은 블록에서는 NOPE보다 구체적인 매개변수를 가진 헬퍼(NOPE의 `TState` 자리에 `CancellationToken`)가 호출되고, NOPE와 같은 매개변수를 가진 헬퍼는 호출을 모호하게 만듭니다(CS0121). 호출이 있는 네임스페이스나 전역 네임스페이스에 선언한 헬퍼는 호출을 그대로 유지합니다.
 - **IL2CPP 코드 크기.** 참조 타입 state는 메서드마다 컴파일된 본문 하나를 공유합니다. 값 타입 state는 튜플을 포함해 사용하는 메서드마다 자기 사본을 가질 수 있습니다. 위의 구매 파이프라인에서는 클래스 버전이 있는 빌드에 튜플 버전을 더해도 섹션이 312 B만 늘었습니다(Unity 6000.0.85f2 IL2CPP, Managed Stripping Level Minimal, macOS arm64; [포지셔닝, 4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)).
 - state는 콜백보다 앞, 첫 번째 인자입니다 (R3의 `Select(state, …)`와 같은 순서). `TState`는 마지막 타입 매개변수이므로, 타입 인자를 명시해도 state 없는 메서드의 순서가 유지됩니다.

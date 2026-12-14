@@ -9,8 +9,9 @@ An async pipeline with UniTask, in `ProfileExamples.cs`, written to stay cheap:
   `.Bind((service, ct), static (player, s) => s.service.LoadAsync(player.LeaderId, s.ct))`. The service and the token
   go in as one tuple, so the lambda captures nothing.
 - **A cancellation stays a cancellation:** `Result.Of` turns every exception into a failure, including
-  `OperationCanceledException`. The error handler in `ProfileService.LoadAsync` rethrows that exception, so destroying
-  the object cancels the pipeline instead of producing a failure. (#106 plans this as an opt-in.)
+  `OperationCanceledException`. `ProfileService.LoadAsync` passes `CatchPolicy.PropagateCancellation`, so a canceled
+  download cancels the task instead, and the error handler does not run for it. Destroying the object then cancels the
+  pipeline instead of producing a failure.
 
 To run it, add `AsyncSample` to a GameObject and enter Play Mode. The first lookup downloads two profiles, with a
 simulated delay. The second lookup finds both in the cache and finishes in the frame it started.
@@ -19,7 +20,8 @@ simulated delay. The second lookup finds both in the cache and finishes in the f
 
 - UniTask, and the scripting define `NOPE_UNITASK` (*Project Settings > Player > Scripting Define Symbols*), as for
   NOPE's own UniTask operators.
-- The state-passing overloads of async pipelines, new in NOPE 1.8.0. Import the sample from the NOPE version you use.
+- The state-passing overloads of async pipelines, new in NOPE 1.8.0, and `CatchPolicy`, new in NOPE 1.9.0.
+  Import the sample from the NOPE version you use.
 
 The assembly definition compiles only when `NOPE_UNITASK` is set and NOPE is installed (*Define Constraints*;
 `NOPE_INSTALLED` comes from *Version Defines* and accepts any version). Without them, the sample compiles to nothing

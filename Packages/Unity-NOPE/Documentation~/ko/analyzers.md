@@ -2,7 +2,7 @@
 
 <sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../analyzers.md) · **한국어** · [日本語](../ja/analyzers.md) · [中文](../zh-CN/analyzers.md)</sub>
 
-패키지에는 Roslyn 분석기 여덟 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+패키지에는 Roslyn 분석기 여덟 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다. `NOPE003`, `NOPE004`, `NOPE005`에는 IDE용 코드 수정이 딸려 있습니다. 문서 끝의 **코드 수정**을 보세요.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
@@ -84,7 +84,7 @@ return Result<int?, string>.Success(null);   // 괜찮음: 타입이 null을 의
 - `NOPE001`: `_ = 호출`, 대입, `return`, 인자, 마지막 호출이 다른 값을 반환하는 체인(`Match`, `TryGetValue` 등). `mock.Verify(s => s.Save())`처럼 식 트리가 되는 람다: 그 자리에서는 아무것도 실행되지 않고, 식 트리 안에서는 `_ =`가 컴파일되지 않습니다. `Assert.Throws(() => Save())`처럼 NUnit이 테스트 대리자로 받는 람다.
 - `NOPE002`: `when` 필터가 있는 catch. 앞에 호출자 자신의 취소를 받는 절이 있는 catch: 필터 없는 `catch (OperationCanceledException)`, `catch (SystemException)`, `catch (Exception)`, `catch`, 또는 그 취소에 대해 참인 필터가 달린 같은 절. 그런 필터는 `e is OperationCanceledException`, UniTask의 `e.IsOperationCanceledException()`, `token.IsCancellationRequested`(어느 토큰이든: `source.Token`, `GetToken()`), `e.CancellationToken == token` 또는 `e.CancellationToken.Equals(token)`(`CancellationToken.None`이나 `default`와의 비교는 제외: 어떤 소스도 그 토큰을 취소하지 않습니다), 이 중 하나를 포함한 `||`, 두 개를 묶은 `&&`이며, 자기 취소와 타임아웃을 구별하는 흔한 방법입니다. 다시 던지는 catch 블록(`throw;`, `throw e;`, `OperationCanceledException`을 던지는 경우, `ExceptionDispatchInfo.Capture(e).Throw()`, 블록 안의 `try`/`finally` 안에서 던지는 경우 포함), 취소를 확인하는 catch 블록(`OperationCanceledException`, `IsCancellationRequested`, `ThrowIfCancellationRequested`, UniTask의 `IsOperationCanceledException()`, `task.IsCanceled`, `TaskStatus.Canceled`, `UniTaskStatus.Canceled`, UniTask의 `status.IsCanceled()`). 자체 `await`가 없는 `try` 블록, 또는 await가 UniTask의 `SuppressCancellationThrow()`(취소를 값으로 돌려줌)뿐이거나 취소를 붙잡아 두는 안쪽 `try` 안에만 있는 `try` 블록. 안쪽 `try`는 그 안의 한 절이 취소를 받고, 그 절도, 앞선 절 가운데 취소를 받을 수 있는 절도 다시 던지거나 취소를 확인하지 않을 때 취소를 붙잡아 둡니다(앞선 `catch (IOException) { throw; }`는 세지 않습니다). `catch (IOException)`처럼 더 좁은 catch.
 - `NOPE003`은 메서드가 호출이나 `await`에서 받아 지역 변수에 둔 값과, 바로 읽는 값(`Load(id).Value`)만 따라갑니다. 매개변수, 필드, 속성, 배열, `foreach`, 패턴, `out` 인자에서 온 값은 건드리지 않습니다. 호출자나 다른 메서드가 이미 확인했을 수 있기 때문입니다. 그 값의 다른 사용은 모두 확인으로 칩니다. 메서드에 넘기기, `IsSuccess`를 변수에 읽어 두기, 분해하기, `Match` 호출이 그렇습니다. 람다나 로컬 함수가 캡처한 지역 변수, `finally` 블록이 쓰는 지역 변수, `ref` 지역 변수가 가리키는 지역 변수는 따라가지 않습니다. 경로마다 상태가 다르면(한쪽은 성공, 다른 쪽은 실패) 보고하지 않습니다. `Success(...)`와 `Result`로 변환된 값은 성공으로, `Failure(...)`, `Result`로 변환된 오류, `Maybe<T>.None`은 실패로 압니다. `Maybe<T>.From`과 `Maybe`로 변환된 값은 따라가지 않습니다. `null`에서는 빈 `Maybe`가 만들어지지만, 호출자는 `null`이 아님을 알고 있을 수 있기 때문입니다. 식 트리가 되는 람다는 실행되지 않으므로 보지 않습니다. **테스트 코드는 분석하지 않습니다.** 테스트가 있는 클래스(NUnit의 `Test`, `TestCase`, `TestCaseSource`, `Theory`, `SetUp`, `TearDown`과 그 `OneTime` 형태, 또는 Unity의 `UnityTest`, `UnitySetUp`, `UnityTearDown`이 붙은 메서드가 있는 클래스), `TestFixture`나 `TestFixtureSource`가 붙은 클래스, 이들에서 파생되었거나 이들 안에 중첩된 클래스가 테스트 코드입니다. 그곳에서 `Assert.That(Load(id).Value, Is.EqualTo(level))`은 테스트가 기대하는 값을 쓰는 방법이고, 예외가 나는 읽기는 그 테스트를 실패시킵니다. NUnit이나 Unity Test Framework를 참조하는 것만으로는 테스트 코드가 되지 않습니다. Unity 6에서는 모든 어셈블리가 NUnit을, 모든 Editor 어셈블리가 `UnityEngine.TestRunner`를 참조하기 때문입니다. 그래서 테스트 특성이 없는 헬퍼는 테스트 어셈블리 안에서도 분석됩니다. 어셈블리 전체에서 규칙을 끄려면 그 `.asmdef` 옆의 ruleset이나 `.globalconfig`에서 설정하세요.
-- `NOPE004`는 같은 연산자에 state를 받고, 같은 콜백의 마지막 매개변수로 그 state를 더한 오버로드가 NOPE에 있을 때만 람다를 보고합니다. `Map(x => ...)`에 대한 `Map(state, (x, s) => ...)`가 그런 예입니다. 아무것도 캡처하지 않는 람다, 이미 state를 넘기는 호출, 그런 오버로드가 없는 연산자(`UniTask<Maybe<T>>`의 `Map`, 값을 받지 않는 콜백의 `Tap` 등), 메서드 그룹이나 변수에 담아 둔 델리게이트는 보고하지 않습니다. state를 쓰면 코드의 동작이 바뀌는 곳도 보고하지 않습니다. 선언 뒤에 값이 바뀌는 캡처 변수(state는 복사본이라 람다가 그 변경을 보지 못하게 됩니다), `readonly`가 아닌 구조체의 캡처(같은 이유), `base`를 쓰거나 메서드 안의 `static`이 아닌 로컬 함수를 호출하는 람다입니다. `NOPE003`처럼 **테스트 코드는 분석하지 않습니다**.
+- `NOPE004`는 같은 연산자에 state를 받고, 같은 콜백의 마지막 매개변수로 그 state를 더한 오버로드가 NOPE에 있을 때만 람다를 보고합니다. `Map(x => ...)`에 대한 `Map(state, (x, s) => ...)`가 그런 예입니다. 아무것도 캡처하지 않는 람다, 이미 state를 넘기는 호출, 그런 오버로드가 없는 연산자(`UniTask<Maybe<T>>`에서 동기 셀렉터를 받는 `Map`, 값을 받지 않는 콜백의 `Tap` 등), 메서드 그룹이나 변수에 담아 둔 델리게이트는 보고하지 않습니다. state를 쓰면 코드의 동작이 바뀌는 곳도 보고하지 않습니다. 선언 뒤에 값이 바뀌는 캡처 변수(state는 복사본이라 람다가 그 변경을 보지 못하게 됩니다), `readonly`가 아닌 구조체의 캡처(같은 이유), `base`를 쓰거나 메서드 안의 `static`이 아닌 로컬 함수를 호출하는 람다입니다. `NOPE003`처럼 **테스트 코드는 분석하지 않습니다**.
 - `NOPE005`는 쓰여 있는 그대로의 값의 타입을 봅니다. `object`나 인터페이스 타입의 값(`Maybe<ITarget>.From(target)`)은 `UnityEngine.Object`를 담고 있을 수 있지만 보고하지 않습니다. 파괴될 수 없는 `null`, `default`, `new`로 만든 오브젝트도 보고하지 않고, 결과 `Maybe`가 곧바로 `WhereAlive()`나 `TryGetAlive(...)`로 가는 `From`도 보고하지 않습니다. 이 둘은 스스로 Unity에 묻습니다. `NOPE003`처럼 **테스트 코드는 분석하지 않습니다**. 테스트는 `From`이 무엇을 하는지 보이려고 파괴된 오브젝트의 `Maybe`를 만듭니다.
 - `NOPE006`: NOPE의 비동기 오버로드가 받은 람다. `NOPE_UNITASK`나 `NOPE_AWAITABLE`이 있으면 `Tap(async x => ...)`은 `Func<T, UniTask>` 또는 `Func<T, Awaitable>`을 받아 await합니다. 메서드가 태스크를 호출자에게 돌려주는 `Func`(`Match`, `Finally`). 콜백이 아니라 값인 람다(`Result<Func<Task>, E>.Success(async () => ...)`). 호출 전에 만든 델리게이트(`Action<int> a = async x => ...; result.Tap(a);`): 그 타입은 코드가 직접 고른 것입니다. 메서드 그룹, 그리고 `NOPE.Runtime` 밖 메서드의 호출(`List<T>.ForEach`, 직접 만든 확장 메서드).
 - `NOPE007`: `default` 리터럴. 대입하는 분기들 앞의 `Result<T, E> r = default;`나 선택적 매개변수 `= default`. `null`인 `default(Result<T, E>?)`. 대입되지 않는 필드. `NOPE003`과 같이 **테스트 코드는 분석하지 않습니다**. 테스트는 동작을 고정하려고 일부러 기본값 `Result`를 만듭니다.
@@ -158,3 +158,30 @@ ruleset에서는 `<Rule Id="NOPE006" Action="Warning" />`이고, `NOPE007`과 `N
 - `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다. `-warnaserror+:NOPE003`부터 `-warnaserror+:NOPE008`까지도 마찬가지입니다. 이 옵션은 일반 `-warnaserror+` 뒤에 쓰세요. 컴파일러는 일반 `-warnaserror+`보다 앞에 온 `-warnaserror+:<id>` 옵션을 버립니다.
 
 **한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("NOPE", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001`은 그 어셈블리에서 규칙을 끕니다.
+
+**코드 수정.** `NOPE003`, `NOPE004`, `NOPE005`는 IDE가 코드를 고쳐 쓰는 수정을 제안합니다. 전구 아이콘, Rider의 `Alt+Enter`, Visual Studio와 VS Code의 `Ctrl+.`에서 고릅니다. 수정은 두 번째 DLL인 `Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll`에 들어 있습니다. 수정은 규칙이 보고한 자리에 나타나므로 규칙이 켜져 있어야 합니다(**심각도** 참조). `suggestion`이면 충분합니다.
+
+| 규칙 | 수정 | 수정 전 | 수정 후 |
+|---|---|---|---|
+| `NOPE003` | 확인으로 감싸기 | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | `TryGetValue` 쓰기 | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | 람다가 캡처한 것을 상태로 넘기기 | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | `FromAlive` 쓰기 | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`: `Error`를 읽는 곳에는 `IsFailure`나 `TryGetError`를, `Maybe`에는 `HasValue`를 씁니다. 문장이 변수를 선언하면, 그 변수가 살아 있는 블록의 나머지까지 확인 안에 넣습니다. 읽기뿐인 선언(`var item = level.Value;`, `var item = Load(id).Value;`)은 `TryGetValue`의 `out` 변수가 됩니다. 두 수정 모두 실패했을 때의 동작을 바꿉니다. 전에는 예외가 났고, 이제는 확인 안의 코드를 건너뜁니다. 이것은 읽는 곳마다 따로 정할 일이므로 `NOPE003`에는 Fix All이 없습니다.
+- `NOPE004`: 캡처한 변수가 하나면 그 변수가 상태가 되고, 람다의 새 매개변수가 같은 이름을 쓰므로 본문은 그대로입니다. `this`만 캡처하면 `this`를 상태로 넘기고 람다 안에서는 `self`라고 부릅니다. 여러 개를 캡처하면 튜플이 됩니다: `Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`. 호출에서 상태를 받는 람다는 모두 매개변수를 얻고, 람다 안에서 같은 캡처를 넘겨받는 호출도 그것을 자기 상태로 받으며, C# 9부터는 람다가 `static`이 됩니다. 이 수정은 C# 8이 필요합니다.
+- `NOPE005`: 변환되는 값은 직접 쓴 `FromAlive`의 인자가 됩니다. `Maybe<Transform> anchor = transform;`은 `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`이 됩니다.
+- `NOPE004`와 `NOPE005`에는 문서, 프로젝트, 솔루션 범위의 Fix All이 있습니다.
+- **고쳐 쓴 코드가 원래 코드와 다르게 동작하거나 컴파일되지 않는 곳에는 수정을 제안하지 않습니다.** `NOPE003`: 문장이 항상 평가하지는 않는 읽기(`&&`, `||`, `??` 뒤, `?:`의 분기, 람다 안), 다른 코드 한가운데서 바로 읽는 값(`Show(Load(id).Value)`), 상태가 틀린 쪽으로 정해진 곳의 읽기, 수정하면 반환값 없이 끝나게 되는 메서드. `NOPE004`: 인자에 이름을 붙이거나 형식 인자를 직접 쓴 호출, 같은 호출의 다른 콜백이 메서드이거나 나중에 쓰이는 변수를 캡처하는 경우, 튜플 요소가 될 수 없는 캡처 이름(`Item1`, `Rest`). 진단은 그대로 남으니 이런 곳은 직접 고치세요.
+
+Unity는 분석기와 마찬가지로 이 DLL을 자신이 생성하는 프로젝트 파일에 적어 넣으므로 따로 설치할 것이 없습니다. 패키지를 업데이트한 뒤 IDE가 수정을 제안하지 않으면 프로젝트 파일을 다시 생성하세요(Preferences > External Tools > Regenerate project files).
+
+| IDE | 확인한 것 |
+|---|---|
+| Rider | 생성된 프로젝트 파일에 DLL이 들어갑니다(Unity 2022.3, 6000.0, Unity 7 알파). Rider 2025.3에 들어 있는 Roslyn이 콘솔 호스트에서 수정을 로드하고 하나를 적용했습니다. Rider 창 자체는 실행해 보지 않았습니다. |
+| Visual Studio | 생성된 프로젝트 파일이 두 가지 프로젝트 형식 모두에서 DLL을 `<Analyzer>`로 적습니다. Visual Studio 자체는 실행해 보지 않았습니다. |
+| VS Code(C# Dev Kit) | 같은 프로젝트 파일을 읽습니다. 실행해 보지 않았습니다. |
+
+수정은 분석기와 같이 Roslyn 3.8을 대상으로 빌드했고, Roslyn 3.8, 4.3, 5.6에서 테스트합니다.
+
+**Unity 자체는 달라지지 않습니다.** 컴파일러는 분석기를 받듯이 이 DLL을 받지만, 그 안에서 분석기를 찾지 못하므로 로드하지 않습니다. DLL이 있을 때와 없을 때 진단과 컴파일 시간이 같습니다(Unity 2022.3, 6000.0, Unity 7 알파에서 측정). DLL은 플레이어 빌드에 포함되지 않습니다. 에디터 훅도 설정도 없으므로 끌 것이 없습니다. 수정은 IDE에서 직접 골랐을 때만 코드를 바꿉니다.

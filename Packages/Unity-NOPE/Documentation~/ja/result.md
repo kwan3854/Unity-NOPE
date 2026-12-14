@@ -87,6 +87,8 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
   → 「条件が真 → 失敗、そうでなければ → 成功」。
 - **`Of(func, errorConverter)`**  
   → try/catchブロックをラップし、例外がなければ成功を返し、そうでなければfail(error)を返します。
+- **`Of(func, errorConverter, CatchPolicy.PropagateCancellation)`**  
+  → 上と同じですが、`OperationCanceledException`は失敗にならず、呼び出しの外へ出ます。`MapSafe`、`BindSafe`、`TapSafe`もこのポリシーを受け取ります：[キャンセル：失敗かキャンセルか](async.md#キャンセル失敗かキャンセルか)。
 
 ```csharp
 var x = 10;
@@ -375,10 +377,12 @@ Result<int, GameError> Buy(Player player, Shop shop, int id) =>
 
 | 型 | stateを受け取るメソッド |
 |---|---|
-| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`, `Finally`, `TapError`, `Check`, `EnsureWith` |
-| `Maybe<T>` | `Map`, `Bind`, `Tap`, `Where`, `Match(state, onValue, onNone)`, `ToResultWith(state, errorFactory)` |
+| `Result<T, E>` | `Map`¹, `Bind`¹, `Tap`¹, `Ensure(state, predicate, error)`¹, `Match`¹, `MapError`, `OrElse`², `Finally`, `TapError`², `Check`², `EnsureWith` |
+| `Maybe<T>` | `Map`², `Bind`², `Tap`², `Where`, `Match(state, onValue, onNone)`², `ToResultWith(state, errorFactory)` |
 
 ¹ 1.8.0から非同期パイプラインでも使えます: タスクを返すコールバックと一緒に、また`UniTask<Result<…>>`や`Awaitable<Result<…>>`の上で（下記）。
+
+² タスクを返すコールバックと一緒にも使えます: 普通のレシーバーで、また`UniTask<…>`や`Awaitable<…>`の上で（1.9.0、#238。下記）。
 
 どのメソッドも、stateをキャプチャしたstateなしのメソッドと同じように動作します。コールバックは同じ経路で同じ回数だけ実行され、例外はそのまま伝わります。`ToResultWith`がファクトリを実行するのは`None`のときだけです。
 
@@ -402,6 +406,17 @@ UniTask<Result<int, GameError>> BuyAsync(Shop shop, int id, CancellationToken ct
 
 普通の`Result`では、同じオーバーロードがタスクを返すコールバックを受け取ります: `result.Bind(ct, static (x, ct) => SaveAsync(x, ct))`。UniTaskと`Awaitable`の両方にあり、それぞれstateなしの同じ形の非同期オーバーロードと同じように動作します。完了済みのタスクなら、パイプラインは何も割り当てません（[割り当てベースライン](../../../../docs/testing/allocation-baseline.md)、回帰スイートのシナリオA5）。
 
+**トークンが必要なフォールバックとエラー報告（1.9.0、#238）。** `Result`の`OrElse`、`TapError`、`Check`と、`Maybe`の`Map`、`Bind`、`Tap`、`Match`は、タスクを返すコールバックと一緒にstateを受け取ります。普通のレシーバーでも、`UniTask<…>`や`Awaitable<…>`の上でも使えます:
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadProfileAsync(Api api, int id, CancellationToken ct) =>
+    api.FetchAsync(id, ct)
+        .TapError((api, ct), static (error, s) => s.api.ReportAsync(error, s.ct))
+        .OrElse((api, id, ct), static s => s.api.LoadCachedAsync(s.id, s.ct));
+```
+
+タスクレシーバーでは、この7つのメソッドはタスクを返すコールバックと一緒のときだけstateを受け取ります。タスクレシーバーでstateと同期コールバックを受け取る形は#238で計画されています。
+
 ステート渡しオーバーロードが何も割り当てないことは、[割り当てスイート](../../../../docs/testing/allocation-baseline.md#synchronous-api)が参照型のstateと`ValueTuple`のstateの両方で確認しています: .NET 8と.NET 9で0 Bであり、#211のマージコミットでの[CI実行48898215491](https://github.com/kwan3854/Unity-NOPE/actions/runs/48898215491)のUnityテストジョブ（Unity 2022.3.62f2、6000.0.85f2、6000.6.12f1のMono。6000.0.85f2のIL2CPP Linuxプレイヤー）で割り当てはありませんでした。
 
 速度は、ポジショニング・ハーネスで1台のワークステーション上の4つのプレイヤーで測定しました: CIではなくmacOS arm64（Apple M4 Max）でのローカル実行で、2026-12-11に、PR #211のheadである4bde728のNOPEを使いました。パイプラインは70 %が成功する購入パイプラインで、各時間はハーネスの全リストを1回実行したときの最小値です（[レポート](../../../../docs/design/experiments/positioning/results/issue81-players/README.md#results)）。[ベンチマークページ](performance.md)は、まだこれらのオーバーロードを測定していません。
@@ -417,8 +432,8 @@ IL2CPPでのクロージャのコストは、プレイヤーがほかに何を�
 
 注意:
 
-- **非同期の形: 今は5つのメソッド。** 1.8.0から、`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`は非同期の形でもstateを受け取ります: タスクを返すコールバックを受け取る`Result`と、同期コールバックかタスクを返すコールバックを受け取るタスクレシーバーです（#105、#212）。`Match`には、同期と非同期のコールバックを混ぜるstateオーバーロードはありません。ほかのメソッドは普通のレシーバーで同期コールバックだけを受け取り、非同期の形は#238で計画されています。そのうち7つでは、タスクを返すコールバックは`async`の有無にかかわらずstateと一緒にはコンパイルできません: `Result`の`MapError`、`Finally`、`TapError`と、`Maybe`の`Map`、`Tap`、`Match`、`ToResultWith`はエラーCS0619「Reserved for #105」です。こうしておけば、後から非同期オーバーロードが加わっても、今コンパイルできる呼び出しの動作が黙って変わることはありません。これらでは、キャプチャするラムダと非同期オーバーロードをそのまま使うか、先に`await`してから同期で続けてください。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、stateなしの`Finally`と同じようにそのタスクを返します。
-- **1.8.0でCS0121になった呼び出し。** `Ensure`に（`Bind`は型引数を明示した場合のみ）stateと一緒に渡す型のない`null`、`default`、例外を投げるだけのラムダは、同期と非同期のオーバーロードのどちらにも同じように当てはまるようになりました。stateなしの形はすでにそうです。型付きのデリゲートを渡してください。同期と非同期のオーバーロードを持つメソッドグループ（`Ensure(context, Check, error)`）も同じです: キャストで使う方を指定してください。両方のバックエンドを定義すると、普通の`Result`にstateと一緒に渡す`async`ラムダはUniTaskと`Awaitable`のどちらにも当てはまります（CS0121）。タスクレシーバーでは、レシーバーがバックエンドを決めます。
-- **新しい形の自作ヘルパー。** 非同期のstateオーバーロードは、1.7.0が予約していなかった形をバックエンドごとに12個加えます: `Result`でタスクを返すコールバックを受け取る`Bind`と`Ensure`、そして`UniTask<Result<…>>`や`Awaitable<Result<…>>`上の5つのメソッドすべてです。プロジェクトに、そのどれかの形の拡張メソッドがすでにあるかもしれません。たとえば`Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`です。C#は拡張メソッドを、呼び出しのある`namespace`ブロックから外側へ、ファイルまで1段ずつ探します。各段では、まずその名前空間で宣言された型を、次にその段の`using`を見ます。呼び出しに合うメソッドがある最初の段が勝ち、それより外側は探しません。そのため、`using NOPE.Runtime.Core.Result;`が`namespace`ブロックの中にあり、ヘルパーの`using`がファイルの先頭にあると、呼び出しはエラーも警告もなくNOPEのオーバーロードにバインドされ、ヘルパーが追加で行っていた処理は実行されなくなります。ヘルパーを使い続けるには、その`using`をNOPEの`using`と同じ`namespace`ブロックに移すか、静的メソッドとして呼び出してください: `MyExtensions.Bind(result, ct, …)`。同じブロックでは、NOPEより具体的なパラメーターを持つヘルパー（NOPEの`TState`の位置に`CancellationToken`）が呼ばれ、NOPEと同じパラメーターを持つヘルパーでは呼び出しがあいまいになります（CS0121）。呼び出しのある名前空間やグローバル名前空間で宣言したヘルパーは、呼び出しをそのまま保ちます。
+- **非同期の形。** 1.8.0から、`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`は非同期の形でもstateを受け取ります: タスクを返すコールバックを受け取る`Result`と、同期コールバックかタスクを返すコールバックを受け取るタスクレシーバーです（#105、#212）。`Match`には、同期と非同期のコールバックを混ぜるstateオーバーロードはありません。1.9.0からは、`Result`の`OrElse`、`TapError`、`Check`と、`Maybe`の`Map`、`Bind`、`Tap`、`Match`も、タスクを返すコールバックと一緒にstateを受け取ります。普通のレシーバーでもタスクレシーバーでも使えます（#238）。ただし、タスクレシーバーではまだstateと同期コールバックを一緒には受け取りません。ほかのメソッドは普通のレシーバーで同期コールバックだけを受け取り、非同期の形は#238で計画されています。そのうち3つでは、タスクを返すコールバックは`async`の有無にかかわらずstateと一緒にはコンパイルできません: `Result`の`MapError`、`Finally`と、`Maybe`の`ToResultWith`はエラーCS0619「Reserved for #105」です。こうしておけば、後から非同期オーバーロードが加わっても、今コンパイルできる呼び出しの動作が黙って変わることはありません。これらでは、キャプチャするラムダと非同期オーバーロードをそのまま使うか、先に`await`してから同期で続けてください。予約されていない形が1つあります: 結果のないタスクを返すコールバックを受け取る`Finally(state, …)`は、stateなしの`Finally`と同じようにそのタスクを返します。
+- **1.8.0でCS0121になった呼び出し。** `Ensure`に（`Bind`は型引数を明示した場合のみ）stateと一緒に渡す型のない`null`、`default`、例外を投げるだけのラムダは、同期と非同期のオーバーロードのどちらにも同じように当てはまるようになりました。stateなしの形はすでにそうです。型付きのデリゲートを渡してください。同期と非同期のオーバーロードを持つメソッドグループ（`Ensure(context, Check, error)`）も同じです: キャストで使う方を指定してください。両方のバックエンドを定義すると、普通の`Result`にstateと一緒に渡す`async`ラムダはUniTaskと`Awaitable`のどちらにも当てはまります（CS0121）。タスクレシーバーでは、レシーバーがバックエンドを決めます。1.9.0からは、stateを受け取る`OrElse`と、stateと明示した型引数を受け取る`Check`および`Maybe`の`Bind`でも、同じ形がCS0121になります。これらに非同期オーバーロードが加わったためです（#238）。`result.OrElse(state, null)`は1.8.0ではコンパイルできました。
+- **新しい形の自作ヘルパー。** 非同期のstateオーバーロードは、1.7.0が予約していなかった形をバックエンドごとに12個加えます: `Result`でタスクを返すコールバックを受け取る`Bind`と`Ensure`、そして`UniTask<Result<…>>`や`Awaitable<Result<…>>`上の5つのメソッドすべてです。1.9.0でさらに10個加わりました（#238）: 普通のレシーバーでタスクを返すコールバックを受け取る`OrElse`、`Check`、`Maybe`の`Bind`と、タスクレシーバー上の脚注²の7つのメソッドです。プロジェクトに、そのどれかの形の拡張メソッドがすでにあるかもしれません。たとえば`Bind(this Result<T, E> result, CancellationToken token, Func<T, CancellationToken, UniTask<Result<TNew, E>>> binder)`です。C#は拡張メソッドを、呼び出しのある`namespace`ブロックから外側へ、ファイルまで1段ずつ探します。各段では、まずその名前空間で宣言された型を、次にその段の`using`を見ます。呼び出しに合うメソッドがある最初の段が勝ち、それより外側は探しません。そのため、`using NOPE.Runtime.Core.Result;`が`namespace`ブロックの中にあり、ヘルパーの`using`がファイルの先頭にあると、呼び出しはエラーも警告もなくNOPEのオーバーロードにバインドされ、ヘルパーが追加で行っていた処理は実行されなくなります。ヘルパーを使い続けるには、その`using`をNOPEの`using`と同じ`namespace`ブロックに移すか、静的メソッドとして呼び出してください: `MyExtensions.Bind(result, ct, …)`。同じブロックでは、NOPEより具体的なパラメーターを持つヘルパー（NOPEの`TState`の位置に`CancellationToken`）が呼ばれ、NOPEと同じパラメーターを持つヘルパーでは呼び出しがあいまいになります（CS0121）。呼び出しのある名前空間やグローバル名前空間で宣言したヘルパーは、呼び出しをそのまま保ちます。
 - **IL2CPPのコードサイズ。** 参照型のstateは、メソッドごとにコンパイル済みの本体を1つ共有します。値型のstateは、タプルも含めて、使うメソッドごとに専用のコピーを持つことがあります。上の購入パイプラインでは、クラス版のあるビルドにタプル版を加えても、増えたセクションは312 Bでした（Unity 6000.0.85f2 IL2CPP、Managed Stripping Level Minimal、macOS arm64。[ポジショニング、4.6](../../../../docs/design/positioning.md#46-code-size-and-stripping)）。
 - stateはコールバックより前、最初の引数です（R3の`Select(state, …)`と同じ順序）。`TState`は最後の型パラメーターなので、型引数を明示しても、stateなしのメソッドの順序がそのまま保たれます。

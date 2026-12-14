@@ -1,6 +1,6 @@
 # Migrating from CSharpFunctionalExtensions
 
-Written against: **CSharpFunctionalExtensions 3.7.0** (its `netstandard2.0` assembly, the one Unity loads) and **NOPE 1.8.0**.
+Written against: **CSharpFunctionalExtensions 3.7.0** (its `netstandard2.0` assembly, the one Unity loads) and **NOPE 1.9.0**.
 
 If you have used [CSharpFunctionalExtensions](https://github.com/vkhorikov/CSharpFunctionalExtensions) (CFE below) on a
 server, most of NOPE will look familiar: the two libraries share most operator names. That makes a migration look like a
@@ -214,10 +214,11 @@ nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and
 front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
 nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
 with, so wrap it: `static (x, c) => func(x, c)`. Since 1.8.0, `Map`, `Bind`, `Tap`, `Ensure` and `Match` of a result
-also take a state with a function that returns a task, and on a `UniTask` or `Awaitable` of a result (#105, #212). For
-`MapError` of a result, and `Map`, `Match` and `ToResultWith` of `Maybe`, a function that returns a task does not
-compile with a state (CS0619: their asynchronous shapes are reserved for #105 and planned in #238); capture the state in
-the lambda of the asynchronous overload instead.
+also take a state with a function that returns a task, and on a `UniTask` or `Awaitable` of a result (#105, #212).
+Since 1.9.0, `Map`, `Bind` and `Match` of `Maybe` take a state with a function that returns a task as well (#238). For
+`MapError` of a result and `ToResultWith` of `Maybe`, a function that returns a task does not compile with a state
+(CS0619: their asynchronous shapes are reserved for #105 and planned in #238); capture the state in the lambda of the
+asynchronous overload instead.
 Each row runs both libraries side by side in the test it names.
 
 <!-- state-overloads:begin -->
@@ -237,7 +238,7 @@ Each row runs both libraries side by side in the test it names.
 Code that compiles after a search-and-replace can still behave differently. Each row is a test that runs both libraries
 side by side (`dotnet/migration/Tests` in the repository).
 
-| Topic | CFE 3.7.0 | NOPE 1.8.0 | Test |
+| Topic | CFE 3.7.0 | NOPE 1.9.0 | Test |
 |---|---|---|---|
 | <a id="b-default"></a>`default(Result<T, E>)` | a success with `default(T)`; the same for `Result<T>`, `UnitResult<E>` and `Result`. It equals `Success(default(T))` | a failure with `default(E)`, which equals `Failure(default(E))`. Otherwise `Equals` agrees: two results are equal when both are successes with equal values or failures with equal errors. CFE's result types have no `==`; NOPE's `==` and `!=` answer as `Equals` | `BehaviourTableTests.Default_IsASuccessInCfe_AndAFailureInNope`, `BehaviourTableTests.ResultEquals_AgreesExceptForDefault` |
 | <a id="b-null-error"></a>A failure with a `null` error, or an empty `string` | throws `ArgumentNullException`, for every result type | allowed | `BehaviourTableTests.NullOrEmptyError_ThrowsInCfe_AndIsAllowedInNope` |

@@ -9,11 +9,11 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Getting started](getting-started.md) | Installing (OpenUPM, a Git URL, a version tag), the defines `NOPE_UNITASK` and `NOPE_AWAITABLE`, stripped players, nullable reference types, the samples, R3 in the same file |
 | [Result\<T, E\>](result.md) | Creating and combining results; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` and the rest; printing and deconstructing; state-passing overloads |
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness, Inspector fields (`SerializableMaybe<T>`) |
-| [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
+| [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging, cancellation that stays a cancellation (`CatchPolicy`) |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
 | [R3 adapter](r3.md) | Optional `NOPE.R3` assembly for `Observable<Result<T, E>>` and `Maybe<T>` streams, 0 B per item |
 | [MemoryPack adapter](memorypack.md) | Optional `NOPE.MemoryPack` formatters and IL2CPP-safe registration for `Result<T, E>` and `Maybe<T>` |
-| [Analyzers](analyzers.md) | `NOPE001` (a dropped result), `NOPE002` (a catch that swallows cancellation), `NOPE003` (a `Value` read without a check), `NOPE004` (a capturing lambda where a state can be passed), `NOPE005` (`Maybe.From` of a `UnityEngine.Object`), `NOPE006` (an async lambda as a synchronous callback), `NOPE007` (a default `Result`) and `NOPE008` (a constant `null` in a `Result`): what they report, severity, suppression |
+| [Analyzers](analyzers.md) | `NOPE001` (a dropped result), `NOPE002` (a catch that swallows cancellation), `NOPE003` (a `Value` read without a check), `NOPE004` (a capturing lambda where a state can be passed), `NOPE005` (`Maybe.From` of a `UnityEngine.Object`), `NOPE006` (an async lambda as a synchronous callback), `NOPE007` (a default `Result`) and `NOPE008` (a constant `null` in a `Result`): what they report, severity, suppression, and the code fixes of `NOPE003` to `NOPE005` |
 | [Examples](examples.md) | Before and after, and short recipes |
 | [Performance](performance.md) | The head-to-head numbers in full, the settings that change them more than the library does, and Burst (types only) |
 | [When CSharpFunctionalExtensions is the better choice](when-cfe-is-better.md) | Every case where CFE is as good or better, with its numbers |
@@ -56,14 +56,14 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too.
-- **BindSafe**, **MapSafe**, **TapSafe**
+- With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too, and since 1.9.0 **OrElse**, **TapError** and **Check** take one with a callback that returns a task.
+- **BindSafe**, **MapSafe**, **TapSafe**. With `CatchPolicy.PropagateCancellation`, these and **Of** let a cancellation leave instead of turning it into a failure ([Cancellation: failure or cancellation](async.md#cancellation-failure-or-cancellation)).
 - Overloads for sync→async bridging.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, etc. (plus opt-in Unity liveness extensions **WhereAlive** and **TryGetAlive** in `NOPE.Runtime.UnityKit`).
-- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](result.md#6-pipelines-that-need-context)).
+- With a state: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.9.0, **Map**, **Bind**, **Tap** and **Match** take one with a callback that returns a task too.
 - **TryFind**, **TryFirst**, **TryLast**, **Choose** from collections.
 - **SerializableMaybe\<T\>** (`NOPE.Runtime.UnityKit`): an optional Inspector field, a toggle and the value; **ToMaybe** reads it ([Inspector fields](maybe.md#6-inspector-fields-serializablemaybet)).
 - LINQ operators: **Select**, **SelectMany**, **Where**.

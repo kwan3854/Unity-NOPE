@@ -89,7 +89,8 @@ namespace NOPE.Analyzers.Tests
         {
             Assert.AreEqual("NOPE.Analyzers", Shipped.Assembly.GetName().Name);
             // 1.1: NOPE003 (#84). 1.2: NOPE004 (#84). 1.3: NOPE005 (#84). 1.4: NOPE006 to NOPE008 (#306).
-            Assert.AreEqual(new Version(1, 4, 0, 0), Shipped.Assembly.GetName().Version);
+            // 1.5: what the code fixes read (#305): its internals, and the property of an unchecked read of NOPE003.
+            Assert.AreEqual(new Version(1, 5, 0, 0), Shipped.Assembly.GetName().Version);
         }
     }
 }

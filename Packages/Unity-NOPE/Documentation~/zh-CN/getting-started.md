@@ -16,14 +16,14 @@
 ```json
 {
   "dependencies": {
-    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.7.0"
+    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.9.0"
   }
 }
 ```
 
 ### 版本
 
-不带标签的 Git URL 安装 `main` 的最新提交，而 `main` 始终是最新的发布版本。Unity 会把安装的提交固定在 `Packages/packages-lock.json` 中，所以只有在你更新这个包时才会得到新的发布版本。要固定版本，请像上面那样附加该版本的标签。标签带有 `v` 前缀（是 `#v1.7.0`，不是 `#1.7.0`）；所有版本都列在 [Releases](https://github.com/kwan3854/Unity-NOPE/releases) 中。
+不带标签的 Git URL 安装 `main` 的最新提交，而 `main` 始终是最新的发布版本。Unity 会把安装的提交固定在 `Packages/packages-lock.json` 中，所以只有在你更新这个包时才会得到新的发布版本。要固定版本，请像上面那样附加该版本的标签。标签带有 `v` 前缀（是 `#v1.9.0`，不是 `#1.9.0`）；所有版本都列在 [Releases](https://github.com/kwan3854/Unity-NOPE/releases) 中。
 
 ### 定义符号
 

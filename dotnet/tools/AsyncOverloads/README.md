@@ -113,6 +113,8 @@ Write a line in `@uniTask` / `@awaitable` only where the backends really differ,
 - **#160:** the thread remark of the async `WhereAlive` (UniTask resumes where the task completes; `Awaitable` resumes by Unity's rule for the receiver);
 - **#307, code size:** the 35 overloads with a `Result` or `Maybe` receiver and a callback that returns a task, whose overload with a task receiver has the same body after its `await` of the receiver. The UniTask one is not `async`: it calls that overload with `new UniTask<…>(result)`, a completed task that allocates nothing, so IL2CPP compiles no state machine for it. The `Awaitable` one stays an `async` method, as an `Awaitable` has no completed task that allocates nothing. A change to what such an overload does goes into its overload with the task receiver, which the UniTask one follows, and into the `@awaitable` copy.
 
+- **#238, code size:** the shared cores of `AsyncCore.template`. The UniTask cores always have a receiver to await, because the UniTask overloads with a plain receiver call the ones with a task receiver (#307). The `Awaitable` cores take `awaitReceiver` and the receiver's value besides, so that an overload with a plain receiver starts the same core without a receiver; an inlined method of the same name without those two parameters is what the overloads with a task receiver call. In the templates of the state overloads on a core, the `@uniTask` / `@awaitable` sections hold these two ways to reach it, and `OrElse`'s UniTask overload that returns the fallback's task (#58).
+
 The 16 sections that only kept drift from the hand-written copies are gone since #203 ([`docs/design/experiments/issue203`](../../../docs/design/experiments/issue203/README.md)).
 
 ## The fast path
@@ -161,8 +163,28 @@ The 16 sections that only kept drift from the hand-written copies are gone since
 
 The Awaitable block gets the plain `async` method. An `Awaitable` has no allocation-free completed task to return, so it gets no fast path (#82).
 
+### An entry of a shared core
+
+A state overload on a shared core (#238, [below](#the-shared-cores)) is not `async`, and its body starts with `return AsyncCore$Task.`. `@fastpath` before such a method writes the fast path into its body, as an `#if` without `#else`, and emits no core and no second signature:
+
+```csharp
+        public static UniTask<T> Name<…>(             // the method as the template writes it
+            this UniTask<…> receiver,
+            …)
+        {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+            // #82: the synchronous fast path, …     // the same lines as above, up to the catch
+            …
+            if (completed) return new UniTask<T>(outcome);
+#endif
+            return AsyncCoreUniTask.Then<…, NameStepUniTask<…>>(receiver, …);   // the template's lines
+        }
+```
+
+A receiver that has not succeeded goes on to the template's lines, so the shared core is what the private core is in the other shape. The `Awaitable` block gets the method as the template writes it.
+
 The tool refuses a `@fastpath` in each of these cases:
-- the method is not a `public static async $Task<T>` extension whose first parameter is `this $Task<…>` (the whole type: not `$Task<…>[]` or `$Task<…>?`);
+- the method is not a `public static async $Task<T>` extension whose first parameter is `this $Task<…>` (the whole type: not `$Task<…>[]` or `$Task<…>?`), or the same without `async` whose body starts with `return AsyncCore$Task.`;
 - the parameters are not one per line;
 - a parameter has a default value.
 
@@ -170,7 +192,25 @@ An `@entry` must compute `outcome`, or return a task for a callback that is stil
 
 The entry calls the core with the type parameters of the method as its type arguments, `NameCore<T, TNew, E>(receiver, …)`, never by inference (#272). Inference fails for a type parameter that only the return type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one, which compiles and calls the wrong method. Naming them changes no IL: the compiler emits the same call either way.
 
-`SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`) counts the cores in every static class of `NOPE.Runtime`. A test of this tool keeps its `FastPathOverloads` equal to the number of `@fastpath` lines in every template. Both count the same set, so a `@fastpath` in a file that declares another class (`MaybeWhereExtensions`, `MaybeUtilExtensions`) counts on both sides.
+`SyncFastPath_UniTask_ExistsExactlyInTheBuildsThatSelectIt_Issue82` (`Assets/Tests/Suite/Contract/ReceiverStateTests.cs`) counts the cores in every static class of `NOPE.Runtime`. A test of this tool keeps its `FastPathOverloads` equal to the number of `@fastpath` lines in every template. Both count the same set, so a `@fastpath` in a file that declares another class (`MaybeWhereExtensions`, `MaybeUtilExtensions`) counts on both sides. The entries of a shared core have no core to count: the same file's `SharedCoreEntries` is their number (a tool test compares it with the `@fastpath` lines before a method that is not `async`), and the same test tells the two builds apart for them by how often a pending receiver's status is read.
+
+## The shared cores
+
+`Templates/AsyncCore.template` generates `Runtime/Core/AsyncCore.cs`: per backend one internal class, `AsyncCoreUniTask` or `AsyncCoreAwaitable`, with three generic `async` methods (#238).
+
+| Core | What it awaits | Used by |
+|---|---|---|
+| `Then` | the receiver, then calls the step | a task receiver with a synchronous callback |
+| `ThenAwait` | the receiver, then the task of the callback, when the step runs | a callback that returns a task of a value |
+| `ThenTap` | the same, for a task without a value; the outcome is the receiver's value | `Tap`, `TapError` |
+
+An overload on a core is a method that is not `async`: it passes its receiver, its state, its callback and at most one more argument (`AsyncCore$Task.NoExtra` when it has none) to the core, and names a **step** as the last type argument. A step is a `private struct` without fields, declared after the overload, that implements the core's interface (`IThen`, `IThenAwait`, `IThenTap`) with what the overload does around the `await`s: whether the callback runs for this input, the call of the callback, and the outcome. The core calls it as `default(TStep).Start(…)`.
+
+- IL2CPP compiles a generic `async` method that nothing calls into a state machine of its own: 7 to 10 KB of sections per overload in 1.8.0 (macOS arm64). The overloads on a core that nothing calls share the core's state machine; one more costs about 2.5 KB there and about 4.6 KB on Linux x64, where the code-size gate measures (#238's design note has the table).
+- Behaviour is that of the `async` method the overload would be: the core awaits the same things in the same order and catches nothing, so write the step's methods as the statements between the `await`s.
+- Write the attribute of a step's methods in full (`[System.Runtime.CompilerServices.MethodImpl(…)]`) in a template whose file has no other use of that namespace with one of the backends: a `using` that only one backend needs is IDE0005 in the other build.
+- A step with fields, or a delegate in its place, was measured and dropped: the first copies the step into the state machine on every call (scenario A5 was 8% slower on IL2CPP), the second is larger.
+- Every method of a step must be reached by a test and must do something its removal would not: Stryker replaces a method's body with `return default`, so a method that only returns `default` cannot be killed, and gate 2 fails. That is why `IThenAwait` has no method for the input that skips the callback: `Finish` takes `ran` instead.
 
 ## What `check` refuses
 

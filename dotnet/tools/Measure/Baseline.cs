@@ -40,14 +40,14 @@ namespace NOPE.Tools.Measure
     /// <summary>
     /// docs/testing/baseline.json: today's mutation score, line and branch coverage and unreferenced
     /// public members per runtime file and build region, and the first two for the analyzers of the
-    /// package. One entry per line, so that two pull requests that improve different files do not conflict.
+    /// package and their code fixes. One entry per line, so that two pull requests that improve different files do not conflict.
     /// </summary>
     internal sealed class Baseline
     {
         public const string RelativePath = "docs/testing/baseline.json";
 
         /// <summary>The targets whose numbers the file holds, in the order they are measured.</summary>
-        public static readonly IReadOnlyList<Target> Targets = new[] { Target.UniTask, Target.Awaitable, Target.Analyzers };
+        public static readonly IReadOnlyList<Target> Targets = new[] { Target.UniTask, Target.Awaitable, Target.Analyzers, Target.CodeFixes };
 
         private static readonly Regex MutationRunsText = new Regex(@"mutation level Complete, (\d+) run\(s\)\.", RegexOptions.CultureInvariant);
         private static readonly Regex CoverageRunsText = new Regex(@"coverlet\.collector, (\w+), (\d+) runs\.", RegexOptions.CultureInvariant);
@@ -197,12 +197,13 @@ namespace NOPE.Tools.Measure
         {
             var text = new StringBuilder();
             text.Append("{\n");
-            text.Append("  \"about\": \"Today's numbers per runtime file and build region (none = always compiled, NOPE_UNITASK, NOPE_AWAITABLE), and per source file of the analyzers. One entry per line. Written by `dotnet run -c Release --project tools/Measure -- baseline` in dotnet/ (docs/testing/README.md); do not edit by hand.\",\n");
+            text.Append("  \"about\": \"Today's numbers per runtime file and build region (none = always compiled, NOPE_UNITASK, NOPE_AWAITABLE), and per source file of the analyzers and of their code fixes. One entry per line. Written by `dotnet run -c Release --project tools/Measure -- baseline` in dotnet/ (docs/testing/README.md); do not edit by hand.\",\n");
             text.Append("  \"root\": \"" + Target.UniTask.SourceRoot + "\",\n");
             text.Append("  \"builds\": \"Regions none and NOPE_UNITASK are measured on " + Target.UniTask.Project + " with the tests of " + Target.UniTask.TestProject + "; region NOPE_AWAITABLE on " + Target.Awaitable.Project + " (the Awaitable double) with the tests of " + Target.Awaitable.TestProject + ". net9.0. Coverage and mutation leave out the tests in " + string.Join(", ", ApiScanner.NotTests) + " (test filter " + Program.SuiteFilter + "): they are not tests of the runtime.\",\n");
             text.Append("  \"analyzers\": \"A file that starts with " + Target.AnalyzerFilePrefix + " is a source of the analyzers of the package (#146) and is relative to " + Target.Analyzers.SourceRoot + ", not to root. Region none: the analyzers have no build regions. Measured on " + Target.Analyzers.Project + " with every test of " + Target.Analyzers.TestProject + " (the Roslyn 3.8.0 host). members and unreferenced are 0: their public surface is the analyzer classes, which the compiler finds by attribute. Only these entries: dotnet run -c Release --project tools/Measure -- baseline --only analyzers\",\n");
-            text.Append("  \"mutation\": \"mutants, killed. Stryker.NET " + Mutation.StrykerVersion + ", Release, mutation level Complete, " + MutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s). killed counts killed and timed-out mutants; mutants counts those and the surviving and uncovered ones (ignored and non-compiling mutants are left out). Command: dotnet run -c Release --project tools/Measure -- mutation --target unitask|awaitable|analyzers\",\n");
-            text.Append("  \"coverage\": \"lines, linesCovered, branches, branchesCovered. coverlet.collector, " + CoverageConfiguration + ", " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + " runs. Command: dotnet run -c Release --project tools/Measure -- coverage --target unitask|awaitable|analyzers --configuration " + CoverageConfiguration + " --runs " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + "\",\n");
+            text.Append("  \"codefixes\": \"A file that starts with " + Target.CodeFixFilePrefix + " is a source of the code fixes of the package (#305), relative to " + Target.CodeFixes.SourceRoot + " as the analyzers are. Region none. Measured on " + Target.CodeFixes.Project + " with every test of " + Target.CodeFixes.TestProject + ". members and unreferenced are 0: an IDE finds the fixes by attribute. Only these entries: dotnet run -c Release --project tools/Measure -- baseline --only codefixes\",\n");
+            text.Append("  \"mutation\": \"mutants, killed. Stryker.NET " + Mutation.StrykerVersion + ", Release, mutation level Complete, " + MutationRuns.ToString(CultureInfo.InvariantCulture) + " run(s). killed counts killed and timed-out mutants; mutants counts those and the surviving and uncovered ones (ignored and non-compiling mutants are left out). Command: dotnet run -c Release --project tools/Measure -- mutation --target unitask|awaitable|analyzers|codefixes\",\n");
+            text.Append("  \"coverage\": \"lines, linesCovered, branches, branchesCovered. coverlet.collector, " + CoverageConfiguration + ", " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + " runs. Command: dotnet run -c Release --project tools/Measure -- coverage --target unitask|awaitable|analyzers|codefixes --configuration " + CoverageConfiguration + " --runs " + CoverageRuns.ToString(CultureInfo.InvariantCulture) + "\",\n");
             text.Append("  \"members\": \"members, unreferenced. Public members and those that no test references in IL (references from " + string.Join(", ", ApiScanner.NotTests) + " do not count). Release. Command: dotnet run -c Release --project tools/ApiCoverage -- RUNTIME.dll TESTS.dll --by-file\",\n");
             text.Append("  \"ranges\": \"A number that differed between the runs is written as [lowest, highest].\",\n");
             text.Append("  \"entries\": [\n");

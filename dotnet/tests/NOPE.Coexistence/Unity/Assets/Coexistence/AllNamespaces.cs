@@ -80,6 +80,7 @@ namespace Coexistence
             _ = Result<int, string>.Success(1);
             _ = Result<int, string>.Failure("error");
             _ = Result.Of(() => 1, exception => exception.Message);
+            _ = Result.Of(() => 1, exception => exception.Message, CatchPolicy.PropagateCancellation);
             _ = Result.SuccessIf(true, 1, "error");
             _ = Result.FailureIf(false, 1, "error");
             _ = Result.Combine(ok, ok);
@@ -180,6 +181,7 @@ namespace Coexistence
             var dictionary = UniTask.FromResult<IDictionary<string, int>>(new Dictionary<string, int>());
 
             _ = Result.Of(() => UniTask.FromResult(1), exception => exception.Message);
+            _ = UniTask.FromResult(1).SuppressCancellationThrow().ToMaybe();
             _ = NopeWebRequest.GetBytesUniTask("https://example.com");
             _ = NopeWebRequest.GetTextUniTask("https://example.com");
             _ = NopeWebRequest.SendUniTask(request);

@@ -24,13 +24,16 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4" />
 
     <!--
-      The analyzers shipped in the package (src/NOPE.Analyzers). Its DLL is committed and CI compares the bytes,
-      so these three decide the output:
+      The analyzers shipped in the package (src/NOPE.Analyzers) and their code fixes (src/NOPE.Analyzers.CodeFixes,
+      #305). Both DLLs are committed and CI compares the bytes, so these decide the output:
         Microsoft.CodeAnalysis.CSharp     the API the analyzer is built against. Every supported editor brings a
                                           newer compiler (Unity 2022.3.62f2 and 6000.0: 4.3.1; docs/ci-unity.md),
                                           and a newer compiler loads it, an older one would not. The Unity manual
                                           names 3.8 for source generators: do not raise it while Unity 2022.3
                                           is supported.
+        Microsoft.CodeAnalysis.CSharp.Workspaces
+                                          the same for the code fixes, which an IDE loads and no compiler does.
+                                          The same version as the line above: the two packages are one release.
         Microsoft.Net.Compilers.Toolset   the compiler that builds it, pinned so that the SDK's feature band does
                                           not change the IL. A change here needs a rebuilt DLL in the same PR.
                                           It may not be older than the compiler of the newest SDK global.json
@@ -41,6 +44,7 @@
       build/NOPE.AnalyzerTests.targets.
     -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="3.8.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="3.8.0" />
     <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="4.14.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
 

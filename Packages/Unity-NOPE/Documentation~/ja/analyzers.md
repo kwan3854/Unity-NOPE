@@ -2,7 +2,7 @@
 
 <sub>[← ガイド](README.md) · [README](../../../../README-JP.md) · [English](../analyzers.md) · [한국어](../ko/analyzers.md) · **日本語** · [中文](../zh-CN/analyzers.md)</sub>
 
-パッケージには Roslyn アナライザーが 8 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。
+パッケージには Roslyn アナライザーが 8 つ含まれています（`Runtime/Analyzers/NOPE.Analyzers.dll`）。インストール作業は不要です。Unity は `NOPE.Runtime` を参照するアセンブリでアナライザーを実行し、Unity 2022.3、6000.0、6000.6、Unity 7 アルファで読み込まれます。`NOPE.Runtime` は自動参照されるので、`Assembly-CSharp` と、`.asmdef` が `NOPE.Runtime` を参照するすべてのアセンブリが対象です。`NOPE.Runtime` を参照しないアセンブリでは何も報告せず、DLL はプレイヤービルドにコピーされません。`NOPE003`、`NOPE004`、`NOPE005` には IDE 用のコード修正が付いています。末尾の **コード修正** を参照してください。
 
 | ルール | 既定 | 報告する内容 |
 |---|---|---|
@@ -84,7 +84,7 @@ return Result<int?, string>.Success(null);   // 問題なし: 型が null を意
 - `NOPE001`: `_ = 呼び出し`、代入、`return`、引数、最後の呼び出しが別の値を返すチェーン（`Match`、`TryGetValue` など）。`mock.Verify(s => s.Save())` のように式ツリーになるラムダ: その場では何も実行されず、式ツリーの中では `_ =` がコンパイルできません。`Assert.Throws(() => Save())` のように NUnit がテストデリゲートとして受け取るラムダ。
 - `NOPE002`: `when` フィルターのある catch。呼び出し側自身のキャンセルを受け取る句が前にある catch：フィルターのない `catch (OperationCanceledException)`、`catch (SystemException)`、`catch (Exception)`、`catch`、またはそのキャンセルに対して真になるフィルター付きの同じ句。そのようなフィルターは `e is OperationCanceledException`、UniTask の `e.IsOperationCanceledException()`、`token.IsCancellationRequested`（どのトークンでも：`source.Token`、`GetToken()`）、`e.CancellationToken == token` または `e.CancellationToken.Equals(token)`（`CancellationToken.None` や `default` との比較は除く：どのソースもそのトークンをキャンセルしません）、これらのどれかを含む `||`、2 つをつないだ `&&` で、自分のキャンセルとタイムアウトを区別する一般的な書き方です。再スローする catch ブロック（`throw;`、`throw e;`、`OperationCanceledException` のスロー、`ExceptionDispatchInfo.Capture(e).Throw()`、ブロック内の `try`/`finally` の中でのスローも含む）、キャンセルを確認する catch ブロック（`OperationCanceledException`、`IsCancellationRequested`、`ThrowIfCancellationRequested`、UniTask の `IsOperationCanceledException()`、`task.IsCanceled`、`TaskStatus.Canceled`、`UniTaskStatus.Canceled`、UniTask の `status.IsCanceled()`）。自身の `await` を持たない `try` ブロック、または await が UniTask の `SuppressCancellationThrow()`（キャンセルを値として返す）だけか、キャンセルを留める内側の `try` の中にしかない `try` ブロック。内側の `try` は、その句の 1 つがキャンセルを受け取り、その句も、それより前の句のうちキャンセルを受け取りうる句も、再スローもキャンセルの確認もしないとき、キャンセルを留めます（前にある `catch (IOException) { throw; }` は数えません）。`catch (IOException)` のようなより狭い catch。
 - `NOPE003` が追うのは、メソッドが呼び出しや `await` から得てローカル変数に置いた値と、その場で読む値（`Load(id).Value`）だけです。パラメーター、フィールド、プロパティ、配列、`foreach`、パターン、`out` 引数から来た値には触れません。呼び出し側やほかのメソッドが確認済みかもしれないからです。その値のほかの使い方はすべて確認として数えます。メソッドに渡す、`IsSuccess` を変数に読む、分解する、`Match` を呼ぶ、などです。ラムダやローカル関数がキャプチャするローカル変数、`finally` ブロックが使うローカル変数、`ref` ローカルが指すローカル変数は追いません。経路によって状態が食い違う場合（ある経路では成功、別の経路では失敗）は報告しません。`Success(...)` と `Result` に変換された値は成功、`Failure(...)`、`Result` に変換されたエラー、`Maybe<T>.None` は失敗として扱います。`Maybe<T>.From` と `Maybe` に変換された値は追いません。`null` からは空の `Maybe` ができますが、呼び出し側は `null` でないことを知っているかもしれないからです。式ツリーになるラムダは実行されないので対象外です。**テストコードは解析しません。** テストを持つクラス（NUnit の `Test`、`TestCase`、`TestCaseSource`、`Theory`、`SetUp`、`TearDown` とその `OneTime` 版、または Unity の `UnityTest`、`UnitySetUp`、`UnityTearDown` が付いたメソッドを持つクラス）、`TestFixture` か `TestFixtureSource` が付いたクラス、それらから派生したクラスやその中に入れ子になったクラスがテストコードです。そこでは `Assert.That(Load(id).Value, Is.EqualTo(level))` はテストが期待する値を書く方法であり、例外を投げる読み取りはそのテストを失敗させます。NUnit や Unity の Test Framework を参照しているだけではテストコードになりません。Unity 6 ではすべてのアセンブリが NUnit を参照し、すべての Editor アセンブリが `UnityEngine.TestRunner` を参照するからです。そのため、テスト属性のないヘルパーはテストアセンブリの中でも解析されます。アセンブリ全体でルールを無効にするには、その `.asmdef` の隣の ruleset か `.globalconfig` で設定してください。
-- `NOPE004` がラムダを報告するのは、同じ演算子に state を受け取り、同じコールバックの最後のパラメーターにその state を加えたオーバーロードが NOPE にある場合だけです。`Map(x => ...)` に対する `Map(state, (x, s) => ...)` がその例です。何もキャプチャしないラムダ、すでに state を渡している呼び出し、そのようなオーバーロードのない演算子（`UniTask<Maybe<T>>` の `Map`、値を受け取らないコールバックの `Tap` など）、メソッドグループや変数に入れたデリゲートは報告しません。state にするとコードの動作が変わる箇所も報告しません。宣言の後に書き換えられるキャプチャ変数（state はコピーなので、ラムダはその変更を見なくなります）、`readonly` でない構造体のキャプチャ（同じ理由）、`base` を使うラムダ、メソッド内の `static` でないローカル関数を呼ぶラムダです。`NOPE003` と同じく、**テストコードは解析しません**。
+- `NOPE004` がラムダを報告するのは、同じ演算子に state を受け取り、同じコールバックの最後のパラメーターにその state を加えたオーバーロードが NOPE にある場合だけです。`Map(x => ...)` に対する `Map(state, (x, s) => ...)` がその例です。何もキャプチャしないラムダ、すでに state を渡している呼び出し、そのようなオーバーロードのない演算子（`UniTask<Maybe<T>>` で同期セレクターを受け取る `Map`、値を受け取らないコールバックの `Tap` など）、メソッドグループや変数に入れたデリゲートは報告しません。state にするとコードの動作が変わる箇所も報告しません。宣言の後に書き換えられるキャプチャ変数（state はコピーなので、ラムダはその変更を見なくなります）、`readonly` でない構造体のキャプチャ（同じ理由）、`base` を使うラムダ、メソッド内の `static` でないローカル関数を呼ぶラムダです。`NOPE003` と同じく、**テストコードは解析しません**。
 - `NOPE005` は書かれたとおりの値の型を見ます。`object` やインターフェース型の値（`Maybe<ITarget>.From(target)`）は `UnityEngine.Object` を持っているかもしれませんが、報告しません。破棄されえない `null`、`default`、`new` で作ったオブジェクトも報告せず、できた `Maybe` がそのまま `WhereAlive()` や `TryGetAlive(...)` に渡る `From` も報告しません。この 2 つは自分で Unity に問い合わせます。`NOPE003` と同じく、**テストコードは解析しません**。テストは `From` の動作を示すために破棄されたオブジェクトの `Maybe` を作ります。
 - `NOPE006`: NOPE の非同期オーバーロードが受け取ったラムダ。`NOPE_UNITASK` か `NOPE_AWAITABLE` があれば、`Tap(async x => ...)` は `Func<T, UniTask>` または `Func<T, Awaitable>` を受け取って await します。メソッドがタスクを呼び出し元に返す `Func`（`Match`、`Finally`）。コールバックではなく値であるラムダ（`Result<Func<Task>, E>.Success(async () => ...)`）。呼び出しの前に作ったデリゲート（`Action<int> a = async x => ...; result.Tap(a);`）: その型はコード自身が選んだものです。メソッドグループ、そして `NOPE.Runtime` 外のメソッドの呼び出し（`List<T>.ForEach`、自作の拡張メソッド）。
 - `NOPE007`: `default` リテラル。代入する分岐の前の `Result<T, E> r = default;` や、省略可能な引数の `= default`。`null` である `default(Result<T, E>?)`。代入されないフィールド。`NOPE003` と同じく、**テストコードは解析しません**。テストは動作を固定するために、意図して既定の `Result` を作ります。
@@ -158,3 +158,30 @@ ruleset では `<Rule Id="NOPE006" Action="Warning" />` で、`NOPE007` と `NOP
 - `-warnaserror+` でコンパイルするアセンブリでは、同じ `csc.rsp` の `-warnaserror-:NOPE001` が `NOPE001` を警告のままにします。`-warnaserror+:NOPE002` はルールを名前で指定するので、`NOPE002` をエラーとしてオンにします。`-warnaserror+:NOPE003` から `-warnaserror+:NOPE008` も同様です。このオプションは通常の `-warnaserror+` の後に書いてください。コンパイラーは、通常の `-warnaserror+` より前にある `-warnaserror+:<id>` オプションを捨てます。
 
 **1 か所だけ抑制する。** 該当行を `#pragma warning disable NOPE001` で囲むか、メンバーに `[SuppressMessage("NOPE", "NOPE001")]` を付けます。`csc.rsp` の `-nowarn:NOPE001` はそのアセンブリでルールをオフにします。
+
+**コード修正。** `NOPE003`、`NOPE004`、`NOPE005` では、IDE がコードの書き換えを提案します。電球アイコン、Rider の `Alt+Enter`、Visual Studio と VS Code の `Ctrl+.` から選びます。修正は 2 つ目の DLL、`Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll` に入っています。修正はルールが報告した箇所に出るので、ルールがオンである必要があります（**重大度** を参照）。`suggestion` で十分です。
+
+| ルール | 修正 | 修正前 | 修正後 |
+|---|---|---|---|
+| `NOPE003` | 確認で囲む | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | `TryGetValue` を使う | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | ラムダがキャプチャするものを状態として渡す | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | `FromAlive` を使う | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`: `Error` を読む箇所では `IsFailure` または `TryGetError`、`Maybe` では `HasValue` を使います。文が変数を宣言している場合は、その変数が生きているブロックの残りも確認の中に入れます。読み取りだけの宣言（`var item = level.Value;`、`var item = Load(id).Value;`）は `TryGetValue` の `out` 変数になります。どちらの修正も失敗時の動作を変えます。以前は例外が投げられ、修正後は確認の中のコードを飛ばします。これは読み取りごとに決めることなので、`NOPE003` に Fix All はありません。
+- `NOPE004`: キャプチャする変数が 1 つなら、その変数が状態になり、ラムダの新しいパラメーターは同じ名前になるので、本体はそのままです。`this` だけの場合は `this` を状態として渡し、ラムダの中では `self` と呼びます。複数ある場合はタプルになります: `Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`。その呼び出しで状態を受け取るラムダはすべてパラメーターを得て、ラムダの中で同じキャプチャを渡される呼び出しもそれを自分の状態として受け取り、C# 9 以降ではラムダが `static` になります。この修正には C# 8 が必要です。
+- `NOPE005`: 変換される値は、明示的に書いた `FromAlive` の引数になります。`Maybe<Transform> anchor = transform;` は `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);` になります。
+- `NOPE004` と `NOPE005` には、ドキュメント、プロジェクト、ソリューションの Fix All があります。
+- **書き換えると元のコードと違う動作になる箇所や、コンパイルできなくなる箇所では、修正を提案しません。** `NOPE003`: 文が必ず評価するとは限らない読み取り（`&&`、`||`、`??` の後、`?:` の分岐、ラムダの中）、ほかのコードの途中でその場で読む値（`Show(Load(id).Value)`）、状態が確実に逆である箇所の読み取り、修正すると戻り値なしで終わることになるメソッド。`NOPE004`: 引数に名前を付けた呼び出しや型引数を明示した呼び出し、同じ呼び出しの別のコールバックがメソッドであるか、後で書き込まれる変数をキャプチャする場合、タプルの要素名にできないキャプチャ名（`Item1`、`Rest`）。診断は残るので、こうした箇所は手で書き換えてください。
+
+Unity はアナライザーと同じように、生成するプロジェクトファイルにこの DLL を書き込むので、インストール作業は不要です。パッケージの更新後に IDE が修正を提案しない場合は、プロジェクトファイルを再生成してください（Preferences > External Tools > Regenerate project files）。
+
+| IDE | 確認したこと |
+|---|---|
+| Rider | 生成されたプロジェクトファイルに DLL が含まれます（Unity 2022.3、6000.0、Unity 7 アルファ）。Rider 2025.3 に含まれる Roslyn が、コンソールホストで修正を読み込み、1 つを適用しました。Rider のウィンドウ自体では実行していません。 |
+| Visual Studio | 生成されたプロジェクトファイルは、どちらのプロジェクト形式でも DLL を `<Analyzer>` として記述します。Visual Studio 自体では実行していません。 |
+| VS Code（C# Dev Kit） | 同じプロジェクトファイルを読みます。実行していません。 |
+
+修正はアナライザーと同じく Roslyn 3.8 を対象にビルドし、Roslyn 3.8、4.3、5.6 でテストしています。
+
+**Unity 自体は変わりません。** コンパイラーはアナライザーと同じようにこの DLL を受け取りますが、中にアナライザーが見つからないので読み込みません。DLL がある場合とない場合で、診断もコンパイル時間も同じです（Unity 2022.3、6000.0、Unity 7 アルファで計測）。DLL はプレイヤービルドにコピーされません。エディターフックも設定もないので、オフにするものはありません。修正がコードを変えるのは、IDE で選んだときだけです。

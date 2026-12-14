@@ -15,10 +15,10 @@ namespace NOPE.Analyzers
     /// </summary>
     internal sealed class StateOverloads
     {
-        private static readonly bool[] None = new bool[0];
+        private static readonly Overload None = new Overload(new bool[0], -1);
 
         private readonly IAssemblySymbol _nope;
-        private readonly ConcurrentDictionary<IMethodSymbol, bool[]> _found = new ConcurrentDictionary<IMethodSymbol, bool[]>(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Overload> _found = new ConcurrentDictionary<IMethodSymbol, Overload>(SymbolEqualityComparer.Default);
 
         public StateOverloads(IAssemblySymbol nope)
         {
@@ -34,11 +34,17 @@ namespace NOPE.Analyzers
         /// </summary>
         public bool[] Stated(IMethodSymbol definition)
         {
-            var stated = _found.GetOrAdd(definition, Find);
+            var stated = _found.GetOrAdd(definition, Find).Stated;
             return stated.Length == 0 ? null : stated;
         }
 
-        private static bool[] Find(IMethodSymbol definition)
+        /// <summary>
+        /// Where the overload with a state takes the state: the index among its parameters, the receiver of an
+        /// extension method counted. -1 when <see cref="Stated"/> is null. The code fix (#305) writes the state there.
+        /// </summary>
+        public int StateIndex(IMethodSymbol definition) => _found.GetOrAdd(definition, Find).State;
+
+        private static Overload Find(IMethodSymbol definition)
         {
             var first = definition.IsExtensionMethod ? 1 : 0;
             foreach (var candidate in definition.ContainingType.GetMembers(definition.Name).OfType<IMethodSymbol>())
@@ -49,7 +55,7 @@ namespace NOPE.Analyzers
                 for (var index = first; index < candidate.Parameters.Length; index++)
                 {
                     var stated = new Match(definition, candidate, index).Stated();
-                    if (stated != null) return stated;
+                    if (stated != null) return new Overload(stated, index);
                 }
             }
 
@@ -66,6 +72,19 @@ namespace NOPE.Analyzers
             }
 
             return false;
+        }
+
+        /// <summary>What <see cref="Find"/> found for one method: the parameters that get the state, and where the overload takes it.</summary>
+        private sealed class Overload
+        {
+            public readonly bool[] Stated;
+            public readonly int State;
+
+            public Overload(bool[] stated, int state)
+            {
+                Stated = stated;
+                State = state;
+            }
         }
 
         /// <summary>One way to read <c>candidate</c> as <c>definition</c> with a state: the state is its parameter at one index.</summary>

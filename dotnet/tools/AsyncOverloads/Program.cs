@@ -336,7 +336,20 @@ namespace NOPE.Tools.AsyncOverloads
                 var fastPath = false;
                 for (var i = 0; i < lines.Count; i++)
                 {
-                    if (lines[i] == "#if " + Backend.FastPathCondition) fastPath = true;
+                    if (lines[i] == "#if " + Backend.FastPathCondition)
+                    {
+                        if (i > 0 && lines[i - 1].Trim() == "{" && overloads.Count > 0)
+                        {
+                            // The first line of a body (#238): the entry of a shared core, whose signature came before the #if.
+                            var entry = overloads[overloads.Count - 1];
+                            overloads[overloads.Count - 1] = new Overload(entry.Signature, entry.Shape, true);
+                        }
+                        else
+                        {
+                            fastPath = true;
+                        }
+                    }
+
                     if (lines[i] == "#endif") fastPath = false;
                     if (!lines[i].TrimStart().StartsWith("public static ", StringComparison.Ordinal)) continue;
                     var signature = lines[i].Trim();
