@@ -2,6 +2,7 @@
 """Unit tests for check_suite_sources.py (gates 7, 8, 14). Run: python3 .github/scripts/test_check_suite_sources.py"""
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -1418,10 +1419,11 @@ class ThreadHopTests(Repo):
             ({"Packages/Unity-NOPE/Runtime/Internal/Split.cs": runtime_split}, "",
              "[Test] public void X() { _ = new SplitHeaderContext(); }",
              ["new SplitHeaderContext(", "outside gate 7"]),
-            ({"dotnet/benchmarks/BenchCtx.cs":
-              "namespace Bench { public class BenchContext : System.Threading.SynchronizationContext { } }"}, "",
-             "[Test] public void X() { _ = new BenchContext(); }",
-             ["new BenchContext(", "outside gate 7"]),
+            # A folder that a suite assembly compiles (#334 scopes the names to those, test_issue_334_outside_names_...).
+            ({"dotnet/tests/NOPE.Tests/Shims/ShimCtx.cs":
+              "namespace Shims { public class ShimContext : System.Threading.SynchronizationContext { } }"}, "",
+             "[Test] public void X() { _ = new ShimContext(); }",
+             ["new ShimContext(", "outside gate 7"]),
             ({"Assets/Tests/Suite/UnitySmoke/H.cs": smoke_helper}, "",
              "[Test] public void X() { SynchronizationContext.SetSynchronizationContext(SmokeHelpers.Base()); }",
              ["SmokeHelpers", "Suite/UnitySmoke is exempt from gate 7"]),
@@ -2007,6 +2009,314 @@ class ThreadHopTests(Repo):
         self.setUp()
         self.assertEqual(self.shape("private sealed class Holder<T> where T : Task { }\n"
                                     "private interface ITaskList : IList<Task> { }"), [])
+
+    WRAPS = (("Assets/Tests/Suite/A.cs", "{}"), ("Assets/Tests/TestKit/K.cs", "{}"),
+             ("Assets/Tests/Suite/A.cs", "\n#if UNITY_5_3_OR_NEWER\n{}\n#endif\n"))
+
+    def assert_red(self, cases, why):
+        """Each (prefix, members, statements, needle): with the statements in a test of A.cs (or the kit, or Unity-only
+        code), a problem holds the needle and why."""
+        for prefix, members, statements, needle in cases:
+            for rel, wrap in self.WRAPS:
+                with self.subTest(statements=statements, members=members, rel=rel, wrap=wrap):
+                    self.tearDown()
+                    self.setUp()
+                    self.add(rel, prefix + SOURCE.format(
+                        body=members + "\n[Test] public void X(Type fixture, LazyThreadSafetyMode mode) { "
+                        + wrap.format(statements) + " }"))
+                    problems = c.check_shape(self.root)
+                    self.assertTrue(any(needle in p and why in p for p in problems), (needle, problems))
+
+    def test_issue_334_o1_lazy_and_lazy_initializer_without_a_factory_fail(self):
+        # O1 of #334: new Lazy<T>(), (bool), (LazyThreadSafetyMode), Lazy<T, TMetadata> without a factory and
+        # LazyInitializer.EnsureInitialized(ref T) / (ref T, ref bool, ref object) build T through
+        # Activator.CreateInstance<T>(): `new Lazy<SynchronizationContext>().Value` is a base context. Every case passed
+        # both halves before #334.
+        ensure = "private delegate SynchronizationContext Ensure(ref SynchronizationContext c);"
+        self.assert_red((
+            ("", "", "_ = new Lazy<SynchronizationContext>().Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(true).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new System.Lazy<SynchronizationContext>(LazyThreadSafetyMode.PublicationOnly).Value;",
+             "new System.Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(mode).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(isThreadSafe: false).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext> { }.Value;", "new Lazy<SynchronizationContext>{"),
+            ("", "", "_ = new global::System.@Lazy<SynchronizationContext, int>(0).Value;", "new global::System.Lazy<"),
+            ("", "", "_ = new Lazy<SynchronizationContext, int>(0, true).Value;", "new Lazy<SynchronizationContext,int>("),
+            # Two type arguments always fail: `(TMetadata, bool)` reads like `(Func<T>, TMetadata)` with a lambda metadata.
+            ("", "", "_ = new Lazy<SynchronizationContext, Func<int>>(() => 1, true).Value;", "new Lazy<"),
+            ("", "", "var s = $\"{new Lazy<SynchronizationContext>().Value}\";", "new Lazy<SynchronizationContext>("),
+            # A name passes only as a method of the innermost type, with no other X in the file but before '(' or '<'.
+            ("", "private static bool Flag = true;", "_ = new Lazy<SynchronizationContext>(Flag).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "private static bool Flag => true;", "_ = new Lazy<SynchronizationContext>(Flag).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "bool Make = true; _ = new Lazy<SynchronizationContext>(Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "Func<bool, bool> f = Make => new Lazy<SynchronizationContext>(Make).IsValueCreated;", "new Lazy<"),
+            ("", "private static class Inner { public static SynchronizationContext Make() => null; }",
+             "_ = new Lazy<SynchronizationContext>(Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>((Func<SynchronizationContext>)(() => null)).Value;", "new Lazy<"),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized(ref ctx);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; System.Threading.LazyInitializer.EnsureInitialized"
+                     "<SynchronizationContext>(ref ctx);", "EnsureInitialized<SynchronizationContext>("),
+            ("", "", "SynchronizationContext ctx = null; bool done = false; object gate = null; "
+                     "LazyInitializer.EnsureInitialized(ref ctx, ref done, ref gate);", "EnsureInitialized("),
+            ("", ensure, "Ensure f = LazyInitializer.EnsureInitialized;", "EnsureInitialized"),
+            ("", "", "var n = nameof(LazyInitializer.EnsureInitialized);", "EnsureInitialized"),
+        ), c.LAZY_CREATE)
+        # An alias hides Lazy from the rule, so the directive fails; a subclass calls base() (#334).
+        self.assert_red((
+            ("using L = System.Lazy<System.Threading.SynchronizationContext>;\n", "", "_ = new L().Value;", "names Lazy"),
+        ), "using static or alias directive")
+        self.assert_red((
+            ("", "private sealed class MyLazy : Lazy<SynchronizationContext> { }", "_ = new MyLazy().Value;",
+             "`MyLazy : Lazy`"),
+        ), "deriving from a banned type")
+        for statements, needle in (("_ = new RegLazy().Value;", "new RegLazy("), ("_ = RegLazy.Shared.Value;", "RegLazy")):
+            with self.subTest(statements=statements):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Regression/R.cs", "namespace NOPE.Tests.Regression { public class RegLazy : "
+                         "System.Lazy<System.Threading.SynchronizationContext> { public static readonly RegLazy Shared = "
+                         "new RegLazy(); } }")
+                problems = self.shape("[Test] public void X() { " + statements + " }")
+                self.assertTrue(any(needle in p and c.OUTSIDE_DERIVED_REF in p for p in problems), problems)
+
+        # Green: the overloads that take a factory, as a lambda, an anonymous method or a method of the type (the form
+        # of AllocationCatalogueTests), the name Lazy that is no creation, and EnsureInitialized with a factory last.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "private static readonly Lazy<List<int>> Cases = new Lazy<List<int>>(Collect);\n"
+            "private static List<int> Collect() => Kit.Collect(Collect<int>);\n"
+            "private static List<int> Collect<TItem>() => null;\n"
+            "private static class Names { public const string Lazy = \"the second input is not awaited\"; }\n"
+            "[Test] public void X() {\n"
+            "  _ = new Lazy<int>(() => 1).Value;\n"
+            "  _ = new Lazy<int>(() => 1, true).Value;\n"
+            "  _ = new System.Lazy<int>(static () => 1, LazyThreadSafetyMode.ExecutionAndPublication).Value;\n"
+            "  _ = new Lazy<int>(delegate { return 1; }).Value;\n"
+            "  _ = new Lazy<int>(valueFactory: () => 1, isThreadSafe: false).Value;\n"
+            "  _ = new Lazy<Func<int, int>>(x => x).Value;\n"
+            "  _ = new Lazy<List<int>>(Collect, LazyThreadSafetyMode.None).Value;\n"
+            "  Lazy<int>[] none = new Lazy<int>[0];\n"
+            "  List<int> list = null; object gate = null; bool done = false;\n"
+            "  LazyInitializer.EnsureInitialized(ref list, () => new List<int>());\n"
+            "  LazyInitializer.EnsureInitialized<List<int>>(ref list, ref gate, Collect);\n"
+            "  LazyInitializer.EnsureInitialized(ref list, ref done, ref gate, delegate { return null; });\n"
+            "  _ = (Cases.Value, Names.Lazy, none, list, done);\n"
+            "}"), [])
+
+    def test_issue_334_o2_uninitialized_objects_fail(self):
+        # O2 of #334: GetUninitializedObject builds an object without its constructor (a base SynchronizationContext).
+        # No suite or kit source uses it, so both halves ban it rather than list it as an accepted limit.
+        self.assert_red((
+            ("", "", "_ = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(object));",
+             "GetUninitializedObject"),
+            ("", "", "_ = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(fixture);",
+             "GetUninitializedObject"),
+            ("", "", "_ = FormatterServices.GetSafeUninitializedObject(fixture);", "GetSafeUninitializedObject"),
+            ("", "", "Func<Type, object> f = RuntimeHelpers.@GetUninitializedObject;", "GetUninitializedObject"),
+            ("using static System.Runtime.CompilerServices.RuntimeHelpers;\n", "", "_ = GetUninitializedObject(fixture);",
+             "GetUninitializedObject"),
+        ), c.UNINITIALIZED_OBJECT)
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape("// GetUninitializedObject\n[Test] public void X() { var s = \"GetUninitializedObject\"; }"),
+                         [])
+
+    def test_issue_334_o3_blocking_collection_fails_by_name(self):
+        # O3 of #334: Take and Add of a BlockingCollection<T> block, TryTake(out x, 10) waits. The text half cannot tell
+        # `queue.Add(x)` from `list.Add(x)`, so the name fails wherever it is; RS0030 bans the blocking and timed members.
+        self.assert_red((
+            ("", "", "var q = new BlockingCollection<int>(1); q.Add(1); q.Add(2);", "BlockingCollection"),
+            ("", "private static void Drain(System.Collections.Concurrent.BlockingCollection<int> q) { "
+                 "q.TryTake(out var x, 10); }", "", "BlockingCollection"),
+            ("", "", "int[] none = null; BlockingCollection<int>.TakeFromAny(null, out var x);", "BlockingCollection"),
+            ("using Q = System.Collections.Concurrent.BlockingCollection<int>;\n", "", "new Q().Take();",
+             "BlockingCollection"),
+            ("", "private sealed class Q : BlockingCollection<int> { public int Next() => Take(); }", "",
+             "BlockingCollection"),
+        ), c.BLOCKING_COLLECTION)
+        self.assert_red((
+            ("", "private sealed class Q : BlockingCollection<int> { public int Next() => Take(); }", "", "`Q : BlockingCollection`"),
+        ), "deriving from a banned type")
+        for statements, needle in (("new RegQueue().Take();", "new RegQueue("),
+                                   ("RegQueue.TakeFromAny(null, out var x);", "RegQueue")):
+            with self.subTest(statements=statements):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Regression/R.cs", "namespace NOPE.Tests.Regression { public class RegQueue : "
+                         "System.Collections.Concurrent.BlockingCollection<int> { public RegQueue() : base(1) { } } }")
+                problems = self.shape("[Test] public void X() { " + statements + " }")
+                self.assertTrue(any(needle in p and c.OUTSIDE_DERIVED_REF in p for p in problems), problems)
+        # Green: the members of other collections that share the names.
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.shape(
+            "[Test] public void X() {\n"
+            "  var list = new List<int>(); list.Add(1); _ = list.Take(1);\n"
+            "  var d = new Dictionary<int, int>(); d.TryAdd(1, 2); d.Add(2, 3);\n"
+            "  var cq = new ConcurrentQueue<int>(); cq.Enqueue(1); cq.TryDequeue(out var y); _ = y;\n"
+            "}"), [])
+
+    CONTEXTS = ("namespace Elsewhere {\n"
+                "  internal sealed class MainThreadContext : System.Threading.SynchronizationContext { }\n"
+                "  public class FrameContext : System.Threading.SynchronizationContext { }\n"
+                "  public class ElsewhereTask : System.Threading.Tasks.Task { public ElsewhereTask() : base(() => { }) { } }\n"
+                "}\n")
+    OWN_CONTEXTS = ("namespace NOPE.Tests.Suite {\n" + "".join(
+        "  public sealed class {} : System.Threading.SynchronizationContext {{\n"
+        "    public override void Post(System.Threading.SendOrPostCallback d, object s) {{ }}\n"
+        "    public override void Send(System.Threading.SendOrPostCallback d, object s) {{ d(s); }}\n"
+        "    public override System.Threading.SynchronizationContext CreateCopy() => this;\n"
+        "  }}\n".format(name) for name in ("MainThreadContext", "FrameContext")) +
+        "  public sealed class Mine : ElsewhereTask { }\n}\n")
+    USES = ("[Test] public void X() { SynchronizationContext.SetSynchronizationContext(new MainThreadContext()); "
+            "_ = new FrameContext(); }")
+
+    def test_issue_334_o4_outside_names_come_from_the_folders_a_suite_assembly_sees(self):
+        # O4 of #334: the contexts MainThreadContext and FrameContext that docs/, dotnet/benchmarks and dotnet/migration
+        # declare are no name of the suite: no suite assembly compiles against those folders. A suite context of that name
+        # (and a type of the suite deriving from a type only those folders declare) passes. O5: the derived-type closure
+        # reads the same folders, so the base ElsewhereTask declared there is no base of the suite's Mine.
+        for folder in ("docs/design/experiments/positioning/Console/", "dotnet/benchmarks/HeadToHead/Scenarios/Common/",
+                       "dotnet/migration/Tests/", "dotnet/tools/Measure/"):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Affinity.cs", self.CONTEXTS, meta=False)
+                self.add("Assets/Tests/Suite/Contexts.cs", self.OWN_CONTEXTS)
+                self.assertEqual(self.shape(self.USES), [])
+        # Red: the folders a suite assembly sees (Unity: Assets/, Packages/; .NET: dotnet/src, dotnet/tests).
+        for folder in ("Assets/Tests/Regression/", "Packages/Unity-NOPE/Runtime/Internal/", "dotnet/src/UnityEngine.ModuleDoubles/",
+                       "dotnet/tests/NOPE.Tests/Shims/"):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Affinity.cs", self.CONTEXTS, meta=folder.startswith("Assets/"))
+                self.add("Assets/Tests/Suite/Contexts.cs", self.OWN_CONTEXTS)
+                problems = self.shape(self.USES)
+                for needle in ("new MainThreadContext(", "new FrameContext(", "MainThreadContext: " + c.OUTSIDE_DERIVED_REF,
+                               "`Mine : ElsewhereTask` (via `Task`)"):
+                    self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+    def test_issue_334_o5_a_file_outside_the_folders_is_not_read(self):
+        # O5 of #334: parse_types reads the files of SUITE_REFERENCE_PREFIXES only. A file there that lexes but does not
+        # parse still fails closed (one of its declarations could be a base or a name of the suite); one elsewhere hides
+        # nothing from the suite and no longer fails gate 7.
+        broken = "namespace N { class C { int x } }\n"
+        for folder, fails in (("dotnet/tools/Measure/", False), ("dotnet/benchmarks/Regression/Host/", False),
+                              ("dotnet/migration/Tests/", False), ("docs/design/", False),
+                              ("dotnet/tests/NOPE.Tests/Shims/", True), ("dotnet/src/UnityEngine.Stubs/", True),
+                              ("Packages/Unity-NOPE/Runtime/", True), ("Assets/Tests/Regression/", True)):
+            with self.subTest(folder=folder):
+                self.tearDown()
+                self.setUp()
+                self.add(folder + "Broken.cs", broken, meta=folder.startswith("Assets/"))
+                problems = self.shape("[Test] public void X() { }")
+                if fails:
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn(folder + "Broken.cs:1: the gate cannot read this file", problems[0])
+                else:
+                    self.assertEqual(problems, [])
+
+
+class SuiteReferenceScopeTests(unittest.TestCase):
+    """#334: collect_derived_types reads the declarations of SUITE_REFERENCE_PREFIXES only. That holds while the projects
+    that run the suite (those that import NOPE.BannedApis.targets, the analyzer of gate 7), and every project they
+    reference, lie there and compile nothing elsewhere, and Unity compiles no local package from outside the repository's
+    Packages/. A reference or a compile item outside them fails here: widen SUITE_REFERENCE_PREFIXES with it."""
+
+    PROPERTY = re.compile(r"\$\((\w+)\)")
+
+    def setUp(self):
+        out = subprocess.run(["git", "-C", REPOSITORY_ROOT, "ls-files", "-z", "--", "dotnet/"],
+                             check=True, capture_output=True).stdout.decode("utf-8")
+        self.build_files = set(p for p in out.split("\0") if p.endswith((".csproj", ".props", ".targets")))
+
+    @staticmethod
+    def text(rel):
+        with open(os.path.join(REPOSITORY_ROOT, rel), encoding="utf-8-sig") as fh:
+            return fh.read()
+
+    def expand(self, value, defining, files, project, seen=()):
+        """Every text that value (written in the file defining) can stand for: each $(Name) replaced by each definition
+        of Name in files, itself expanded; $(MSBuildThisFileDirectory) is the directory of the file that writes it, and
+        $(RepoRoot) the repository (dotnet/Directory.Build.props computes it with a property function)."""
+        m = self.PROPERTY.search(value)
+        if not m:
+            return [value]
+        name = m.group(1)
+        if name == "MSBuildThisFileDirectory":
+            subs = [os.path.join(REPOSITORY_ROOT, os.path.dirname(defining)) + "/"]
+        elif name == "RepoRoot":
+            subs = [REPOSITORY_ROOT + "/"]
+        else:
+            self.assertNotIn(name, seen, "{}: $({}) is defined through itself".format(defining, name))
+            pattern = re.compile(r"<{0}(?:\s[^>]*)?>([^<]*)</{0}>".format(name))
+            subs = [x for f in files for d in pattern.finditer(self.text(f))
+                    for x in self.expand(d.group(1), f, files, project, seen + (name,))]
+            self.assertTrue(subs, "{}: $({}) has no definition in {}".format(defining, name, files))
+        return [x for sub in subs for x in self.expand(value[:m.start()] + sub + value[m.end():], defining, files, project, seen)]
+
+    def paths(self, value, defining, files, project, base):
+        """The repository paths that a path written in defining can be, a relative one read from base; the folder part of
+        a wildcard."""
+        out = []
+        for x in self.expand(value, defining, files, project):
+            self.assertNotIn("$(", x, "{}: `{}` holds a property function the test cannot read".format(defining, value))
+            x = re.split(r"[*?]", x)[0]
+            out.append(os.path.relpath(os.path.normpath(os.path.join(REPOSITORY_ROOT, base, x)), REPOSITORY_ROOT)
+                       .replace(os.sep, "/"))
+        return out
+
+    def files_of(self, project):
+        """The project, the Directory.Build files above it, and the build files they import, at any depth."""
+        files, todo = [], [project]
+        d = os.path.dirname(project)
+        while d:
+            todo += [p for p in (d + "/Directory.Build.props", d + "/Directory.Build.targets") if p in self.build_files]
+            d = os.path.dirname(d)
+        while todo:
+            f = todo.pop(0)
+            if f in files:
+                continue
+            files.append(f)
+            for m in re.finditer(r'<Import\s+Project="([^"]+)"', self.text(f)):
+                todo += [p for p in self.paths(m.group(1), f, files, project, os.path.dirname(f)) if p in self.build_files]
+        return files
+
+    def test_the_projects_that_run_the_suite_see_only_the_scoped_folders(self):
+        suite = sorted(p for p in self.build_files
+                       if p.endswith(".csproj") and "dotnet/build/NOPE.BannedApis.targets" in self.files_of(p))
+        self.assertGreaterEqual(len(suite), 6, suite)
+        todo, seen = list(suite), set()
+        while todo:
+            project = todo.pop()
+            if project in seen:
+                continue
+            seen.add(project)
+            self.assertTrue(project.startswith(c.SUITE_REFERENCE_PREFIXES), project)
+            files = self.files_of(project)
+            for f in files:
+                text = self.text(f)
+                for m in re.finditer(r'<ProjectReference\s+Include="([^"]+)"', text):
+                    for ref in self.paths(m.group(1), f, files, project, os.path.dirname(project)):
+                        self.assertTrue(ref.startswith(("dotnet/src/", "dotnet/tests/")), (project, f, ref))
+                        self.assertIn(ref, self.build_files, (project, f, ref))
+                        todo.append(ref)
+                for m in re.finditer(r'<Compile\s+Include="([^"]+)"', text):
+                    if "@(" in m.group(1):
+                        continue  # an item the build made: the rewritten copies of compiled sources (UnityTestSources)
+                    for path in self.paths(m.group(1), f, files, project, os.path.dirname(project)):
+                        self.assertTrue(path.startswith(c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+        self.assertTrue(any(p.startswith("dotnet/src/") for p in seen), seen)
+        with open(os.path.join(REPOSITORY_ROOT, "Packages/manifest.json"), encoding="utf-8") as fh:
+            dependencies = json.load(fh)["dependencies"]
+        self.assertEqual([name for name, version in dependencies.items() if version.startswith("file:")], [])
 
 
 # THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.
