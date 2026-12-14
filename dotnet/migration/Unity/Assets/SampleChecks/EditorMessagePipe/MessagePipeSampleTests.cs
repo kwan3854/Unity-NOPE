@@ -81,7 +81,7 @@ namespace NOPE.Migration.SampleChecks
             {
                 var task = handler.InvokeAsync(new PlaceOrderRequest("potion", 1), cts.Token);
                 Assert.That(task.Status, Is.EqualTo(UniTaskStatus.Canceled),
-                    "Result.Of's error handler rethrows OperationCanceledException (#106)");
+                    "Result.Of with CatchPolicy.PropagateCancellation lets the cancellation leave");
             }
 
             Assert.That(feed, Is.Empty, "a canceled request must not publish OrderError.GatewayError");

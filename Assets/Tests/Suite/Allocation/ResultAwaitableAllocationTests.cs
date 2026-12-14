@@ -46,6 +46,9 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("false", () => Keep(Done(Result.FailureIf(() => Completed(false), 1, "e1")))).OnDouble(168).AllocatesOnDebug(),
                 Member("Result.Of(Func<Awaitable<T>>, Func<Exception, E>)")
                     .Zero("the function returns", () => Keep(Done(Result.Of(() => Completed(1), e => e.Message)))).OnDouble(168).AllocatesOnDebug()
+                    .NotMeasured("the function throws", Throws),
+                Member("Result.Of(Func<Awaitable<T>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("the function returns", () => Keep(Done(Result.Of(() => Completed(1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(168).AllocatesOnDebug()
                     .NotMeasured("the function throws", Throws));
         }
 
@@ -123,6 +126,18 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(336).AllocatesOnDebugWithPooling()
                     .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message)))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Ok.MapSafe(x => Completed(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(248).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Err.MapSafe(x => Completed(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(88).AllocatesOnDebugWithPooling()
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => x + 1, e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => x + 1, e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the selector throws", Throws),
+                Member("ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).MapSafe(x => Completed(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(336).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Completed(Err).MapSafe(x => Completed(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebugWithPooling()
                     .NotMeasured("the selector throws", Throws));
         }
 
@@ -171,6 +186,18 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(352).AllocatesOnDebugWithPooling()
                     .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message)))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Ok.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(264).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Err.BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(88).AllocatesOnDebugWithPooling()
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Result<int, string>.Success(x + 1), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the binder throws", Throws),
+                Member("ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(352).AllocatesOnDebugWithPooling()
+                    .Zero("failure", () => Keep(Done(Completed(Err).BindSafe(x => Completed(Result<int, string>.Success(x + 1)), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebugWithPooling()
                     .NotMeasured("the binder throws", Throws));
         }
 
@@ -240,6 +267,30 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)")
                     .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(x => Completed(), e => e.Message)))).OnDouble(248).AllocatesOnDebug()
                     .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(x => Completed(), e => e.Message)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Ok.TapSafe(() => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Err.TapSafe(() => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(88).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Ok.TapSafe(x => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Err.TapSafe(x => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(88).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(() => { }, e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(() => { }, e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(x => Keep(x), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(x => Keep(x), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(() => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(248).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(() => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
+                    .NotMeasured("the action throws", Throws),
+                Member("ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)")
+                    .Zero("success", () => Keep(Done(Completed(Ok).TapSafe(x => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(248).AllocatesOnDebug()
+                    .Zero("failure", () => Keep(Done(Completed(Err).TapSafe(x => Completed(), e => e.Message, CatchPolicy.PropagateCancellation)))).OnDouble(176).AllocatesOnDebug()
                     .NotMeasured("the action throws", Throws));
         }
 

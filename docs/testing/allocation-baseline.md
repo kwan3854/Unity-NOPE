@@ -97,7 +97,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Synchronous API
 
-121 members, 290 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
+126 members, 304 rows. Callbacks capture nothing; the payload is an `int`, the error a `string` that exists before the call.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -259,6 +259,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.FailureIf(bool, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<T>, Func<Exception, E>)` | the function returns | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<T>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.Of(Func<T>, Func<Exception, E>, CatchPolicy)` | the function returns | 0 | 0 | – | – | – | – | – | |
+| `Result.Of(Func<T>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result.SuccessIf(Func<bool>, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(Func<bool>, T, E)` | false | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(bool, T, E)` | true | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -302,6 +304,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder succeeds | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | success, the binder fails | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, Result<K, E>>)` | failure | 0 | 0 | – | – | 0 | – | – | |
@@ -342,6 +347,9 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, TResult>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>)` | success, a reference state | 0 | 0 | – | – | 0 | – | – | |
@@ -369,9 +377,15 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetError(Result<T, E>, out E)` | failure | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TryGetValue(Result<T, E>, out T)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -394,7 +408,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## UniTask API, completed inputs
 
-158 members, 368 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
+172 members, 408 rows. Every input task is already completed and every callback returns a completed task, so the call completes synchronously. A completed `UniTask<T>` is a struct around its value: the inputs cost nothing.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 6000.0 Mono (debug C#) | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -543,6 +557,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | none | 0 | 0 | 0 | 0 | ~159 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | value | 0 | 0 | 0 | 0 | ~168 | 0 | 0 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, T)` | none | 0 | 0 | 0 | 0 | ~153 | 0 | 0 | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | not canceled | 0 | 0 | – | – | – | – | – | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | canceled | 0 | 0 | – | – | – | – | – | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate holds | 0 | 0 | 0 | 0 | ~184 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | value, the predicate fails | 0 | 0 | 0 | 0 | ~170 | 0 | 0 | |
 | `MaybeWhereExtensions.Where(Maybe<T>, Func<T, UniTask<bool>>)` | none | 0 | 0 | 0 | 0 | 152 | 0 | 0 | |
@@ -576,6 +592,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.FailureIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | 176 | 0 | 0 | |
 | `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | the function returns | 0 | 0 | 0 | 0 | ~130 | 0 | 0 | |
 | `Result.Of(Func<UniTask<T>>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.Of(Func<UniTask<T>>, Func<Exception, E>, CatchPolicy)` | the function returns | 0 | 0 | – | – | – | – | – | |
+| `Result.Of(Func<UniTask<T>>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | true | 0 | 0 | 0 | 0 | ~113 | 0 | 0 | |
 | `Result.SuccessIf(Func<UniTask<bool>>, T, E)` | false | 0 | 0 | 0 | 0 | ~138 | 0 | 0 | |
 | `ResultExtensions.Bind(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>)` | success | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
@@ -596,12 +614,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 0 | 0 | – | – | ~245 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 184 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.BindSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder succeeds | 0 | 0 | – | – | ~282 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | success, the binder fails | 0 | 0 | – | – | 260 | – | – | |
 | `ResultExtensions.Check(Result<T, E>, Func<T, UniTask<Result<K, E>>>)` | failure | 0 | 0 | – | – | 256 | – | – | |
@@ -668,12 +695,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 0 | 0 | – | – | 184 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 0 | 0 | – | – | ~197 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | success | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | failure | 0 | 0 | – | – | 0 | – | – | |
 | `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.MapSafe(UniTask<Result<TOriginal, E>>, Func<TOriginal, UniTask<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, TResult>, Func<E, UniTask<TResult>>)` | failure | 0 | 0 | 0 | 0 | ~205 | 0 | 0 | |
 | `ResultExtensions.Match(Result<T, E>, Func<T, UniTask<TResult>>, Func<E, TResult>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
@@ -751,28 +787,47 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 184 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<T, UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | success | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | failure | 0 | 0 | 0 | 0 | 200 | 0 | 0 | |
 | `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | success | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | failure | 0 | 0 | – | – | – | – | – | |
+| `ResultExtensions.TapSafe(UniTask<Result<T, E>>, Func<UniTask>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## UniTask API, pending inputs
 
-40 members, 45 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
+41 members, 47 rows. One overload per family, called on an input that is still pending and completed afterwards. .NET only, recorded as a baseline and not expected to be zero: the number includes the test's manual source, which the rows in parentheses show on its own.
 
 | Member | Path | .NET 8 | .NET 9 | Notes |
 | --- | --- | ---: | ---: | --- |
+| `(input: a pending UniTask<(bool IsCanceled, int Result)>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<IEnumerable<int>>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<Maybe<int>>)` | created, completed and read | 96 | 96 | |
 | `(input: a pending UniTask<Result<int, string>>)` | created, completed and read | 104 | 104 | |
@@ -797,6 +852,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `MaybeUtilExtensions.GetValueOrDefault(UniTask<Maybe<T>>, T)` | a pending receiver, then a value | 96 | 96 | |
 | `MaybeUtilExtensions.GetValueOrThrow(UniTask<Maybe<T>>, Exception)` | a pending receiver, then a value | 96 | 96 | |
 | `MaybeUtilExtensions.Or(UniTask<Maybe<T>>, Maybe<T>)` | a pending receiver, then none | 96 | 96 | |
+| `MaybeUtilExtensions.ToMaybe(UniTask<ValueTuple<bool, T>>)` | a pending task, then not canceled | 96 | 96 | |
 | `MaybeWhereExtensions.Where(UniTask<Maybe<T>>, Func<T, bool>)` | a pending receiver, then a value | 96 | 96 | |
 | `Result.Combine(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a pending first task, then success | 104 | 104 | |
 | `Result.CombineValues(UniTask<Result<T1, E>>, UniTask<Result<T2, E>>)` | a pending first task, then success | 104 | 104 | |
@@ -821,7 +877,7 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 
 ## Awaitable API, completed inputs
 
-158 members, 368 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
+171 members, 406 rows. The same calls as in the UniTask table. On .NET the code runs against the `Awaitable` double of the test suite, which allocates every `Awaitable`: the .NET columns are the cost of the double plus the library's, and the rows in parentheses are what the inputs alone cost there. Unity takes an `Awaitable` from a pool, so its columns show what the library allocates.
 
 | Member | Path | .NET 8 | .NET 9 | Unity 6000.0 IL2CPP | Unity 6000.0 Mono | Unity 7000.0 alpha CoreCLR | Unity 7000.0 alpha IL2CPP | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -1003,6 +1059,8 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `Result.FailureIf(Func<Awaitable<bool>>, T, E)` | false | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<Awaitable<T>>, Func<Exception, E>)` | the function returns | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.Of(Func<Awaitable<T>>, Func<Exception, E>)` | the function throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `Result.Of(Func<Awaitable<T>>, Func<Exception, E>, CatchPolicy)` | the function returns | 168 | 168 | – | – | – | – | |
+| `Result.Of(Func<Awaitable<T>>, Func<Exception, E>, CatchPolicy)` | the function throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | true | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `Result.SuccessIf(Func<Awaitable<bool>>, T, E)` | false | 168 | 168 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Bind(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>)` | success | 264 | 264 | 0 | 0 | 0 | 0 | |
@@ -1023,12 +1081,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 352 | 352 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 352 | 352 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Result<TNew, E>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | success | 264 | 264 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | success | 264 | 264 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.BindSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<Result<TNew, E>>>, Func<Exception, E>, CatchPolicy)` | the binder throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder succeeds | 272 | 272 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | success, the binder fails | 272 | 272 | – | – | – | – | |
 | `ResultExtensions.Check(Awaitable<Result<T, E>>, Func<T, Awaitable<Result<K, E>>>)` | failure | 176 | 176 | – | – | – | – | |
@@ -1095,12 +1162,21 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 336 | 336 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 336 | 336 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | success | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | failure | 176 | 176 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Awaitable<Result<TOriginal, E>>, Func<TOriginal, TNew>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | success | 248 | 248 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | failure | 88 | 88 | – | – | – | – | |
 | `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.MapSafe(Result<TOriginal, E>, Func<TOriginal, Awaitable<TNew>>, Func<Exception, E>, CatchPolicy)` | the selector throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, Awaitable<TResult>>)` | failure | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.Match(Awaitable<Result<T, E>>, Func<T, Awaitable<TResult>>, Func<E, TResult>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
@@ -1178,21 +1254,39 @@ no line: every run on .NET measures them again and `Baseline_IsCurrent` compares
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | success | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | success | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Action<T>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | success | 248 | 248 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | failure | 176 | 176 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 248 | 248 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 176 | 176 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Awaitable<Result<T, E>>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | success | 160 | 160 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | failure | 88 | 88 | 0 | 0 | 0 | 0 | |
 | `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | success | 160 | 160 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | failure | 88 | 88 | – | – | – | – | |
+| `ResultExtensions.TapSafe(Result<T, E>, Func<T, Awaitable>, Func<Exception, E>, CatchPolicy)` | the action throws | – | – | – | – | – | – | an exception is thrown: the runtime allocates it and its stack trace |
 
 ## Awaitable API, pending inputs
 

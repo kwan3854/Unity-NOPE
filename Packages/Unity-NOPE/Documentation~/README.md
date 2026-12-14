@@ -9,7 +9,7 @@ The [README](../../../README.md) is the short version. These pages hold the deta
 | [Getting started](getting-started.md) | Installing (OpenUPM, a Git URL, a version tag), the defines `NOPE_UNITASK` and `NOPE_AWAITABLE`, stripped players, nullable reference types, the samples, R3 in the same file |
 | [Result\<T, E\>](result.md) | Creating and combining results; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` and the rest; printing and deconstructing; state-passing overloads |
 | [Maybe\<T\>](maybe.md) | Creating a maybe, its key methods, collection helpers, LINQ, Unity object liveness, Inspector fields (`SerializableMaybe<T>`) |
-| [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
+| [Async](async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging, cancellation that stays a cancellation (`CatchPolicy`) |
 | [Unity adapters](unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results, with one error type, `NopeError` |
 | [R3 adapter](r3.md) | Optional `NOPE.R3` assembly for `Observable<Result<T, E>>` and `Maybe<T>` streams, 0 B per item |
 | [MemoryPack adapter](memorypack.md) | Optional `NOPE.MemoryPack` formatters and IL2CPP-safe registration for `Result<T, E>` and `Maybe<T>` |
@@ -57,7 +57,7 @@ Thus you can chain safe transformations (`Map`, `Bind`, `Tap`), or handle outcom
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - With a state: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([Pipelines that need context](result.md#6-pipelines-that-need-context)). Since 1.8.0, **Map**, **Bind**, **Tap**, **Ensure** and **Match** take a state in async pipelines too.
-- **BindSafe**, **MapSafe**, **TapSafe**
+- **BindSafe**, **MapSafe**, **TapSafe**. With `CatchPolicy.PropagateCancellation`, these and **Of** let a cancellation leave instead of turning it into a failure ([Cancellation: failure or cancellation](async.md#cancellation-failure-or-cancellation)).
 - Overloads for sync→async bridging.
 
 **Maybe\<T\>**

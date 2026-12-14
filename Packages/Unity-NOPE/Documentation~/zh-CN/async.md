@@ -94,6 +94,32 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 
 在`NOPE_UNITASK`下，每个处理器都在所等待的任务完成的位置运行（[回到主线程](when-cfe-is-better.md#你依赖于回到主线程)）。每个重载的规则：[行为契约 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
 
+## 取消：失败还是取消
+
+`Result.Of`、`MapSafe`、`BindSafe` 和 `TapSafe` 会把回调抛出的每个异常都变成失败，`OperationCanceledException` 也不例外：被销毁对象的令牌取消下载时，管道会带着一个失败继续往下走，错误处理器必须自己分辨这是取消还是真正的错误。
+
+要把两者分开，请把 `CatchPolicy.PropagateCancellation` 作为最后一个参数传入：
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadAsync(int id, CancellationToken ct) =>
+    Result.Of(() => DownloadAsync(id, ct), static _ => GameError.Server, CatchPolicy.PropagateCancellation);
+```
+
+- 回调的取消会离开这次调用。同步重载重新抛出该异常；异步重载返回一个已取消的任务，和 `Map`、`Bind` 一样。此时不会调用错误处理器。
+- 其他异常仍然经过错误处理器变成失败。
+- 取消指任何 `OperationCanceledException`，也包括 `TaskCanceledException` 这样的派生类型，不看它的令牌。
+- `CatchPolicy.IncludeCancellation` 就是不带策略的重载的行为，所以现有代码的行为不变。
+
+这四个方法的每个重载都有这种形式：同步和异步，UniTask 和 `Awaitable`。
+
+**从 `SuppressCancellationThrow()` 到 `Maybe`（UniTask）。** UniTask 的 `SuppressCancellationThrow()` 不抛出异常，而是返回 `(bool IsCanceled, T Result)`。`ToMaybe()` 把它变成 `Maybe<T>`：任务被取消时是 `None`，否则是结果。
+
+```csharp
+Maybe<Profile> profile = await DownloadAsync(id, ct).SuppressCancellationThrow().ToMaybe();
+```
+
+结果为 `null` 时也是 `None`，和 `Maybe<T>.From(null)` 一样，所以 `ToMaybe()` 无法区分被取消的任务和以 `null` 完成的任务。需要区分时，请自己读取 `IsCanceled`。
+
 ## 异常：每次失败一个实例
 
 任务出错时，它的 `async` 方法或 NOPE 的异步运算符会用 `ExceptionDispatchInfo` 捕获异常，await 该任务时会重新抛出它。在 IL2CPP 上，同一个实例每被这样重新抛出一次，它的堆栈跟踪就会变长，没有上限。不要把一个异常放在字段里、每次失败都抛出它：请为每次失败新建一个，或者用 `Result<T, E>` 返回错误值。数字见[性能](performance.md#在-il2cpp-上重复使用同一个异常实例)。

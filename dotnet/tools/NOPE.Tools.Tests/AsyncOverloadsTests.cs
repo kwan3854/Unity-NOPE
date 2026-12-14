@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -975,7 +976,17 @@ namespace NOPE.Tools.Tests
             var text = output.ToString().Replace("\r\n", "\n");
             var uniTask = Regex.Match(text, @"UniTask: (\d+) public overloads").Groups[1].Value;
             Assert.That(uniTask, Is.Not.Empty);
-            Assert.That(text, Does.Contain("Awaitable: " + uniTask + " public overloads"), "the two backends have the same overloads");
+
+            // One overload has no twin: ToMaybe (#106) reads the tuple that UniTask's SuppressCancellationThrow() returns,
+            // which Awaitable does not have.
+            const string toMaybe = "Maybe/MaybeUtilExtensions.General.cs\tUniTask\tToMaybe(this UniTask<(bool IsCanceled, T Result)> task)\tasync source, sync arguments\t\n";
+            Assert.That(text, Does.Contain(toMaybe));
+            Assert.That(text, Does.Not.Contain("\tAwaitable\tToMaybe("));
+            var withoutATwin = 1;
+            Assert.That(
+                text,
+                Does.Contain("Awaitable: " + (int.Parse(uniTask, CultureInfo.InvariantCulture) - withoutATwin) + " public overloads"),
+                "the two backends have the same overloads, but for ToMaybe");
             Assert.That(text, Does.Contain("Result/ResultExtensions.Map.cs\tUniTask\tMap(this UniTask<Result<TOriginal, E>> asyncResult, Func<TOriginal, TNew> selector)\tasync source, sync arguments\tyes"));
             Assert.That(text, Does.Contain("Result/ResultExtensions.Map.cs\tUniTask\tMap(this UniTask<Result<TOriginal, E>> asyncResult, TState state, Func<TOriginal, TState, TNew> selector)\tasync source, sync arguments\tyes"),
                 "an entry of a shared core (#238), whose fast path is inside its body");

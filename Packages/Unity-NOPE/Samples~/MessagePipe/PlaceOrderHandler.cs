@@ -3,11 +3,10 @@
 // - Validation and the stock update use static lambdas with explicit state (no closure allocations).
 // - The stock is taken after the gateway's await and checked again when it is taken, so two overlapping orders
 //   cannot sell the same units.
-// - Cancellation stays apart from failure: Result.Of catches every exception, so the error handler rethrows
-//   OperationCanceledException rather than turning a canceled request into OrderError.GatewayError (#106).
+// - Cancellation stays apart from failure: Result.Of gets CatchPolicy.PropagateCancellation, so a canceled request
+//   cancels the task instead of becoming OrderError.GatewayError.
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MessagePipe;
@@ -104,14 +103,10 @@ namespace NOPE.Samples.MessagePipe
         private UniTask<Result<PlaceOrderRequest, OrderError>> ConfirmAsync(PlaceOrderRequest request, CancellationToken ct)
         {
             // Result.Of has no state overload, so this lambda captures; it runs once per gateway call.
-            return Result.Of(() => _gateway.ConfirmAsync(request, ct), static ex =>
-            {
-                // A cancellation is not a failure: rethrow it, so that it cancels the request instead of becoming
-                // OrderError.GatewayError (#106 plans this as an opt-in).
-                if (ex is OperationCanceledException)
-                    ExceptionDispatchInfo.Capture(ex).Throw();
-                return OrderError.GatewayError;
-            });
+            // PropagateCancellation: a cancellation is not a failure. A canceled call cancels the task, so it cancels
+            // the request, and the error handler does not run for it.
+            return Result.Of(() => _gateway.ConfirmAsync(request, ct), static _ => OrderError.GatewayError,
+                CatchPolicy.PropagateCancellation);
         }
     }
 }

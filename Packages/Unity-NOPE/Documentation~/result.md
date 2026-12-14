@@ -87,6 +87,8 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
   → “if condition is true → fail, else → success.”
 - **`Of(func, errorConverter)`**  
   → Wrap a try/catch block, returning success if no exception, else fail(error).
+- **`Of(func, errorConverter, CatchPolicy.PropagateCancellation)`**  
+  → The same, except that an `OperationCanceledException` leaves the call instead of becoming a failure. `MapSafe`, `BindSafe` and `TapSafe` take the policy too: [Cancellation: failure or cancellation](async.md#cancellation-failure-or-cancellation).
 
 ```csharp
 var x = 10;
