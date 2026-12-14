@@ -58,4 +58,8 @@ public static partial class AwaitableSites
     private static void ReportMixed(string e, Context c) => P.Report(e, c);
 
     private static Awaitable ReportMixed(string e, object s) => Report(e, s);
+
+    private static void LogMixed(int x, Context c) => P.Log(x, c);
+
+    private static Awaitable LogMixed(int x, object s) => Log(x, s);
 }

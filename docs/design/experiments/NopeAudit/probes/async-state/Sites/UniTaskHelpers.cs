@@ -52,4 +52,8 @@ public static partial class UniTaskSites
     private static void ReportMixed(string e, Context c) => P.Report(e, c);
 
     private static UniTask ReportMixed(string e, object s) => Report(e, s);
+
+    private static void LogMixed(int x, Context c) => P.Log(x, c);
+
+    private static UniTask LogMixed(int x, object s) => Log(x, s);
 }

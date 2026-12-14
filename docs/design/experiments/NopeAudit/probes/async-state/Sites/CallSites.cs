@@ -2,7 +2,8 @@
 // AwaitableSites, $T the task type (UniTask, Awaitable) and $Async the suffix of its parameter names (Async,
 // Awaitable), $Using its namespace. Each site is one method named by a letter and a number; the call it probes is the outermost call of
 // its body. A site marked B3 is one of the forms that behavior-contract.md section 10 lets fail with CS0121 since
-// #105 or #238 (an untyped null, default or throw-only callback with a state). Every lambda that should capture
+// #105 or #238 (an untyped null, default, target-typed-return or throw-only callback, or a mixed method group, with a
+// state). Every lambda that should capture
 // nothing is static; a capturing one reads a local. Sites keep their names: the ones added for #238 continue each
 // group's numbers (R23, K20, N14, H17, T25 and A29 onwards).
 #pragma warning disable CS1998
@@ -166,6 +167,13 @@ public static partial class $Sites
     private static object H38() => R.Check(Ctx, HalfMixed);
     private static object H39() => M.Bind(Ctx, SomeMixed);
     private static object H40() => RF.TapError(Ctx, ReportMixed);
+    private static object H41() => R.Check<int, int, string, Context>(Ctx, HalfMixed); // B3
+    private static object H42() => M.Bind<int, int, Context>(Ctx, SomeMixed); // B3
+    private static object H43() => RF.OrElse(Ctx, static c => default); // B3
+    private static object H44() => R.Check<int, int, string, Context>(Ctx, static (x, c) => default); // B3
+    private static object H45() => M.Bind<int, int, Context>(Ctx, static (x, c) => default); // B3
+    private static object H46() => RF.OrElse(Ctx, static c => null); // B3
+    private static object H47() => M.Tap(Ctx, LogMixed);
 
     // ---- T: a task receiver with a state and a synchronous callback (the 17 operators #212 names, five of them in 1.8.0),
     // and from T25 an untyped null there, which only an asynchronous overload of #238 takes.
@@ -199,6 +207,7 @@ public static partial class $Sites
     private static object T28() => TM().Map<int, int, Context>(Ctx, null);
     private static object T29() => TM().Bind<int, int, Context>(Ctx, null);
     private static object T30() => TM().Tap(Ctx, null);
+    private static object T31() => TM().Match<int, int, Context>(Ctx, null, null);
 
     // ---- A: a task receiver with a state and a task callback (#105, #238).
     private static object A01() => TR().Map(Ctx, static (x, c) => Next(x, c));

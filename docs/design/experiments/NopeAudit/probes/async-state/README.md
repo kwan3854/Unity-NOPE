@@ -19,9 +19,9 @@ parameter types and names, `[Obsolete]`). Then it compiles the sites that have n
 what it returns, and records the value and the callbacks that ran with the state each got. A site that compiles
 against both copies must bind the same overload and run the same way. The only other outcomes allowed for a call that
 compiles against the release are the forms marked B3: a callback that fits the synchronous and the asynchronous
-overload alike (an untyped `null`, `default`, a lambda that only throws, a method group with one overload for each),
-given with a state, which fails with CS0121 once both overloads exist (`docs/testing/behavior-contract.md`,
-section 10). `run.sh` exits 1 otherwise.
+overload alike (an untyped `null`, `default`, a lambda that only throws or returns a target-typed `default`/`null`, or
+a method group with one overload for each), given with a state, which fails with CS0121 once both overloads exist
+(`docs/testing/behavior-contract.md`, section 10). `run.sh` exits 1 otherwise.
 
 | File | What it holds |
 |---|---|
@@ -43,7 +43,7 @@ from T25 an untyped `null` there; **A** a task receiver with a state and a task 
 capturing lambdas, `async` lambdas, statements and named arguments. Sites keep their names: the ones added for #238
 continue each group's numbers (R23, K20, N14, H17, T25 and A29 onwards).
 
-**Result against v1.8.0** (.NET SDK 9.0.202, Microsoft.CodeAnalysis.CSharp 4.12.0, macOS arm64; 217 sites, 4 cells
+**Result against v1.8.0** (.NET SDK 9.0.202, Microsoft.CodeAnalysis.CSharp 4.12.0, macOS arm64; 225 sites, 4 cells
 per site: each backend alone, then each backend's sites with both defines):
 
 | Site | Call (`$T`: UniTask or Awaitable) | UniTask | Awaitable | Both defines, UniTask site | Both defines, Awaitable site |
@@ -191,6 +191,13 @@ per site: each backend alone, then each backend's sites with both defines):
 | H38 | `R.Check(Ctx, HalfMixed)` | same | same | same | same |
 | H39 | `M.Bind(Ctx, SomeMixed)` | same | same | same | same |
 | H40 | `RF.TapError(Ctx, ReportMixed)` | CS0619 → compiles | CS0619 → compiles | CS0619 → compiles | CS0619 → compiles |
+| H41 | `R.Check<int, int, string, Context>(Ctx, HalfMixed)` | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H42 | `M.Bind<int, int, Context>(Ctx, SomeMixed)` | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H43 | `RF.OrElse(Ctx, static c => default)` | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H44 | `R.Check<int, int, string, Context>(Ctx, static (x, c) => default)` | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H45 | `M.Bind<int, int, Context>(Ctx, static (x, c) => default)` | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H46 | `RF.OrElse(Ctx, static c => null)` | same | compiles → CS0121 (B3) | compiles → CS0121 (B3) | compiles → CS0121 (B3) |
+| H47 | `M.Tap(Ctx, LogMixed)` | CS0619 → compiles | CS0619 → compiles | CS0619 → compiles | CS0619 → compiles |
 | T01 | `TR().Map(Ctx, static (x, c) => P.Next(x, c))` | same | same | same | same |
 | T02 | `TR().Map(Ctx, (x, c) => x + bonus)` | same | same | same | same |
 | T03 | `TR().Map(state: Ctx, selector: static (x, c) => P.Next(x, c))` | same | same | same | same |
@@ -221,6 +228,7 @@ per site: each backend alone, then each backend's sites with both defines):
 | T28 | `TM().Map<int, int, Context>(Ctx, null)` | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) |
 | T29 | `TM().Bind<int, int, Context>(Ctx, null)` | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) |
 | T30 | `TM().Tap(Ctx, null)` | CS1061 → compiles (new API) | CS1061 → compiles (new API) | CS1061 → compiles (new API) | CS1061 → compiles (new API) |
+| T31 | `TM().Match<int, int, Context>(Ctx, null, null)` | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) | CS1929 → compiles (new API) |
 | A01 | `TR().Map(Ctx, static (x, c) => Next(x, c))` | same | same | same | same |
 | A02 | `TR().Map(Token, static async (x, c) => await Next(x, c))` | same | same | same | same |
 | A03 | `TR().Map(Ctx, (x, c) => Next(x + bonus, c))` | same | same | same | same |
@@ -271,7 +279,7 @@ per site: each backend alone, then each backend's sites with both defines):
 | CS0029 CS1662 → compiles (new API) | 8 |
 | CS0411 → CS0121 | 4 |
 | CS0411 → compiles (new API) | 20 |
-| CS0619 → compiles | 74 |
+| CS0619 → compiles | 78 |
 | CS1061 CS8821 → compiles (new API) | 72 |
 | CS1061 → CS0029 CS1662 | 8 |
 | CS1061 → CS0411 | 16 |
@@ -279,11 +287,11 @@ per site: each backend alone, then each backend's sites with both defines):
 | CS1503 → compiles (new API) | 4 |
 | CS1739 CS8821 → compiles (new API) | 16 |
 | CS1929 → CS0029 CS1662 | 4 |
-| CS1929 → compiles (new API) | 12 |
+| CS1929 → compiles (new API) | 16 |
 | CS4010 → CS0121 | 2 |
 | CS4010 → compiles (new API) | 2 |
-| compiles → CS0121 (B3) | 36 |
-| same | 390 |
+| compiles → CS0121 (B3) | 59 |
+| same | 391 |
 | same error CS0029 CS1662 | 16 |
 | same error CS0029 CS1662, other candidates | 8 |
 | same error CS0121 | 56 |
@@ -295,36 +303,42 @@ per site: each backend alone, then each backend's sites with both defines):
 | same error CS1061 CS8821 | 12 |
 
 Every call of NOPE's own API that compiles against v1.8.0 binds the same overload and runs the same way (`same`: Z,
-K01 to K40, the shapes 1.8.0 shipped in R, N, T and A, and H38, H39), except the B3 forms, which now fail with CS0121:
+K01 to K40, the shapes 1.8.0 shipped in R, N, T and A, H38, H39, and H46 with UniTask alone), except the B3 forms,
+which now fail with CS0121:
 
-- **compiles → CS0121 (B3)** (H17 to H22, H24, H25, H37). `OrElse(state, …)` with a lambda that only throws (expression
-  or block), an untyped `null` or `default` (H17 to H20) and with a method group that has a synchronous and a
-  task-returning overload (H37); `Check` and `Maybe`'s `Bind` with explicit type arguments and a lambda that only
-  throws or an untyped `null` (H21, H22, H24, H25). Each bound the synchronous overload in 1.8.0, whose
-  behavior-contract.md section 10 says they would join `Ensure` and `Bind` here. Without type arguments the same
-  callbacks given to `Check` and `Maybe`'s `Bind` did not compile before and do not now (H23, H26: CS0411), and a
-  method group with both overloads keeps the synchronous one there (H38, H39: the task overload infers no type
+- **compiles → CS0121 (B3)** (H17 to H22, H24, H25, H37, H41 to H46). `OrElse(state, …)` with a lambda that only
+  throws (expression or block), returns a target-typed `default` (H43) or `null` under `Awaitable` (H46, where
+  `Awaitable<T>` is a class and `Result<int, string>` converts implicitly from `null`; UniTask keeps the synchronous
+  overload because `UniTask<T>` is a struct), an untyped `null` or `default` (H17 to H20), or a method group that has a
+  synchronous and a task-returning overload (H37); `Check` and `Maybe`'s `Bind` with explicit type arguments and a
+  lambda that only throws, returns a target-typed `default`, an untyped `null`, or a mixed method group (H21, H22, H24,
+  H25, H41, H42, H44, H45). Each bound the synchronous overload in 1.8.0, whose behavior-contract.md section 10 says
+  they would join `Ensure` and `Bind` here. Without type arguments the same untyped callbacks given to `Check` and
+  `Maybe`'s `Bind` did not compile before and do not now (H23, H26: CS0411), and a mixed method group keeps the
+  synchronous overload there when the synchronous member is the better match (H38, H39: the task overload infers no type
   argument from it).
 
 The other differences are calls that did not compile against v1.8.0:
 
-- **CS0619 → compiles** (R18 to R21, R23 to R35, H27 to H29, H32, H33, H40): the reserved `TapError` and the reserved
-  `Map`, `Tap` and `Match` of `Maybe` are now real, with the same signatures and parameter names. That includes
+- **CS0619 → compiles** (R18 to R21, R23 to R35, H27 to H29, H32, H33, H40, H47): the reserved `TapError` and the
+  reserved `Map`, `Tap` and `Match` of `Maybe` are now real, with the same signatures and parameter names. That includes
   `TapError` and `Maybe`'s `Tap` given a lambda that only throws, an untyped `null` or a method group with both
-  overloads (H27 to H29, H32, H33, H40), which fit the task overload better than the `Action` one (a callback that
+  overloads (H27 to H29, H32, H33, H40, H47), which fit the task overload better than the `Action` one (a callback that
   returns a value beats one that returns void): with one backend they compile and return a task that faults, or call
-  the task-returning overload of the group. With both defines an `async` lambda (R23, R27, R30, R33), a lambda that
-  only throws and an untyped `null` fit both backends' overloads and stay CS0121, as in 1.8.0. The other three reserved
+  the task-returning overload of the group; a method group with an `Action` and one backend's task overload (H40, H47)
+  compiles with both defines as well. With both defines an `async` lambda (R23, R27, R30, R33), a lambda that only
+  throws and an untyped `null` fit both backends' overloads and stay CS0121, as in 1.8.0. The other three reserved
   shapes keep their stubs (R15 to R17, R22: same error CS0619).
 - **New API** (N09, N10, N12, N14 to N23, A20 to A25, A27, A29 to A44): `OrElse`, `Check` and `Maybe`'s `Bind` with a
   state and a task callback on a plain receiver, and the seven verbs on a task receiver with a task callback. Before,
   CS0029, CS0411, CS1061, CS1503, CS1739 or CS4010 (CS8821 is Roslyn's follow-up error for a static lambda that the
   failed call could not bind). With both defines an `async` lambda on a plain receiver (N14, N18, N21) fits the UniTask
   and the Awaitable overload and is CS0121, as an `async` lambda without a state already is.
-- **An untyped `null` on a task receiver** (T25 to T30) compiles now and binds the asynchronous overload, the only
+- **An untyped `null` on a task receiver** (T25 to T31) compiles now and binds the asynchronous overload, the only
   state overload there; the task it returns faults with a `NullReferenceException`. Before, CS1061 or CS1929. When the
-  overloads with a synchronous callback ship for these verbs (#238), the forms of `OrElse`, `Check`, `Map` and `Bind`
-  become CS0121 (B3), and `TapError` and `Tap` keep the asynchronous one; behavior-contract.md section 10 says so now.
+  overloads with a synchronous callback ship for these verbs (#238), the forms of `OrElse`, `Check`, `Map`, `Bind` and
+  `Match` become CS0121 (B3), and `TapError` and `Tap` keep the asynchronous one; behavior-contract.md section 10 says
+  so now.
 - **Another error than before** (T15, T17 to T21, T23): a synchronous callback with a state on a task receiver, the
   shape of #212 that these verbs do not have yet. The call now finds the asynchronous overload and fails on the
   callback (CS0029, CS0411) instead of on the name (CS1061, CS1929).
