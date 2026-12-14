@@ -34,7 +34,15 @@ namespace NOPE.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
     {
+        /// <summary>
+        /// The property of a diagnostic whose read a path reaches without a check. The code fix (#305) guards such a
+        /// read; a read that every path reaches in the wrong state has no guard that would be right, and no property.
+        /// </summary>
+        internal const string UncheckedProperty = "Unchecked";
+
         private const int LongestShownRead = 60;
+
+        private static readonly ImmutableDictionary<string, string> Unchecked = ImmutableDictionary<string, string>.Empty.Add(UncheckedProperty, "true");
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(Rules.UncheckedValue);
 
@@ -146,7 +154,8 @@ namespace NOPE.Analyzers
 
             var syntax = read.Operation.Syntax;
             var location = syntax is MemberAccessExpressionSyntax member ? member.Name.GetLocation() : syntax.GetLocation();
-            context.ReportDiagnostic(Diagnostic.Create(Rules.UncheckedValue, location, Shown(syntax), reason));
+            var properties = (read.Facts & StateFlow.Unchecked) != 0 ? Unchecked : ImmutableDictionary<string, string>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(Rules.UncheckedValue, location, properties, Shown(syntax), reason));
         }
 
         /// <summary>The second argument of the message, or null when the read is not reported.</summary>

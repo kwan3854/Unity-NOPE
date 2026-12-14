@@ -205,6 +205,19 @@ class CheckTests(ProbeCase):
             self.assertEqual(1, code, line)
             self.assertIn("could not load or run the analyzer", err)
 
+    def test_load_failure_of_the_code_fixes_fails(self):
+        # NOPE.Analyzers.CodeFixes.dll (#305) has the analyzer label, so Unity hands it to the compiler. A compiler
+        # finds no analyzer in it and never loads it; one that tried would print these, and the job would fail.
+        for line in (
+            "warning CS8034: Unable to load Analyzer assembly /x/NOPE.Analyzers.CodeFixes.dll : Could not load file or assembly 'Microsoft.CodeAnalysis.Workspaces'",
+            "warning CS9057: The analyzer assembly '/x/NOPE.Analyzers.CodeFixes.dll' references version '4.4.0.0' of the compiler, which is newer than the currently running version '4.3.0.0'.",
+            "warning CS8033: The assembly /x/NOPE.Analyzers.CodeFixes.dll does not contain any analyzers.",
+        ):
+            self.log(self.good() + line + "\n")
+            code, _out, err = self.run_check()
+            self.assertEqual(1, code, line)
+            self.assertIn("could not load or run the analyzer", err)
+
     def test_load_failure_of_another_analyzer_is_not_ours(self):
         self.log(self.good() + "warning CS9057: The analyzer assembly '/x/Other.dll' references version '9.0.0.0' of the compiler\n")
         self.assertEqual(0, self.run_check()[0])

@@ -145,7 +145,8 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import METRICS, high, is_analyzer, lowest_ratio, number_ends, read_entries, text  # noqa: E402
+from check_baseline import (ANALYZER_PREFIX, CODE_FIX_PREFIX, METRICS, high, is_analyzer, lowest_ratio,  # noqa: E402
+                            number_ends, prefix_of, read_entries, text)
 import cs_source  # noqa: E402
 
 LABEL = "ratchet-loosening"
@@ -1449,9 +1450,11 @@ def floors_of(spec):
     return [(f, value) for f in (spec.get("frameworks") or [])]
 
 
-# The roots of baseline.json's files (its "root", and check_baseline.ANALYZER_PREFIX's files under dotnet/src/).
+# The roots of baseline.json's files (its "root", and the files of check_baseline.PREFIXES under dotnet/src/).
 RUNTIME_ROOT = "Packages/Unity-NOPE/Runtime/Core/"
 ANALYZER_ROOT = "dotnet/src/"
+# What a message calls a file of baseline.json, by check_baseline.prefix_of.
+SIDES = {None: "a runtime file", ANALYZER_PREFIX: "an analyzer file", CODE_FIX_PREFIX: "a code fix file"}
 # The numbers of an entry that a move must keep or raise, and the one it must keep or lower.
 MOVE_AT_LEAST = ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered", "members")
 MOVE_AT_MOST = ("unreferenced",)
@@ -1467,8 +1470,8 @@ def baseline_moves(old, new, files):
     head's "movedFrom" claims. files(file) gives (in the base's tree, in the head's tree) for a file of baseline.json.
     Only an entry that is new at the head may claim: an entry the base has keeps its own key, and its movedFrom (left
     over from the PR that moved it) is not read. A claim keeps its region (it is part of the claimed key) and its
-    side: runtime to runtime, or analyzers to analyzers, as check_baseline.BUILDS splits the entries; the region none
-    is in both."""
+    side: runtime to runtime, analyzers to analyzers, or code fixes to code fixes, as check_baseline.BUILDS splits
+    the entries; the region none is in all three."""
     moved, flags, claims = set(), [], {}
     for key in sorted(set(new) - set(old)):
         entry = new[key]
@@ -1491,10 +1494,9 @@ def baseline_moves(old, new, files):
         elif claimed in new:
             problems.append("the head still has that entry")
         for key in by:
-            if is_analyzer(key[0]) != is_analyzer(file):
-                problems.append("{} ({}) is {} and {} {}: a move stays on its side".format(
-                    key[0], key[1], "an analyzer file" if is_analyzer(key[0]) else "a runtime file", file,
-                    "is not" if is_analyzer(key[0]) else "is one of the analyzers"))
+            if prefix_of(key[0]) != prefix_of(file):
+                problems.append("{} ({}) is {} and {} is {}: a move stays on its side".format(
+                    key[0], key[1], SIDES[prefix_of(key[0])], file, SIDES[prefix_of(file)]))
             if not files(key[0])[1]:
                 problems.append("{}, the file of {} ({}), is not there at the head".format(entry_path(key[0]), *key))
         in_base, in_head = files(file)

@@ -170,6 +170,35 @@ class CompareTests(unittest.TestCase):
                       "the analyzers", problems[0])
         self.assertEqual(cb.compare(entries(BASE), entries(BASE)), ([], []))
 
+    def test_a_code_fix_file_is_not_an_analyzer_file_and_names_the_codefixes_target(self):
+        # #305: the fixes are an assembly of their own, with a Stryker run of their own (Target.CodeFixes of Measure).
+        self.assertEqual(cb.prefix_of("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs"), "NOPE.Analyzers.CodeFixes/")
+        self.assertEqual(cb.prefix_of("NOPE.Analyzers/Rules.cs"), "NOPE.Analyzers/")
+        self.assertIsNone(cb.prefix_of("Result/Map.cs"))
+        self.assertTrue(cb.is_analyzer("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs"))  # below dotnet/src/, as the analyzers
+        self.assertFalse(cb.is_analyzer("Result/Map.cs"))
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", members=0, unref=0))
+        base["entries"].append(entry("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", "none", members=0, unref=0))
+        weaker = copy.deepcopy(base)
+        weaker["entries"][4]["killed"] = 7
+        weaker["entries"][4]["linesCovered"] = 5
+        problems, _ = cb.compare(entries(base), entries(weaker))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("gate 2: the mutation score of NOPE.Analyzers.CodeFixes/NopeCodeFix.cs (none) fell below", problems[0])
+        self.assertIn("-- mutation --target codefixes --survivors", problems[0])
+        self.assertIn("gate 4: the line coverage of NOPE.Analyzers.CodeFixes/NopeCodeFix.cs (none) fell below", problems[1])
+        self.assertIn("-- coverage --target codefixes --configuration Debug", problems[1])
+
+    def test_code_fix_entries_that_add_up_to_nothing_fail_beside_measured_analyzers(self):
+        base = copy.deepcopy(BASE)
+        base["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", members=0, unref=0))
+        base["entries"].append(entry("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", "none", mutants=0, killed=0, members=0, unref=0))
+        problems, _ = cb.compare(entries(base), entries(base))
+        self.assertEqual(len(problems), 2, problems)  # the baseline and the measurement
+        self.assertIn("the Code fixes (NOPE.Analyzers.CodeFixes/) has 0 mutants in all: the measurement is empty (a report "
+                      "without the code fixes", problems[0])
+
 
 class ScopeTests(unittest.TestCase):
     def test_only_a_change_to_what_is_measured_measures(self):
@@ -279,6 +308,28 @@ class CommandLineTests(unittest.TestCase):
         last = (self.dir / "summary.md").read_text(encoding="utf-8").split("## Suite gates")[-1]
         self.assertIn("| UniTask build", last)
         self.assertNotIn("| Analyzers", last)
+
+    def test_the_code_fixes_are_a_build_of_their_own_in_the_summary(self):
+        both = copy.deepcopy(BASE)
+        both["entries"].append(entry("NOPE.Analyzers/Rules.cs", "none", mutants=50, killed=50, members=0, unref=0))
+        both["entries"].append(entry("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", "none", mutants=40, killed=30, members=0, unref=0))
+        (self.dir / "base.json").write_text(json.dumps(both), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = cb.main(["--baseline", str(self.dir / "base.json"), "--measured", str(self.dir / "base.json"),
+                            "--summary", str(self.dir / "summary.md")])
+        self.assertEqual(code, 0, printed.getvalue())
+        summary = (self.dir / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Analyzers (NOPE.Analyzers/) | 100.0% (50 of 50; baseline 100.0%, ±0.0)", summary)
+        self.assertIn("| Code fixes (NOPE.Analyzers.CodeFixes/) | 75.0% (30 of 40; baseline 75.0%, ±0.0)", summary)
+        only_analyzers = copy.deepcopy(both)
+        del only_analyzers["entries"][-1]
+        (self.dir / "base.json").write_text(json.dumps(only_analyzers), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cb.main(["--baseline", str(self.dir / "base.json"), "--measured", str(self.dir / "base.json"),
+                     "--summary", str(self.dir / "summary.md")])
+        last = (self.dir / "summary.md").read_text(encoding="utf-8").split("## Suite gates")[-1]
+        self.assertIn("| Analyzers", last)
+        self.assertNotIn("| Code fixes", last)
 
     def test_not_measured_shows_the_baseline_and_passes(self):
         (self.dir / "base.json").write_text(json.dumps(BASE), encoding="utf-8")

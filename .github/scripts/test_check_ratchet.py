@@ -1181,13 +1181,41 @@ class BaselineMoveTests(Repo):
         self.write("docs/testing/baseline.json", head)
         self.assertFlags([
             "baseline.json: Result/FakeMoved.cs (none) claims to be the moved entry NOPE.Analyzers/A.cs (none), but "
-            "Result/FakeMoved.cs (none) is a runtime file and NOPE.Analyzers/A.cs is one of the analyzers: a move stays "
+            "Result/FakeMoved.cs (none) is a runtime file and NOPE.Analyzers/A.cs is an analyzer file: a move stays "
             "on its side",
             "baseline.json: NOPE.Analyzers/C.cs (none) claims to be the moved entry Result/Core.cs (none), but "
-            "NOPE.Analyzers/C.cs (none) is an analyzer file and Result/Core.cs is not: a move stays on its side",
+            "NOPE.Analyzers/C.cs (none) is an analyzer file and Result/Core.cs is a runtime file: a move stays on its side",
             "baseline.json: the entry NOPE.Analyzers/A.cs (none) was removed",
             "baseline.json: the entry Result/Core.cs (none) was removed",
         ])
+
+    def test_a_move_between_the_analyzers_and_their_code_fixes_changes_sides(self):
+        # #305: both are below dotnet/src/ with region none, and each is a build of its own (check_baseline.BUILDS).
+        base = copy.deepcopy(BASE)
+        base["entries"] += [entry("NOPE.Analyzers/A.cs", "none")]
+        self.commit_base(base, "dotnet/src/NOPE.Analyzers/A.cs")
+        self.remove("dotnet/src/NOPE.Analyzers/A.cs")
+        self.write("dotnet/src/NOPE.Analyzers.CodeFixes/A.cs", "// from the analyzers\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="NOPE.Analyzers.CodeFixes/A.cs", movedFrom="NOPE.Analyzers/A.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([
+            "baseline.json: NOPE.Analyzers.CodeFixes/A.cs (none) claims to be the moved entry NOPE.Analyzers/A.cs (none), "
+            "but NOPE.Analyzers.CodeFixes/A.cs (none) is a code fix file and NOPE.Analyzers/A.cs is an analyzer file: a "
+            "move stays on its side",
+            "baseline.json: the entry NOPE.Analyzers/A.cs (none) was removed",
+        ])
+
+    def test_a_code_fix_entry_moves_to_a_code_fix_file_below_dotnet_src(self):
+        base = copy.deepcopy(BASE)
+        base["entries"] += [entry("NOPE.Analyzers.CodeFixes/A.cs", "none")]
+        self.commit_base(base, "dotnet/src/NOPE.Analyzers.CodeFixes/A.cs")
+        self.remove("dotnet/src/NOPE.Analyzers.CodeFixes/A.cs")
+        self.write("dotnet/src/NOPE.Analyzers.CodeFixes/B.cs", "// the same code\n")
+        head = copy.deepcopy(base)
+        head["entries"][-1].update(file="NOPE.Analyzers.CodeFixes/B.cs", movedFrom="NOPE.Analyzers.CodeFixes/A.cs")
+        self.write("docs/testing/baseline.json", head)
+        self.assertFlags([])
 
     def test_the_new_file_not_there_at_the_head(self):
         self.remove(self.MAP)

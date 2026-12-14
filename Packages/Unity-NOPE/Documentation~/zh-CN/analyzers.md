@@ -2,7 +2,7 @@
 
 <sub>[← 指南](README.md) · [README](../../../../README-CN.md) · [English](../analyzers.md) · [한국어](../ko/analyzers.md) · [日本語](../ja/analyzers.md) · **中文**</sub>
 
-包内附带八个 Roslyn 分析器（`Runtime/Analyzers/NOPE.Analyzers.dll`）。无需安装：Unity 会在引用 `NOPE.Runtime` 的程序集中运行它们，Unity 2022.3、6000.0、6000.6 和 Unity 7 alpha 都能加载。`NOPE.Runtime` 会被自动引用，所以范围是 `Assembly-CSharp` 以及 `.asmdef` 引用了 `NOPE.Runtime` 的所有程序集。不引用 `NOPE.Runtime` 的程序集不会收到任何报告，DLL 也不会被复制到播放器构建中。
+包内附带八个 Roslyn 分析器（`Runtime/Analyzers/NOPE.Analyzers.dll`）。无需安装：Unity 会在引用 `NOPE.Runtime` 的程序集中运行它们，Unity 2022.3、6000.0、6000.6 和 Unity 7 alpha 都能加载。`NOPE.Runtime` 会被自动引用，所以范围是 `Assembly-CSharp` 以及 `.asmdef` 引用了 `NOPE.Runtime` 的所有程序集。不引用 `NOPE.Runtime` 的程序集不会收到任何报告，DLL 也不会被复制到播放器构建中。`NOPE003`、`NOPE004` 和 `NOPE005` 附带供 IDE 使用的代码修复，见文末的 **代码修复**。
 
 | 规则 | 默认 | 报告的内容 |
 |---|---|---|
@@ -158,3 +158,30 @@ dotnet_diagnostic.NOPE008.severity = warning
 - 在用 `-warnaserror+` 编译的程序集中，同一个 `csc.rsp` 里的 `-warnaserror-:NOPE001` 让 `NOPE001` 保持为警告。`-warnaserror+:NOPE002` 指名了规则，所以会把它作为错误打开。`-warnaserror+:NOPE003` 到 `-warnaserror+:NOPE008` 也一样。请把它写在普通的 `-warnaserror+` 之后：编译器会丢弃写在普通 `-warnaserror+` 之前的 `-warnaserror+:<id>` 选项。
 
 **只抑制一处。** 用 `#pragma warning disable NOPE001` 包住相关行，或在成员上加 `[SuppressMessage("NOPE", "NOPE001")]`。`csc.rsp` 中的 `-nowarn:NOPE001` 会在该程序集中关闭这条规则。
+
+**代码修复。** 对于 `NOPE003`、`NOPE004` 和 `NOPE005`，IDE 会提供改写代码的修复：灯泡图标、Rider 中的 `Alt+Enter`、Visual Studio 和 VS Code 中的 `Ctrl+.`。修复在第二个 DLL 中：`Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll`。修复出现在规则报告的位置，所以规则必须是开启的（见 **严重级别**）；`suggestion` 就够了。
+
+| 规则 | 修复 | 修复前 | 修复后 |
+|---|---|---|---|
+| `NOPE003` | 用检查包住 | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | 改用 `TryGetValue` | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | 把 lambda 捕获的内容作为状态传入 | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | 改用 `FromAlive` | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`：读取 `Error` 时用 `IsFailure` 或 `TryGetError`，`Maybe` 用 `HasValue`。语句声明了变量时，检查会把该变量所在代码块的剩余部分一并包住。只有读取的声明（`var item = level.Value;`、`var item = Load(id).Value;`）会变成 `TryGetValue` 的 `out` 变量。两种修复都会改变失败时的行为：原来会抛出异常，现在跳过检查包住的代码。这要逐处决定，所以 `NOPE003` 没有 Fix All。
+- `NOPE004`：只捕获一个变量时，它就是状态，lambda 的新参数沿用它的名字，所以函数体保持不变。只捕获 `this` 时，把 `this` 作为状态传入，在 lambda 中叫 `self`。捕获多个时变成元组：`Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`。该调用中接收状态的每个 lambda 都会得到这个参数，lambda 内部收到同样捕获内容的调用也会把它作为自己的状态，从 C# 9 起 lambda 会变成 `static`。此修复需要 C# 8。
+- `NOPE005`：被转换的值会变成显式写出的 `FromAlive` 的参数。`Maybe<Transform> anchor = transform;` 变成 `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`。
+- `NOPE004` 和 `NOPE005` 提供文档、项目和解决方案范围的 Fix All。
+- **改写后行为会与原代码不同，或者无法编译的地方，不提供修复。** `NOPE003`：语句不一定会求值的读取（`&&`、`||`、`??` 之后，`?:` 的分支中，lambda 内部），在其他代码中间立即读取的值（`Show(Load(id).Value)`），状态必然不对的读取，修复后会没有返回值就结束的方法。`NOPE004`：给参数命名的调用，同一调用的另一个回调是方法或捕获了之后会被写入的变量，不能作为元组元素名的捕获名（`Item1`、`Rest`）。诊断仍然保留，这些地方请手动改写。
+
+Unity 会像对待分析器一样，把这个 DLL 写进它生成的项目文件，所以无需安装。更新包之后如果 IDE 没有提供修复，请重新生成项目文件（Preferences > External Tools > Regenerate project files）。
+
+| IDE | 已确认的内容 |
+|---|---|
+| Rider | 生成的项目文件中包含该 DLL（Unity 2022.3、6000.0 和 Unity 7 alpha）。Rider 2025.3 自带的 Roslyn 在控制台宿主中加载了修复并应用了其中一个。没有在 Rider 窗口中实际运行。 |
+| Visual Studio | 生成的项目文件在两种项目格式下都把该 DLL 写为 `<Analyzer>`。没有在 Visual Studio 中实际运行。 |
+| VS Code（C# Dev Kit） | 读取同样的项目文件。没有实际运行。 |
+
+修复与分析器一样针对 Roslyn 3.8 构建，并在 Roslyn 3.8、4.3 和 5.6 上测试。
+
+**Unity 本身没有变化。** 编译器会像拿到分析器一样拿到这个 DLL，但在其中找不到分析器，所以不会加载它：有没有它，诊断和编译时间都一样（在 Unity 2022.3、6000.0 和 Unity 7 alpha 上测量）。DLL 不会被复制到播放器构建中。没有编辑器钩子，也没有设置，所以没有需要关闭的东西：只有你在 IDE 中选择时，修复才会改动代码。
