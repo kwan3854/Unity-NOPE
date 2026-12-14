@@ -268,6 +268,19 @@ There is no CI image for Unity 7 (see below), so this version is checked locally
 
 ---
 
+## Transient Unity crashes and retries
+
+Two intermittent Unity/runner crashes have been observed in CI and are retried narrowly so real failures stay red immediately:
+
+- **Code-size player builds (`.github/workflows/code-size.yml`, #328).** The `sizes` (*Code size, IL2CPP players*) and `mono-players` (*Code size, stripped players*) jobs occasionally fail when `il2cpp --convert-to-cpp` or `UnityLinker` dies with `SIGSEGV` (`exit 139`, `Segmentation fault (core dumped)`) inside Bee during `BuildPipeline.BuildPlayer` (for example in runs 49058665189, 49125523800, and 49170361674). Each build passes `-regressionBuildLog build.log` to `RegressionPlayerBuild.cs` and is followed by `.github/scripts/code_size_retry.py`:
+  - `check` retries that build **once** only when no size table (`sizes-*.json`, `stripped-*.json`) has been written yet and either the build log matches an `il2cpp --convert-to-cpp` or `UnityLinker` segfault (Bee `ExitCode` `139` or `Segmentation fault` from that tool) or the Unity process itself exited with `139` without a compile error or clean build failure.
+  - Every other failure stays red at once: C# compile errors, real Unity or Bee build errors, non-139 `UnityLinker`/`il2cpp` errors, a size over budget, a crash after a size table exists, or a second segfault on the retry.
+  - On a retry, the crashed build's log is kept in the job's artifact as `builds/<build>.segfault-1.log`, and `verdict` emits a `::warning::` annotation and appends a `### Code-size build (<build>)` section to the job summary naming the build, the matched crash reason, and the retry outcome.
+  - Every crash seen so far ended Unity with exit code 1, so `build.log` is the only thing `check` can tell a segfault by. `verdict` therefore also fails a build that passed but left no `build.log`, or one without its `[Log] RegressionPlayerBuild: … Succeeded in` entry: every green run proves that the capture still writes what `check` reads. The job's artifact keeps each build's last log as `builds/<build>.log`.
+- **Mono test runs (`.github/workflows/unity-tests.yml`, #320, #322).** The Mono jobs (`mono-tests`, `mono-debug-tests`, `mono-awaitable-tests`) run a test mode again up to twice via `.github/scripts/unity_retry.py` only when the Editor crashed before writing that mode's `<mode>-results.xml`, keeping crashed logs as `<mode>.no-results-<N>.log` and recording every retry in the job summary while keeping all real test or fixture failures red.
+
+---
+
 ## Notes on Unity 2022.3 Compatibility in CI
 
 The development project at the repository root targets Unity 6 (`6000.0.85f2`), whose `Packages/manifest.json` references Unity 6-specific packages (such as URP `17.x`, `com.unity.multiplayer.center`, and `com.unity.ugui` `2.0.0`). Because `Packages/Unity-NOPE/package.json` declares `"unity": "2022.3"`, the `2022.3.62f2` CI job adjusts `Packages/manifest.json` in the ephemeral runner workspace before invoking Unity so the package and functional test suite are continuously verified against the minimum supported Unity version. It removes the Unity 6-only packages (`com.unity.collab-proxy`, `com.unity.multiplayer.center`, URP, AI Navigation, Input System, Visual Scripting, `com.unity.modules.accessibility`), sets `com.unity.ugui` 1.0.0, `com.unity.textmeshpro` 3.0.7, `com.unity.test-framework` 1.4.5 and `com.unity.timeline` 1.7.6, and deletes `packages-lock.json`. When `Packages/manifest.json` changes, check that every package version it keeps still declares `"unity"` 2022.3 or lower in its registry; the step has to drop or pin any that don't.

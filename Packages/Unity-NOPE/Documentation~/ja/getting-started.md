@@ -16,14 +16,14 @@
 ```json
 {
   "dependencies": {
-    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.7.0"
+    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.8.0"
   }
 }
 ```
 
 ### バージョン
 
-タグのないGit URLは `main` の最新コミットをインストールします。`main` は常に最新リリースです。Unityはインストールしたコミットを `Packages/packages-lock.json` に固定するため、新しいリリースはパッケージを更新したときにだけ入ります。バージョンを固定するには、上のようにそのバージョンのタグを付けます。タグには `v` の接頭辞があります（`#1.7.0` ではなく `#v1.7.0`）。すべてのバージョンは [Releases](https://github.com/kwan3854/Unity-NOPE/releases) にあります。
+タグのないGit URLは `main` の最新コミットをインストールします。`main` は常に最新リリースです。Unityはインストールしたコミットを `Packages/packages-lock.json` に固定するため、新しいリリースはパッケージを更新したときにだけ入ります。バージョンを固定するには、上のようにそのバージョンのタグを付けます。タグには `v` の接頭辞があります（`#1.8.0` ではなく `#v1.8.0`）。すべてのバージョンは [Releases](https://github.com/kwan3854/Unity-NOPE/releases) にあります。
 
 ### 定義シンボル
 

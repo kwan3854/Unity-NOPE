@@ -39,6 +39,10 @@ NOPE.Runtime.UnityKit.NopeErrorKind.EmptyJson = 4 -> NOPE.Runtime.UnityKit.NopeE
 NOPE.Runtime.UnityKit.NopeErrorKind.InvalidJson = 5 -> NOPE.Runtime.UnityKit.NopeErrorKind
 NOPE.Runtime.UnityKit.NopeErrorKind.None = 0 -> NOPE.Runtime.UnityKit.NopeErrorKind
 NOPE.Runtime.UnityKit.NopeErrorKind.ProtocolError = 2 -> NOPE.Runtime.UnityKit.NopeErrorKind
+NOPE.Runtime.UnityKit.SerializableMaybe<T>
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe() -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.SerializableMaybe(T? value) -> void
+NOPE.Runtime.UnityKit.SerializableMaybe<T>.ToMaybe() -> NOPE.Runtime.Core.Maybe.Maybe<T>
 override NOPE.Runtime.Core.Maybe.Maybe<T>.Equals(object? obj) -> bool
 override NOPE.Runtime.Core.Maybe.Maybe<T>.GetHashCode() -> int
 override NOPE.Runtime.Core.Maybe.Maybe<T>.ToString() -> string!
@@ -57,7 +61,9 @@ static NOPE.Runtime.Core.Maybe.Maybe<T>.None.get -> NOPE.Runtime.Core.Maybe.Mayb
 static NOPE.Runtime.Core.Maybe.Maybe<T>.implicit operator NOPE.Runtime.Core.Maybe.Maybe<T>(T? value) -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.Core.Maybe.Maybe<T>.operator !=(NOPE.Runtime.Core.Maybe.Maybe<T> left, NOPE.Runtime.Core.Maybe.Maybe<T> right) -> bool
 static NOPE.Runtime.Core.Maybe.Maybe<T>.operator ==(NOPE.Runtime.Core.Maybe.Maybe<T> left, NOPE.Runtime.Core.Maybe.Maybe<T> right) -> bool
+static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.Dictionary<TKey, TValue>! dict, TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
 static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.IDictionary<TKey, TValue>! dict, TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
+static NOPE.Runtime.Core.Maybe.MaybeDictionaryExtensions.TryFind<TKey, TValue>(this System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>! dict, in TKey key) -> NOPE.Runtime.Core.Maybe.Maybe<TValue>
 static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.Choose<T, TResult>(this System.Collections.Generic.IEnumerable<NOPE.Runtime.Core.Maybe.Maybe<T>>! source, System.Func<T, TResult>! selector) -> System.Collections.Generic.IEnumerable<TResult>!
 static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.Choose<T>(this System.Collections.Generic.IEnumerable<NOPE.Runtime.Core.Maybe.Maybe<T>>! source) -> System.Collections.Generic.IEnumerable<T>!
 static NOPE.Runtime.Core.Maybe.MaybeEnumerableExtensions.TryFirst<T>(this System.Collections.Generic.IEnumerable<T>! source) -> NOPE.Runtime.Core.Maybe.Maybe<T>
@@ -94,6 +100,8 @@ static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2, T3, T4>(NOPE.Runtime.C
 static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2, T3>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
 static NOPE.Runtime.Core.Result.Result.Combine<E, T1, T2>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
 static NOPE.Runtime.Core.Result.Result.Combine<E>(params NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>[]! results) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.Combine<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<NOPE.Runtime.Core.Unit, E>
+static NOPE.Runtime.Core.Result.Result.CombineValues<T, E>(System.Collections.Generic.IReadOnlyList<NOPE.Runtime.Core.Result.Result<T, E>>! results) -> NOPE.Runtime.Core.Result.Result<T[]!, E>
 static NOPE.Runtime.Core.Result.Result.CombineValues<T, E>(params NOPE.Runtime.Core.Result.Result<T, E>[]! results) -> NOPE.Runtime.Core.Result.Result<T[]!, E>
 static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2) -> NOPE.Runtime.Core.Result.Result<(T1, T2), E>
 static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, T3, E>(NOPE.Runtime.Core.Result.Result<T1, E> r1, NOPE.Runtime.Core.Result.Result<T2, E> r2, NOPE.Runtime.Core.Result.Result<T3, E> r3) -> NOPE.Runtime.Core.Result.Result<(T1, T2, T3), E>
@@ -148,4 +156,5 @@ static NOPE.Runtime.UnityKit.MaybeAliveExtensions.TryGetAlive<T>(this NOPE.Runti
 static NOPE.Runtime.UnityKit.MaybeAliveExtensions.WhereAlive<T>(this NOPE.Runtime.Core.Maybe.Maybe<T> maybe) -> NOPE.Runtime.Core.Maybe.Maybe<T>
 static NOPE.Runtime.UnityKit.NopeError.operator !=(NOPE.Runtime.UnityKit.NopeError left, NOPE.Runtime.UnityKit.NopeError right) -> bool
 static NOPE.Runtime.UnityKit.NopeError.operator ==(NOPE.Runtime.UnityKit.NopeError left, NOPE.Runtime.UnityKit.NopeError right) -> bool
+static NOPE.Runtime.UnityKit.SerializableMaybe<T>.None.get -> NOPE.Runtime.UnityKit.SerializableMaybe<T>
 static readonly NOPE.Runtime.Core.Unit.Value -> NOPE.Runtime.Core.Unit

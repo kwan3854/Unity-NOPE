@@ -89,7 +89,7 @@ The analyzer tests are not part of `Assets/Tests/Suite` and do not run in Unity:
 - `api/awaitable/`: API added by `NOPE_AWAITABLE`
 - `api/r3/`: API of the optional `NOPE.R3` adapter assembly (#88)
 
-`PublicAPI.Shipped.txt` is the released surface (1.7.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
+`PublicAPI.Shipped.txt` is the released surface (1.8.0). `PublicAPI.Unshipped.txt` holds changes waiting for the next release.
 
 - **Adding** public API fails the build with `RS0016`. Add the symbol to the matching `PublicAPI.Unshipped.txt`; the IDE code fix or `dotnet format analyzers --diagnostics RS0016` writes the line for you. Reviewers then see the API change as a diff.
 - **Removing or changing** public API fails with `RS0017`. This is a breaking change. Do not edit `PublicAPI.Shipped.txt` to get around it: open a `breaking-change` + `needs-approval` issue instead (see CONTRIBUTING.md).

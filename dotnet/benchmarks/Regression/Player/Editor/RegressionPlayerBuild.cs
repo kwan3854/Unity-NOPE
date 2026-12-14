@@ -7,6 +7,7 @@
 //         -regressionConfig mono|il2cpp-release|il2cpp-master|il2cpp-smaller|unity7-coreclr
 //         [-regressionVariants Baseline,Candidate] [-regressionOut <dir>]
 //         [-regressionTarget linux64|macos|windows64|webgl] [-regressionDefines A,B]
+//         [-regressionBuildLog <path>]
 //
 // Each variant is an assembly with a define constraint (NOPE_REGRESSION_VARIANT_<NAME>) that only its own build sets
 // (BuildPlayerOptions.extraScriptingDefines), so both variants live in one project and no player holds two.
@@ -80,30 +81,48 @@ namespace NOPE.Regression.Player.Editor
 
         public static void Build()
         {
+            var exitCode = 0;
+            BuildLogCapture log = null;
             try
             {
-                BuildAll();
-                EditorApplication.Exit(0);
+                log = BuildLogCapture.Start(Arg("-regressionBuildLog"), ResolveOutputDir(required: false));
+                BuildAll(log);
             }
             catch (Exception e)
             {
                 Debug.LogError("RegressionPlayerBuild: " + e);
-                EditorApplication.Exit(1);
+                exitCode = 1;
             }
+            finally
+            {
+                log?.Dispose();
+            }
+
+            EditorApplication.Exit(exitCode);
         }
 
-        private static void BuildAll()
+        private static string ResolveOutputDir(bool required)
+        {
+            var customBuildPath = Arg("-customBuildPath"); // game-ci/unity-builder's output path
+            var output = Arg("-regressionOut")
+                         ?? (customBuildPath != null ? Path.GetDirectoryName(customBuildPath) : null);
+            if (output == null)
+            {
+                if (required) throw new ArgumentException("-regressionOut is required");
+                return null;
+            }
+
+            return Path.GetFullPath(output);
+        }
+
+        private static void BuildAll(BuildLogCapture log)
         {
             var configName = Arg("-regressionConfig") ?? throw new ArgumentException("-regressionConfig is required");
             var config = Array.Find(Configs, c => c.Name == configName)
                          ?? throw new ArgumentException("unknown -regressionConfig " + configName);
             var variants = (Arg("-regressionVariants") ?? "Baseline,Candidate").Split(',');
-            var customBuildPath = Arg("-customBuildPath"); // game-ci/unity-builder's output path
-            var output = Arg("-regressionOut")
-                         ?? (customBuildPath != null ? Path.GetDirectoryName(customBuildPath) : null)
-                         ?? throw new ArgumentException("-regressionOut is required");
+            var output = ResolveOutputDir(required: true);
             var target = Target(Arg("-regressionTarget"));
-            output = Path.GetFullPath(output);
 
             var named = NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(target));
             var backend = (ScriptingImplementation)Enum.Parse(typeof(ScriptingImplementation), config.Backend);
@@ -189,6 +208,7 @@ namespace NOPE.Regression.Player.Editor
                           + seconds.ToString("0", CultureInfo.InvariantCulture) + " s -> " + dir);
                 if (report.summary.result != BuildResult.Succeeded)
                 {
+                    log?.WriteReportErrors(report);
                     throw new InvalidOperationException("the " + variant + " player of " + config.Name + " did not build: " + report.summary.result);
                 }
             }
@@ -348,6 +368,91 @@ namespace NOPE.Regression.Player.Editor
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Captures Unity Editor log messages (and BuildReport error messages on failure) to a file when
+        /// <c>-regressionBuildLog</c> is passed (#328). Flushes on every message so an abrupt crash keeps earlier lines,
+        /// and disposes before <see cref="EditorApplication.Exit"/>.
+        /// </summary>
+        private sealed class BuildLogCapture : IDisposable
+        {
+            private readonly object _gate = new object();
+            private StreamWriter _writer;
+
+            private BuildLogCapture(string path)
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                _writer = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = true };
+                Application.logMessageReceivedThreaded += OnLog;
+            }
+
+            public static BuildLogCapture Start(string logArg, string outputDir)
+            {
+                if (string.IsNullOrEmpty(logArg)) return null;
+                string path;
+                if (Path.IsPathRooted(logArg))
+                {
+                    path = Path.GetFullPath(logArg);
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(outputDir)) return null;
+                    path = Path.GetFullPath(Path.Combine(outputDir, logArg));
+                }
+
+                return new BuildLogCapture(path);
+            }
+
+            public void WriteReportErrors(BuildReport report)
+            {
+                if (report == null || report.steps == null) return;
+                lock (_gate)
+                {
+                    if (_writer == null) return;
+                    foreach (var step in report.steps)
+                    {
+                        if (step.messages == null) continue;
+                        foreach (var message in step.messages)
+                        {
+                            if (message.type != LogType.Error
+                                && message.type != LogType.Exception
+                                && message.type != LogType.Assert)
+                            {
+                                continue;
+                            }
+
+                            _writer.WriteLine("[BuildReport:" + message.type + "] " + message.content);
+                        }
+                    }
+                }
+            }
+
+            private void OnLog(string condition, string stackTrace, LogType type)
+            {
+                lock (_gate)
+                {
+                    if (_writer == null) return;
+                    _writer.WriteLine("[" + type + "] " + condition);
+                    if (!string.IsNullOrEmpty(stackTrace)
+                        && (type == LogType.Error || type == LogType.Exception || type == LogType.Assert))
+                    {
+                        _writer.WriteLine(stackTrace.TrimEnd());
+                    }
+                }
+            }
+
+            public void Dispose()
+            {
+                Application.logMessageReceivedThreaded -= OnLog;
+                lock (_gate)
+                {
+                    if (_writer == null) return;
+                    _writer.Dispose();
+                    _writer = null;
+                }
+            }
         }
     }
 }
