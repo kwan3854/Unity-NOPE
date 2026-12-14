@@ -1859,6 +1859,102 @@ class ThreadHopTests(Repo):
                 self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
                 self.assertEqual(c.check_shape(self.root), [])
 
+    def test_issue_299_delta_implicit_smoke_extensions_and_split_headers(self):
+        # Delta check of #331:
+        # 1. Compiler-lowered extension methods declared in Suite/UnitySmoke (invoked by C# syntax without naming
+        #    the method, e.g. `from x in 0 orderby x descending select x`, `var (a, b) = 0;`, `foreach`) fail directly.
+        for method_sig, name in (
+            ("public static System.Threading.SynchronizationContext OrderByDescending(this int _, System.Func<int, int> k) => new System.Threading.SynchronizationContext();",
+             "OrderByDescending"),
+            ("public static int GroupBy(this int _, System.Func<int, int> k) => 0;", "GroupBy"),
+            ("public static void Deconstruct(this int _, out int a, out int b) { a = 0; b = 0; }", "Deconstruct"),
+            ("public static int GetEnumerator(this int _) => 0;", "GetEnumerator"),
+            ("public static int GetAsyncEnumerator(this int _) => 0;", "GetAsyncEnumerator"),
+            ("public static int GetAwaiter(this int _) => 0;", "GetAwaiter"),
+            ("public static void Add(this System.Collections.Generic.List<int> xs, string _) { }", "Add"),
+        ):
+            for ns in ("NOPE.Tests.Suite.UnitySmoke", "NOPE.Tests.Suite"):
+                with self.subTest(name=name, ns=ns):
+                    self.tearDown()
+                    self.setUp()
+                    self.add("Assets/Tests/Suite/UnitySmoke/Ext.cs",
+                             "namespace " + ns + " { public static class SmokeImplicitExt { " + method_sig + " } }")
+                    self.add("Assets/Tests/Suite/A.cs",
+                             "using NOPE.Tests.Suite.UnitySmoke;\n" + SOURCE.format(
+                                 body="[Test] public void X() { var _ = 0; }"))
+                    problems = c.check_shape(self.root)
+                    self.assertTrue(any("extension method `{}` in Suite/UnitySmoke".format(name) in p for p in problems),
+                                    problems)
+
+        # Green: a regular (non-extension) smoke method of the same name, and a non-smoke extension method.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/UnitySmoke/NonExt.cs",
+                 "namespace NOPE.Tests.Suite.UnitySmoke { public static class SmokeRegular { "
+                 "public static int OrderByDescending(int x) => x; public static void Deconstruct(int x) { } } }")
+        self.add("Assets/Tests/Suite/A.cs",
+                 "namespace NOPE.Tests.Suite {\n"
+                 "  internal static class SuiteExt {\n"
+                 "    public static void Deconstruct(this int x, out int a, out int b) { a = x; b = x; }\n"
+                 "  }\n"
+                 "  public sealed class A { [NUnit.Framework.Test] public void X() { var (a, b) = 1; _ = a + b; } }\n}\n")
+        self.assertEqual(c.check_shape(self.root), [])
+
+        # 2. #if splitting an override header (`override` vs `new`), parameter list, type header or enclosing partial
+        #    type header fails closed (cannot satisfy SynchronizationContext overrides or hide base.CreateCopy()).
+        ov = ("public override void Post(SendOrPostCallback d, object s) { }\n"
+              "public override void Send(SendOrPostCallback d, object s) { d(s); }\n"
+              "public override SynchronizationContext CreateCopy() => null;\n")
+        for src, needle in (
+            # #if splitting override vs new in method header (member.name_token is outside the #if).
+            ("namespace NOPE.Tests.Suite {\n  public sealed class SplitOvCtx : SynchronizationContext {\n"
+             "#if NOPE_NEVER_DEFINED\n    public override void\n#else\n    public new void\n#endif\n"
+             "    Post(SendOrPostCallback d, object s) { }\n"
+             "#if NOPE_NEVER_DEFINED\n    public override void\n#else\n    public new void\n#endif\n"
+             "    Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "#if NOPE_NEVER_DEFINED\n    public override SynchronizationContext\n#else\n    public new SynchronizationContext\n#endif\n"
+             "    CreateCopy() => this;\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            # #if splitting a partial class name (overrides land on Fake while Ctx inherits base Post).
+            ("namespace NOPE.Tests.Suite {\n  public class FakeBase {\n"
+             "    public virtual void Post(SendOrPostCallback d, object s) { }\n"
+             "    public virtual void Send(SendOrPostCallback d, object s) { d(s); }\n"
+             "    public virtual SynchronizationContext CreateCopy() => null;\n  }\n"
+             "  public sealed partial class Ctx : SynchronizationContext { }\n"
+             "  public sealed partial class Fake : FakeBase { }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Ctx\n#else\n    Fake\n#endif\n  {\n"
+             + ov + "  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+            # #if splitting a partial class name in reverse (first token Fake hides base.CreateCopy() on Ctx).
+            ("namespace NOPE.Tests.Suite {\n"
+             "  public sealed partial class Ctx : SynchronizationContext {\n" + ov + "  }\n"
+             "  public sealed partial class Fake { }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Fake\n#else\n    Ctx\n#endif\n  {\n"
+             "    public SynchronizationContext Leak() => base.CreateCopy();\n  }\n}",
+             "splits the header of"),
+            # #if splitting an enclosing partial class header.
+            ("namespace NOPE.Tests.Suite {\n  public sealed partial class Outer {\n"
+             "    public sealed partial class Ctx : SynchronizationContext { }\n  }\n"
+             "  public sealed partial class\n#if NOPE_NEVER_DEFINED\n    Outer\n#else\n    OtherOuter\n#endif\n  {\n"
+             "    public sealed partial class Ctx {\n" + ov + "    }\n  }\n}",
+             "without overriding Post, Send, CreateCopy"),
+        ):
+            with self.subTest(split_src=src):
+                self.tearDown()
+                self.setUp()
+                self.add("Assets/Tests/Suite/A.cs", "using System.Threading;\n" + src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any(needle in p for p in problems), (needle, problems))
+
+        # Green: honest nested partial context in the same #if branch.
+        self.tearDown()
+        self.setUp()
+        self.add("Assets/Tests/Suite/A.cs",
+                 "using System.Threading;\nnamespace NOPE.Tests.Suite {\n#if NOPE_AWAITABLE\n"
+                 "  public sealed partial class Outer { public sealed partial class Ctx : SynchronizationContext { } }\n"
+                 "  public sealed partial class Outer { public sealed partial class Ctx { " + ov + " } }\n#endif\n}")
+        self.assertEqual(c.check_shape(self.root), [])
+
     def test_if_split_member_access_new_and_typeof_fail(self):
         # #181 (comment 7567335525): an #if splitting a member access, `new` or `typeof` can hide a banned API in Unity-only code.
         for body, needle in (

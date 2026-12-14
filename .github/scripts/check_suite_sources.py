@@ -29,10 +29,12 @@
           only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), Thread.CurrentThread,
           Type.GetType / Assembly.GetType (.GetType(...) and .GetType method groups), typeof(...) mentioning banned
           types (including arrays and generic arguments), references to type names declared in Suite/UnitySmoke, to
-          their attribute classes by the short name (`[Hop]` for HopAttribute) and to their extension methods (#299),
-          and any use (creating it, `RegTask.Run(...)`, `RegContext.Instance`) of the name of a SynchronizationContext
-          or banned-base subclass declared outside non-smoke Suite and TestKit (#299). An object creation is read with
-          or without an argument list: `new X { ... }` creates X as `new X(...)` does (#283).
+          their attribute classes by the short name (`[Hop]` for HopAttribute) and to their extension methods
+          (compiler-lowered extension methods such as Deconstruct, GetEnumerator, GetAwaiter, Add and LINQ query
+          operators are disallowed in Suite/UnitySmoke, #299), and any use (creating it, `RegTask.Run(...)`,
+          `RegContext.Instance`) of the name of a SynchronizationContext or banned-base subclass declared outside
+          non-smoke Suite and TestKit (#299). An object creation is read with or without an argument list:
+          `new X { ... }` creates X as `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
           tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay, Task<...>.Yield, Task<...>.WaitAll/WaitAny and
@@ -44,12 +46,13 @@
           TaskCompletionSource, Thread, Timer, WaitHandle, EventWaitHandle, Barrier, CountdownEvent, SemaphoreSlim,
           ManualResetEventSlim, ReaderWriterLockSlim, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299). A
           `SynchronizationContext` subclass must override Post, Send and CreateCopy; parts of a `partial` type in the
-          same file (and same conditional-compilation branch) are merged before the override check, while parts split
-          across files are not merged, and an override inside an #if of the type body does not count (#299). A `using`
-          alias is resolved wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that
-          declares a type and in the file that uses it, as C# reads it: in the namespace body where the name is
-          written, through an alias of an alias, and past the type arguments of an outer type (Outer<int>.Inner names
-          Inner); in typeof(...) an alias counts every name on its right-hand side, type arguments included (#283);
+          same file (and same conditional-compilation branch, with no #if splitting a type, enclosing-type or override
+          header) are merged before the override check, while parts split across files are not merged, and an override
+          inside an #if of the type body or split by an #if in its header does not count (#299). A `using` alias is
+          resolved wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that declares a
+          type and in the file that uses it, as C# reads it: in the namespace body where the name is written, through
+          an alias of an alias, and past the type arguments of an outer type (Outer<int>.Inner names Inner); in
+          typeof(...) an alias counts every name on its right-hand side, type arguments included (#283);
         - no target-typed new(...) and no `where T : new()` constructor constraint outside Suite/UnitySmoke (#179,
           #299): target-typed new( hides the type it creates (`Thread t = new(body);`, an argument whose parameter
           another file declares), and a `new()` type constraint lets a generic factory construct a banned type via
@@ -180,6 +183,14 @@ SKIP_HELPER_SELF_TESTS = "Assets/Tests/Suite/Kit/"
 TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
 LIFECYCLE_ATTRIBUTES = ("SetUp", "TearDown", "OneTimeSetUp", "OneTimeTearDown", "UnitySetUp", "UnityTearDown")
 SMOKE_ONLY_ATTRIBUTES = ("UnityTest", "UnitySetUp", "UnityTearDown")
+# Extension methods C# 9 syntax invokes without writing the method name (deconstruction, foreach / await foreach,
+# await, collection initializers, LINQ query expressions): banning the name in non-smoke code cannot catch them,
+# so declaring one inside exempt Suite/UnitySmoke fails gate 7 directly (#299).
+SMOKE_IMPLICIT_EXTENSION_METHODS = (
+    "Deconstruct", "GetEnumerator", "GetAsyncEnumerator", "GetAwaiter", "Add",
+    "Where", "Select", "SelectMany", "Join", "GroupJoin",
+    "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "GroupBy", "Cast",
+)
 
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
@@ -961,6 +972,18 @@ def branch_at(regions, offset):
     return ()
 
 
+def header_branch(regions, tokens, header):
+    """The single conditional-compilation branch shared by every token of `header` (start, end); None when a
+    preprocessor #if/#elif/#else/#endif splits the header across branches (#299)."""
+    a, b = header
+    if a >= b:
+        return None
+    first = branch_at(regions, tokens[a].start)
+    if any(branch_at(regions, tokens[i].start) != first for i in range(a + 1, b)):
+        return None
+    return first
+
+
 def type_decl_info(decl, tokens):
     """(is_partial, kind, arity) of a type declaration header."""
     k, end = decl.header
@@ -1014,7 +1037,12 @@ def sync_context_groups(declarations, tokens, known_sync_context_names=None, bra
             enclosing_key = tuple((t.name, type_decl_info(t, tokens)[2]) for t in enclosing)
             key = ("partial", decl.namespace, enclosing_key, kind, decl.name, arity)
             if branch_regions is not None:
-                key = key + (branch_at(branch_regions, tokens[decl.header[0]].start),)
+                decl_branch = header_branch(branch_regions, tokens, decl.header)
+                enclosing_branches = tuple(header_branch(branch_regions, tokens, t.header) for t in enclosing)
+                if decl_branch is None or any(b is None for b in enclosing_branches):
+                    key = ("split", id(decl))
+                else:
+                    key = key + (decl_branch, enclosing_branches)
         else:
             key = ("single", id(decl))
         if key not in by_key:
@@ -1053,19 +1081,21 @@ def sync_context_subclasses(declarations, tokens, known_sync_context_names=None)
 def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names=None, branch_regions=None):
     """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy
     (#181, #283, #299). Parts of a partial type in one file (and same conditional branch) are merged; cross-file
-    partial types are not merged. With branch_regions, an override counts only in the conditional branch of its own
-    part: one inside an #if of the type body may never be compiled (`#if NEVER_DEFINED` around all three leaves the
-    inherited Post), and the gate cannot tell which symbols are defined, so it fails closed (#299)."""
+    partial types are not merged. With branch_regions, an override counts only when every token of its part's header
+    and every token of its own header share one conditional branch: an override inside an #if of the type body or with
+    an #if splitting `override` / the type name may never be compiled as an override, so the gate fails closed (#299)."""
     sites = []
     for group in sync_context_groups(declarations, tokens, known_sync_context_names, branch_regions=branch_regions):
-        overrides = {
-            member.name
-            for decl in group
-            for member in decl.children
-            if member.kind == "member" and member.is_method and "override" in member.modifiers
-            and (branch_regions is None or branch_at(branch_regions, member.name_token.start)
-                 == branch_at(branch_regions, tokens[decl.header[0]].start))
-        }
+        overrides = set()
+        for decl in group:
+            decl_branch = None if branch_regions is None else header_branch(branch_regions, tokens, decl.header)
+            if branch_regions is not None and decl_branch is None:
+                continue
+            for member in decl.children:
+                if (member.kind == "member" and member.is_method and "override" in member.modifiers
+                        and (branch_regions is None
+                             or header_branch(branch_regions, tokens, member.header) == decl_branch)):
+                    overrides.add(member.name)
         missing = [name for name in SYNC_CONTEXT_REQUIRED_OVERRIDES if name not in overrides]
         if missing:
             token = next((d.name_token for d in group if d.name_token is not None), None)
@@ -1284,6 +1314,12 @@ def check_shape(root):
                         problems.append("{}:{}: [{}] outside Suite/UnitySmoke; the smoke set is the only place for "
                                         "frame-based tests (test-architecture.md section 3)".format(
                                             rel, line(attribute.token.start), attribute.name))
+            elif (decl.is_method and decl.name in SMOKE_IMPLICIT_EXTENSION_METHODS
+                  and is_extension_method(decl, parser)):
+                problems.append("{}:{}: extension method `{}` in Suite/UnitySmoke: C# syntax invokes `{}` without "
+                                "writing its name, so non-smoke suite code could reach exempt smoke code past gate 7 "
+                                "(#299); use a regular method instead (test-architecture.md section 3)".format(
+                                    rel, line(decl.name_token.start), decl.name, decl.name))
         if smoke:
             continue
         for pos, what, why in banned_sites(
@@ -1322,6 +1358,12 @@ def check_shape(root):
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, tok.text, via))
         branch_regions = conditional_branch_map(text, parser.lexer)
+        for decl in cs_source.walk(declarations):
+            if decl.kind == "type" and header_branch(branch_regions, parser.tokens, decl.header) is None:
+                tok = decl.name_token or parser.tokens[decl.header[0]]
+                problems.append("{}:{}: a conditional directive splits the header of `{}` (#299): put the whole "
+                                "type declaration inside each #if branch (test-architecture.md section 3)".format(
+                                    rel, line(tok.start), decl.name or "type"))
         for tok, derived, missing in incomplete_sync_context_sites(
                 declarations, parser.tokens, sync_context_names, branch_regions=branch_regions):
             problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181, #283): an "
