@@ -12,6 +12,9 @@ NOPE.Runtime.Core.Maybe.MaybeSelectExtensions
 NOPE.Runtime.Core.Maybe.MaybeSelectManyExtensions
 NOPE.Runtime.Core.Maybe.MaybeUtilExtensions
 NOPE.Runtime.Core.Maybe.MaybeWhereExtensions
+NOPE.Runtime.Core.Result.CatchPolicy
+NOPE.Runtime.Core.Result.CatchPolicy.IncludeCancellation = 0 -> NOPE.Runtime.Core.Result.CatchPolicy
+NOPE.Runtime.Core.Result.CatchPolicy.PropagateCancellation = 1 -> NOPE.Runtime.Core.Result.CatchPolicy
 NOPE.Runtime.Core.Result.Result
 NOPE.Runtime.Core.Result.Result.Result() -> void
 NOPE.Runtime.Core.Result.Result<T, E>
@@ -110,6 +113,7 @@ static NOPE.Runtime.Core.Result.Result.CombineValues<T1, T2, T3, T4, T5, E>(NOPE
 static NOPE.Runtime.Core.Result.Result.FailureIf<T, E>(System.Func<bool>! condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.Result.FailureIf<T, E>(bool condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.Result.Of<T, E>(System.Func<T>! func, System.Func<System.Exception!, E>! errorConverter) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.Result.Of<T, E>(System.Func<T>! func, System.Func<System.Exception!, E>! errorConverter, NOPE.Runtime.Core.Result.CatchPolicy policy) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.Result.SuccessIf<T, E>(System.Func<bool>! condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.Result.SuccessIf<T, E>(bool condition, T successValue, E error) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.Result<T, E>.Failure(E error) -> NOPE.Runtime.Core.Result.Result<T, E>
@@ -121,6 +125,7 @@ static NOPE.Runtime.Core.Result.Result<T, E>.operator ==(NOPE.Runtime.Core.Resul
 static NOPE.Runtime.Core.Result.ResultExtensions.Bind<TOriginal, TNew, E, TState>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, TState state, System.Func<TOriginal, TState, NOPE.Runtime.Core.Result.Result<TNew, E>>! binder) -> NOPE.Runtime.Core.Result.Result<TNew, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.Bind<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, NOPE.Runtime.Core.Result.Result<TNew, E>>! binder) -> NOPE.Runtime.Core.Result.Result<TNew, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.BindSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, NOPE.Runtime.Core.Result.Result<TNew, E>>! binder, System.Func<System.Exception!, E>! errorHandler) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.BindSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, NOPE.Runtime.Core.Result.Result<TNew, E>>! binder, System.Func<System.Exception!, E>! errorHandler, NOPE.Runtime.Core.Result.CatchPolicy policy) -> NOPE.Runtime.Core.Result.Result<TNew, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.Check<T, K, E, TState>(this NOPE.Runtime.Core.Result.Result<T, E> result, TState state, System.Func<T, TState, NOPE.Runtime.Core.Result.Result<K, E>>! binder) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.Check<T, K, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, NOPE.Runtime.Core.Result.Result<K, E>>! binder) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.Deconstruct<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out bool isSuccess, out T? value, out E? error) -> void
@@ -136,6 +141,7 @@ static NOPE.Runtime.Core.Result.ResultExtensions.Map<TOriginal, TNew, E>(this NO
 static NOPE.Runtime.Core.Result.ResultExtensions.MapError<T, E1, E2, TState>(this NOPE.Runtime.Core.Result.Result<T, E1> result, TState state, System.Func<E1, TState, E2>! errorSelector) -> NOPE.Runtime.Core.Result.Result<T, E2>
 static NOPE.Runtime.Core.Result.ResultExtensions.MapError<T, E1, E2>(this NOPE.Runtime.Core.Result.Result<T, E1> result, System.Func<E1, E2>! errorSelector) -> NOPE.Runtime.Core.Result.Result<T, E2>
 static NOPE.Runtime.Core.Result.ResultExtensions.MapSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, TNew>! selector, System.Func<System.Exception!, E>! errorHandler) -> NOPE.Runtime.Core.Result.Result<TNew, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.MapSafe<TOriginal, TNew, E>(this NOPE.Runtime.Core.Result.Result<TOriginal, E> result, System.Func<TOriginal, TNew>! selector, System.Func<System.Exception!, E>! errorHandler, NOPE.Runtime.Core.Result.CatchPolicy policy) -> NOPE.Runtime.Core.Result.Result<TNew, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.Match<T, E, TResult, TState>(this NOPE.Runtime.Core.Result.Result<T, E> result, TState state, System.Func<T, TState, TResult>! onSuccess, System.Func<E, TState, TResult>! onFailure) -> TResult
 static NOPE.Runtime.Core.Result.ResultExtensions.Match<T, E, TResult>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Func<T, TResult>! onSuccess, System.Func<E, TResult>! onFailure) -> TResult
 static NOPE.Runtime.Core.Result.ResultExtensions.Or<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, NOPE.Runtime.Core.Result.Result<T, E> fallbackResult) -> NOPE.Runtime.Core.Result.Result<T, E>
@@ -147,7 +153,9 @@ static NOPE.Runtime.Core.Result.ResultExtensions.Tap<T, E>(this NOPE.Runtime.Cor
 static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E, TState>(this NOPE.Runtime.Core.Result.Result<T, E> result, TState state, System.Action<E, TState>! action) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TapError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<E>! action) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action! action, System.Func<System.Exception!, E>! errorHandler) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action! action, System.Func<System.Exception!, E>! errorHandler, NOPE.Runtime.Core.Result.CatchPolicy policy) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<T>! action, System.Func<System.Exception!, E>! errorHandler) -> NOPE.Runtime.Core.Result.Result<T, E>
+static NOPE.Runtime.Core.Result.ResultExtensions.TapSafe<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, System.Action<T>! action, System.Func<System.Exception!, E>! errorHandler, NOPE.Runtime.Core.Result.CatchPolicy policy) -> NOPE.Runtime.Core.Result.Result<T, E>
 static NOPE.Runtime.Core.Result.ResultExtensions.TryGetError<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out E error) -> bool
 static NOPE.Runtime.Core.Result.ResultExtensions.TryGetValue<T, E>(this NOPE.Runtime.Core.Result.Result<T, E> result, out T value) -> bool
 static NOPE.Runtime.Core.Unit.operator !=(NOPE.Runtime.Core.Unit left, NOPE.Runtime.Core.Unit right) -> bool
