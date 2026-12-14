@@ -11,7 +11,7 @@ To run it, add `MessagePipeSample` to a GameObject and enter Play Mode. It sends
 
 ## What it needs
 
-- NOPE (`com.kwanjoong.nope`) with the async state-passing overloads (new in 1.8.0) and `CatchPolicy` (new in the release after it). Import the sample from the NOPE version you use.
+- NOPE (`com.kwanjoong.nope`) with the async state-passing overloads (new in 1.8.0) and `CatchPolicy` (new in 1.9.0). Import the sample from the NOPE version you use.
 - UniTask (`com.cysharp.unitask`) and the scripting define `NOPE_UNITASK` (*Project Settings > Player > Scripting Define Symbols*).
 - [MessagePipe](https://github.com/Cysharp/MessagePipe) 1.3.0 or newer (`com.cysharp.messagepipe`), the first version with `BuiltinContainerBuilder`.
 
