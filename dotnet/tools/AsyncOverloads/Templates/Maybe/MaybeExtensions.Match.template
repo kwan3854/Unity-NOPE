@@ -1,5 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Match.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// This file uses System.Runtime.CompilerServices only in its generated blocks, and a using directive that nothing uses without a backend is IDE0005 there: the attribute is written in full.
 @block Match
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
@@ -147,18 +148,68 @@
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onValue, onNone) and return the task without awaiting it; with it that call is CS0619, and #105
-        /// can replace this method without changing the binding of any call that compiles.
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static $Task<TResult> Match<T, TResult, TState>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TResult> Match<T, TResult, TState>(
             this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onValueAsync,
+            Func<TState, UniTask<TResult>> onNoneAsync)
+        {
+            return MaybeExtensions.Match<T, TResult, TState>(new UniTask<Maybe<T>>(maybe), state, onValueAsync, onNoneAsync);
+        }
+@end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
+@awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<TResult> Match<T, TResult, TState>(
+            this Maybe<T> maybe,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onValueAsync,
+            Func<TState, Awaitable<TResult>> onNoneAsync)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                default!, false, maybe, state, onValueAsync, onNoneAsync);
+        }
+@end
+
+        /// <summary>
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<TResult> Match<T, TResult, TState>(
+            this $Task<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, $Task<TResult>> onValueAsync,
             Func<TState, $Task<TResult>> onNoneAsync)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return AsyncCore$Task.ThenAwait<Maybe<T>, TState, Func<T, TState, $Task<TResult>>, Func<TState, $Task<TResult>>, TResult, TResult, MatchStateAsyncStep$Task<T, TResult, TState>>(
+                asyncMaybe, state, onValueAsync, onNoneAsync);
+        }
+
+        private struct MatchStateAsyncStep$Task<T, TResult, TState> : AsyncCore$Task.IThenAwait<Maybe<T>, TState, Func<T, TState, $Task<TResult>>, Func<TState, $Task<TResult>>, TResult, TResult>
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
+            {
+                return true;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public $Task<TResult> Start(Maybe<T> maybe, TState state, Func<T, TState, $Task<TResult>> onValueAsync, Func<TState, $Task<TResult>> onNoneAsync)
+            {
+                return maybe._hasValue ? onValueAsync(maybe._value, state) : onNoneAsync(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Maybe<T> maybe, Func<TState, $Task<TResult>> onNoneAsync, bool ran, TResult value)
+            {
+                return value;
+            }
         }

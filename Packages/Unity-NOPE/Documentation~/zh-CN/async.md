@@ -66,7 +66,7 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 这样你可以无缝地将同步步骤链接到异步步骤。类似地，我们也提供了**异步结果 + 同步转换**的重载。
 
-`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在这些形式中也接收 state，因此需要上下文的步骤（包括 `CancellationToken`）可以不用闭包传入它：[需要上下文的管道](result.md#6-需要上下文的管道)。
+`Result` 的 `Map`、`Bind`、`Tap`、`Ensure` 和 `Match` 在这些形式中也接收 state，因此需要上下文的步骤（包括 `CancellationToken`）可以不用闭包传入它：[需要上下文的管道](result.md#6-需要上下文的管道)。`Result` 的 `OrElse`、`TapError` 和 `Check`，以及 `Maybe` 的 `Map`、`Bind`、`Tap` 和 `Match`，可以配合返回任务的回调接收 state，在普通接收者和任务接收者上都可以。
 
 ## 主线程之外的错误处理器（NOPE_AWAITABLE）
 

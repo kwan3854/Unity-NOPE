@@ -66,7 +66,7 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 これにより、同期ステップを非同期ステップにシームレスにチェーンできます。同様に、**asyncResult + sync transform**オーバーロードもあります。
 
-`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`はこれらの形でもstateを受け取るので、コンテキストが必要なステップも、`CancellationToken`を含め、クロージャなしで受け取れます: [コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)。
+`Result`の`Map`、`Bind`、`Tap`、`Ensure`、`Match`はこれらの形でもstateを受け取るので、コンテキストが必要なステップも、`CancellationToken`を含め、クロージャなしで受け取れます: [コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)。`Result`の`OrElse`、`TapError`、`Check`と、`Maybe`の`Map`、`Bind`、`Tap`、`Match`は、タスクを返すコールバックと一緒にstateを受け取ります。普通のレシーバーでもタスクレシーバーでも使えます。
 
 ## メインスレッド外のエラーハンドラー（NOPE_AWAITABLE）
 

@@ -156,16 +156,17 @@
             return ResultExtensions.Match<T, E, TResult, TState>(new UniTask<Result<T, E>>(result), state, onSuccessAsync, onFailureAsync);
         }
 @end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
-        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value, state);
-            return await onFailureAwaitable(result._error, state);
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
+                default!, false, result, state, onSuccessAwaitable, onFailureAwaitable);
         }
 @end
 
@@ -175,16 +176,23 @@
         /// without capturing it (#212).
         /// </summary>
 @fastpath
-        public static async $Task<TResult> Match<T, E, TResult, TState>(
+        public static $Task<TResult> Match<T, E, TResult, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, TResult> onSuccess,
             Func<E, TState, TResult> onFailure)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? onSuccess(result._value, state)
-                : onFailure(result._error, state);
+            return AsyncCore$Task.Then<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult, MatchStateStep$Task<T, E, TResult, TState>>(
+                asyncResult, state, onSuccess, onFailure);
+        }
+
+        private struct MatchStateStep$Task<T, E, TResult, TState> : AsyncCore$Task.IThen<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Invoke(Result<T, E> result, TState state, Func<T, TState, TResult> onSuccess, Func<E, TState, TResult> onFailure)
+            {
+                return result.Match(state, onSuccess, onFailure);
+            }
         }
 
         /// <summary>
@@ -192,14 +200,34 @@
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async $Task<TResult> Match<T, E, TResult, TState>(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static $Task<TResult> Match<T, E, TResult, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, $Task<TResult>> onSuccess$Async,
             Func<E, TState, $Task<TResult>> onFailure$Async)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                return await onSuccess$Async(result._value, state);
-            return await onFailure$Async(result._error, state);
+            return AsyncCore$Task.ThenAwait<Result<T, E>, TState, Func<T, TState, $Task<TResult>>, Func<E, TState, $Task<TResult>>, TResult, TResult, MatchStateAsyncStep$Task<T, E, TResult, TState>>(
+                asyncResult, state, onSuccess$Async, onFailure$Async);
+        }
+
+        private struct MatchStateAsyncStep$Task<T, E, TResult, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, TState, Func<T, TState, $Task<TResult>>, Func<E, TState, $Task<TResult>>, TResult, TResult>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return true;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<TResult> Start(Result<T, E> result, TState state, Func<T, TState, $Task<TResult>> onSuccess, Func<E, TState, $Task<TResult>> onFailure)
+            {
+                return result.IsSuccess ? onSuccess(result._value, state) : onFailure(result._error, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Result<T, E> result, Func<E, TState, $Task<TResult>> onFailure, bool ran, TResult value)
+            {
+                return value;
+            }
         }

@@ -87,9 +87,13 @@ namespace NOPE.Tools.Tests
             // The collection helpers of #103 add 4 in the region none: TryFind on Dictionary and on IReadOnlyDictionary,
             // and Combine and CombineValues over IReadOnlyList. They have no async overloads.
             // SerializableMaybe<T> (#85) adds 2 in the region none: None and ToMaybe (its constructor is not listed).
-            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5 + 11 + 17 + 10 + 12 + 4 + 2));
+            // #238 adds 10 with NOPE_UNITASK: OrElse, TapError and Check of Result and Map, Bind, Tap and Match of Maybe
+            // with a state, a task receiver and an asynchronous callback (7), and OrElse, Check and Maybe's Bind with a
+            // state, a plain receiver and an asynchronous callback (3). The reserved TapError and the reserved Map, Tap
+            // and Match of Maybe become the other four, with the same signatures.
+            Assert.That(members.Count, Is.EqualTo(206 + 15 + 4 + 5 + 11 + 17 + 10 + 12 + 4 + 2 + 10));
             Assert.That(members.Count(member => member.Region == BuildRegions.None), Is.EqualTo(84 + 12 + 4 + 5 + 4 + 17 + 4 + 2));
-            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 7 + 10 + 12));
+            Assert.That(members.Count(member => member.Region == BuildRegions.UniTask), Is.EqualTo(122 + 3 + 7 + 10 + 12 + 10));
             Assert.That(members.Select(member => member.Name), Has.None.Contains("NopeErrorKind::"), "constants are not listed");
             Assert.That(members.Select(member => member.Name), Has.None.Contains("::.ctor"), "constructors are not listed");
             Assert.That(members.Where(member => member.File == null || !File.Exists(member.File)).Select(member => member.Name), Is.Empty, "every member has a source file");

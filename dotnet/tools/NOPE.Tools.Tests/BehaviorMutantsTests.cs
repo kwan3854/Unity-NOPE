@@ -583,6 +583,8 @@ namespace NOPE.Tools.Tests
             // PO01-PO19: issue #91 (the parity operators TapError, Check, EnsureWith and GetValueOrDefault; PO15-PO19
             // are the survivors the reviews of PR #208 found).
             // SP01-SP10: issues #105 and #212 (the state-passing overloads of the async shapes).
+            // SC01-SC06: issue #238 (the shared asynchronous core of the state-passing overloads). SV01-SV18: issue
+            // #238 (the asynchronous state overloads of OrElse, TapError, Check and of Maybe's Map, Bind, Tap and Match).
             // FP01-FP20: issue #244 (the 18 fast-path entries and 2 fast-path helpers AwaitSelected/AwaitBound of #82
             // that had no catalogued mutant).
             // G81-G84: issue #103 (the array and List<T> paths of TryFirst(predicate) and TryLast(predicate), twins of
@@ -627,6 +629,9 @@ namespace NOPE.Tools.Tests
                     "PO01", "PO02", "PO03", "PO04", "PO05", "PO06", "PO07", "PO08", "PO09", "PO10",
                     "PO11", "PO12", "PO13", "PO14", "PO15", "PO16", "PO17", "PO18", "PO19",
                     "SP01", "SP02", "SP03", "SP04", "SP05", "SP06", "SP07", "SP08", "SP09", "SP10",
+                    "SC01", "SC02", "SC03", "SC04", "SC05", "SC06",
+                    "SV01", "SV02", "SV03", "SV04", "SV05", "SV06", "SV07", "SV08", "SV09", "SV10",
+                    "SV11", "SV12", "SV13", "SV14", "SV15", "SV16", "SV17", "SV18",
                     "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
                     "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
                 }));
@@ -960,10 +965,11 @@ namespace NOPE.Tools.Tests
         [Test]
         public void Catalogue_EveryFastPathMember_HasAMutant()
         {
-            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (all 28
-            // public fast-path entries, the 22 of 1.7.0 and the 6 state overloads of #105 and #212, plus the 2
-            // fast-path-only helpers AwaitSelected and AwaitBound; excluding the split-header ...Core bodies whose spans
-            // extend past #endif) must be mutated directly by a catalogued mutant.
+            // #244: every member inside a #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH block (the 22
+            // public fast-path entries of 1.7.0, plus the 2 fast-path-only helpers AwaitSelected and AwaitBound;
+            // excluding the split-header ...Core bodies whose spans extend past #endif) must be mutated directly by a
+            // catalogued mutant. Since #238 the 6 state overloads of #105 and #212 are entries of the shared core and
+            // hold their fast path in their own body: for those the mutant must be inside the block.
             var catalogue = LoadCatalogue();
             var runtimeRoot = Path.GetFullPath(Path.Combine(Repository.Root, catalogue.Root));
             var sources = Directory.GetFiles(runtimeRoot, "*.cs", SearchOption.AllDirectories)
@@ -986,6 +992,7 @@ namespace NOPE.Tools.Tests
                     StringComparer.Ordinal);
 
             var fastPathMembers = 0;
+            var inlineFastPaths = 0;
             var uncovered = new List<string>();
             var ifDirective = new Regex(@"^[ \t]*#if ENABLE_MONO \|\| ENABLE_IL2CPP \|\| NOPE_SYNC_FAST_PATH\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
             var endDirective = new Regex(@"^[ \t]*#(?:else|endif)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
@@ -1005,6 +1012,21 @@ namespace NOPE.Tools.Tests
 
                     foreach (var span in analysis.MemberSpans)
                     {
+                        if (span.Start < directive.Index && span.End > blockEnd)
+                        {
+                            // An entry of the shared core (#238): the block is its fast path.
+                            inlineFastPaths++;
+                            var inBlock = mutantPositionsByFile.TryGetValue(relative, out var inlinePositions)
+                                && inlinePositions.Any(position => position >= directive.Index && position < blockEnd);
+                            if (!inBlock)
+                            {
+                                var blockLine = source.Substring(0, directive.Index).Count(character => character == '\n') + 1;
+                                uncovered.Add(relative + ":" + blockLine);
+                            }
+
+                            continue;
+                        }
+
                         if (span.Start <= directive.Index || span.End > blockEnd) continue;
 
                         fastPathMembers++;
@@ -1019,7 +1041,8 @@ namespace NOPE.Tools.Tests
                 }
             }
 
-            Assert.That(fastPathMembers, Is.EqualTo(30));
+            Assert.That(fastPathMembers, Is.EqualTo(24));
+            Assert.That(inlineFastPaths, Is.EqualTo(6));
             Assert.That(uncovered, Is.Empty, "fast-path members without a catalogued mutant");
         }
 

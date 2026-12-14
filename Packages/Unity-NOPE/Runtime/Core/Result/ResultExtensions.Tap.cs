@@ -215,12 +215,12 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is. The action gets
         /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<T, E>> Tap<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Action<T, TState> action)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
             Result<T, E> outcome = default;
@@ -237,25 +237,19 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore<T, E, TState>(asyncResult, state, action);
-            return new UniTask<Result<T, E>>(outcome);
+            if (completed) return new UniTask<Result<T, E>>(outcome);
+#endif
+            return AsyncCoreUniTask.Then<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>, TapStateStepUniTask<T, E, TState>>(
+                asyncResult, state, action, AsyncCoreUniTask.NoExtra);
         }
 
-        private static async UniTask<Result<T, E>> TapCore<T, E, TState>(
-            UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Action<T, TState> action)
-#else
-        public static async UniTask<Result<T, E>> Tap<T, E, TState>(
-            this UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Action<T, TState> action)
-#endif
+        private struct TapStateStepUniTask<T, E, TState> : AsyncCoreUniTask.IThen<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>>
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                action(result._value, state);
-            return result;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Action<T, TState> action, byte unused)
+            {
+                return result.Tap(state, action);
+            }
         }
 
         /// <summary>
@@ -263,15 +257,29 @@ namespace NOPE.Runtime.Core.Result
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E, TState>(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> Tap<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask> asyncAction)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                await asyncAction(result._value, state);
-            return result;
+            return AsyncCoreUniTask.ThenTap<Result<T, E>, TState, Func<T, TState, UniTask>, TapStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, state, asyncAction);
+        }
+
+        private struct TapStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenTap<Result<T, E>, TState, Func<T, TState, UniTask>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsSuccess;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask Start(Result<T, E> result, TState state, Func<T, TState, UniTask> asyncAction)
+            {
+                return asyncAction(result._value, state);
+            }
         }
 #endif
 
@@ -363,29 +371,36 @@ namespace NOPE.Runtime.Core.Result
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result._value, state);
-            return result;
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncAction);
         }
 
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is. The action gets
         /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
+        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Action<T, TState> action)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                action(result._value, state);
-            return result;
+            return AsyncCoreAwaitable.Then<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>, TapStateStepAwaitable<T, E, TState>>(
+                asyncResult, state, action, AsyncCoreAwaitable.NoExtra);
+        }
+
+        private struct TapStateStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Action<T, TState> action, byte unused)
+            {
+                return result.Tap(state, action);
+            }
         }
 
         /// <summary>
@@ -393,15 +408,29 @@ namespace NOPE.Runtime.Core.Result
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                await asyncAction(result._value, state);
-            return result;
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, state, asyncAction);
+        }
+
+        private struct TapStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenTap<Result<T, E>, TState, Func<T, TState, Awaitable>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsSuccess;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable Start(Result<T, E> result, TState state, Func<T, TState, Awaitable> asyncAction)
+            {
+                return asyncAction(result._value, state);
+            }
         }
 #endif
     }

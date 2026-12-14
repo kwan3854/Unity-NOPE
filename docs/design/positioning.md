@@ -619,6 +619,15 @@ async machinery alone; a capturing lambda adds the same closure cost to either l
   with both backends. A synchronous fast path for `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback
   that returns a task added +8,720 B more at Minimal; it was left out until numbers show that it pays. All the async shapes of the 17 operators would have added about +459,704 B (21.6 %), so the
   other verbs wait for #238. Unity 7 was not measured.
+  After 1.8.0, #238: those 15 overloads per backend now share three `async` methods per backend, and `OrElse`,
+  `TapError` and `Check` of `Result` and `Map`, `Bind`, `Tap` and `Match` of `Maybe` get both shapes with a callback
+  that returns a task on them (14 overloads per backend, four in place of reserved ones). Together: +20,760 B of
+  sections (+14,372 B of code) at Minimal against develop `3ff9e76` with UniTask, +12,464 B (+3,024 B) with both
+  backends, and 0 B at High. One more overload on the shared methods costs about 2.6 KB of sections (2.4 KB with
+  `Awaitable`), where 1.8.0's cost 10.4 KB; the five verbs of 1.8.0 went from 109,080 B to 92,880 B (`Awaitable`:
+  117,760 B to 76,080 B). On the code-size gate (Linux x64, section 7.3) the same change is +36,968 B (nope) and
+  +50,192 B (both) of sections, 9.4 % and 14.7 % of what was left under 1.7.0's references: the five verbs alone
+  take 28,072 B and 80,080 B off, and the 14 new overloads per backend add 65,040 B and 130,272 B (about 4.6 KB each).
   **Verdict: a real advantage at the default setting, none for projects that strip aggressively.**
 - **Measurement resolution.** On arm64 macOS, `GameAssembly.dylib` file and segment sizes move in 16 kB
   pages, so a trivial harness edit can shift a file-size delta by 16,384 B (5.5 % of NOPE's High-stripping
@@ -926,6 +935,17 @@ with a task receiver take #82's fast path where their forms without a state do (
 with a binder that returns a task); `Map`, `Tap`, `Ensure` and `Match` with a task receiver and a callback that
 returns a task are `async` methods, and a fast path for them waits for numbers. A pipeline that carries a
 `CancellationToken` through three steps allocates 0 B with completed sources (regression scenario A5).
+
+Status (after 1.8.0, #238): `OrElse`, `TapError` and `Check` on `Result` and `Map`, `Bind`, `Tap` and `Match` on
+`Maybe` take a state with a callback that returns a task, on a plain receiver and on a task receiver, per backend.
+They replace the reserved `TapError` and the reserved `Map`, `Tap` and `Match` of `Maybe` with the same signatures;
+`MapError`, `Finally` and `ToResultWith` stay reserved. All asynchronous state overloads are now entries of three
+shared `async` methods per backend (`AsyncCore.cs`), which is what made room for them (section 4.6). The
+probe, run against 1.8.0 with 217 call sites, shows the same as before: no call of NOPE's own API that compiles
+against 1.8.0 binds or runs differently, except that the forms above are now CS0121 for `OrElse` with a state, and for
+`Check` and `Maybe`'s `Bind` with a state and explicit type arguments. Left for #238: a task receiver with a
+synchronous callback and a state for the 12 verbs other than 1.8.0's five, and the shapes with a callback that returns
+a task for `MapError`, `Finally`, `Where` and `ToResultWith`.
 
 ### 7.2 Skip deliberately
 

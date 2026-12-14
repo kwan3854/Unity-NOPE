@@ -248,6 +248,8 @@ It exits with 1. The same message names a hand edit inside a generated block, wi
 
 **Changing an overload** that exists already works the same way: edit the template, run `generate`, and commit both. Commit the template and the generated text in the same commit, so `check` passes on every commit. A difference that exists in one backend only goes into an `@uniTask` or `@awaitable` section, with an `@//` line that says why ([README](dotnet/tools/AsyncOverloads/README.md#template-syntax)).
 
+**A state overload of an async shape goes on a shared core** (#238). It is a method that is not `async`: it passes its receiver, its state and its callback to `AsyncCore$Task.Then`, `ThenAwait` or `ThenTap` (`Templates/AsyncCore.template`) and names a step, a `private struct` without fields that holds what the overload does around the `await`s. Copy the nearest one, `Check` in `Templates/Result/ResultExtensions.Check.template` for example; [the README](dotnet/tools/AsyncOverloads/README.md#the-shared-cores) describes the cores. An `async` method of its own would add 7 to 10 KB to every IL2CPP player at Minimal stripping whether a game calls it or not, and the code-size gate counts that; on a core it is about 2.5 KB (macOS arm64; about 4.6 KB on the gate's Linux x64). For a `@fastpath` on such an entry, add one to `SharedCoreEntries` in `ReceiverStateTests.cs` as well as to `FastPathOverloads`.
+
 **Two traps:**
 
 - `generate` replaces everything inside a generated block, so whatever you type there is lost. Type it into the template.

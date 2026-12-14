@@ -123,6 +123,95 @@ namespace NOPE.Tools.Tests
             }));
         }
 
+        private static readonly string[] SharedCoreEntry =
+        {
+            "        /// <summary>Maps.</summary>",
+            "@fastpath",
+            "        public static $Task<Result<TNew, E>> Map<T, TNew, E, TState>(",
+            "            this $Task<Result<T, E>> asyncResult,",
+            "            TState state,",
+            "            Func<T, TState, TNew> selector)",
+            "        {",
+            "            return AsyncCore$Task.Then<Result<T, E>, Result<TNew, E>, MapStep$Task<T, TNew, E, TState>>(",
+            "                asyncResult, new MapStep$Task<T, TNew, E, TState> { State = state, Selector = selector });",
+            "        }",
+        };
+
+        [Test]
+        public void Expand_FastPath_OfAnEntryOfASharedCore_GoesInsideItsBody_WithoutACoreOrASecondSignature_Issue238()
+        {
+            var template = Parse(SharedCoreEntry);
+
+            Assert.That(template.Expand(0, Backend.UniTask), Is.EqualTo(new[]
+            {
+                "        /// <summary>Maps.</summary>",
+                "        public static UniTask<Result<TNew, E>> Map<T, TNew, E, TState>(",
+                "            this UniTask<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, TNew> selector)",
+                "        {",
+                "#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH",
+                "            " + FastPath.DefaultComment,
+                "            var completed = false;",
+                "            Result<TNew, E> outcome = default;",
+                "            try",
+                "            {",
+                "                if (asyncResult.Status == UniTaskStatus.Succeeded)",
+                "                {",
+                "                    outcome = asyncResult.GetAwaiter().GetResult().Map(state, selector);",
+                "                    completed = true;",
+                "                }",
+                "            }",
+                "            catch (Exception ex)",
+                "            {",
+                "                return UniTask.FromException<Result<TNew, E>>(ex);",
+                "            }",
+                string.Empty,
+                "            if (completed) return new UniTask<Result<TNew, E>>(outcome);",
+                "#endif",
+                "            return AsyncCoreUniTask.Then<Result<T, E>, Result<TNew, E>, MapStepUniTask<T, TNew, E, TState>>(",
+                "                asyncResult, new MapStepUniTask<T, TNew, E, TState> { State = state, Selector = selector });",
+                "        }",
+            }));
+            Assert.That(template.Expand(0, Backend.Awaitable), Is.EqualTo(new[]
+            {
+                "        /// <summary>Maps.</summary>",
+                "        public static Awaitable<Result<TNew, E>> Map<T, TNew, E, TState>(",
+                "            this Awaitable<Result<T, E>> asyncResult,",
+                "            TState state,",
+                "            Func<T, TState, TNew> selector)",
+                "        {",
+                "            return AsyncCoreAwaitable.Then<Result<T, E>, Result<TNew, E>, MapStepAwaitable<T, TNew, E, TState>>(",
+                "                asyncResult, new MapStepAwaitable<T, TNew, E, TState> { State = state, Selector = selector });",
+                "        }",
+            }));
+            Assert.That(template.FastPathCount, Is.EqualTo(1));
+            Assert.That(template.SharedCoreEntryCount, Is.EqualTo(1));
+            Assert.That(Parse(WithFastPath).SharedCoreEntryCount, Is.Zero, "an async method keeps its own core");
+        }
+
+        [Test]
+        public void Expand_FastPath_OfAnEntryOfASharedCore_TakesTheCommentAndTheEntryOfTheTemplate_Issue238()
+        {
+            var lines = new List<string>(SharedCoreEntry);
+            lines.InsertRange(2, new[]
+            {
+                "@comment",
+                "            // #82: a comment of its own.",
+                "@end",
+                "@entry",
+                "                    outcome = default;",
+                string.Empty,
+                "@end",
+            });
+
+            var expanded = Parse(lines.ToArray()).Expand(0, Backend.UniTask);
+
+            Assert.That(expanded[7], Is.EqualTo("            // #82: a comment of its own."));
+            Assert.That(expanded.GetRange(14, 3), Is.EqualTo(new[] { "                    outcome = default;", string.Empty, "                    completed = true;" }));
+            Assert.That(expanded, Has.None.Contains("Core<").And.None.EqualTo("#else"), "no core of its own and no second signature");
+        }
+
         [Test]
         public void Expand_FastPath_CallsItsCoreWithItsTypeArguments_EvenOneThatOnlyTheReturnTypeUses_Issue272()
         {
@@ -288,8 +377,14 @@ namespace NOPE.Tools.Tests
         [Test]
         public void FastPath_IsRefusedOnAMethodThatIsNotAsyncOrDoesNotReturnTheTask()
         {
+            // Not async, and its body does not hand the receiver to a shared core (#238): neither shape of a fast path.
             var lines = (string[])WithFastPath.Clone();
             lines[2] = "        public static $Task<Result<TNew, E>> Map<T, TNew, E>(";
+            Assert.That(Assert.Throws<TemplateException>(() => Parse(lines).Expand(0, Backend.UniTask)).Message,
+                Does.Contain("T.template(3): @fastpath: a method that is not 'async' is an entry of a shared core, whose body starts with 'return AsyncCore$Task.'"));
+
+            lines = (string[])WithFastPath.Clone();
+            lines[2] = "        internal static async $Task<Result<TNew, E>> Map<T, TNew, E>(";
             Assert.That(Assert.Throws<TemplateException>(() => Parse(lines).Expand(0, Backend.UniTask)).Message, Does.Contain("must start with 'public static async"));
 
             lines = (string[])WithFastPath.Clone();
@@ -855,17 +950,36 @@ namespace NOPE.Tools.Tests
         }
 
         [Test]
+        public void TheSharedCoreEntryCount_IsTheOneTheContractTestExpects_Issue238()
+        {
+            var problems = new List<string>();
+            var count = 0;
+            foreach (var template in AsyncOverloads.Program.ReadTemplates(Repository.Root, problems).Values) count += template.SharedCoreEntryCount;
+            var source = File.ReadAllText(Path.Combine(Repository.Root, "Assets", "Tests", "Suite", "Contract", "ReceiverStateTests.cs"));
+            var constant = Regex.Match(source, @"private const int SharedCoreEntries = (\d+);");
+
+            Assert.That(problems, Is.Empty);
+            Assert.That(constant.Success, Is.True, "SharedCoreEntries in ReceiverStateTests.cs");
+            Assert.That(count, Is.EqualTo(int.Parse(constant.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)),
+                "@fastpath lines before a method that is not async (an entry of a shared core) in the templates");
+        }
+
+        [Test]
         public void List_CountsEveryOverloadOfBothBackends()
         {
             var output = new StringWriter();
             var error = new StringWriter();
 
             Assert.That(AsyncOverloads.Program.List(Repository.Root, output, error), Is.EqualTo(0), error.ToString());
-            var text = output.ToString();
+            // List ends its lines as the system does; the last assertion reads the end of a line (an empty fast-path column).
+            var text = output.ToString().Replace("\r\n", "\n");
             var uniTask = Regex.Match(text, @"UniTask: (\d+) public overloads").Groups[1].Value;
             Assert.That(uniTask, Is.Not.Empty);
             Assert.That(text, Does.Contain("Awaitable: " + uniTask + " public overloads"), "the two backends have the same overloads");
             Assert.That(text, Does.Contain("Result/ResultExtensions.Map.cs\tUniTask\tMap(this UniTask<Result<TOriginal, E>> asyncResult, Func<TOriginal, TNew> selector)\tasync source, sync arguments\tyes"));
+            Assert.That(text, Does.Contain("Result/ResultExtensions.Map.cs\tUniTask\tMap(this UniTask<Result<TOriginal, E>> asyncResult, TState state, Func<TOriginal, TState, TNew> selector)\tasync source, sync arguments\tyes"),
+                "an entry of a shared core (#238), whose fast path is inside its body");
+            Assert.That(text, Does.Contain("Result/ResultExtensions.Map.cs\tAwaitable\tMap(this Awaitable<Result<TOriginal, E>> asyncResult, TState state, Func<TOriginal, TState, TNew> selector)\tasync source, sync arguments\t\n"));
         }
 
         [Test]

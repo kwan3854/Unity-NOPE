@@ -368,7 +368,8 @@ namespace NOPE.Tests.Suite.Allocation
         /// <summary>
         /// The catalogue leaves out the members that are obsolete as an error (<see cref="PublicApi.Members(IEnumerable{Type})"/>),
         /// which must be the overloads reserved for #105 and nothing else: a member that becomes obsolete as an error
-        /// for another reason needs its own decision here, not a silent exit from the catalogue.
+        /// for another reason needs its own decision here, not a silent exit from the catalogue. Three per backend are
+        /// left (MapError, Finally, ToResultWith); #238 made the other four real overloads, which have cases.
         /// </summary>
         [Test]
         public void Catalogue_LeavesOutOnlyTheOverloadsReservedFor105()
@@ -383,9 +384,9 @@ namespace NOPE.Tests.Suite.Allocation
                 StringAssert.StartsWith("Reserved for #105: ", message, member.DeclaringType + "." + member.Name);
             }
 #if NOPE_UNITASK && NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(14));
+            Assert.That(left, Has.Count.EqualTo(6));
 #elif NOPE_UNITASK || NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(7));
+            Assert.That(left, Has.Count.EqualTo(3));
 #else
             Assert.That(left, Is.Empty);
 #endif
