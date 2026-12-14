@@ -10,11 +10,11 @@ using UnityEngine;
 namespace NOPE.BothDefines
 {
     /// <summary>
-    /// 795 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
+    /// 835 user-like call sites of every callback-taking async operator family with NOPE_UNITASK and NOPE_AWAITABLE both
     /// defined (#159; TapError, Check and EnsureWith since #91; the state-passing overloads of #81 in StatePassing, those
-    /// of the async shapes (#105, #212) in AsyncStatePassing, the overloads still reserved for #105 in Reserved and
-    /// ReservedProbe): 721 Binds&lt;T&gt; pins (80 in ExplicitForms, 102 in StatePassing, 46 in AsyncStatePassing, 14 in
-    /// Reserved), the 39 calls of Ambiguous and the 35 of ReservedProbe. Compile-only:
+    /// of the async shapes (#105, #212, #238) in AsyncStatePassing, the overloads still reserved for #105 in Reserved and
+    /// ReservedProbe): 759 Binds&lt;T&gt; pins (80 in ExplicitForms, 102 in StatePassing, 92 in AsyncStatePassing, 6 in
+    /// Reserved), the 39 calls of Ambiguous and the 37 of ReservedProbe. Compile-only:
     /// built by tests/NOPE.BothDefines in .NET CI and, as the Editor assembly NOPE.BothDefines, by Unity with both
     /// defines.
     /// </summary>
@@ -867,14 +867,15 @@ namespace NOPE.BothDefines
         }
 
         /// <summary>
-        /// The overloads still reserved for #105, one per backend for each of the 7 state overloads whose callback
+        /// The overloads still reserved for #105, one per backend for each of the 3 state overloads whose callback
         /// returns a type parameter or void and whose asynchronous form is not shipped yet: obsolete as errors, so a
         /// callback that returns a task, given with a state, does not compile (CS0619, <c>ReservedProbe</c>) instead of
         /// binding the synchronous overload with the task as its value or dropping it. This method is obsolete itself,
-        /// so C# compiles its calls, and each pin shows the reserved overload a call binds (14 pins). The reserved
+        /// so C# compiles its calls, and each pin shows the reserved overload a call binds (6 pins). The reserved
         /// overloads of Result's Map, Tap and Match became the asynchronous state overloads with the same signatures in
-        /// 1.8.0 (#105); their pins are in <see cref="AsyncStatePassing"/>. The synchronous lambdas, method groups and
-        /// typed null states of <see cref="StatePassing"/> still bind the synchronous overloads.
+        /// 1.8.0 (#105), those of TapError and of Maybe's Map, Tap and Match after it (#238); their pins are in
+        /// <see cref="AsyncStatePassing"/>. The synchronous lambdas, method groups and typed null states of
+        /// <see cref="StatePassing"/> still bind the synchronous overloads.
         /// </summary>
         [Obsolete("Pins the overloads reserved for #105, which a call outside an obsolete member cannot reach.")]
         public static void Reserved()
@@ -883,14 +884,6 @@ namespace NOPE.BothDefines
             Binds<Awaitable<Result<int, int>>>(_result.MapError(_context, static (e, c) => CodeA(e)));
             Binds<UniTask<int>>(_result.Finally(_context, static (r, c) => DescribeU(r)));
             Binds<Awaitable<int>>(_result.Finally(_context, static (r, c) => DescribeA(r)));
-            Binds<UniTask<Result<int, string>>>(_result.TapError(_context, static (e, c) => ReportU(e)));
-            Binds<Awaitable<Result<int, string>>>(_result.TapError(_context, static (e, c) => ReportA(e)));
-            Binds<UniTask<Maybe<int>>>(_maybe.Map(_context, static (x, c) => NextU(x)));
-            Binds<Awaitable<Maybe<int>>>(_maybe.Map(_context, static (x, c) => NextA(x)));
-            Binds<UniTask<Maybe<int>>>(_maybe.Tap(_context, static (x, c) => LogU(x)));
-            Binds<Awaitable<Maybe<int>>>(_maybe.Tap(_context, static (x, c) => LogA(x)));
-            Binds<UniTask<int>>(_maybe.Match(_context, static (x, c) => NextU(x), static c => ZeroU()));
-            Binds<Awaitable<int>>(_maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()));
             Binds<UniTask<Result<int, string>>>(_maybe.ToResultWith(_context, static c => MissingU(c.Bonus)));
             Binds<Awaitable<Result<int, string>>>(_maybe.ToResultWith(_context, static c => MissingA(c.Bonus)));
         }
@@ -900,8 +893,12 @@ namespace NOPE.BothDefines
         /// and Match, once per backend. On a plain receiver a callback that returns a task picks the backend (the
         /// reserved Map, Tap and Match of 1.7.0 bind the same signatures); on a task receiver the receiver does, so a
         /// synchronous callback (#212), a callback that returns a task and an async lambda (#105) all bind that
-        /// backend's overload. With named arguments, a CancellationToken state and in a chain too (46 pins). An async
-        /// lambda on a plain receiver, and the forms of behavior-contract.md section 10 (B3), are in <c>ReservedProbe</c>.
+        /// backend's overload. With named arguments, a CancellationToken state and in a chain too (46 pins). Then the
+        /// asynchronous state overloads of #238, the same way (46 pins): OrElse, TapError and Check of Result and Map,
+        /// Bind, Tap and Match of Maybe, on a plain receiver (the reserved TapError and the reserved Map, Tap and Match
+        /// of Maybe bind the same signatures) and on a task receiver, which takes no synchronous callback with a state
+        /// yet. An async lambda on a plain receiver, and the forms of behavior-contract.md section 10 (B3), are in
+        /// <c>ReservedProbe</c>.
         /// </summary>
         public static void AsyncStatePassing()
         {
@@ -958,6 +955,58 @@ namespace NOPE.BothDefines
 
             Binds<UniTask<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogU(x)).Map(x => x + 1));
             Binds<Awaitable<Result<int, string>>>(_result.Tap(_context, static (x, c) => LogA(x)).Map(x => x + 1));
+
+            // #238, a plain receiver: the callback's task picks the backend.
+            Binds<UniTask<Result<int, string>>>(_result.OrElse(_context, static c => FallbackU()));
+            Binds<Awaitable<Result<int, string>>>(_result.OrElse(_context, static c => FallbackA()));
+            Binds<UniTask<Result<int, string>>>(_result.TapError(_context, static (e, c) => ReportU(e)));
+            Binds<Awaitable<Result<int, string>>>(_result.TapError(_context, static (e, c) => ReportA(e)));
+            Binds<UniTask<Result<int, string>>>(_result.Check(_context, static (x, c) => HalfU(x + c.Bonus)));
+            Binds<Awaitable<Result<int, string>>>(_result.Check(_context, static (x, c) => HalfA(x + c.Bonus)));
+            Binds<UniTask<Maybe<int>>>(_maybe.Map(_context, static (x, c) => NextU(x)));
+            Binds<Awaitable<Maybe<int>>>(_maybe.Map(_context, static (x, c) => NextA(x)));
+            Binds<UniTask<Maybe<int>>>(_maybe.Bind(_context, static (x, c) => SomeU(x + c.Bonus)));
+            Binds<Awaitable<Maybe<int>>>(_maybe.Bind(_context, static (x, c) => SomeA(x + c.Bonus)));
+            Binds<UniTask<Maybe<int>>>(_maybe.Tap(_context, static (x, c) => LogU(x)));
+            Binds<Awaitable<Maybe<int>>>(_maybe.Tap(_context, static (x, c) => LogA(x)));
+            Binds<UniTask<int>>(_maybe.Match(_context, static (x, c) => NextU(x), static c => ZeroU()));
+            Binds<Awaitable<int>>(_maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()));
+
+            Binds<UniTask<Result<int, string>>>(_result.OrElse(state: _context, asyncFallbackFunc: static c => FallbackU()));
+            Binds<Awaitable<Result<int, string>>>(_result.OrElse(state: _context, asyncFallbackFunc: static c => FallbackA()));
+            Binds<UniTask<int>>(_maybe.Match(state: token, onValueAsync: static (x, ct) => NextU(x), onNoneAsync: static ct => ZeroU()));
+            Binds<Awaitable<int>>(_maybe.Match(state: token, onValueAsync: static (x, ct) => NextA(x), onNoneAsync: static ct => ZeroA()));
+
+            // #238, a task receiver: the receiver picks the backend, for a callback that returns a task and for an async lambda.
+            Binds<UniTask<Result<int, string>>>(LoadResultU().OrElse(_context, static c => FallbackU()));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().OrElse(_context, static c => FallbackA()));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(_context, static (e, c) => ReportU(e)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(_context, static (e, c) => ReportA(e)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(_context, static (x, c) => HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(_context, static (x, c) => HalfA(x)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Map(_context, static (x, c) => NextU(x + c.Bonus)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Map(_context, static (x, c) => NextA(x + c.Bonus)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Bind(_context, static (x, c) => SomeU(x)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Bind(_context, static (x, c) => SomeA(x)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Tap(_context, static (x, c) => LogU(x)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Tap(_context, static (x, c) => LogA(x)));
+            Binds<UniTask<int>>(LoadMaybeU().Match(_context, static (x, c) => NextU(x), static c => ZeroU()));
+            Binds<Awaitable<int>>(LoadMaybeA().Match(_context, static (x, c) => NextA(x), static c => ZeroA()));
+
+            Binds<UniTask<Result<int, string>>>(LoadResultU().OrElse(token, static async ct => await FallbackU()));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().OrElse(token, static async ct => await FallbackA()));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().TapError(token, static async (e, ct) => await ReportU(e)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().TapError(token, static async (e, ct) => await ReportA(e)));
+            Binds<UniTask<Result<int, string>>>(LoadResultU().Check(token, static async (x, ct) => await HalfU(x)));
+            Binds<Awaitable<Result<int, string>>>(LoadResultA().Check(token, static async (x, ct) => await HalfA(x)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Map(token, static async (x, ct) => await NextU(x)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Map(token, static async (x, ct) => await NextA(x)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Bind(token, static async (x, ct) => await SomeU(x)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Bind(token, static async (x, ct) => await SomeA(x)));
+            Binds<UniTask<Maybe<int>>>(LoadMaybeU().Tap(token, static async (x, ct) => await LogU(x)));
+            Binds<Awaitable<Maybe<int>>>(LoadMaybeA().Tap(token, static async (x, ct) => await LogA(x)));
+            Binds<UniTask<int>>(LoadMaybeU().Match(token, static async (x, ct) => await NextU(x), static async ct => await ZeroU()));
+            Binds<Awaitable<int>>(LoadMaybeA().Match(token, static async (x, ct) => await NextA(x), static async ct => await ZeroA()));
         }
 
         /// <summary>
@@ -1138,13 +1187,14 @@ namespace NOPE.BothDefines
 
         /// <summary>
         /// The calls with a state that do not compile. A callback that returns a task, given with a state to one of
-        /// the 7 shapes still reserved for #105, binds a reserved overload, which is obsolete as an error: CS0619. An
-        /// async lambda, or a lambda that only throws, fits the reserved or the asynchronous state overloads (#105) of
-        /// both backends and neither is better: CS0121, as in <c>Ambiguous</c>; with one backend, the reserved ones are
-        /// CS0619 (dotnet/tests/NOPE.Analyzers.Tests/ReservedStateOverloadTests.cs) and the others bind that backend's
-        /// overload. The last five are the forms of behavior-contract.md section 10 (B3) that fail with CS0121 with any
-        /// defines since #105: an untyped null, default or throw-only callback given with a state to Ensure, or to Bind
-        /// with explicit type arguments, fits the synchronous and the asynchronous overload alike.
+        /// the 3 shapes still reserved for #105, binds a reserved overload, which is obsolete as an error: CS0619. An
+        /// async lambda, or a lambda that only throws, fits the reserved or the asynchronous state overloads (#105,
+        /// #238) of both backends and neither is better: CS0121, as in <c>Ambiguous</c>; with one backend, the reserved
+        /// ones are CS0619 (dotnet/tests/NOPE.Analyzers.Tests/ReservedStateOverloadTests.cs) and the others bind that
+        /// backend's overload. The last twelve are the forms of behavior-contract.md section 10 (B3) that fail with
+        /// CS0121 with any defines: an untyped null, default or throw-only callback given with a state to Ensure, or to
+        /// Bind with explicit type arguments (since #105), and to OrElse, or to Check and Maybe's Bind with explicit type
+        /// arguments (since #238), fits the synchronous and the asynchronous overload alike.
         /// </summary>
         public static void ReservedProbe()
         {
@@ -1152,14 +1202,6 @@ namespace NOPE.BothDefines
             _ = _result.MapError(_context, static (e, c) => CodeA(e)); // expect CS0619
             _ = _result.Finally(_context, static (r, c) => DescribeU(r)); // expect CS0619
             _ = _result.Finally(_context, static (r, c) => DescribeA(r)); // expect CS0619
-            _ = _result.TapError(_context, static (e, c) => ReportU(e)); // expect CS0619
-            _ = _result.TapError(_context, static (e, c) => ReportA(e)); // expect CS0619
-            _ = _maybe.Map(_context, static (x, c) => NextU(x)); // expect CS0619
-            _ = _maybe.Map(_context, static (x, c) => NextA(x)); // expect CS0619
-            _ = _maybe.Tap(_context, static (x, c) => LogU(x)); // expect CS0619
-            _ = _maybe.Tap(_context, static (x, c) => LogA(x)); // expect CS0619
-            _ = _maybe.Match(_context, static (x, c) => NextU(x), static c => ZeroU()); // expect CS0619
-            _ = _maybe.Match(_context, static (x, c) => NextA(x), static c => ZeroA()); // expect CS0619
             _ = _maybe.ToResultWith(_context, static c => MissingU(c.Bonus)); // expect CS0619
             _ = _maybe.ToResultWith(_context, static c => MissingA(c.Bonus)); // expect CS0619
             _ = _result.Map(_context, async (x, c) => await NextU(x)); // expect CS0121
@@ -1178,11 +1220,21 @@ namespace NOPE.BothDefines
             _ = _maybe.Tap(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
             _ = _result.Bind(_context, async (x, c) => await HalfU(x)); // expect CS0121
             _ = _result.Ensure(_context, async (x, c) => await PositiveU(x), "negative"); // expect CS0121
+            _ = _result.OrElse(_context, async c => await FallbackA()); // expect CS0121
+            _ = _result.Check(_context, async (x, c) => await HalfU(x)); // expect CS0121
+            _ = _maybe.Bind(_context, async (x, c) => await SomeA(x)); // expect CS0121
             _ = _result.Ensure(_context, static (x, c) => throw new InvalidOperationException(), "negative"); // expect CS0121
             _ = _result.Ensure(_context, null, "negative"); // expect CS0121
             _ = _result.Ensure(_context, default, "negative"); // expect CS0121
             _ = _result.Bind<int, int, string, Context>(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
             _ = _result.Bind<int, int, string, Context>(_context, null); // expect CS0121
+            _ = _result.OrElse(_context, static c => throw new InvalidOperationException()); // expect CS0121
+            _ = _result.OrElse(_context, null); // expect CS0121
+            _ = _result.OrElse(_context, default); // expect CS0121
+            _ = _result.Check<int, int, string, Context>(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
+            _ = _result.Check<int, int, string, Context>(_context, null); // expect CS0121
+            _ = _maybe.Bind<int, int, Context>(_context, static (x, c) => throw new InvalidOperationException()); // expect CS0121
+            _ = _maybe.Bind<int, int, Context>(_context, null); // expect CS0121
         }
 #endif
     }

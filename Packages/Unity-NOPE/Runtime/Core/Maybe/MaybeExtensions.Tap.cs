@@ -118,19 +118,46 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
-        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
-        /// any call that compiles.
+        /// Awaits the given asynchronous action if the Maybe has a value, then returns the original Maybe as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
+        /// for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static UniTask<Maybe<T>> Tap<T, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, UniTask> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return MaybeExtensions.Tap<T, TState>(new UniTask<Maybe<T>>(maybe), state, asyncAction);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Maybe has a value, then returns the original Maybe as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
+        /// for example, without capturing it (#238).
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Maybe<T>> Tap<T, TState>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            TState state,
+            Func<T, TState, UniTask> asyncAction)
+        {
+            return AsyncCoreUniTask.ThenTap<Maybe<T>, TState, Func<T, TState, UniTask>, TapStateAsyncStepUniTask<T, TState>>(
+                asyncMaybe, state, asyncAction);
+        }
+
+        private struct TapStateAsyncStepUniTask<T, TState> : AsyncCoreUniTask.IThenTap<Maybe<T>, TState, Func<T, TState, UniTask>>
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
+            {
+                return maybe._hasValue;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public UniTask Start(Maybe<T> maybe, TState state, Func<T, TState, UniTask> asyncAction)
+            {
+                return asyncAction(maybe._value, state);
+            }
         }
 #endif
 
@@ -179,19 +206,48 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
-        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
-        /// any call that compiles.
+        /// Awaits the given asynchronous action if the Maybe has a value, then returns the original Maybe as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
+        /// for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<T>> Tap<T, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, TState>>(
+                default!, false, maybe, state, asyncAction);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Maybe has a value, then returns the original Maybe as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
+        /// for example, without capturing it (#238).
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Maybe<T>> Tap<T, TState>(
+            this Awaitable<Maybe<T>> asyncMaybe,
+            TState state,
+            Func<T, TState, Awaitable> asyncAction)
+        {
+            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, TState>>(
+                asyncMaybe, state, asyncAction);
+        }
+
+        private struct TapStateAsyncStepAwaitable<T, TState> : AsyncCoreAwaitable.IThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>>
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
+            {
+                return maybe._hasValue;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Awaitable Start(Maybe<T> maybe, TState state, Func<T, TState, Awaitable> asyncAction)
+            {
+                return asyncAction(maybe._value, state);
+            }
         }
 #endif
 

@@ -20,16 +20,25 @@ namespace NOPE.Tools.AsyncOverloads
     /// The entry computes the outcome with the synchronous operator of the same name, unless the template gives its own
     /// lines (<c>@entry</c>: an async binder, the async callback of MapSafe and BindSafe). The Awaitable block gets the
     /// plain <c>async</c> method, which is also what the <c>#else</c> branch compiles.
+    /// <para>
+    /// A method that is not <c>async</c> is an entry of a shared core (#238: AsyncCore.template): its body hands the
+    /// receiver to a core's one state machine. It gets the fast path inside its own body, as an <c>#if</c> without
+    /// <c>#else</c> before the template's lines: the same <c>try</c>, and a receiver that has not succeeded goes on to
+    /// those lines. No core of its own and no second signature are emitted.
+    /// </para>
     /// </summary>
     internal static class FastPath
     {
+        /// <summary>How the body of an entry of a shared core starts, in a template (#238).</summary>
+        public const string SharedCoreCall = "return AsyncCore$Task.";
+
         /// <summary>The comment of an entry whose template gives none.</summary>
         public const string DefaultComment = "// #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.";
 
         private static readonly Regex TypeParameter = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
         private static readonly Regex Header = new Regex(
-            @"^(?<indent>\s*)public static async (?<ret>\S.*) (?<name>[A-Za-z_][A-Za-z0-9_]*)(?<generics><[^()]*>)?\($",
+            @"^(?<indent>\s*)public static (?<async>async )?(?<ret>\S.*) (?<name>[A-Za-z_][A-Za-z0-9_]*)(?<generics><[^()]*>)?\($",
             RegexOptions.Compiled);
 
         private static readonly Regex Parameter = new Regex(
@@ -74,9 +83,10 @@ namespace NOPE.Tools.AsyncOverloads
             var header = Header.Match(signature[0]);
             if (!header.Success)
             {
-                throw Refused(template, node, "the signature must start with 'public static async $Task<T> Name<...>(' on one line; found '" + signature[0].Trim() + "'");
+                throw Refused(template, node, "the signature must start with 'public static async $Task<T> Name<...>(' on one line ('async' left out for an entry of a shared core); found '" + signature[0].Trim() + "'");
             }
 
+            var inline = !header.Groups["async"].Success;
             var indent = header.Groups["indent"].Value;
             var ret = header.Groups["ret"].Value;
             var name = header.Groups["name"].Value;
@@ -111,13 +121,89 @@ namespace NOPE.Tools.AsyncOverloads
             var receiver = names[0];
             var arguments = string.Join(", ", names.GetRange(1, names.Count - 1));
             var i1 = indent + "    ";
-            var i2 = i1 + "    ";
-            var i3 = i2 + "    ";
+
+            if (inline)
+            {
+                // The entry of a shared core: the method as the template writes it, and the fast path as the first lines of
+                // its body. A receiver that has not succeeded falls through to the template's lines after the #endif.
+                if (!HandsToSharedCore(nodes, brace + 1, backend))
+                {
+                    throw Refused(template, node, "a method that is not 'async' is an entry of a shared core, whose body starts with '" + SharedCoreCall
+                        + "'; make the method 'public static async', or hand its receiver to a core (AsyncCore.template)");
+                }
+
+                output.AddRange(signature);
+                output.Add(Template.Substitute(nodes[brace].Text, backend));
+                output.Add("#if " + Backend.FastPathCondition);
+                EmitAttempt(node, backend, output, i1, result, receiver, name, arguments);
+                output.Add(string.Empty);
+                output.Add(i1 + "if (completed) return new UniTask<" + result + ">(outcome);");
+                output.Add("#endif");
+                return brace;
+            }
 
             output.Add("#if " + Backend.FastPathCondition);
             output.Add(indent + "public static " + ret + " " + name + generics + "(");
             output.AddRange(signature.GetRange(1, signature.Count - 1));
             output.Add(indent + "{");
+            EmitAttempt(node, backend, output, i1, result, receiver, name, arguments);
+            output.Add(string.Empty);
+            // The call names the core's type arguments (#272): inferring them fails for a type parameter that only the return
+            // type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one.
+            output.Add(i1 + "if (!completed) return " + name + "Core" + generics + "(" + receiver + (arguments.Length == 0 ? string.Empty : ", " + arguments) + ");");
+            output.Add(i1 + "return new UniTask<" + result + ">(outcome);");
+            output.Add(indent + "}");
+            output.Add(string.Empty);
+            output.Add(indent + "private static async " + ret + " " + name + "Core" + generics + "(");
+            var receiverLine = signature[1];
+            var at = receiverLine.IndexOf("this ", StringComparison.Ordinal);
+            output.Add(receiverLine.Remove(at, "this ".Length));
+            output.AddRange(signature.GetRange(2, signature.Count - 2));
+            output.Add("#else");
+            output.AddRange(signature);
+            output.Add("#endif");
+            output.Add(Template.Substitute(nodes[brace].Text, backend));
+            return brace;
+        }
+
+        /// <summary>
+        /// Whether the signature that starts at <paramref name="start"/> is not <c>async</c>: an entry of a shared core
+        /// (#238), which gets the fast path inside its body and no core of its own.
+        /// </summary>
+        public static bool IsSharedCoreEntry(List<Template.Node> nodes, int start)
+        {
+            for (var i = start; i < nodes.Count; i++)
+            {
+                var next = nodes[i];
+                if (next.Only != null && next.Only != Backend.UniTask) continue;
+                if (next.Kind != Template.NodeKind.Text) return false;
+                var header = Header.Match(Template.Substitute(next.Text, Backend.UniTask));
+                return header.Success && !header.Groups["async"].Success;
+            }
+
+            return false;
+        }
+
+        private static bool HandsToSharedCore(List<Template.Node> nodes, int start, Backend backend)
+        {
+            for (var i = start; i < nodes.Count; i++)
+            {
+                var next = nodes[i];
+                if (next.Only != null && next.Only != backend) continue;
+                return next.Kind == Template.NodeKind.Text && next.Text.TrimStart().StartsWith(SharedCoreCall, StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The lines both shapes of an entry share: the comment, <c>completed</c> and <c>outcome</c>, and the <c>try</c> that
+        /// reads the receiver's status, computes the outcome and returns a faulted task from its <c>catch</c>.
+        /// </summary>
+        private static void EmitAttempt(Template.FastPathNode node, Backend backend, List<string> output, string i1, string result, string receiver, string name, string arguments)
+        {
+            var i2 = i1 + "    ";
+            var i3 = i2 + "    ";
             if (node.Comment != null)
             {
                 foreach (var line in node.Comment) output.Add(Template.Substitute(line, backend));
@@ -152,23 +238,6 @@ namespace NOPE.Tools.AsyncOverloads
             output.Add(i1 + "{");
             output.Add(i2 + "return UniTask.FromException<" + result + ">(ex);");
             output.Add(i1 + "}");
-            output.Add(string.Empty);
-            // The call names the core's type arguments (#272): inferring them fails for a type parameter that only the return
-            // type uses (CS0411), and next to a core of lower arity with the same parameters it would bind to that one.
-            output.Add(i1 + "if (!completed) return " + name + "Core" + generics + "(" + receiver + (arguments.Length == 0 ? string.Empty : ", " + arguments) + ");");
-            output.Add(i1 + "return new UniTask<" + result + ">(outcome);");
-            output.Add(indent + "}");
-            output.Add(string.Empty);
-            output.Add(indent + "private static async " + ret + " " + name + "Core" + generics + "(");
-            var receiverLine = signature[1];
-            var at = receiverLine.IndexOf("this ", StringComparison.Ordinal);
-            output.Add(receiverLine.Remove(at, "this ".Length));
-            output.AddRange(signature.GetRange(2, signature.Count - 2));
-            output.Add("#else");
-            output.AddRange(signature);
-            output.Add("#endif");
-            output.Add(Template.Substitute(nodes[brace].Text, backend));
-            return brace;
         }
 
         /// <summary>

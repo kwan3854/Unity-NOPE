@@ -116,19 +116,46 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous
-        /// TapError(state, action) and drop the task; with it that call is CS0619, and #105 can replace this method
-        /// without changing the binding of any call that compiles.
+        /// Awaits the given asynchronous action if the Result failed, then returns the original Result as-is. The action
+        /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static UniTask<Result<T, E>> TapError<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<E, TState, UniTask> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return ResultExtensions.TapError<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncAction);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Result failed, then returns the original Result as-is. The action
+        /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> TapError<T, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<E, TState, UniTask> asyncAction)
+        {
+            return AsyncCoreUniTask.ThenTap<Result<T, E>, TState, Func<E, TState, UniTask>, TapErrorStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, state, asyncAction);
+        }
+
+        private struct TapErrorStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenTap<Result<T, E>, TState, Func<E, TState, UniTask>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsFailure;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask Start(Result<T, E> result, TState state, Func<E, TState, UniTask> asyncAction)
+            {
+                return asyncAction(result._error, state);
+            }
         }
 #endif
 
@@ -175,19 +202,48 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous
-        /// TapError(state, action) and drop the task; with it that call is CS0619, and #105 can replace this method
-        /// without changing the binding of any call that compiles.
+        /// Awaits the given asynchronous action if the Result failed, then returns the original Result as-is. The action
+        /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> TapError<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<E, TState, Awaitable> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncAction);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Result failed, then returns the original Result as-is. The action
+        /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> TapError<T, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<E, TState, Awaitable> asyncAction)
+        {
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, state, asyncAction);
+        }
+
+        private struct TapErrorStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsFailure;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable Start(Result<T, E> result, TState state, Func<E, TState, Awaitable> asyncAction)
+            {
+                return asyncAction(result._error, state);
+            }
         }
 #endif
     }

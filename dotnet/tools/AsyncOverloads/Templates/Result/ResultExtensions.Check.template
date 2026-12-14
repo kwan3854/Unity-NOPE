@@ -68,3 +68,67 @@
             }
             return result;
         }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
+        {
+            return ResultExtensions.Check<T, K, E, TState>(new UniTask<Result<T, E>>(result), state, asyncBinder);
+        }
+@end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
+@awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                default!, false, result, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
+        }
+@end
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> Check<T, K, E, TState>(
+            this $Task<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, $Task<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCore$Task.ThenAwait<Result<T, E>, TState, Func<T, TState, $Task<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStep$Task<T, K, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCore$Task.NoExtra);
+        }
+
+        private struct CheckStateAsyncStep$Task<T, K, E, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, TState, Func<T, TState, $Task<Result<K, E>>>, byte, Result<K, E>, Result<T, E>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
+            {
+                return result.IsSuccess;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<Result<K, E>> Start(Result<T, E> result, TState state, Func<T, TState, $Task<Result<K, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, bool ran, Result<K, E> checkResult)
+            {
+                return ran && checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+            }
+        }

@@ -320,6 +320,64 @@ namespace NOPE.Tests.Suite.Allocation
                 Member("MaybeEnumerableExtensions.Choose(Awaitable<IEnumerable<Maybe<T>>>, Func<T, Awaitable<TResult>>)")
                     .Bytes(104, "an array with two values", () => Keep(Done(Completed(MaybeSequence).Choose(x => Completed(x + 1))))).OnDouble(424).Note("the List<T> of the results and the enumerator of the array"));
         }
+
+        // ---- the state overloads of #238: a reference state and a ValueTuple state, nothing captured ----------------
+
+        [Test]
+        public void MapState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("MaybeExtensions.Map(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Some.Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Some.Map(TupleState, (x, s) => Completed(x + s.Bonus))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(None.Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(80).AllocatesOnDebug(),
+                Member("MaybeExtensions.Map(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<TNew>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Completed(Some).Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Completed(Some).Map(TupleState, (x, s) => Completed(x + s.Bonus))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(Completed(None).Map(RefState, (x, s) => Completed(x + s.Bonus))))).OnDouble(160).AllocatesOnDebug());
+        }
+
+        [Test]
+        public void BindState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("MaybeExtensions.Bind(Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Some.Bind(RefState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Some.Bind(TupleState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(None.Bind(RefState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(80).AllocatesOnDebug(),
+                Member("MaybeExtensions.Bind(Awaitable<Maybe<TOriginal>>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Completed(Some).Bind(RefState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Completed(Some).Bind(TupleState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(Completed(None).Bind(RefState, (x, s) => Completed(Maybe<int>.From(x + s.Bonus)))))).OnDouble(160).AllocatesOnDebug());
+        }
+
+        [Test]
+        public void TapState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("MaybeExtensions.Tap(Maybe<T>, TState, Func<T, TState, Awaitable>)")
+                    .Zero("value, a reference state", () => Keep(Done(Some.Tap(RefState, (x, s) => Completed())))).OnDouble(152).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Some.Tap(TupleState, (x, s) => Completed())))).OnDouble(152).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(None.Tap(RefState, (x, s) => Completed())))).OnDouble(80).AllocatesOnDebug(),
+                Member("MaybeExtensions.Tap(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable>)")
+                    .Zero("value, a reference state", () => Keep(Done(Completed(Some).Tap(RefState, (x, s) => Completed())))).OnDouble(232).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Completed(Some).Tap(TupleState, (x, s) => Completed())))).OnDouble(232).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(Completed(None).Tap(RefState, (x, s) => Completed())))).OnDouble(160).AllocatesOnDebug());
+        }
+
+        [Test]
+        public void MatchState_Awaitable_Allocation()
+        {
+            Check(Sections.Awaitable,
+                Member("MaybeExtensions.Match(Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Some.Match(RefState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Some.Match(TupleState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(None.Match(RefState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(160).AllocatesOnDebug(),
+                Member("MaybeExtensions.Match(Awaitable<Maybe<T>>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>)")
+                    .Zero("value, a reference state", () => Keep(Done(Completed(Some).Match(RefState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("value, a ValueTuple state", () => Keep(Done(Completed(Some).Match(TupleState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(240).AllocatesOnDebug()
+                    .Zero("none, a reference state", () => Keep(Done(Completed(None).Match(RefState, (x, s) => Completed(x + s.Bonus), s => Completed(-s.Bonus))))).OnDouble(240).AllocatesOnDebug());
+        }
     }
 }
 #endif

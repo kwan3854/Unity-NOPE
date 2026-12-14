@@ -234,35 +234,69 @@ public class Levels : Game
 ").Referencing(References.All.Add(References.NUnit).Add(engine).Add(editor)).Verify();
         }
 
-        /// <summary>Reserved #105 overloads are marked [Obsolete(..., true)] (CS0619), so no usable state overload exists.</summary>
+        /// <summary>
+        /// Reserved #105 overloads are marked [Obsolete(..., true)] (CS0619), so no usable state overload exists. Since
+        /// #238 these are MapError and Finally (and Maybe's ToResultWith, which has no asynchronous form without a
+        /// state that a lambda could be passed to); the four that became real are reported
+        /// (CapturingLambda_AsyncStateOverloadsOfIssue238_AreReported).
+        /// </summary>
         [Test]
         public void CapturingLambda_ReservedObsoleteStateOverloads_AreNotReported()
         {
             Check.Members(@"
-    UniTask<int> AddAsync(int x, int bonus) => throw null;
     UniTask<string> FormatAsync(string error, string prefix) => throw null;
-    UniTask TrackAsync(int x, int bonus) => throw null;
-    UniTask TrackErrorAsync(string error, string prefix) => throw null;
     UniTask<int> FinishAsync(Result<int, string> result, int bonus) => throw null;
 
     async UniTask M(int bonus, string prefix)
     {
-        Log(await Find().Map(async x => await AddAsync(x, bonus)));
-        Log(await Find().Tap(async x => await TrackAsync(x, bonus)));
-        Log(await Find().Match(async x => await AddAsync(x, bonus), async () => await AddAsync(0, bonus)));
         Use(await Save().MapError(async e => await FormatAsync(e, prefix)));
-        Use(await Save().TapError(async e => await TrackErrorAsync(e, prefix)));
         Log(await Save().Finally(async r => await FinishAsync(r, bonus)));
     }");
 
             Check.MembersWithAwaitable(@"
-    Awaitable<int> AddAsync(int x, int bonus) => throw null;
     Awaitable<string> FormatAsync(string error, string prefix) => throw null;
+    Awaitable<int> FinishAsync(Result<int, string> result, int bonus) => throw null;
 
     async Awaitable M(int bonus, string prefix)
     {
-        Log(await Find().Map(x => AddAsync(x, bonus)));
         Use(await Save().MapError(e => FormatAsync(e, prefix)));
+        Log(await Save().Finally(r => FinishAsync(r, bonus)));
+    }");
+        }
+
+        /// <summary>
+        /// The verbs of #238 have a state overload only for a callback that returns a task. A synchronous callback on a
+        /// task receiver has none yet, so its capture is not reported.
+        /// </summary>
+        [Test]
+        public void CapturingLambda_SynchronousCallbackOnATaskReceiver_OfTheVerbsOfIssue238_IsNotReported()
+        {
+            Check.Members(@"
+    UniTask<Maybe<int>> FindUniTask() => throw null;
+
+    async UniTask M(int bonus)
+    {
+        Use(await SaveUniTask().OrElse(() => Result<int, string>.Success(bonus)));
+        Use(await SaveUniTask().TapError(e => Log(e + bonus)));
+        Use(await SaveUniTask().Check(x => Result<int, string>.Success(x + bonus)));
+        Log(await FindUniTask().Map(x => x + bonus));
+        Log(await FindUniTask().Bind(x => Maybe<int>.From(x + bonus)));
+        Log(await FindUniTask().Tap(x => Log(x + bonus)));
+        Log(await FindUniTask().Match(x => x + bonus, () => bonus));
+    }");
+
+            Check.MembersWithAwaitable(@"
+    Awaitable<Maybe<int>> FindAwaitable() => throw null;
+
+    async Awaitable M(int bonus)
+    {
+        Use(await SaveAwaitable().OrElse(() => Result<int, string>.Success(bonus)));
+        Use(await SaveAwaitable().TapError(e => Log(e + bonus)));
+        Use(await SaveAwaitable().Check(x => Result<int, string>.Success(x + bonus)));
+        Log(await FindAwaitable().Map(x => x + bonus));
+        Log(await FindAwaitable().Bind(x => Maybe<int>.From(x + bonus)));
+        Log(await FindAwaitable().Tap(x => Log(x + bonus)));
+        Log(await FindAwaitable().Match(x => x + bonus, () => bonus));
     }");
         }
 

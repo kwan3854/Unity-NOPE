@@ -1,6 +1,7 @@
-// The compile-and-run probe of #105 and #212 (README.md).
+// The compile-and-run probe of the asynchronous state-passing overloads (#105, #212, #238; README.md).
 //
-// Usage: dotnet run -c Release -- <v1.7.0 Runtime dir> <branch Runtime dir> <Sites dir> <report.md> <details.txt>
+// Usage: dotnet run -c Release -- <release> <release Runtime dir> <branch Runtime dir> <Sites dir> <report.md> <details.txt>
+// <release> names the copy of the package sources that the working tree is compared with, v1.8.0 for example.
 //
 // For each define set (NOPE_UNITASK, NOPE_AWAITABLE, both) and each copy of the package sources, it compiles
 // Sites/CallSites.cs once per backend with Roslyn at C# 9, the language version of Unity, and records for each call
@@ -42,20 +43,24 @@ internal static class Program
         new Config("both", new[] { "NOPE_UNITASK", "NOPE_AWAITABLE", "NOPE_SYNC_FAST_PATH" }, new[] { "UniTask", "Awaitable" }),
     };
 
-    private static readonly string[] Versions = { "v1.7.0", "branch" };
+    private const string Branch = "branch";
+
+    /// <summary>The name of the released copy, from the command line.</summary>
+    private static string s_release = "";
 
     private static readonly Regex SiteName = new Regex("^[A-Z][0-9]{2}$");
 
     private static int Main(string[] args)
     {
-        if (args.Length != 5)
+        if (args.Length != 6)
         {
-            Console.Error.WriteLine("usage: Probe <v1.7.0 Runtime dir> <branch Runtime dir> <Sites dir> <report.md> <details.txt>");
+            Console.Error.WriteLine("usage: Probe <release> <release Runtime dir> <branch Runtime dir> <Sites dir> <report.md> <details.txt>");
             return 2;
         }
 
-        var runtimes = new Dictionary<string, string> { ["v1.7.0"] = args[0], ["branch"] = args[1] };
-        var sitesDir = args[2];
+        s_release = args[0];
+        var runtimes = new Dictionary<string, string> { [s_release] = args[1], [Branch] = args[2] };
+        var sitesDir = args[3];
         // Load both libraries in the default context, where the compiled probes find them.
         _ = typeof(UniTask).Assembly;
         _ = typeof(UnityEngine.Awaitable).Assembly;
@@ -64,7 +69,7 @@ internal static class Program
         var sites = new List<Site>();
         foreach (var config in Configs)
         {
-            foreach (var version in Versions)
+            foreach (var version in new[] { s_release, Branch })
             {
                 var label = config.Name + " " + version;
                 var (compilation, siteTrees) = Compile(runtimes[version], sitesDir, config, new HashSet<(string, string)>());
@@ -86,7 +91,7 @@ internal static class Program
                     {
                         var id = method.Identifier.Text;
                         var call = ProbedCall(method);
-                        if (config.Name != "both" && version == "v1.7.0")
+                        if (config.Name != "both" && version == s_release)
                         {
                             sites.Add(new Site(backend, id, Normalize(call.ToString()), method.ToFullString().Contains("// B3")));
                         }
@@ -113,7 +118,7 @@ internal static class Program
             }
         }
 
-        return Report(sites, outcomes, args[3], args[4]);
+        return Report(sites, outcomes, args[4], args[5]);
     }
 
     /// <summary>The outermost call of a site's body: its expression, its last statement's, or the right of `_ =`.</summary>
@@ -289,14 +294,14 @@ internal static class Program
             var cells = new List<string>();
             foreach (var (config, s) in new[] { ("UniTask", site), ("Awaitable", awaitableSite), ("both", site), ("both", awaitableSite) })
             {
-                var before = outcomes[(config, "v1.7.0", s.Backend, s.Id)];
-                var after = outcomes[(config, "branch", s.Backend, s.Id)];
+                var before = outcomes[(config, s_release, s.Backend, s.Id)];
+                var after = outcomes[(config, Branch, s.Backend, s.Id)];
                 var (verdict, problem) = Judge(s, before, after);
                 if (problem) problems++;
                 counts[verdict] = counts.TryGetValue(verdict, out var n) ? n + 1 : 1;
                 cells.Add(verdict);
                 details.AppendLine(s.Backend + " " + s.Id + " [" + config + "] " + s.Text);
-                foreach (var (version, o) in new[] { ("v1.7.0", before), ("branch", after) })
+                foreach (var (version, o) in new[] { (s_release, before), (Branch, after) })
                 {
                     details.AppendLine("  " + version + ": " + Short(o.Errors) + (o.Binding.Length > 0 ? "; binds " + o.Binding : "") + (o.Returns.Length > 0 && o.Errors.Length == 0 ? " → " + o.Returns : ""));
                     if (o.Run.Length > 0) details.AppendLine("           run: " + o.Run);
