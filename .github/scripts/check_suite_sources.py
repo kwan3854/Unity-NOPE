@@ -1132,6 +1132,8 @@ ALLOWED_PROBE_OR_DOC_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
 # The text is read with its C# escapes decoded (review of PR #304): `Suppress\u004dessage` in an identifier and
 # `"\x52S0030"` in a string are what the compiler reads. The pragma scan stays in SUPPRESSION_SCOPE: a pragma acts
 # only on its own file, and every route that would compile a docs/ file into an analyzed project is Ratchet's to flag.
+# An accepted limit (#311): the text cannot show a constant expression ("RS" + "0030") or an alias of
+# SuppressMessageAttribute declared in another file; both need the file compiled, which that same route would do.
 SUPPRESS_SCAN_TEXT_ONLY_PREFIXES = ("docs/",)
 TEXT_ONLY_SWITCH = re.compile(r"RS0030|SuppressMessage", re.IGNORECASE)
 CS_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{1,4}))")

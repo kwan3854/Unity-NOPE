@@ -92,14 +92,18 @@ A loosening is:
     ProjectExtensions or ItemDefinitionGroup element added or changed; a package item (PackageReference,
     PackageVersion, GlobalPackageReference, PackageDownload) added or changed with Remove=, or with an Include/Update
     that holds a wildcard or an @(), %(), $() or -> expression, and one that names the analyzer changed or removed
-    (#279); a RestoreLockedMode or RestorePackagesWithLockFile added with anything but a plain `true`, a
+    (#279), its metadata as attributes or as child elements (`<ExcludeAssets>analyzers</ExcludeAssets>` inside the
+    item, #311); a RestoreLockedMode or RestorePackagesWithLockFile added with anything but a plain `true`, a
     RestoreForceEvaluate added with anything but a plain `false`, and a RestorePackagesPath, RestoreFallbackFolders,
     RestoreAdditionalProjectFallbackFolders, RestoreConfigFile or RestoreRootConfigDirectory added or changed (review
     of PR #304); a <Compile Include=...>, <UnityTestSource Include=...> or <UnityTestFolder Include=...> added whose
     path is outside the suite suppression scope (Assets/Tests/{Suite,TestKit,Regression}/, dotnet/tests/); an added,
     changed or removed definition of RepoRoot, NopeTestsDir or NopeRuntimeDir (taken as known), or of another
     property a watched compile item is built from that takes one outside that scope, a property no shared build file
-    gives a default counting as possibly empty (#279, review of PR #304); a new auto-imported Directory.Build.{props,targets} or
+    gives a default counting as possibly empty (#279, review of PR #304), and the same evaluated per analyzed project
+    over the files that project imports (its own file, the first Directory.Build.{props,targets} and
+    Directory.Packages.props above it and what they import), so a default in a file one project does not import, or
+    an import a project drops, does not count for it (#311); a new auto-imported Directory.Build.{props,targets} or
     Directory.Packages.props on an analyzed project's path; and any line added to a watched *.ruleset or *.rsp file
     (every *.ruleset / *.rsp outside Assets/Tests/AnalyzerProbe/ and docs/, plus any on an analyzed project's path or
     imported by a watched build file). For each analyzed project (#279): a file under its obj/ or its .user file
@@ -108,8 +112,26 @@ A loosening is:
     packages.<name>.lock.json next to it (NuGet takes that one in its place) the analyzer's entry removed from a
     framework that stays (or from all) or changed, or a framework added without it; and a globalPackagesFolder or
     fallbackPackageFolders added or changed in a NuGet.config in its directory or above (review of PR #304). A lock
-    file that is not JSON fails closed. Not covered: properties a workflow sets through the environment or `-p:`
-    (the workflows are reviewed as code);
+    file that is not JSON fails closed. A NuGet package file (*.nupkg, *.nupkg.metadata, *.nupkg.sha512) or a folder
+    named after the analyzer added anywhere in the repository (#311): CI points NUGET_PACKAGES at a folder of the
+    checkout, and the locked restore takes a folder whose hash marker matches the lock file as the package;
+  - the workflows (#311, #161), as far as a static scan of the text goes: a line added to .github/workflows/*.{yml,yaml}
+    or .github/actions/**/action.{yml,yaml} (whole-line comments and `name:` lines left out, a line that ends in a
+    backslash joined with the next, as the shell reads it) that names an analyzer switch (RS0030, BannedApi,
+    BannedSymbols, RunAnalyzers, EnableNETAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors, -warnNotAsError,
+    NoWarn, -warnAsMessage, WarningLevel, AnalysisLevel, AnalysisMode, CodeAnalysisRuleSet, CompilerResponseFile,
+    AdditionalFiles, AnalyzerConfigFiles, EditorConfigFiles), a lock or restore property (NuGetLockFilePath,
+    RestoreLockedMode, RestorePackagesWithLockFile and the restore properties above), an import-redirecting property,
+    a path property of the watched compile items, an analyzer config or build file (.editorconfig, .globalconfig,
+    Directory.Build.*, Directory.Packages.*, NOPE.BannedApis.targets, NOPE.Suite*), `--force-evaluate`, `--configfile`,
+    NUGET_PACKAGES, NUGET_FALLBACK_PACKAGES, or `--packages` on a line that runs dotnet, msbuild or nuget: an
+    environment variable is a property of every project the job builds (`RunAnalyzers: false`), and so is `-p:`.
+    Not covered (accepted limits, #311): what the shell builds at run time (a variable, quotes inside a word, a file
+    a step writes), the scripts a workflow runs, a line removed; NuGet settings outside the repository (a runner's
+    user or machine NuGet.Config); and Gate 7's text fallback for a docs/ file it cannot parse as C#, which cannot
+    see a constant expression ("RS" + "0030") or an alias of SuppressMessageAttribute declared in another file (such
+    a file reaches the analyzer only through a build file, which is watched). The workflows stay reviewed as code
+    and are owned through .github/CODEOWNERS;
   - dotnet/tools/ApiCoverage/BuildRegions.cs (gates 2 to 4, #150/#161): a file added to UnityRegionAllowedFiles (code
     inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4), the file deleted, or its allowlist, exact-path
     IsUnityRegionAllowed guard, or PublicModifier (\bpublic\b) guard removed, weakened or unreadable.
@@ -256,6 +278,7 @@ SUITE_COMPILE_SCOPE = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/", "Assets/T
 # Package items (#279): one that removes, or that selects by a wildcard or an item, property or metadata expression,
 # can drop or re-shape Microsoft.CodeAnalysis.BannedApiAnalyzers without naming it.
 PACKAGE_ITEMS = ("packagereference", "packageversion", "globalpackagereference", "packagedownload")
+PACKAGE_ITEM_RE = re.compile("|".join(PACKAGE_ITEMS), re.IGNORECASE)
 ITEM_EXPRESSION_RE = re.compile(r"[*?]|[@%$]\(|->")
 BANNED_PACKAGE = "microsoft.codeanalysis.bannedapianalyzers"
 # Lock-file properties (#279): CI restores in locked mode, so packages.lock.json pins the analyzer. Adding one is
@@ -291,6 +314,27 @@ GET_PATH_OF_FILE_ABOVE = re.compile(
     re.IGNORECASE,
 )
 XML_ATTR = re.compile(r"([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+# A NuGet package file (#311): a .nupkg, or the hash marker of an extracted package that the restore trusts.
+NUGET_PACKAGE_FILE = re.compile(r"\.nupkg(?:\.metadata|\.sha512)?$", re.IGNORECASE)
+# The workflows (#311, #161): what a workflow hands to MSBuild or NuGet reaches every project of a job without a build
+# file. An environment variable is a property (`RunAnalyzers: false`, `NoWarn: RS0030`), and so is `-p:`/`-property:`;
+# `-warnNotAsError:`/`-noWarn:`/`-warnAsMessage:` are MSBuild switches; `--force-evaluate` re-resolves past the lock
+# file; `--configfile`, NUGET_PACKAGES and NUGET_FALLBACK_PACKAGES take another NuGet.config or package folder; and a
+# step can rewrite or delete an analyzer config or build file. Matched by name anywhere in an added line.
+WORKFLOW_SWITCH = re.compile(
+    r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|EnableNETAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|"
+    r"WarnNotAsError|NoWarn|WarnAsMessage|WarningLevel|AnalysisLevel|AnalysisMode|CodeAnalysisRuleSet|"
+    r"CompilerResponseFile|AdditionalFiles|AnalyzerConfigFiles|EditorConfigFiles|NuGetLockFilePath|"
+    r"RestoreLockedMode|RestorePackagesWithLockFile|NUGET_PACKAGES|NUGET_FALLBACK_PACKAGES|--configfile|"
+    r"--force-evaluate|\.editorconfig|\.globalconfig|Directory\.Build\.|Directory\.Packages\.|NOPE\.BannedApis|"
+    r"NOPE\.Suite|" + RESTORE_REDIRECT_RE.pattern + "|" + IMPORT_REDIRECT_RE.pattern,
+    re.IGNORECASE,
+)
+# `--packages` is also an option of the repository's own scripts: only on a line that runs dotnet, msbuild or nuget as
+# a command (`$RUNNER_TEMP/nuget` is a folder, not a command).
+WORKFLOW_PACKAGES = re.compile(r"(?<![\w-])--packages\b", re.IGNORECASE)
+WORKFLOW_RESTORE_TOOL = re.compile(r"(?:^|[\s;&|(`])(?:dotnet|msbuild|nuget)(?:\.exe)?(?=\s)", re.IGNORECASE)
+WORKFLOW_NAME = re.compile(r"(?:-\s*)?name\s*:", re.IGNORECASE)
 IDENTITY = ["-c", "user.name=ratchet", "-c", "user.email=ratchet@invalid"]
 
 
@@ -873,10 +917,12 @@ def _is_default_definition(name, attrs):
     return condition in ("'$({})'==''".format(name), "''=='$({})'".format(name))
 
 
-def possibly_empty(definitions, names):
+def possibly_empty(definitions, names, shared_only=True):
     """The names a project can evaluate as empty (review of PR #304): those with no default definition of a value in
-    a shared build file (not a project file). A project's own definition does not reach the other projects."""
-    defaults = {tag for f, defs in definitions.items() if not f.lower().endswith(".csproj")
+    a shared build file (not a project file). A project's own definition does not reach the other projects. With
+    shared_only False, definitions holds the files of one project (#311), its own file among them, and every file
+    counts."""
+    defaults = {tag for f, defs in definitions.items() if not (shared_only and f.lower().endswith(".csproj"))
                 for tag, attrs, inner in defs if inner and _is_default_definition(tag, attrs)}
     return set(names) - defaults
 
@@ -914,22 +960,72 @@ def compile_scope_problems(includes, values):
     return problems
 
 
-def path_properties_loosened(files, read_base, read_tree):
-    """The path properties of the watched compile items (#279): an added, changed or removed definition of an assumed
-    one (RepoRoot, NopeTestsDir, NopeRuntimeDir), and an added, changed or removed definition that makes a compile item
-    the base already had reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`).
-    A property no shared build file gives a default can be empty for a project that does not set it, so its expansion
-    also tries the empty value: without `<NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>`,
-    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs` is `Assets/Tests/**/*.cs` (review of PR #304). Both sides read the same
-    files (watched in the base or in the tree), so a file that only becomes watched is compared with itself."""
-    base_codes, base_includes = compile_items_of(files, read_base, "the base")
-    tree_codes, tree_includes = compile_items_of(files, read_tree, "the working tree")
+def project_files(project, imports, paths):
+    """The build files MSBuild evaluates for project, as far as Ratchet resolves them (#311): the project, the first
+    Directory.Build.props and Directory.Build.targets above it (the edges watched_build_files() adds), the first
+    Directory.Packages.props above it, and every file they import, transitively. An import Ratchet cannot resolve has
+    no edge, so a default definition in its file does not count for the project (fail closed)."""
+    lowered = {p.lower(): p for p in paths}
+    queue = [project]
+    for d in _ancestor_dirs(project):
+        hit = lowered.get(posixpath.join(d, "directory.packages.props") if d else "directory.packages.props")
+        if hit:
+            queue.append(hit)
+            break
+    seen = set()
+    while queue:
+        f = queue.pop()
+        if f in seen or is_ruleset_or_rsp(f):
+            continue
+        seen.add(f)
+        queue.extend(imports.get(f, ()))
+    return seen
+
+
+def scope_evaluation(base, tree, shared_only=True):
+    """Both sides' ({file: definitions}, {(owner, entry): parts outside the suite scope}) of the compile items of a set of
+    files, and the path property names (#279). base and tree are ({file: code}, {file: compile_includes}). A property
+    with no default definition (possibly_empty) also expands to the empty value."""
+    (base_codes, base_includes), (tree_codes, tree_includes) = base, tree
     names = set()
     for entries in list(base_includes.values()) + list(tree_includes.values()):
         for entry in entries:
             names |= _property_names(entry)
     ((base_defs, base_values), (tree_defs, tree_values)), names = path_property_definitions(
         (base_codes, tree_codes), names)
+    unexpanded = {name.lower() for name in ASSUMED_PATH_PROPERTIES + BUILTIN_PATH_PROPERTIES}
+    for defs, values in ((base_defs, base_values), (tree_defs, tree_values)):
+        for name in possibly_empty(defs, names - unexpanded, shared_only):
+            values.setdefault(name, set()).add("")
+    return ((base_defs, compile_scope_problems(base_includes, base_values)),
+            (tree_defs, compile_scope_problems(tree_includes, tree_values)), names)
+
+
+def path_properties_loosened(files, read_base, read_tree, closures=()):
+    """The path properties of the watched compile items (#279): an added, changed or removed definition of an assumed
+    one (RepoRoot, NopeTestsDir, NopeRuntimeDir), and an added, changed or removed definition that makes a compile item
+    the base already had reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`).
+    A property no shared build file gives a default can be empty for a project that does not set it, so its expansion
+    also tries the empty value: without `<NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>`,
+    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs` is `Assets/Tests/**/*.cs` (review of PR #304). Both sides read the same
+    files (watched in the base or in the tree), so a file that only becomes watched is compared with itself.
+
+    closures: (project, its files in the base or None when the base has no such project, its files in the tree) for each
+    analyzed project (project_files). Each project is evaluated again over its own files alone, its own definitions
+    counting, and compared with its own evaluation in the base (a new project with the base's evaluation over every
+    watched file): a default in a file the project does not import no longer counts for it, nor does a file whose
+    import it dropped (#311). Returns (flags, the path property names, lowercase)."""
+    every = set(files).union(*[set(b or ()) | set(t) for _, b, t in closures])
+    all_base = compile_items_of(every, read_base, "the base")
+    all_tree = compile_items_of(every, read_tree, "the working tree")
+
+    def of(side, these):
+        codes, includes = side
+        return ({f: codes[f] for f in these if f in codes}, {f: includes[f] for f in these if f in includes})
+
+    base_includes = all_base[1]
+    (base_defs, base_problems), (tree_defs, tree_problems), names = scope_evaluation(
+        of(all_base, files), of(all_tree, files))
     flags = []
     assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES}
     changed = []
@@ -948,38 +1044,56 @@ def path_properties_loosened(files, read_base, read_tree):
             if tag in assumed:
                 flags.append("{}: `<{}>{}</{}>` was removed (Ratchet takes this path property as known when it checks "
                              "the suite scope of compile items)".format(f, tag, inner, tag))
-    if not changed:
-        return flags
-    unexpanded = assumed | {name.lower() for name in BUILTIN_PATH_PROPERTIES}
-    for defs, values in ((base_defs, base_values), (tree_defs, tree_values)):
-        for name in possibly_empty(defs, names - unexpanded):
-            values.setdefault(name, set()).add("")
-    base_problems = compile_scope_problems(base_includes, base_values)
-    tree_problems = compile_scope_problems(tree_includes, tree_values)
-    described = ", ".join("{} in {}".format(tag, f) for f, tag in dict.fromkeys(changed))
-    for (owner, entry), parts in sorted(tree_problems.items()):
-        if entry not in base_includes.get(owner, set()):
-            continue  # a new compile item is analyzer_loosened()'s to flag
-        for part in sorted(parts - base_problems.get((owner, entry), set())):
-            flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property was "
-                         "added, changed or removed ({}); it can compile code outside Gate 7's suppression scope".format(
-                             owner, entry, part, described))
-    return flags
+    flagged = set()
+    if changed:
+        described = ", ".join("{} in {}".format(tag, f) for f, tag in dict.fromkeys(changed))
+        for (owner, entry), parts in sorted(tree_problems.items()):
+            if entry not in base_includes.get(owner, set()):
+                continue  # a new compile item is analyzer_loosened()'s to flag
+            for part in sorted(parts - base_problems.get((owner, entry), set())):
+                flagged.add((owner, entry, part))
+                flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property "
+                             "was added, changed or removed ({}); it can compile code outside Gate 7's suppression "
+                             "scope".format(owner, entry, part, described))
+    reached = {}
+    for project, base_files, tree_files in closures:
+        (_, project_base), (_, project_tree), more = scope_evaluation(
+            of(all_base, base_files or ()), of(all_tree, tree_files), shared_only=False)
+        names |= more
+        if base_files is None:
+            project_base = base_problems
+        for (owner, entry), parts in project_tree.items():
+            if entry not in base_includes.get(owner, set()):
+                continue  # a new compile item is analyzer_loosened()'s to flag
+            for part in parts - project_base.get((owner, entry), set()):
+                if (owner, entry, part) not in flagged:
+                    reached.setdefault((owner, entry, part), set()).add(project)
+    for (owner, entry, part), projects in sorted(reached.items()):
+        flags.append("{}: `{}` now compiles `{}` for {}, outside the suite scope or unresolved, when its path "
+                     "properties are evaluated over the files that project imports (a default in a file it does not "
+                     "import does not count, #311); it can compile code outside Gate 7's suppression scope".format(
+                         owner, entry, part, ", ".join(sorted(projects))))
+    return flags, names
 
 
 def package_items(code):
-    """(risky, banned): the start tags of package items that remove or select by an expression, and of those that
-    name the banned-API analyzer; each a set of (tag, attrs_tuple) (#279)."""
+    """(risky, banned): the package items that remove or select by an expression, and those that name the banned-API
+    analyzer; each a set of (tag, attrs_tuple, metadata) (#279). metadata is the item's child elements, spaces
+    collapsed: `<ExcludeAssets>analyzers</ExcludeAssets>` inside the item sets what the attribute sets, so an edit of a
+    child element changes the item as an edit of its attribute does (#311)."""
     risky, banned = set(), set()
-    for tag, attrs in xml_start_tags(code):
-        if tag not in PACKAGE_ITEMS:
-            continue
-        key = (tag, tuple(sorted(attrs.items())))
+    for tag, attrs_key, metadata in xml_property_elements(code, PACKAGE_ITEM_RE):
+        attrs = dict(attrs_key)
+        key = (tag, attrs_key, metadata)
         if "remove" in attrs or any(ITEM_EXPRESSION_RE.search(attrs.get(a) or "") for a in ("include", "update")):
             risky.add(key)
         if any(BANNED_PACKAGE in (attrs.get(a) or "").lower() for a in ("include", "update", "remove")):
             banned.add(key)
     return risky, banned
+
+
+def describe_item(tag, attrs_key, metadata):
+    return "<{} {}>{}".format(tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key), metadata)
 
 
 def lock_entries(text_, where):
@@ -1111,7 +1225,8 @@ def implicit_import_files(paths, projects):
 def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(), extra_roots=()):
     """Derives the MSBuild and ruleset/rsp files that can affect projects running BannedApiAnalyzers (#161).
 
-    Returns (watched_msbuild, watched_ruleset_rsp, analyzed_projects). Fails closed (CannotRead) when
+    Returns (watched_msbuild, watched_ruleset_rsp, analyzed_projects, imports), imports being {file: files it imports}
+    over every build file of paths (project_files() follows it, #311). Fails closed (CannotRead) when
     require_non_empty is True and no .csproj references BannedApiAnalyzers or BannedSymbols.txt."""
     path_map = {p.lower(): p for p in paths}
 
@@ -1216,7 +1331,7 @@ def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(
         if is_ruleset_or_rsp(p) and not p.startswith(RULESET_RSP_EXEMPT_PREFIXES):
             watched_ruleset_rsp.add(p)
 
-    return watched_msbuild, watched_ruleset_rsp, analyzed_projects
+    return watched_msbuild, watched_ruleset_rsp, analyzed_projects, imports
 
 
 def xml_element_structure(code):
@@ -1393,16 +1508,17 @@ def analyzer_loosened(path, old, new):
                          "(it can compile code outside Gate 7's suppression scope)".format(path, entry))
     old_risky, old_banned = package_items(old_code)
     new_risky, new_banned = package_items(new_code)
-    for tag, attrs_key in sorted(new_risky - old_risky):
-        flags.append("{}: `<{} {}>` was added or changed (a package item that removes, or selects by a wildcard or an "
+    for item in sorted(new_risky - old_risky):
+        flags.append("{}: `{}` was added or changed (a package item that removes, or selects by a wildcard or an "
                      "item, property or metadata expression, can drop the banned-API analyzer without naming it)".format(
-                         path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
-    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets) leaves the line that names
-    # the analyzer as it was; a removed or rewritten line that names it is flagged above already.
+                         path, describe_item(*item)))
+    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets), or a changed child element
+    # of the item (#311), leaves the line that names the analyzer as it was; a removed or rewritten line that names it
+    # is flagged above already.
     if not any(BANNED_PACKAGE in line.lower() for line in then - now):
-        for tag, attrs_key in sorted(old_banned - new_banned):
-            flags.append("{}: `<{} {}>` was changed or removed (the banned-API analyzer's package item)".format(
-                path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+        for item in sorted(old_banned - new_banned):
+            flags.append("{}: `{}` was changed or removed (the banned-API analyzer's package item)".format(
+                path, describe_item(*item)))
     old_lock = set(xml_property_elements(old_code, LOCK_PROPERTIES_RE))
     for tag, attrs_key, inner in sorted(set(xml_property_elements(new_code, LOCK_PROPERTIES_RE)) - old_lock):
         if attrs_key or inner.strip().lower() != "true":
@@ -1417,6 +1533,59 @@ def analyzer_loosened(path, old, new):
     if not flags and old is None and new is not None and os.path.basename(path).lower() in AUTO_IMPORT_BUILD_FILES:
         flags.append("{}: new auto-imported build file on an analyzed project's path can shadow parent "
                      "analyzer settings".format(path))
+    return flags
+
+
+def package_files_added(base_paths, tree_paths):
+    """A NuGet package file added to the repository (#311): the workflows point NUGET_PACKAGES at a folder of the checkout
+    (${{ github.workspace }}/.nuget/packages), and the locked restore takes a package folder whose hash marker
+    (.nupkg.metadata, or .nupkg.sha512 for older NuGet) matches the lock file as the package, its DLLs there or not."""
+    return ["{}: was added (a NuGet package file in the repository: a restore into a package folder of the checkout "
+            "takes it as the package, which can leave out the banned-API analyzer's DLLs)".format(p)
+            for p in sorted(tree_paths - base_paths)
+            if NUGET_PACKAGE_FILE.search(p) or BANNED_PACKAGE in p.lower().split("/")[:-1]]
+
+
+def is_workflow(path):
+    """A GitHub Actions workflow or composite action, which can hand properties and switches to MSBuild (#311)."""
+    low = path.lower()
+    if low.startswith(".github/workflows/"):
+        return low.endswith((".yml", ".yaml"))
+    return low.startswith(".github/actions/") and posixpath.basename(low) in ("action.yml", "action.yaml")
+
+
+def workflow_switches(path_names):
+    """The pattern of the path properties of the watched compile items (and the assumed ones), as a workflow names them:
+    `-p:NopeTestsDir=...` or an environment variable of that name overrides their definitions (#311)."""
+    names = sorted({n.lower() for n in path_names} | {n.lower() for n in ASSUMED_PATH_PROPERTIES})
+    return re.compile(r"\b(?:" + "|".join(re.escape(n) for n in names) + r")\b", re.IGNORECASE)
+
+
+def workflow_lines(text_):
+    """The lines of a workflow as a set, spaces collapsed, each line as written and also joined as the shell joins a
+    line that ends in a backslash with the next and its indentation (`-p:Run\\` and `Analyzers=false` are one word); a
+    whole-line comment and a `name:` line (the name of a step, a job or the workflow) are left out (#311). Both forms
+    count, so a line joined into a comment (YAML continues no line) is still read on its own."""
+    out = set()
+    for line in text_.splitlines() + re.sub(r"\\\r?\n[ \t]*", "", text_).splitlines():
+        s = re.sub(r"\s+", " ", line.strip())
+        if s and not s.startswith("#") and not WORKFLOW_NAME.match(s):
+            out.add(s)
+    return out
+
+
+def workflow_loosened(path, old, new, names_re):
+    """The lines added to a workflow that hand an analyzer switch, a restore switch or a package folder to MSBuild or
+    NuGet (#311, #161). A static scan of the text: what the shell builds at run time is out of its reach."""
+    if new is None:
+        return []
+    flags = []
+    for line in sorted(workflow_lines(new) - workflow_lines(old or "")):
+        if (WORKFLOW_SWITCH.search(line) or names_re.search(line)
+                or (WORKFLOW_PACKAGES.search(line) and WORKFLOW_RESTORE_TOOL.search(line))):
+            flags.append("{}: `{}` was added (a workflow hands it to MSBuild or NuGet: an environment variable or a -p: "
+                         "is a property of every project the job builds, and a restore switch or package folder can "
+                         "take the banned-API analyzer from elsewhere)".format(path, line))
     return flags
 
 
@@ -2204,9 +2373,9 @@ def loosened(root, sha):
             tree_cache[p] = in_tree(root, p) if p in tree_paths else None
         return tree_cache[p]
 
-    base_msbuild, base_ruleset_rsp, base_projects = watched_build_files(
+    base_msbuild, base_ruleset_rsp, base_projects, base_imports = watched_build_files(
         base_paths, read_base, "the base", require_non_empty=(BANNED in base_paths))
-    tree_msbuild, tree_ruleset_rsp, tree_projects = watched_build_files(
+    tree_msbuild, tree_ruleset_rsp, tree_projects, tree_imports = watched_build_files(
         tree_paths, read_tree, "the working tree",
         require_non_empty=(BANNED in tree_paths and BANNED not in base_paths),
         seed_projects=base_projects, extra_roots=base_msbuild)
@@ -2233,7 +2402,14 @@ def loosened(root, sha):
             flags.append("{}: {} `{}` was added or changed (the restore can take the banned-API analyzer from a package "
                          "folder of the repository, where its hash marker passes the locked restore without its "
                          "DLLs)".format(path, kind, value))
-    flags += path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree)
+    closures = [(p, project_files(p, base_imports, base_paths) if p in base_paths else None,
+                 project_files(p, tree_imports, tree_paths)) for p in sorted(tree_projects)]
+    more, path_names = path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree, closures)
+    flags += more
+    flags += package_files_added(base_paths, tree_paths)
+    names_re = workflow_switches(path_names)
+    for path in sorted(p for p in all_paths if is_workflow(p)):
+        flags += workflow_loosened(path, read_base(path), read_tree(path), names_re)
     return flags
 
 
