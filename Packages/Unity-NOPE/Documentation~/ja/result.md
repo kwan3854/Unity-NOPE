@@ -87,6 +87,8 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
   → 「条件が真 → 失敗、そうでなければ → 成功」。
 - **`Of(func, errorConverter)`**  
   → try/catchブロックをラップし、例外がなければ成功を返し、そうでなければfail(error)を返します。
+- **`Of(func, errorConverter, CatchPolicy.PropagateCancellation)`**  
+  → 上と同じですが、`OperationCanceledException`は失敗にならず、呼び出しの外へ出ます。`MapSafe`、`BindSafe`、`TapSafe`もこのポリシーを受け取ります：[キャンセル：失敗かキャンセルか](async.md#キャンセル失敗かキャンセルか)。
 
 ```csharp
 var x = 10;

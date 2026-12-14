@@ -32,7 +32,9 @@
         /// <summary>
         /// Asynchronously wraps a function that may throw, returning Success or Failure.
         /// </summary>
-        public static async $Task<Result<T, E>> Of<T, E>(
+@// #106 (code size): the overload without a policy is not a method of its own. It calls the overload with a CatchPolicy and IncludeCancellation, whose code is what it was, so the two share one state machine.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> Of<T, E>(
 @// Public API: the parameter is asyncFunc (UniTask) and awaitedFunc (Awaitable); a parameter name is part of the API (named arguments).
 @uniTask
             Func<UniTask<T>> asyncFunc,
@@ -42,9 +44,37 @@
 @end
             Func<Exception, E> errorConverter)
         {
+@// Public API: as above.
+@uniTask
+            return Result.Of<T, E>(asyncFunc, errorConverter, CatchPolicy.IncludeCancellation);
+@end
+@awaitable
+            return Result.Of<T, E>(awaitedFunc, errorConverter, CatchPolicy.IncludeCancellation);
+@end
+        }
+
+        /// <summary>
+        /// Asynchronously wraps a function that may throw, as Of without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the function, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorConverter"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorConverter(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload
+        /// without a policy.
+        /// </summary>
+        public static async $Task<Result<T, E>> Of<T, E>(
+@// Public API: as above.
+@uniTask
+            Func<UniTask<T>> asyncFunc,
+@end
+@awaitable
+            Func<Awaitable<T>> awaitedFunc,
+@end
+            Func<Exception, E> errorConverter,
+            CatchPolicy policy)
+        {
             try
             {
-@// Public API: the parameter is asyncFunc (UniTask) and awaitedFunc (Awaitable); a parameter name is part of the API (named arguments).
+@// Public API: as above.
 @uniTask
                 T value = await asyncFunc();
 @end
@@ -55,6 +85,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<T, E>(default, false, errorConverter(ex));
             }
         }

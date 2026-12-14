@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The compile-and-run probe of #106 (README.md). A console program that compiles the call sites of
+    Sites/CallSites.cs with Roslyn, at C# 9 as Unity does, against two copies of the package sources (a release and
+    the working tree) with three define sets (NOPE_UNITASK, NOPE_AWAITABLE, both), reports what each call binds or
+    which error it gets, then runs every call that compiles and prints what it returns and which callbacks it ran.
+    Sites/*.cs are the probe's input, not part of this program.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
+    <PackageReference Include="UniTask" Version="2.5.10" />
+    <ProjectReference Include="../../../../../../dotnet/src/UnityEngine.AwaitableDouble/UnityEngine.AwaitableDouble.csproj" />
+  </ItemGroup>
+</Project>

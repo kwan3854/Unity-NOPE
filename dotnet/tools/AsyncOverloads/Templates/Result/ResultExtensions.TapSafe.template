@@ -1,21 +1,55 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.TapSafe.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block TapSafe
+@// #106 (code size): an overload without a policy is not a method of its own. It calls its overload with a CatchPolicy and IncludeCancellation, whose code is what it was, so the two share one state machine.
 @// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, UniTask> asyncAction,
             Func<Exception, E> errorHandler)
         {
-            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+@awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<T, Awaitable> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(result, asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+
+        /// <summary>
+        /// Runs the action on the value of a successful Result and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+@// #307 (code size): as the overload without a policy, above.
+@uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<T, UniTask> asyncAction,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler, policy);
         }
 @end
 @awaitable
         public static async Awaitable<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, Awaitable> asyncAction,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             try
             {
@@ -25,15 +59,34 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 @end
 
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,
             Action<T> action,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(asyncResult, action, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Runs the action on the value of a successful Result and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action<T> action,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             try
@@ -44,14 +97,33 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,
             Func<T, $Task> asyncAction,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(asyncResult, asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Runs the action on the value of a successful Result and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<T, $Task> asyncAction,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             try
@@ -62,25 +134,59 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
 @// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<UniTask> asyncAction,
             Func<Exception, E> errorHandler)
         {
-            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+@awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<Awaitable> asyncAction,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(result, asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+
+        /// <summary>
+        /// Runs the action when the Result is a success and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+@// #307 (code size): as the overload without a policy, above.
+@uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
+            this Result<T, E> result,
+            Func<UniTask> asyncAction,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler, policy);
         }
 @end
 @awaitable
         public static async Awaitable<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<Awaitable> asyncAction,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             try
             {
@@ -90,15 +196,34 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 @end
 
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,
             Action action,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(asyncResult, action, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Runs the action when the Result is a success and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Action action,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             try
@@ -109,14 +234,33 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }
 
-        public static async $Task<Result<T, E>> TapSafe<T, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<T, E>> TapSafe<T, E>(
             this $Task<Result<T, E>> asyncResult,
             Func<$Task> asyncAction,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.TapSafe<T, E>(asyncResult, asyncAction, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Runs the action when the Result is a success and returns the Result, as TapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the action, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        public static async $Task<Result<T, E>> TapSafe<T, E>(
+            this $Task<Result<T, E>> asyncResult,
+            Func<$Task> asyncAction,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             try
@@ -127,6 +271,7 @@
             }
             catch (Exception e)
             {
+                if (policy.Propagates(e)) throw;
                 return new Result<T, E>(default, false, errorHandler(e));
             }
         }

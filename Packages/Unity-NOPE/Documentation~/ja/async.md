@@ -94,6 +94,32 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 
 `NOPE_UNITASK`では、すべてのハンドラーは待機したタスクが完了する場所で実行されます（[メインスレッドに戻る](when-cfe-is-better.md#メインスレッドに戻る動作に頼っているとき)）。オーバーロードごとの規則: [動作契約 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads)。
 
+## キャンセル：失敗かキャンセルか
+
+`Result.Of`、`MapSafe`、`BindSafe`、`TapSafe`は、コールバックがスローしたすべての例外を失敗に変えます。`OperationCanceledException`もその1つです。破棄されたオブジェクトのトークンがダウンロードをキャンセルすると、パイプラインは失敗を持ったまま先へ進み、エラーハンドラーがキャンセルと本当のエラーを見分けなければなりません。
+
+この2つを分けるには、最後の引数に`CatchPolicy.PropagateCancellation`を渡します：
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadAsync(int id, CancellationToken ct) =>
+    Result.Of(() => DownloadAsync(id, ct), static _ => GameError.Server, CatchPolicy.PropagateCancellation);
+```
+
+- コールバックのキャンセルは呼び出しの外へ出ます。同期オーバーロードは例外を再スローし、非同期オーバーロードは`Map`や`Bind`と同じく、キャンセルされたタスクを返します。このときエラーハンドラーは呼ばれません。
+- それ以外の例外は、これまでどおりエラーハンドラーを通って失敗になります。
+- キャンセルとは、すべての`OperationCanceledException`です。`TaskCanceledException`のような派生型も含み、トークンは問いません。
+- `CatchPolicy.IncludeCancellation`は、ポリシーのないオーバーロードの動作です。そのため、既存のコードはこれまでと同じように動きます。
+
+4つのメソッドのすべてのオーバーロードにこの形があります。同期と非同期、UniTaskと`Awaitable`のどちらにもあります。
+
+**`SuppressCancellationThrow()`から`Maybe`へ（UniTask）。** UniTaskの`SuppressCancellationThrow()`は、例外をスローする代わりに`(bool IsCanceled, T Result)`を返します。`ToMaybe()`はこれを`Maybe<T>`にします。タスクがキャンセルされていれば`None`、そうでなければ結果です。
+
+```csharp
+Maybe<Profile> profile = await DownloadAsync(id, ct).SuppressCancellationThrow().ToMaybe();
+```
+
+結果が`null`の場合も、`Maybe<T>.From(null)`と同じく`None`です。そのため`ToMaybe()`では、キャンセルされたタスクと`null`で完了したタスクを区別できません。その違いが重要なときは、`IsCanceled`を自分で読んでください。
+
 ## 例外：失敗ごとに1つのインスタンス
 
 タスクが失敗すると、その`async`メソッドやNOPEの非同期演算子が例外を`ExceptionDispatchInfo`でキャプチャし、タスクをawaitするとその例外が再スローされます。IL2CPPでは、同じインスタンスをこのように再スローするたびにスタックトレースが際限なく伸びます。例外を1つフィールドに置いて失敗のたびにスローせず、失敗ごとに新しく作るか、`Result<T, E>`でエラー値を返してください。数値は[パフォーマンス](performance.md#il2cppでの例外インスタンスの再利用)にあります。

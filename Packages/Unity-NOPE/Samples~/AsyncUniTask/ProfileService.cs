@@ -2,7 +2,6 @@
 // missing one is downloaded.
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;
@@ -51,13 +50,9 @@ namespace NOPE.Samples.AsyncUniTask
                 return UniTask.FromResult(Result<Profile, ProfileError>.Success(cached));
 
             // Result.Of has no state overload, so this lambda captures; it runs once per download, not per cached call.
-            return Result.Of(() => DownloadAsync(id, ct), static ex =>
-            {
-                // A cancellation is not a failure: rethrow it, so that it cancels the pipeline. #106 will offer an opt-in.
-                if (ex is OperationCanceledException)
-                    ExceptionDispatchInfo.Capture(ex).Throw();
-                return ProfileError.ServerError;
-            });
+            // PropagateCancellation: a cancellation is not a failure. A canceled download cancels the task, so it
+            // cancels the pipeline, and the error handler does not run for it.
+            return Result.Of(() => DownloadAsync(id, ct), static _ => ProfileError.ServerError, CatchPolicy.PropagateCancellation);
         }
 
         private async UniTask<Profile> DownloadAsync(int id, CancellationToken ct)
