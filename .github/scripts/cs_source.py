@@ -14,6 +14,8 @@ not understand raises CsSyntaxError with a line number, and the gate reports the
                      replaced by spaces (interpolation holes stay code), offsets and line breaks kept.
   parse(text)        the type and member declarations, with their attribute sections, modifiers, return type,
                      name and the token ranges of header and body.
+  parse_types(text)  the same, for a reader of type declarations only: a member header that an #if switches is no
+                     error (gate 7 reads the types of every tracked source this way, #299).
 
 What it reads: comments; directive lines (#if, #pragma, ...; both branches of an #if are read, so a file
 whose branches do not balance on their own is refused); regular, verbatim, interpolated (with holes,
@@ -464,8 +466,9 @@ class Declaration:
 
 
 class Parser:
-    def __init__(self, text):
+    def __init__(self, text, member_headers=True):
         self.tokens, self.lexer = lex(text)
+        self.member_headers = member_headers  # False: a member header that goes on after its parameter list is no error
         self.match = {}
         stack = []
         for k, tok in enumerate(self.tokens):
@@ -628,6 +631,8 @@ class Parser:
             return
         after = self.match[p] + 1
         if after < b and not (toks[after].is_("where") or toks[after].is_(":")):
+            if not self.member_headers:
+                return  # parse_types: the member keeps no name, its type is read all the same
             # Two headers in one, such as the branches of an #if (both are read): `void A() #else async Task A()`.
             self.fail("a member header that goes on after its parameter list ({!r}); the gate reads one header per "
                       "member (an #if that switches the signature?)".format(toks[after].text), after)
@@ -727,6 +732,17 @@ def parse(text):
     """(declarations, parser): the top-level declarations of a C# source (types with their members as
     children). Raises CsSyntaxError for what it cannot read."""
     parser = Parser(text)
+    out = []
+    parser.scope(0, len(parser.tokens), False, out)
+    return out, parser
+
+
+def parse_types(text):
+    """(declarations, parser) as parse() gives them, for a reader of the type declarations only (their names, modifiers
+    and base lists): a member header that goes on after its parameter list, such as the two branches of an #if that
+    switches a method's signature in the runtime (`#if NOPE_UNITASK ... #else ...`), is no error here; that member keeps
+    no name. Raises CsSyntaxError for anything else parse() refuses."""
+    parser = Parser(text, member_headers=False)
     out = []
     parser.scope(0, len(parser.tokens), False, out)
     return out, parser

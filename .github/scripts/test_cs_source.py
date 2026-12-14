@@ -205,6 +205,36 @@ namespace C { namespace D { struct S { void Q() { } } } }
                 cs.parse(text)
                 cs.code_view(text)
 
+    def test_parse_types_accepts_split_member_headers_and_still_rejects_invalid_syntax(self):
+        # #299: gate 7 scans type declarations across every tracked source using parse_types(), which accepts
+        # #if/#else split method signatures (as in Runtime fast-path files) while failing closed on syntax errors.
+        split = """
+namespace N
+{
+    public sealed class Outer : BaseType
+    {
+#if FAST
+        public static int Op(int x)
+#else
+        public static async Task<int> Op(int x)
+#endif
+        {
+            return x;
+        }
+
+        public sealed class Nested : InnerBase { }
+    }
+}
+"""
+        with self.assertRaises(cs.CsSyntaxError):
+            cs.parse(split)
+        declarations, _ = cs.parse_types(split)
+        types = [d.name for d in cs.walk(declarations) if d.kind == "type"]
+        self.assertEqual(types, ["Outer", "Nested"])
+        for bad in ("class C { void M() { } } }", "class C { void M() { }", "class C\r{ }"):
+            with self.subTest(bad=bad), self.assertRaises(cs.CsSyntaxError):
+                cs.parse_types(bad)
+
 
 class MemberSpansTests(unittest.TestCase):
     def snippets(self, text):

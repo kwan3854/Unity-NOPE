@@ -88,18 +88,27 @@ A loosening is:
     BannedSymbols, RunAnalyzers, RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors,
     WarningsNotAsErrors, NoWarn, WarningLevel, AnalysisLevel, AnalysisMode, CodeAnalysisRuleSet, CompilerResponseFile,
     AdditionalFiles, <Analyzer, AnalyzerConfigFiles, EditorConfigFiles, NOPE.BannedApis.targets, NOPE.Suite.targets,
-    NuGetLockFilePath, Condition=, <Import or <![CDATA[; a Target, Choose/When/Otherwise, UsingTask, Task,
+    NuGetLockFilePath, IsImplicitlyTriggeredBuild, OptimizeImplicitlyTriggeredBuild, SkipCompilerExecution,
+    CscToolExe, CscToolPath, DiscoverEditorConfigFiles, DiscoverGlobalAnalyzerConfigFiles,
+    ResolvePackageDependenciesForBuildDependsOn, CoreCompileDependsOn, ProjectAssetsFile, ArtifactsPath, Condition=,
+    <Import or <![CDATA[; a Target, Choose/When/Otherwise, UsingTask, Task,
     ProjectExtensions or ItemDefinitionGroup element added or changed; a package item (PackageReference,
     PackageVersion, GlobalPackageReference, PackageDownload) added or changed with Remove=, or with an Include/Update
-    that holds a wildcard or an @(), %(), $() or -> expression, and one that names the analyzer changed or removed
-    (#279); a RestoreLockedMode or RestorePackagesWithLockFile added with anything but a plain `true`, a
+    that holds a wildcard, an MSBuild %XX hex escape, or an @(), %(), $() or -> expression, and one that names the
+    analyzer changed or removed (#279), its metadata as attributes or as child elements
+    (`<ExcludeAssets>analyzers</ExcludeAssets>` inside the item, #311); a RestoreLockedMode or
+    RestorePackagesWithLockFile added with anything but a plain `true`, a
     RestoreForceEvaluate added with anything but a plain `false`, and a RestorePackagesPath, RestoreFallbackFolders,
     RestoreAdditionalProjectFallbackFolders, RestoreConfigFile or RestoreRootConfigDirectory added or changed (review
     of PR #304); a <Compile Include=...>, <UnityTestSource Include=...> or <UnityTestFolder Include=...> added whose
     path is outside the suite suppression scope (Assets/Tests/{Suite,TestKit,Regression}/, dotnet/tests/); an added,
     changed or removed definition of RepoRoot, NopeTestsDir or NopeRuntimeDir (taken as known), or of another
     property a watched compile item is built from that takes one outside that scope, a property no shared build file
-    gives a default counting as possibly empty (#279, review of PR #304); a new auto-imported Directory.Build.{props,targets} or
+    gives an unconditional top-level <Project>/<PropertyGroup> default counting as possibly empty (#279, review of PR
+    #304, #332 review), and the same evaluated per analyzed project
+    over the files that project imports (its own file, the first Directory.Build.{props,targets} and
+    Directory.Packages.props above it and what they import), so a default in a file one project does not import, or
+    an import a project drops, does not count for it (#311); a new auto-imported Directory.Build.{props,targets} or
     Directory.Packages.props on an analyzed project's path; and any line added to a watched *.ruleset or *.rsp file
     (every *.ruleset / *.rsp outside Assets/Tests/AnalyzerProbe/ and docs/, plus any on an analyzed project's path or
     imported by a watched build file). For each analyzed project (#279): a file under its obj/ or its .user file
@@ -108,8 +117,34 @@ A loosening is:
     packages.<name>.lock.json next to it (NuGet takes that one in its place) the analyzer's entry removed from a
     framework that stays (or from all) or changed, or a framework added without it; and a globalPackagesFolder or
     fallbackPackageFolders added or changed in a NuGet.config in its directory or above (review of PR #304). A lock
-    file that is not JSON fails closed. Not covered: properties a workflow sets through the environment or `-p:`
-    (the workflows are reviewed as code);
+    file that is not JSON fails closed. A NuGet package file (*.nupkg, *.nupkg.metadata, *.nupkg.sha512), a path
+    segment (folder or symlink) named after the analyzer, or anything under .nuget/ added in the repository (#311):
+    CI points NUGET_PACKAGES at a folder of the checkout, and the locked restore takes a folder whose hash marker
+    matches the lock file as the package;
+  - the workflows (#311, #161), as far as a static scan of the text goes: a line added to .github/workflows/*.{yml,yaml}
+    or .github/actions/**/action.{yml,yaml} (unanchored YAML `name:` lines and comments outside open quotes left out;
+    YAML 1.2 double-quoted escapes decoded, folded/multiline scalars and bash `\\` / PowerShell `` ` `` continuations
+    joined) that names an analyzer switch (RS0030, BannedApi, BannedSymbols, RunAnalyzers, EnableNETAnalyzers,
+    TreatWarningsAsErrors, WarningsNotAsErrors, -warnNotAsError, NoWarn, -warnAsMessage, WarningLevel, AnalysisLevel,
+    AnalysisMode, CodeAnalysisRuleSet, CompilerResponseFile, AdditionalFiles, AnalyzerConfigFiles, EditorConfigFiles,
+    IsImplicitlyTriggeredBuild, OptimizeImplicitlyTriggeredBuild, SkipCompilerExecution, CscToolExe, CscToolPath,
+    DiscoverEditorConfigFiles, DiscoverGlobalAnalyzerConfigFiles, ResolvePackageDependenciesForBuildDependsOn,
+    CoreCompileDependsOn, ProjectAssetsFile), a lock or restore property (NuGetLockFilePath, RestoreLockedMode,
+    RestorePackagesWithLockFile and the restore properties above), an import-redirecting property (or ArtifactsPath,
+    except as an input of a game-ci action, whose artifactsPath is its results folder, and `outputs.artifactsPath`),
+    a path property of the watched compile items, an analyzer config or build file (.editorconfig, .globalconfig,
+    Directory.Build.*, Directory.Packages.*, NOPE.BannedApis.targets, NOPE.Suite*), `--force-evaluate`,
+    `--configfile`/`-ConfigFile`, `--lock-file-path`, `--artifacts-path`, NUGET_PACKAGES, NUGET_FALLBACK_PACKAGES,
+    `.nuget/packages` or `.nupkg` (except as an input of actions/cache, which restores what an earlier run saved, as
+    setup-dotnet's own `cache: true` does), or `--packages`/`-PackagesDirectory` or an `@<file>` response file on a
+    command that runs dotnet, msbuild or nuget: an
+    environment variable is a property of every project the job builds (`RunAnalyzers: false`), and so is `-p:`.
+    Not covered (accepted limits, #311): what the shell builds at run time (a variable, quotes inside a word, a file
+    a step writes), the scripts a workflow runs, a line removed; NuGet settings outside the repository (a runner's
+    user or machine NuGet.Config); and Gate 7's text fallback for a docs/ file it cannot parse as C#, which cannot
+    see a constant expression ("RS" + "0030") or an alias of SuppressMessageAttribute declared in another file (such
+    a file reaches the analyzer only through a build file, which is watched). The workflows stay reviewed as code
+    and are owned through .github/CODEOWNERS;
   - dotnet/tools/ApiCoverage/BuildRegions.cs (gates 2 to 4, #150/#161): a file added to UnityRegionAllowedFiles (code
     inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4), the file deleted, or its allowlist, exact-path
     IsUnityRegionAllowed guard, or PublicModifier (\bpublic\b) guard removed, weakened or unreadable.
@@ -186,28 +221,34 @@ MSBUILD_REMOVED = re.compile(
 # Any added or changed occurrence in a watched build file is flagged as a loosening, and path-valued
 # elements are also followed as import edges in watched_build_files(). Entries ending in "*" match prefixes.
 IMPORT_REDIRECT_PROPERTIES = (
-    "CustomBeforeMicrosoftCommonTargets",
-    "CustomAfterMicrosoftCommonTargets",
-    "CustomBeforeMicrosoftCSharpTargets",
-    "CustomAfterMicrosoftCSharpTargets",
-    "CustomBeforeMicrosoftCommonProps",
-    "CustomAfterMicrosoftCommonProps",
-    "CustomBeforeMicrosoftCSharpProps",
-    "CustomAfterMicrosoftCSharpProps",
-    "CustomBeforeMicrosoft*",
-    "CustomAfterMicrosoft*",
+    "CustomBefore*",
+    "CustomAfter*",
+    "BeforeMicrosoftNETSdkTargets",
+    "AfterMicrosoftNetSdkProps",
+    "AfterMicrosoftNETSdkTargets",
+    "BeforeTargetFrameworkInferenceTargets",
+    "AfterTargetFrameworkInferenceTargets",
     "ImportDirectoryBuildProps",
     "ImportDirectoryBuildTargets",
     "DirectoryBuildPropsPath",
     "DirectoryBuildTargetsPath",
     "DirectoryBuildPropsFile",
     "DirectoryBuildTargetsFile",
+    "_DirectoryBuildPropsFile",
+    "_DirectoryBuildPropsBasePath",
+    "_DirectoryBuildTargetsFile",
+    "_DirectoryBuildTargetsBasePath",
     "ImportDirectoryPackagesProps",
     "DirectoryPackagesPropsPath",
+    "_DirectoryPackagesPropsFile",
+    "_DirectoryPackagesPropsBasePath",
     "ImportProjectExtensionProps",
     "ImportProjectExtensionTargets",
     "MSBuildProjectExtensionsPath",
+    "MSBuildUserExtensionsPath",
+    "MSBuildExtensionsPath*",
     "BaseIntermediateOutputPath",
+    "UseArtifactsOutput",
     "ImportByWildcard*",
     "ImportUserLocationsByWildcard*",
     "UsingMicrosoftNETSdk",
@@ -245,19 +286,31 @@ MSBUILD_STRUCTURAL_RE = re.compile(
     re.IGNORECASE,
 )
 MSBUILD_STRUCTURAL_SET = {name.lower() for name in MSBUILD_STRUCTURAL_ELEMENTS}
+# Extra compiler/analyzer/target properties that skip or bypass Roslyn analyzers in .NET SDK builds (#332 review):
+# IsImplicitlyTriggeredBuild + OptimizeImplicitlyTriggeredBuild sets _SkipAnalyzers=true in Microsoft.Managed.Core.targets
+# even when TreatWarningsAsErrors=true; ResolvePackageDependenciesForBuildDependsOn / CoreCompileDependsOn can drop
+# ResolveLockFileAnalyzers; DiscoverEditorConfigFiles/DiscoverGlobalAnalyzerConfigFiles drop .editorconfig/.globalconfig;
+# SkipCompilerExecution, CscToolExe/CscToolPath, and ProjectAssetsFile bypass or redirect compilation/package assets.
+EXTRA_ANALYZER_SWITCHES = (
+    r"IsImplicitlyTriggeredBuild|OptimizeImplicitlyTriggeredBuild|SkipCompilerExecution|"
+    r"CscToolExe|CscToolPath|DiscoverEditorConfigFiles|DiscoverGlobalAnalyzerConfigFiles|"
+    r"ResolvePackageDependenciesForBuildDependsOn|CoreCompileDependsOn|ProjectAssetsFile"
+)
 MSBUILD_ADDED = re.compile(
     r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|RunAnalyzersDuringBuild|EnableNETAnalyzers|"
     r"TreatWarningsAsErrors|WarningsNotAsErrors|NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|"
     r"CodeAnalysisRuleSet|CompilerResponseFile|AdditionalFiles|<\s*Analyzer\b|AnalyzerConfigFiles|"
     r"EditorConfigFiles|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|\bCondition\s*=|"
-    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b|NuGetLockFilePath",
+    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b|NuGetLockFilePath|\bArtifactsPath\b|"
+    + EXTRA_ANALYZER_SWITCHES,
     re.IGNORECASE,
 )
 SUITE_COMPILE_SCOPE = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/", "Assets/Tests/Regression/", "dotnet/tests/")
-# Package items (#279): one that removes, or that selects by a wildcard or an item, property or metadata expression,
-# can drop or re-shape Microsoft.CodeAnalysis.BannedApiAnalyzers without naming it.
+# Package items (#279): one that removes, or that selects by a wildcard, MSBuild %XX hex escape, or an item, property
+# or metadata expression, can drop or re-shape Microsoft.CodeAnalysis.BannedApiAnalyzers without naming it.
 PACKAGE_ITEMS = ("packagereference", "packageversion", "globalpackagereference", "packagedownload")
-ITEM_EXPRESSION_RE = re.compile(r"[*?]|[@%$]\(|->")
+PACKAGE_ITEM_RE = re.compile("|".join(PACKAGE_ITEMS), re.IGNORECASE)
+ITEM_EXPRESSION_RE = re.compile(r"[*?%]|[@$]\(|->")
 BANNED_PACKAGE = "microsoft.codeanalysis.bannedapianalyzers"
 # Lock-file properties (#279): CI restores in locked mode, so packages.lock.json pins the analyzer. Adding one is
 # allowed only as a plain `true` (a tightening); anything else is flagged, and so is removing one (MSBUILD_REMOVED).
@@ -292,6 +345,55 @@ GET_PATH_OF_FILE_ABOVE = re.compile(
     re.IGNORECASE,
 )
 XML_ATTR = re.compile(r"([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+# A NuGet package file (#311): a .nupkg, or the hash marker of an extracted package that the restore trusts.
+NUGET_PACKAGE_FILE = re.compile(r"\.nupkg(?:\.metadata|\.sha512)?$", re.IGNORECASE)
+# The workflows (#311, #161): what a workflow hands to MSBuild or NuGet reaches every project of a job without a build
+# file. An environment variable is a property (`RunAnalyzers: false`, `NoWarn: RS0030`), and so is `-p:`/`-property:`;
+# `-warnNotAsError:`/`-noWarn:`/`-warnAsMessage:` are MSBuild switches; `--force-evaluate` re-resolves past the lock
+# file; `--configfile`, NUGET_PACKAGES and NUGET_FALLBACK_PACKAGES take another NuGet.config or package folder; and a
+# step can rewrite or delete an analyzer config or build file. Matched by name anywhere in an added line.
+WORKFLOW_SWITCH = re.compile(
+    r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|EnableNETAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|"
+    r"WarnNotAsError|NoWarn|WarnAsMessage|WarningLevel|AnalysisLevel|AnalysisMode|CodeAnalysisRuleSet|"
+    r"CompilerResponseFile|AdditionalFiles|AnalyzerConfigFiles|EditorConfigFiles|NuGetLockFilePath|"
+    r"RestoreLockedMode|RestorePackagesWithLockFile|NUGET_PACKAGES|NUGET_FALLBACK_PACKAGES|"
+    r"(?<![\w-])--?configfile\b|--force-evaluate|--lock-file-path|--artifacts-path|"
+    r"\.editorconfig|\.globalconfig|Directory\.Build\.|Directory\.Packages\.|NOPE\.BannedApis|NOPE\.Suite|"
+    + EXTRA_ANALYZER_SWITCHES + "|" + RESTORE_REDIRECT_RE.pattern + "|" + IMPORT_REDIRECT_RE.pattern,
+    re.IGNORECASE,
+)
+# ArtifactsPath in MSBuild sets UseArtifactsOutput=true and redirects obj/, where implicit *.props/*.targets load.
+# `game-ci/unity-test-runner` has an `artifactsPath:` input and output of its own: the input is left out only in the
+# `with:` of a game-ci step (an `actions/github-script` input can export ArtifactsPath to the steps after it), and
+# `outputs.artifactsPath` is taken out of a line before the search, not the line left out (a trailing
+# `# outputs.artifactsPath` comment must not hide an `ArtifactsPath: ../art` env key) (#332 delta).
+WORKFLOW_ARTIFACTS_PATH = re.compile(r"\bArtifactsPath\b", re.IGNORECASE)
+WORKFLOW_OUTPUTS_ARTIFACTS_PATH = re.compile(r"\boutputs\.artifactsPath\b", re.IGNORECASE)
+WORKFLOW_ARTIFACTS_PATH_ACTIONS = ("game-ci",)
+# A package folder (#311, #332 review): an archive unpacked into `.nuget/packages`, or a `.nupkg` file or hash marker
+# written there. An actions/cache input (`path: ~/.nuget/packages`) is left out: the cache restores what an earlier
+# run saved, the channel setup-dotnet's `cache: true` opens without naming the folder (#332 delta).
+WORKFLOW_PACKAGE_FOLDER = re.compile(r"\.nuget[/\\]packages|\.nupkg", re.IGNORECASE)
+WORKFLOW_PACKAGE_FOLDER_ACTIONS = ("actions/cache",)
+WORKFLOW_USES = re.compile(r"""^(?:-\s+)?uses\s*:\s*['"]?([^\s'"@#]+)""", re.IGNORECASE)
+# `--packages` is also an option of the repository's own scripts, and `@` appears in `uses: action@sha`: both are
+# checked only on shell command segments whose command word is dotnet, msbuild or nuget (`$RUNNER_TEMP/nuget` is an
+# argument to python3, not a command word).
+WORKFLOW_PACKAGES = re.compile(r"(?<![\w-])(?:--packages|-packagesdirectory)\b", re.IGNORECASE)
+WORKFLOW_RESTORE_TOOLS = frozenset(("dotnet", "dotnet.exe", "msbuild", "msbuild.exe", "nuget", "nuget.exe"))
+WORKFLOW_CMD_WRAPPERS = frozenset(("env", "exec", "command", "nohup", "time", "sudo", "xargs"))
+WORKFLOW_NAME = re.compile(r"^(?:-\s*)?name\s*:", re.IGNORECASE)
+WORKFLOW_NAME_ANCHOR = re.compile(r"^(?:-\s*)?name\s*:\s*(?:!\S+\s+)?&[^\s,\[\]{}]", re.IGNORECASE)
+WORKFLOW_WITH = re.compile(r"^(?:-\s*)?with\s*:\s*(?:#.*)?$", re.IGNORECASE)
+WORKFLOW_BLOCK_HEADER = re.compile(
+    r"^([ \t]*)(-\s+)?(?:([^:#\n]+?)\s*:\s*)?(?:!\S+\s+)?(&[^\s,\[\]{}]+\s+)?([|>])(?:[+-]|[1-9][+-]?|[+-][1-9])?\s*(?:#.*)?$"
+)
+WORKFLOW_PLAIN_RUN = re.compile(r"^([ \t]*)(-\s+)?run\s*:\s*(\S.*)$", re.IGNORECASE)
+YAML_ESCAPES = {
+    "0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f",
+    "r": "\r", "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\",
+    "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029",
+}
 IDENTITY = ["-c", "user.name=ratchet", "-c", "user.email=ratchet@invalid"]
 
 
@@ -840,11 +942,106 @@ def compile_items_of(files, reader, where):
     return codes, includes
 
 
+def xml_property_definitions(code, name_re):
+    """Yields (tag_lower, attrs_tuple, normalized_inner, is_default_group) for XML elements in raw comment-stripped
+    MSBuild XML whose tag matches name_re and whose direct parent is a <PropertyGroup>.
+
+    An item metadata element under <ItemGroup> is not an MSBuild property and is ignored. is_default_group is True
+    only when the element sits in a top-level <Project>/<PropertyGroup> whose <PropertyGroup> itself is unconditional
+    or guarded by `'$(tag)' == ''`, so a property inside a <Target> or conditional <PropertyGroup> still contributes
+    its value to scope expansion without counting as an unconditional default in possibly_empty() (#332 review)."""
+    stack = []
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            return
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n:
+            return
+        if code[lt + 1] == "/":
+            j = lt + 2
+            while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+                j += 1
+            close_tag = code[lt + 2:j].lower()
+            gt = code.find(">", j)
+            i = n if gt < 0 else gt + 1
+            for idx in range(len(stack) - 1, -1, -1):
+                if stack[idx][0] == close_tag:
+                    del stack[idx:]
+                    break
+            continue
+        if not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j]
+        tag_lower = tag.lower()
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        if k >= n:
+            return
+        self_closing = k > j and code[k - 1] == "/"
+        attrs = {}
+        for m in XML_ATTR.finditer(code[j:k]):
+            raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+            attrs[m.group(1).lower()] = html.unescape(raw_val)
+        attrs_key = tuple(sorted(attrs.items()))
+        in_property_group = bool(stack) and stack[-1][0] == "propertygroup"
+        if in_property_group and name_re.fullmatch(tag):
+            is_default_group = (
+                len(stack) == 2 and stack[0][0] == "project" and stack[1][0] == "propertygroup"
+                and _is_default_definition(tag_lower, stack[1][1])
+            )
+            if self_closing:
+                yield tag_lower, attrs_key, "", is_default_group
+                i = k + 1
+            else:
+                close_m = re.search(r"</" + re.escape(tag) + r"\s*>", code[k + 1:], re.IGNORECASE)
+                if close_m:
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:k + 1 + close_m.start()]).strip())
+                    yield tag_lower, attrs_key, inner, is_default_group
+                    i = k + 1 + close_m.end()
+                else:
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:]).strip())
+                    yield tag_lower, attrs_key, inner, is_default_group
+                    return
+        else:
+            if not self_closing:
+                stack.append((tag_lower, attrs_key))
+            i = k + 1
+
+
 def path_property_definitions(sides, names):
-    """For each side (a {file: code}), ({file: {(name_lower, attrs, value)}}, {name_lower: {values}}) of the definitions
-    of names, and of every property a definition of one is built from on either side, transitively (#279):
-    `<NopeSuiteDir>Suite/</NopeSuiteDir>` for `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs`. Also returns the names. Both
-    sides look for the same names, so a definition one side no longer has shows as removed."""
+    """For each side (a {file: code}), ({file: {(name_lower, attrs, value, is_default_group)}}, {name_lower: {values}})
+    of the definitions of names, and of every property a definition of one is built from on either side, transitively
+    (#279): `<NopeSuiteDir>Suite/</NopeSuiteDir>` for `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs`. Also returns the names.
+    Both sides look for the same names, so a definition one side no longer has shows as removed."""
     builtin = {name.lower() for name in BUILTIN_PATH_PROPERTIES}
     names = set(names) - builtin
     while True:
@@ -853,8 +1050,8 @@ def path_property_definitions(sides, names):
         for codes in sides:
             definitions, values = {}, {}
             for f, code in (codes.items() if name_re else ()):
-                for tag, attrs, inner in xml_property_elements(code, name_re):
-                    definitions.setdefault(f, set()).add((tag, attrs, inner))
+                for tag, attrs, inner, is_default_group in xml_property_definitions(code, name_re):
+                    definitions.setdefault(f, set()).add((tag, attrs, inner, is_default_group))
                     values.setdefault(tag, set()).add(inner)
                     found |= _property_names(inner)
             out.append((definitions, values))
@@ -866,19 +1063,23 @@ def path_property_definitions(sides, names):
 
 def _is_default_definition(name, attrs):
     """An unconditional definition, or one guarded by `'$(name)' == ''`: after it, the property has its value."""
-    if not attrs:
+    conds = [v for k, v in attrs if k == "condition"]
+    if not conds:
         return True
-    if len(attrs) != 1 or attrs[0][0] != "condition":
+    if len(conds) != 1:
         return False
-    condition = re.sub(r"\s+", "", attrs[0][1]).replace('"', "'").lower()
+    condition = re.sub(r"\s+", "", conds[0]).replace('"', "'").lower()
     return condition in ("'$({})'==''".format(name), "''=='$({})'".format(name))
 
 
-def possibly_empty(definitions, names):
+def possibly_empty(definitions, names, shared_only=True):
     """The names a project can evaluate as empty (review of PR #304): those with no default definition of a value in
-    a shared build file (not a project file). A project's own definition does not reach the other projects."""
-    defaults = {tag for f, defs in definitions.items() if not f.lower().endswith(".csproj")
-                for tag, attrs, inner in defs if inner and _is_default_definition(tag, attrs)}
+    a shared build file (not a project file). A project's own definition does not reach the other projects. With
+    shared_only False, definitions holds the files of one project (#311), its own file among them, and every file
+    counts. Only top-level unconditional <Project>/<PropertyGroup> definitions count as defaults (#332 review)."""
+    defaults = {tag for f, defs in definitions.items() if not (shared_only and f.lower().endswith(".csproj"))
+                for tag, attrs, inner, is_default_group in defs
+                if is_default_group and inner and _is_default_definition(tag, attrs)}
     return set(names) - defaults
 
 
@@ -915,72 +1116,140 @@ def compile_scope_problems(includes, values):
     return problems
 
 
-def path_properties_loosened(files, read_base, read_tree):
-    """The path properties of the watched compile items (#279): an added, changed or removed definition of an assumed
-    one (RepoRoot, NopeTestsDir, NopeRuntimeDir), and an added, changed or removed definition that makes a compile item
-    the base already had reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`).
-    A property no shared build file gives a default can be empty for a project that does not set it, so its expansion
-    also tries the empty value: without `<NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>`,
-    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs` is `Assets/Tests/**/*.cs` (review of PR #304). Both sides read the same
-    files (watched in the base or in the tree), so a file that only becomes watched is compared with itself."""
-    base_codes, base_includes = compile_items_of(files, read_base, "the base")
-    tree_codes, tree_includes = compile_items_of(files, read_tree, "the working tree")
+def project_files(project, imports, paths):
+    """The build files MSBuild evaluates for project, as far as Ratchet resolves them (#311): the project, the first
+    Directory.Build.props and Directory.Build.targets above it (the edges watched_build_files() adds), the first
+    Directory.Packages.props above it, and every file they import, transitively. An import Ratchet cannot resolve has
+    no edge, so a default definition in its file does not count for the project (fail closed)."""
+    lowered = {p.lower(): p for p in paths}
+    queue = [project]
+    for d in _ancestor_dirs(project):
+        hit = lowered.get(posixpath.join(d, "directory.packages.props") if d else "directory.packages.props")
+        if hit:
+            queue.append(hit)
+            break
+    seen = set()
+    while queue:
+        f = queue.pop()
+        if f in seen or is_ruleset_or_rsp(f):
+            continue
+        seen.add(f)
+        queue.extend(imports.get(f, ()))
+    return seen
+
+
+def scope_evaluation(base, tree, shared_only=True):
+    """Both sides' ({file: definitions}, {(owner, entry): parts outside the suite scope}) of the compile items of a set of
+    files, and the path property names (#279). base and tree are ({file: code}, {file: compile_includes}). A property
+    with no default definition (possibly_empty) also expands to the empty value."""
+    (base_codes, base_includes), (tree_codes, tree_includes) = base, tree
     names = set()
     for entries in list(base_includes.values()) + list(tree_includes.values()):
         for entry in entries:
             names |= _property_names(entry)
     ((base_defs, base_values), (tree_defs, tree_values)), names = path_property_definitions(
         (base_codes, tree_codes), names)
+    unexpanded = {name.lower() for name in ASSUMED_PATH_PROPERTIES + BUILTIN_PATH_PROPERTIES}
+    for defs, values in ((base_defs, base_values), (tree_defs, tree_values)):
+        for name in possibly_empty(defs, names - unexpanded, shared_only):
+            values.setdefault(name, set()).add("")
+    return ((base_defs, compile_scope_problems(base_includes, base_values)),
+            (tree_defs, compile_scope_problems(tree_includes, tree_values)), names)
+
+
+def path_properties_loosened(files, read_base, read_tree, closures=()):
+    """The path properties of the watched compile items (#279): an added, changed or removed definition of an assumed
+    one (RepoRoot, NopeTestsDir, NopeRuntimeDir), and an added, changed or removed definition that makes a compile item
+    the base already had reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`).
+    A property no shared build file gives a default can be empty for a project that does not set it, so its expansion
+    also tries the empty value: without `<NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>`,
+    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs` is `Assets/Tests/**/*.cs` (review of PR #304). Both sides read the same
+    files (watched in the base or in the tree), so a file that only becomes watched is compared with itself.
+
+    closures: (project, its files in the base or None when the base has no such project, its files in the tree) for each
+    analyzed project (project_files). Each project is evaluated again over its own files alone, its own definitions
+    counting, and compared with its own evaluation in the base (a new project with the base's evaluation over every
+    watched file): a default in a file the project does not import no longer counts for it, nor does a file whose
+    import it dropped (#311). Returns (flags, the path property names, lowercase)."""
+    every = set(files).union(*[set(b or ()) | set(t) for _, b, t in closures])
+    all_base = compile_items_of(every, read_base, "the base")
+    all_tree = compile_items_of(every, read_tree, "the working tree")
+
+    def of(side, these):
+        codes, includes = side
+        return ({f: codes[f] for f in these if f in codes}, {f: includes[f] for f in these if f in includes})
+
+    base_includes = all_base[1]
+    (base_defs, base_problems), (tree_defs, tree_problems), names = scope_evaluation(
+        of(all_base, files), of(all_tree, files))
     flags = []
     assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES}
     changed = []
     for f in sorted(set(base_defs) | set(tree_defs)):
         old, new = base_defs.get(f, set()), tree_defs.get(f, set())
-        for tag, attrs, inner in sorted(new - old):
+        for tag, attrs, inner, _ in sorted(new - old):
             changed.append((f, tag))
             if tag in assumed:
                 flags.append("{}: `<{}>` was added or changed to `{}` (Ratchet takes this path property as known when it "
                              "checks the suite scope of compile items)".format(f, tag, inner))
-        kept = {(tag, attrs) for tag, attrs, _ in new}
-        for tag, attrs, inner in sorted(old - new):
+        kept = {(tag, attrs) for tag, attrs, _, _ in new}
+        for tag, attrs, inner, _ in sorted(old - new):
             if (tag, attrs) in kept:
                 continue  # changed in place: the new value is above
             changed.append((f, tag))
             if tag in assumed:
                 flags.append("{}: `<{}>{}</{}>` was removed (Ratchet takes this path property as known when it checks "
                              "the suite scope of compile items)".format(f, tag, inner, tag))
-    if not changed:
-        return flags
-    unexpanded = assumed | {name.lower() for name in BUILTIN_PATH_PROPERTIES}
-    for defs, values in ((base_defs, base_values), (tree_defs, tree_values)):
-        for name in possibly_empty(defs, names - unexpanded):
-            values.setdefault(name, set()).add("")
-    base_problems = compile_scope_problems(base_includes, base_values)
-    tree_problems = compile_scope_problems(tree_includes, tree_values)
-    described = ", ".join("{} in {}".format(tag, f) for f, tag in dict.fromkeys(changed))
-    for (owner, entry), parts in sorted(tree_problems.items()):
-        if entry not in base_includes.get(owner, set()):
-            continue  # a new compile item is analyzer_loosened()'s to flag
-        for part in sorted(parts - base_problems.get((owner, entry), set())):
-            flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property was "
-                         "added, changed or removed ({}); it can compile code outside Gate 7's suppression scope".format(
-                             owner, entry, part, described))
-    return flags
+    flagged = set()
+    if changed:
+        described = ", ".join("{} in {}".format(tag, f) for f, tag in dict.fromkeys(changed))
+        for (owner, entry), parts in sorted(tree_problems.items()):
+            if entry not in base_includes.get(owner, set()):
+                continue  # a new compile item is analyzer_loosened()'s to flag
+            for part in sorted(parts - base_problems.get((owner, entry), set())):
+                flagged.add((owner, entry, part))
+                flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property "
+                             "was added, changed or removed ({}); it can compile code outside Gate 7's suppression "
+                             "scope".format(owner, entry, part, described))
+    reached = {}
+    for project, base_files, tree_files in closures:
+        (_, project_base), (_, project_tree), more = scope_evaluation(
+            of(all_base, base_files or ()), of(all_tree, tree_files), shared_only=False)
+        names |= more
+        if base_files is None:
+            project_base = base_problems
+        for (owner, entry), parts in project_tree.items():
+            if entry not in base_includes.get(owner, set()):
+                continue  # a new compile item is analyzer_loosened()'s to flag
+            for part in parts - project_base.get((owner, entry), set()):
+                if (owner, entry, part) not in flagged:
+                    reached.setdefault((owner, entry, part), set()).add(project)
+    for (owner, entry, part), projects in sorted(reached.items()):
+        flags.append("{}: `{}` now compiles `{}` for {}, outside the suite scope or unresolved, when its path "
+                     "properties are evaluated over the files that project imports (a default in a file it does not "
+                     "import does not count, #311); it can compile code outside Gate 7's suppression scope".format(
+                         owner, entry, part, ", ".join(sorted(projects))))
+    return flags, names
 
 
 def package_items(code):
-    """(risky, banned): the start tags of package items that remove or select by an expression, and of those that
-    name the banned-API analyzer; each a set of (tag, attrs_tuple) (#279)."""
+    """(risky, banned): the package items that remove or select by an expression, and those that name the banned-API
+    analyzer; each a set of (tag, attrs_tuple, metadata) (#279). metadata is the item's child elements, spaces
+    collapsed: `<ExcludeAssets>analyzers</ExcludeAssets>` inside the item sets what the attribute sets, so an edit of a
+    child element changes the item as an edit of its attribute does (#311)."""
     risky, banned = set(), set()
-    for tag, attrs in xml_start_tags(code):
-        if tag not in PACKAGE_ITEMS:
-            continue
-        key = (tag, tuple(sorted(attrs.items())))
+    for tag, attrs_key, metadata in xml_property_elements(code, PACKAGE_ITEM_RE):
+        attrs = dict(attrs_key)
+        key = (tag, attrs_key, metadata)
         if "remove" in attrs or any(ITEM_EXPRESSION_RE.search(attrs.get(a) or "") for a in ("include", "update")):
             risky.add(key)
         if any(BANNED_PACKAGE in (attrs.get(a) or "").lower() for a in ("include", "update", "remove")):
             banned.add(key)
     return risky, banned
+
+
+def describe_item(tag, attrs_key, metadata):
+    return "<{} {}>{}".format(tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key), metadata)
 
 
 def lock_entries(text_, where):
@@ -1112,7 +1381,8 @@ def implicit_import_files(paths, projects):
 def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(), extra_roots=()):
     """Derives the MSBuild and ruleset/rsp files that can affect projects running BannedApiAnalyzers (#161).
 
-    Returns (watched_msbuild, watched_ruleset_rsp, analyzed_projects). Fails closed (CannotRead) when
+    Returns (watched_msbuild, watched_ruleset_rsp, analyzed_projects, imports), imports being {file: files it imports}
+    over every build file of paths (project_files() follows it, #311). Fails closed (CannotRead) when
     require_non_empty is True and no .csproj references BannedApiAnalyzers or BannedSymbols.txt."""
     path_map = {p.lower(): p for p in paths}
 
@@ -1217,7 +1487,7 @@ def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(
         if is_ruleset_or_rsp(p) and not p.startswith(RULESET_RSP_EXEMPT_PREFIXES):
             watched_ruleset_rsp.add(p)
 
-    return watched_msbuild, watched_ruleset_rsp, analyzed_projects
+    return watched_msbuild, watched_ruleset_rsp, analyzed_projects, imports
 
 
 def xml_element_structure(code):
@@ -1394,16 +1664,17 @@ def analyzer_loosened(path, old, new):
                          "(it can compile code outside Gate 7's suppression scope)".format(path, entry))
     old_risky, old_banned = package_items(old_code)
     new_risky, new_banned = package_items(new_code)
-    for tag, attrs_key in sorted(new_risky - old_risky):
-        flags.append("{}: `<{} {}>` was added or changed (a package item that removes, or selects by a wildcard or an "
+    for item in sorted(new_risky - old_risky):
+        flags.append("{}: `{}` was added or changed (a package item that removes, or selects by a wildcard or an "
                      "item, property or metadata expression, can drop the banned-API analyzer without naming it)".format(
-                         path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
-    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets) leaves the line that names
-    # the analyzer as it was; a removed or rewritten line that names it is flagged above already.
+                         path, describe_item(*item)))
+    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets), or a changed child element
+    # of the item (#311), leaves the line that names the analyzer as it was; a removed or rewritten line that names it
+    # is flagged above already.
     if not any(BANNED_PACKAGE in line.lower() for line in then - now):
-        for tag, attrs_key in sorted(old_banned - new_banned):
-            flags.append("{}: `<{} {}>` was changed or removed (the banned-API analyzer's package item)".format(
-                path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+        for item in sorted(old_banned - new_banned):
+            flags.append("{}: `{}` was changed or removed (the banned-API analyzer's package item)".format(
+                path, describe_item(*item)))
     old_lock = set(xml_property_elements(old_code, LOCK_PROPERTIES_RE))
     for tag, attrs_key, inner in sorted(set(xml_property_elements(new_code, LOCK_PROPERTIES_RE)) - old_lock):
         if attrs_key or inner.strip().lower() != "true":
@@ -1418,6 +1689,489 @@ def analyzer_loosened(path, old, new):
     if not flags and old is None and new is not None and os.path.basename(path).lower() in AUTO_IMPORT_BUILD_FILES:
         flags.append("{}: new auto-imported build file on an analyzed project's path can shadow parent "
                      "analyzer settings".format(path))
+    return flags
+
+
+def package_files_added(base_paths, tree_paths):
+    """A NuGet package file added to the repository (#311): the workflows point NUGET_PACKAGES at a folder of the checkout
+    (${{ github.workspace }}/.nuget/packages), and the locked restore takes a package folder whose hash marker
+    (.nupkg.metadata, or .nupkg.sha512 for older NuGet) matches the lock file as the package, its DLLs there or not.
+    Also flags any path segment (folder or symlink) named after the analyzer and any file under .nuget/ (#332 review)."""
+    return ["{}: was added (a NuGet package file in the repository: a restore into a package folder of the checkout "
+            "takes it as the package, which can leave out the banned-API analyzer's DLLs)".format(p)
+            for p in sorted(tree_paths - base_paths)
+            if NUGET_PACKAGE_FILE.search(p) or BANNED_PACKAGE in p.lower().split("/") or p.lower().startswith(".nuget/")]
+
+
+def is_workflow(path):
+    """A GitHub Actions workflow or composite action, which can hand properties and switches to MSBuild (#311)."""
+    low = path.lower()
+    if low.startswith(".github/workflows/"):
+        return low.endswith((".yml", ".yaml"))
+    return low.startswith(".github/actions/") and posixpath.basename(low) in ("action.yml", "action.yaml")
+
+
+def workflow_switches(path_names):
+    """The pattern of the path properties of the watched compile items (and the assumed ones), as a workflow names them:
+    `-p:NopeTestsDir=...` or an environment variable of that name overrides their definitions (#311)."""
+    names = sorted({n.lower() for n in path_names} | {n.lower() for n in ASSUMED_PATH_PROPERTIES})
+    return re.compile(r"\b(?:" + "|".join(re.escape(n) for n in names) + r")\b", re.IGNORECASE)
+
+
+def _decode_yaml_double_quoted(inner):
+    """Decodes YAML 1.2 double-quoted escapes (\\xHH, \\uHHHH, \\UHHHHHHHH, \\<newline> folding, etc.)."""
+    out = []
+    i, n = 0, len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = inner[i + 1]
+            if nxt in "\r\n":
+                i += 2
+                if nxt == "\r" and i < n and inner[i] == "\n":
+                    i += 1
+                while i < n and inner[i] in " \t":
+                    i += 1
+                continue
+            if nxt in YAML_ESCAPES:
+                out.append(YAML_ESCAPES[nxt])
+                i += 2
+                continue
+            hex_len = {"x": 2, "u": 4, "U": 8}.get(nxt)
+            if hex_len and i + 2 + hex_len <= n:
+                chunk = inner[i + 2:i + 2 + hex_len]
+                if all(c in "0123456789abcdefABCDEF" for c in chunk):
+                    code = int(chunk, 16)
+                    if code <= 0x10FFFF:
+                        out.append(chr(code))
+                        i += 2 + hex_len
+                        continue
+            out.append(ch)
+            i += 1
+        elif ch in "\r\n":
+            out.append(" ")
+            i += 1
+            if ch == "\r" and i < n and inner[i] == "\n":
+                i += 1
+            while i < n and inner[i] in " \t":
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _decode_yaml_quoted_scalars(line):
+    """Decodes complete double-quoted YAML escapes and single-quoted '' on a non-block YAML line, stopping at an
+    unquoted YAML comment (# preceded by whitespace or at start of line)."""
+    out = []
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            out.append(line[i:])
+            break
+        if ch == '"' and (i == 0 or line[i - 1] in " \t:,-[{"):
+            j = i + 1
+            closed = False
+            while j < n:
+                if line[j] == "\\" and j + 1 < n:
+                    j += 2
+                elif line[j] == '"':
+                    closed = True
+                    break
+                else:
+                    j += 1
+            if closed:
+                out.append('"' + _decode_yaml_double_quoted(line[i + 1:j]) + '"')
+                i = j + 1
+                continue
+        elif ch == "'" and (i == 0 or line[i - 1] in " \t:,-[{"):
+            j = i + 1
+            closed = False
+            while j < n:
+                if line[j] == "'":
+                    if j + 1 < n and line[j + 1] == "'":
+                        j += 2
+                    else:
+                        closed = True
+                        break
+                else:
+                    j += 1
+            if closed:
+                out.append("'" + line[i + 1:j].replace("''", "'") + "'")
+                i = j + 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _unclosed_yaml_quote(line):
+    """Returns '\"' or \"'\" if a non-block YAML line leaves a quoted YAML scalar open at EOL, else None.
+
+    Only starts a YAML quoted scalar where YAML syntax allows one (start of line, or after `:`, `-`, `,`, `[`, `{`,
+    or an anchor/tag with optional whitespace), so apostrophes in plain text (`Don't`, `something '90s`) never open a
+    fake multiline scalar."""
+    i, n = 0, len(line)
+    quote = None
+    can_start_scalar = True
+    while i < n:
+        ch = line[i]
+        if quote is None:
+            if ch == "#" and (i == 0 or line[i - 1] in " \t"):
+                return None
+            if ch in " \t":
+                i += 1
+                continue
+            if can_start_scalar and ch in "\"'":
+                quote = ch
+                can_start_scalar = False
+                i += 1
+                continue
+            if can_start_scalar and ch in "&!":
+                # Skip YAML anchor (&name) or tag (!tag) before a quoted scalar.
+                while i < n and line[i] not in " \t":
+                    i += 1
+                continue
+            if ch in ":,[{":
+                can_start_scalar = True
+            elif ch == "-" and (i == 0 or line[i - 1] in " \t") and (i + 1 == n or line[i + 1] in " \t"):
+                can_start_scalar = True
+            else:
+                can_start_scalar = False
+            i += 1
+        elif quote == '"':
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch == '"':
+                quote = None
+                can_start_scalar = False
+                i += 1
+            else:
+                i += 1
+        else:
+            if ch == "'":
+                if i + 1 < n and line[i + 1] == "'":
+                    i += 2
+                else:
+                    quote = None
+                    can_start_scalar = False
+                    i += 1
+            else:
+                i += 1
+    return quote
+
+
+def _advance_shell_quote(line, quote):
+    """Updates an open single/double shell quote state across one line of a run: block scalar."""
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if quote is None:
+            if ch == "#" and (i == 0 or line[i - 1] in " \t;&|("):
+                break
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch in "\"'":
+                quote = ch
+            i += 1
+        elif quote == '"':
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            i += 1
+        else:
+            if ch == "'":
+                quote = None
+            i += 1
+    return quote
+
+
+def _is_shell_continuation(stripped):
+    """Whether a shell line continues on the next line via a trailing unescaped backslash or an odd PowerShell
+    backtick (even backticks such as ``x=`cmd` `` are bash command substitutions, not PowerShell continuations)."""
+    if stripped.endswith("\\"):
+        bs = len(stripped) - len(stripped.rstrip("\\"))
+        return bs % 2 == 1
+    return stripped.endswith("`") and stripped.count("`") % 2 == 1
+
+
+def _workflow_scan_entries(text_):
+    """Set of (normalized_line, in_with) from a workflow (#311, #332 review); in_with is "" outside a `with:` block,
+    else the action of its step (`actions/cache`, "with" when the step names none before its `with:`).
+
+    Tracks YAML block scalars (`|`/`>`), multiline quoted scalars, plain multiline `run:` scalars, and `with:` blocks:
+    - Unanchored `name:` lines (and unanchored `name: |` / `name: >` blocks) are skipped outside block scalars; an
+      anchored `name: &x ...` line or a `name:` line inside a `run:` block is never skipped.
+    - `#` comments are skipped only when outside open YAML or shell quotes.
+    - YAML 1.2 double-quoted escapes (`\\xHH`, `\\uHHHH`, `\\UHHHHHHHH`, `\\<newline>`) are decoded.
+    - Folded block scalars (`>`/`>-`), plain multiline `run:` scalars, multiline quotes, and bash `\\` / PowerShell
+      `` ` `` continuations are emitted both per line and joined."""
+    out = set()
+
+    def emit(raw, in_with=""):
+        s = re.sub(r"\s+", " ", raw.strip())
+        if s:
+            out.add((s, in_with))
+
+    block_indent = None
+    block_style = None
+    is_name_block = False
+    block_in_with = ""
+    shell_quote = None
+    cont_buf = ""
+    fold_buf = []
+    quote_buf = []
+
+    yaml_quote = None
+    yaml_quote_lines = []
+    yaml_quote_in_with = ""
+    yaml_quote_is_name = False
+
+    plain_run_indent = None
+    plain_run_buf = []
+    plain_run_extended = False
+
+    with_indent = None
+    with_action = ""
+    step_uses, uses_col = "", None
+
+    def flush_block():
+        nonlocal cont_buf, fold_buf, quote_buf, shell_quote
+        if cont_buf:
+            emit(cont_buf, block_in_with)
+            cont_buf = ""
+        if fold_buf:
+            emit(" ".join(fold_buf), block_in_with)
+            fold_buf = []
+        if quote_buf:
+            emit(" ".join(quote_buf), block_in_with)
+            quote_buf = []
+        shell_quote = None
+
+    def flush_plain_run():
+        nonlocal plain_run_indent, plain_run_buf, plain_run_extended
+        if plain_run_extended and plain_run_buf:
+            emit(" ".join(plain_run_buf), "")
+        plain_run_indent = None
+        plain_run_buf = []
+        plain_run_extended = False
+
+    def finish_yaml_quote():
+        nonlocal yaml_quote, yaml_quote_lines, yaml_quote_in_with, yaml_quote_is_name
+        joined = "\n".join(yaml_quote_lines)
+        if not yaml_quote_is_name:
+            emit(_decode_yaml_quoted_scalars(joined), yaml_quote_in_with)
+        yaml_quote = None
+        yaml_quote_lines = []
+        yaml_quote_is_name = False
+
+    for raw_line in text_.splitlines():
+        stripped = raw_line.strip()
+        indent = len(raw_line) - len(raw_line.lstrip(" \t"))
+
+        # 1. Inside a YAML block scalar (`|` or `>`).
+        if block_indent is not None:
+            if not stripped:
+                if fold_buf:
+                    emit(" ".join(fold_buf), block_in_with)
+                    fold_buf = []
+                continue
+            if indent > block_indent:
+                if is_name_block:
+                    continue
+                started_in_quote = shell_quote is not None
+                shell_quote = _advance_shell_quote(stripped, shell_quote)
+                if not started_in_quote and not cont_buf and stripped.startswith("#"):
+                    if fold_buf:
+                        emit(" ".join(fold_buf), block_in_with)
+                        fold_buf = []
+                    continue
+                emit(stripped, block_in_with)
+                if _is_shell_continuation(stripped):
+                    cont_buf += stripped[:-1]
+                elif cont_buf:
+                    emit(cont_buf + stripped, block_in_with)
+                    cont_buf = ""
+                if block_style == ">":
+                    fold_buf.append(stripped)
+                if started_in_quote or shell_quote is not None:
+                    quote_buf.append(stripped)
+                    if shell_quote is None:
+                        emit(" ".join(quote_buf), block_in_with)
+                        quote_buf = []
+                continue
+            flush_block()
+            block_indent = None
+
+        # 2. Inside a multiline YAML quoted scalar (outside block scalars).
+        if yaml_quote is not None:
+            yaml_quote_lines.append(raw_line)
+            if _unclosed_yaml_quote("\n".join(yaml_quote_lines)) is None:
+                finish_yaml_quote()
+            continue
+
+        # 3. Continuation of a plain (unquoted) multiline `run:` scalar.
+        if plain_run_indent is not None:
+            if not stripped:
+                flush_plain_run()
+                continue
+            if indent > plain_run_indent and not stripped.startswith("#") and not re.match(r"^[A-Za-z0-9_.-]+\s*:", stripped):
+                emit(stripped, "")
+                plain_run_extended = True
+                if plain_run_buf and _is_shell_continuation(plain_run_buf[-1]):
+                    plain_run_buf[-1] = plain_run_buf[-1][:-1] + stripped
+                else:
+                    plain_run_buf.append(stripped)
+                continue
+            flush_plain_run()
+
+        if not stripped:
+            continue
+
+        key_col = indent + len(re.match(r"^-\s+", raw_line[indent:]).group(0)) if re.match(r"^-\s+", raw_line[indent:]) else indent
+        if with_indent is not None and indent <= with_indent:
+            with_indent = None
+
+        if stripped.startswith("#"):
+            continue
+
+        # The action of the current step (`uses:`), for its `with:` inputs: a new item at that column, or a line left
+        # of it, ends the step.
+        if uses_col is not None and (key_col < uses_col or (key_col == uses_col and re.match(r"-(?:\s|$)", stripped))):
+            step_uses, uses_col = "", None
+        um = WORKFLOW_USES.match(stripped)
+        if um:
+            step_uses, uses_col = um.group(1).lower(), key_col
+
+        in_with = (with_action or "with") if with_indent is not None else ""
+
+        # Check for a YAML block scalar header (`run: |`, `run: >-`, `name: >-`, `name: &a |`, etc.).
+        bm = WORKFLOW_BLOCK_HEADER.match(raw_line)
+        if bm:
+            key = (bm.group(3) or "").strip().lower()
+            anchor = bm.group(4)
+            block_style = bm.group(5)
+            block_indent = indent + len(bm.group(2) or "")
+            is_name_block = (key == "name" and not anchor)
+            block_in_with = in_with
+            if not is_name_block:
+                emit(stripped, in_with)
+            continue
+
+        if WORKFLOW_WITH.match(stripped):
+            with_indent = key_col
+            with_action = step_uses if uses_col == key_col else ""
+            continue
+
+        is_skippable_name = bool(WORKFLOW_NAME.match(stripped) and not WORKFLOW_NAME_ANCHOR.match(stripped))
+
+        # Check if this line opens a multiline YAML quoted scalar.
+        open_q = _unclosed_yaml_quote(stripped)
+        if open_q is not None:
+            yaml_quote = open_q
+            yaml_quote_lines = [stripped]
+            yaml_quote_in_with = in_with
+            yaml_quote_is_name = is_skippable_name
+            continue
+
+        if is_skippable_name:
+            continue
+
+        decoded = _decode_yaml_quoted_scalars(stripped)
+        emit(decoded, in_with)
+        if decoded != stripped:
+            emit(stripped, in_with)
+
+        # Track an inline plain `run: ...` value in case it continues on indented lines below.
+        pm = WORKFLOW_PLAIN_RUN.match(raw_line)
+        if pm:
+            plain_run_indent = indent + len(pm.group(2) or "")
+            plain_run_buf = [decoded]
+            plain_run_extended = False
+
+    if block_indent is not None:
+        flush_block()
+    if yaml_quote is not None:
+        finish_yaml_quote()
+    if plain_run_indent is not None:
+        flush_plain_run()
+    return out
+
+
+def workflow_lines(text_):
+    """The lines of a workflow as a set, spaces collapsed (#311, #332 review)."""
+    return {line for line, _ in _workflow_scan_entries(text_)}
+
+
+def _workflow_restore_tool_flags(line):
+    """Whether any shell command segment of line invokes dotnet, msbuild or nuget as its command word with
+    --packages / -PackagesDirectory or an @<file> MSBuild response file (#311, #332 review)."""
+    body = re.sub(r"^(?:-\s*)?run\s*:\s*", "", line, flags=re.IGNORECASE)
+    for seg in re.split(r"&&|\|\||[;|(`]", body):
+        tokens = [t.strip("\"'") for t in seg.split()]
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if not tok:
+                idx += 1
+            elif tok.lower() in WORKFLOW_CMD_WRAPPERS:
+                wrapper = tok.lower()
+                idx += 1
+                while idx < len(tokens) and tokens[idx].startswith("-"):
+                    opt = tokens[idx]
+                    idx += 1
+                    if wrapper == "env" and opt in ("-u", "-C", "--unset", "--chdir") and idx < len(tokens):
+                        idx += 1
+            elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+                idx += 1
+            else:
+                break
+        if idx >= len(tokens):
+            continue
+        cmd = re.split(r"[/\\]", tokens[idx])[-1].lower()
+        if cmd not in WORKFLOW_RESTORE_TOOLS:
+            continue
+        rest = tokens[idx + 1:]
+        if WORKFLOW_PACKAGES.search(" ".join(rest)):
+            return True
+        if any(arg.startswith("@") and len(arg) > 1 for arg in rest):
+            return True
+    return False
+
+
+def _input_of(in_with, actions):
+    """Whether a scan entry is a `with:` input of one of actions (an owner such as `game-ci`, or an action such as
+    `actions/cache`, which also covers `actions/cache/restore`)."""
+    return any(in_with == a or in_with.startswith(a + "/") for a in actions)
+
+
+def workflow_loosened(path, old, new, names_re):
+    """The lines added to a workflow that hand an analyzer switch, a restore switch or a package folder to MSBuild or
+    NuGet (#311, #161). A static scan of the text: what the shell builds at run time is out of its reach."""
+    if new is None:
+        return []
+    old_entries = _workflow_scan_entries(old or "")
+    old_lines = {line for line, _ in old_entries}
+    new_entries = _workflow_scan_entries(new)
+    flags = []
+    seen = set()
+    for line, in_with in sorted(new_entries):
+        if line in old_lines or line in seen:
+            continue
+        artifacts_hit = (not _input_of(in_with, WORKFLOW_ARTIFACTS_PATH_ACTIONS)
+                         and WORKFLOW_ARTIFACTS_PATH.search(WORKFLOW_OUTPUTS_ARTIFACTS_PATH.sub("", line)))
+        package_hit = not _input_of(in_with, WORKFLOW_PACKAGE_FOLDER_ACTIONS) and WORKFLOW_PACKAGE_FOLDER.search(line)
+        if (WORKFLOW_SWITCH.search(line) or names_re.search(line) or artifacts_hit or package_hit
+                or _workflow_restore_tool_flags(line)):
+            seen.add(line)
+            flags.append("{}: `{}` was added (a workflow hands it to MSBuild or NuGet: an environment variable or a -p: "
+                         "is a property of every project the job builds, and a restore switch or package folder can "
+                         "take the banned-API analyzer from elsewhere)".format(path, line))
     return flags
 
 
@@ -2206,9 +2960,9 @@ def loosened(root, sha):
             tree_cache[p] = in_tree(root, p) if p in tree_paths else None
         return tree_cache[p]
 
-    base_msbuild, base_ruleset_rsp, base_projects = watched_build_files(
+    base_msbuild, base_ruleset_rsp, base_projects, base_imports = watched_build_files(
         base_paths, read_base, "the base", require_non_empty=(BANNED in base_paths))
-    tree_msbuild, tree_ruleset_rsp, tree_projects = watched_build_files(
+    tree_msbuild, tree_ruleset_rsp, tree_projects, tree_imports = watched_build_files(
         tree_paths, read_tree, "the working tree",
         require_non_empty=(BANNED in tree_paths and BANNED not in base_paths),
         seed_projects=base_projects, extra_roots=base_msbuild)
@@ -2235,7 +2989,14 @@ def loosened(root, sha):
             flags.append("{}: {} `{}` was added or changed (the restore can take the banned-API analyzer from a package "
                          "folder of the repository, where its hash marker passes the locked restore without its "
                          "DLLs)".format(path, kind, value))
-    flags += path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree)
+    closures = [(p, project_files(p, base_imports, base_paths) if p in base_paths else None,
+                 project_files(p, tree_imports, tree_paths)) for p in sorted(tree_projects)]
+    more, path_names = path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree, closures)
+    flags += more
+    flags += package_files_added(base_paths, tree_paths)
+    names_re = workflow_switches(path_names)
+    for path in sorted(p for p in all_paths if is_workflow(p)):
+        flags += workflow_loosened(path, read_base(path), read_tree(path), names_re)
     return flags
 
 
