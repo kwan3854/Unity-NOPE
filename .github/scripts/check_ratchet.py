@@ -121,8 +121,10 @@ A loosening is:
     segment (folder or symlink) named after the analyzer, or anything under .nuget/ added in the repository (#311):
     CI points NUGET_PACKAGES at a folder of the checkout, and the locked restore takes a folder whose hash marker
     matches the lock file as the package;
-  - the workflows (#311, #161), as far as a static scan of the text goes: a line added to .github/workflows/*.{yml,yaml}
-    or .github/actions/**/action.{yml,yaml} (unanchored YAML `name:` lines and comments outside open quotes left out;
+  - the workflows (#311, #161, #335), as far as a static scan of the text goes: a line added to
+    .github/workflows/*.{yml,yaml} or .github/actions/**/action.{yml,yaml} (unanchored `name:` values of the workflow
+    itself, a job directly under `jobs.<id>`, or a step of `steps:`, and comments outside open quotes left out; a
+    `name:` key anywhere else — matrix, `env:`, `with:`, … — is scanned;
     YAML 1.2 double-quoted escapes decoded, folded/multiline scalars and bash `\\` / PowerShell `` ` `` continuations
     joined) that names an analyzer switch (RS0030, BannedApi, BannedSymbols, RunAnalyzers, EnableNETAnalyzers,
     TreatWarningsAsErrors, WarningsNotAsErrors, -warnNotAsError, NoWarn, -warnAsMessage, WarningLevel, AnalysisLevel,
@@ -375,20 +377,21 @@ WORKFLOW_ARTIFACTS_PATH_ACTIONS = ("game-ci",)
 # run saved, the channel setup-dotnet's `cache: true` opens without naming the folder (#332 delta).
 WORKFLOW_PACKAGE_FOLDER = re.compile(r"\.nuget[/\\]packages|\.nupkg", re.IGNORECASE)
 WORKFLOW_PACKAGE_FOLDER_ACTIONS = ("actions/cache",)
-WORKFLOW_USES = re.compile(r"""^(?:-\s+)?uses\s*:\s*['"]?([^\s'"@#]+)""", re.IGNORECASE)
+WORKFLOW_USES_VALUE = re.compile(r"""^['"]?([^\s'"@#]+)""")
 # `--packages` is also an option of the repository's own scripts, and `@` appears in `uses: action@sha`: both are
 # checked only on shell command segments whose command word is dotnet, msbuild or nuget (`$RUNNER_TEMP/nuget` is an
 # argument to python3, not a command word).
 WORKFLOW_PACKAGES = re.compile(r"(?<![\w-])(?:--packages|-packagesdirectory)\b", re.IGNORECASE)
 WORKFLOW_RESTORE_TOOLS = frozenset(("dotnet", "dotnet.exe", "msbuild", "msbuild.exe", "nuget", "nuget.exe"))
 WORKFLOW_CMD_WRAPPERS = frozenset(("env", "exec", "command", "nohup", "time", "sudo", "xargs"))
-WORKFLOW_NAME = re.compile(r"^(?:-\s*)?name\s*:", re.IGNORECASE)
-WORKFLOW_NAME_ANCHOR = re.compile(r"^(?:-\s*)?name\s*:\s*(?:!\S+\s+)?&[^\s,\[\]{}]", re.IGNORECASE)
-WORKFLOW_WITH = re.compile(r"^(?:-\s*)?with\s*:\s*(?:#.*)?$", re.IGNORECASE)
-WORKFLOW_BLOCK_HEADER = re.compile(
-    r"^([ \t]*)(-\s+)?(?:([^:#\n]+?)\s*:\s*)?(?:!\S+\s+)?(&[^\s,\[\]{}]+\s+)?([|>])(?:[+-]|[1-9][+-]?|[+-][1-9])?\s*(?:#.*)?$"
+WORKFLOW_YAML_KEY_PREFIX = re.compile(
+    r"""^(?:-\s+)?(?:(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[A-Za-z0-9_.-]+)\s*:\s+)?"""
 )
-WORKFLOW_PLAIN_RUN = re.compile(r"^([ \t]*)(-\s+)?run\s*:\s*(\S.*)$", re.IGNORECASE)
+WORKFLOW_ANCHOR_PREFIX = re.compile(r"^(?:!\S+\s+)*&[^\s,\[\]{}]")
+WORKFLOW_NODE_PROPS_ONLY = re.compile(r"^(?:(?:!\S+|&[^\s,\[\]{}]+)(?:\s+|$))+(?:#.*)?$")
+WORKFLOW_BLOCK_VALUE = re.compile(
+    r"^(?:(?:!\S+|&[^\s,\[\]{}]+)\s+)*([|>])(?:[+-]|[1-9][+-]?|[+-][1-9])?\s*(?:#.*)?$"
+)
 YAML_ESCAPES = {
     "0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f",
     "r": "\r", "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\",
@@ -1900,17 +1903,266 @@ def _is_shell_continuation(stripped):
     return stripped.endswith("`") and stripped.count("`") % 2 == 1
 
 
-def _workflow_scan_entries(text_):
-    """Set of (normalized_line, in_with) from a workflow (#311, #332 review); in_with is "" outside a `with:` block,
-    else the action of its step (`actions/cache`, "with" when the step names none before its `with:`).
+def _advance_yaml_flow(text_, flow_depth):
+    """Updates YAML flow collection nesting depth (`{...}` / `[...]`) across a non-block YAML line or completed
+    multiline YAML quoted scalar (#335). Only opens flow mode at a valid YAML node-start position (never inside a
+    plain scalar such as `if: ${{ ... }}` or `run: echo foo: [bar`)."""
+    i, n = 0, len(text_)
+    expect_node = True
+    seen_colon = False
+    can_start_scalar = True
+    while i < n:
+        ch = text_[i]
+        if flow_depth == 0:
+            if ch in "\r\n":
+                expect_node = True
+                seen_colon = False
+                i += 1
+                continue
+            if ch in " \t":
+                i += 1
+                continue
+            if ch == "#" and (i == 0 or text_[i - 1] in " \t\r\n"):
+                nl = text_.find("\n", i)
+                i = n if nl < 0 else nl + 1
+                expect_node = True
+                seen_colon = False
+                continue
+            if not expect_node:
+                nl = text_.find("\n", i)
+                i = n if nl < 0 else nl + 1
+                expect_node = True
+                seen_colon = False
+                continue
+            if not seen_colon and ch in "-?" and (i + 1 == n or text_[i + 1] in " \t\r\n"):
+                i += 1
+                continue
+            if ch in "&!":
+                while i < n and text_[i] not in " \t\r\n":
+                    i += 1
+                continue
+            if ch in "{[":
+                flow_depth += 1
+                can_start_scalar = True
+                i += 1
+                continue
+            if ch in "\"'":
+                q = ch
+                i += 1
+                while i < n:
+                    if q == '"' and text_[i] == "\\" and i + 1 < n:
+                        i += 2
+                    elif q == "'" and text_[i] == "'" and i + 1 < n and text_[i + 1] == "'":
+                        i += 2
+                    elif text_[i] == q:
+                        i += 1
+                        break
+                    else:
+                        i += 1
+                if not seen_colon:
+                    k = i
+                    while k < n and text_[k] in " \t":
+                        k += 1
+                    if k < n and text_[k] == ":" and (k + 1 == n or text_[k + 1] in " \t\r\n"):
+                        i = k + 1
+                        seen_colon = True
+                        expect_node = True
+                        continue
+                expect_node = False
+                continue
+            if not seen_colon:
+                j = i
+                colon = -1
+                while j < n and text_[j] not in "\r\n":
+                    if text_[j] == "#" and j > i and text_[j - 1] in " \t":
+                        break
+                    if text_[j] == ":" and (j + 1 == n or text_[j + 1] in " \t\r\n"):
+                        colon = j
+                        break
+                    j += 1
+                if colon >= 0:
+                    i = colon + 1
+                    seen_colon = True
+                    expect_node = True
+                    continue
+            expect_node = False
+            i += 1
+        else:
+            if ch == "#" and (i == 0 or text_[i - 1] in " \t\r\n"):
+                nl = text_.find("\n", i)
+                i = n if nl < 0 else nl + 1
+                continue
+            if ch in " \t\r\n":
+                i += 1
+                continue
+            if can_start_scalar and ch in "\"'":
+                q = ch
+                i += 1
+                while i < n:
+                    if q == '"' and text_[i] == "\\" and i + 1 < n:
+                        i += 2
+                    elif q == "'" and text_[i] == "'" and i + 1 < n and text_[i + 1] == "'":
+                        i += 2
+                    elif text_[i] == q:
+                        i += 1
+                        break
+                    else:
+                        i += 1
+                can_start_scalar = False
+                continue
+            if can_start_scalar and ch in "&!":
+                while i < n and text_[i] not in " \t\r\n,[]{}":
+                    i += 1
+                continue
+            if ch in "{[":
+                flow_depth += 1
+                can_start_scalar = True
+                i += 1
+                continue
+            if ch in "}]":
+                flow_depth -= 1
+                can_start_scalar = False
+                i += 1
+                if flow_depth == 0:
+                    k = i
+                    while k < n and text_[k] in " \t":
+                        k += 1
+                    if not seen_colon and k < n and text_[k] == ":" and (k + 1 == n or text_[k + 1] in " \t\r\n"):
+                        i = k + 1
+                        seen_colon = True
+                        expect_node = True
+                    else:
+                        expect_node = False
+                continue
+            if ch in ",?" or (ch == ":" and (i + 1 == n or text_[i + 1] in " \t\r\n,[]{}")):
+                can_start_scalar = True
+                i += 1
+                continue
+            can_start_scalar = False
+            i += 1
+    return flow_depth
 
-    Tracks YAML block scalars (`|`/`>`), multiline quoted scalars, plain multiline `run:` scalars, and `with:` blocks:
-    - Unanchored `name:` lines (and unanchored `name: |` / `name: >` blocks) are skipped outside block scalars; an
-      anchored `name: &x ...` line or a `name:` line inside a `run:` block is never skipped.
+
+def _parse_yaml_line(raw_line):
+    """Parses block-level YAML structure on one non-empty, non-comment line outside block scalars, multiline quotes
+    and flow collections (#335).
+
+    Returns (indent, dashes, key_col, key, after_colon, val_anchored, is_doc_marker):
+      - indent: leading whitespace width.
+      - dashes: columns of leading `-` block sequence indicators (`- ` or bare `-`).
+      - key_col: column of the mapping key (or first non-dash content).
+      - key: lowercased unquoted mapping key, or the raw quoted token (keeping its quotes so quoted keys occupy their
+        nesting level without impersonating unquoted `jobs`/`steps`/`runs`/`name`), or None when there is no key.
+      - after_colon: text after the key's `:` (stripped of leading spaces/tabs), or remaining content when key is None.
+      - val_anchored: whether the value (or sequence item / container) carries a YAML `&anchor`.
+      - is_doc_marker: whether the line starts with a YAML document marker (`---` or `...`)."""
+    n = len(raw_line)
+    indent = n - len(raw_line.lstrip(" \t"))
+    rest = raw_line[indent:]
+    if re.match(r"^(?:---|\.\.\.)(?:\s|$)", rest):
+        return (indent, [], indent, None, rest, False, True)
+    pos = indent
+    dashes = []
+    while pos < n and raw_line[pos] == "-" and (pos + 1 == n or raw_line[pos + 1] in " \t"):
+        dashes.append(pos)
+        pos += 1
+        while pos < n and raw_line[pos] in " \t":
+            pos += 1
+    key_col = pos
+    rem = raw_line[pos:]
+    if not rem or rem.startswith("#"):
+        return (indent, dashes, key_col, None, "", False, False)
+    if rem[0] in "&!":
+        return (indent, dashes, key_col, None, rem, bool(WORKFLOW_ANCHOR_PREFIX.match(rem)), False)
+    if rem[0] in "{[":
+        return (indent, dashes, key_col, None, rem, False, False)
+    if rem[0] in "?:" and (len(rem) == 1 or rem[1] in " \t"):
+        return (indent, dashes, key_col, None, rem, False, False)
+    if rem[0] in "\"'":
+        q = rem[0]
+        j = 1
+        closed = False
+        while j < len(rem):
+            if q == '"' and rem[j] == "\\" and j + 1 < len(rem):
+                j += 2
+            elif q == "'" and rem[j] == "'" and j + 1 < len(rem) and rem[j + 1] == "'":
+                j += 2
+            elif rem[j] == q:
+                closed = True
+                break
+            else:
+                j += 1
+        if closed:
+            k = j + 1
+            while k < len(rem) and rem[k] in " \t":
+                k += 1
+            if k < len(rem) and rem[k] == ":" and (k + 1 == len(rem) or rem[k + 1] in " \t"):
+                after_colon = rem[k + 1:].lstrip(" \t")
+                return (indent, dashes, key_col, rem[:j + 1], after_colon,
+                        bool(WORKFLOW_ANCHOR_PREFIX.match(after_colon)), False)
+        return (indent, dashes, key_col, None, rem, False, False)
+    j = 0
+    colon = -1
+    while j < len(rem):
+        ch = rem[j]
+        if ch == "#" and j > 0 and rem[j - 1] in " \t":
+            break
+        if ch == ":" and (j + 1 == len(rem) or rem[j + 1] in " \t"):
+            colon = j
+            break
+        j += 1
+    if colon > 0:
+        raw_key = rem[:colon].rstrip(" \t")
+        if raw_key:
+            after_colon = rem[colon + 1:].lstrip(" \t")
+            return (indent, dashes, key_col, raw_key.lower(), after_colon,
+                    bool(WORKFLOW_ANCHOR_PREFIX.match(after_colon)), False)
+    return (indent, dashes, key_col, None, rem, False, False)
+
+
+def _is_step_stack(stack, composite):
+    """Whether the YAML block ancestor stack sits directly inside a step mapping item (`jobs.<id>.steps[]` in a
+    workflow, `runs.steps[]` in a composite action, or either when composite is None) (#335)."""
+    if composite is not True and (
+            len(stack) == 4 and stack[0][0] == "key" and stack[0][2] == "jobs"
+            and stack[1][0] == "key"
+            and stack[2][0] == "key" and stack[2][2] == "steps"
+            and stack[3][0] == "seq"):
+        return True
+    if composite is not False and (
+            len(stack) == 3 and stack[0][0] == "key" and stack[0][2] == "runs"
+            and stack[1][0] == "key" and stack[1][2] == "steps"
+            and stack[2][0] == "seq"):
+        return True
+    return False
+
+
+def _is_skippable_name_stack(stack, composite):
+    """Whether an unquoted, unanchored `name:` key with this ancestor stack belongs to the workflow/action itself
+    (top level), a job (`jobs.<id>`), or a step (`steps[]`) (#335)."""
+    if not stack:
+        return True
+    if composite is not True and (
+            len(stack) == 2 and stack[0][0] == "key" and stack[0][2] == "jobs"
+            and stack[1][0] == "key"):
+        return True
+    return _is_step_stack(stack, composite)
+
+
+def _workflow_scan_entries(text_, composite=None):
+    """Set of (normalized_line, in_with) from a workflow (#311, #332 review, #335); in_with is "" outside a step's
+    `with:` block, else the action of its step (`actions/cache`, "with" when the step names none before its `with:`).
+
+    Tracks YAML block structure (mapping keys, sequence items, flow collections), block scalars (`|`/`>`), multiline
+    quoted scalars, plain multiline scalars, and step `uses:`/`with:` bindings:
+    - Only unanchored `name:` values of the workflow/action itself (top level), a job (`jobs.<id>`), or a step
+      (`jobs.<id>.steps[]` in a workflow, `runs.steps[]` in a composite action) are skipped (single-line, block
+      scalar, or multiline quoted). Any `name:` elsewhere (matrix, `env:`, `with:`, `environment:`, inside flow
+      collections, anchored, or inside a `run:` block) is scanned like any other value.
     - `#` comments are skipped only when outside open YAML or shell quotes.
     - YAML 1.2 double-quoted escapes (`\\xHH`, `\\uHHHH`, `\\UHHHHHHHH`, `\\<newline>`) are decoded.
-    - Folded block scalars (`>`/`>-`), plain multiline `run:` scalars, multiline quotes, and bash `\\` / PowerShell
-      `` ` `` continuations are emitted both per line and joined."""
+    - Folded block scalars (`>`/`>-`), plain multiline scalars, multiline quotes, and bash `\\` / PowerShell `` ` ``
+      continuations are emitted both per line and joined."""
     out = set()
 
     def emit(raw, in_with=""):
@@ -1932,13 +2184,18 @@ def _workflow_scan_entries(text_):
     yaml_quote_in_with = ""
     yaml_quote_is_name = False
 
-    plain_run_indent = None
-    plain_run_buf = []
-    plain_run_extended = False
+    plain_scalar_indent = None
+    plain_scalar_buf = []
+    plain_scalar_extended = False
+    plain_scalar_in_with = ""
+
+    # Block structure stack: [kind, col, name, anchored, child_col, step_uses].
+    stack = []
+    root_col = None
+    flow_depth = 0
 
     with_indent = None
     with_action = ""
-    step_uses, uses_col = "", None
 
     def flush_block():
         nonlocal cont_buf, fold_buf, quote_buf, shell_quote
@@ -1953,19 +2210,21 @@ def _workflow_scan_entries(text_):
             quote_buf = []
         shell_quote = None
 
-    def flush_plain_run():
-        nonlocal plain_run_indent, plain_run_buf, plain_run_extended
-        if plain_run_extended and plain_run_buf:
-            emit(" ".join(plain_run_buf), "")
-        plain_run_indent = None
-        plain_run_buf = []
-        plain_run_extended = False
+    def flush_plain_scalar():
+        nonlocal plain_scalar_indent, plain_scalar_buf, plain_scalar_extended, plain_scalar_in_with
+        if plain_scalar_extended and plain_scalar_buf:
+            emit(" ".join(plain_scalar_buf), plain_scalar_in_with)
+        plain_scalar_indent = None
+        plain_scalar_buf = []
+        plain_scalar_extended = False
+        plain_scalar_in_with = ""
 
     def finish_yaml_quote():
-        nonlocal yaml_quote, yaml_quote_lines, yaml_quote_in_with, yaml_quote_is_name
+        nonlocal yaml_quote, yaml_quote_lines, yaml_quote_in_with, yaml_quote_is_name, flow_depth
         joined = "\n".join(yaml_quote_lines)
         if not yaml_quote_is_name:
             emit(_decode_yaml_quoted_scalars(joined), yaml_quote_in_with)
+        flow_depth = _advance_yaml_flow(joined, flow_depth)
         yaml_quote = None
         yaml_quote_lines = []
         yaml_quote_is_name = False
@@ -2015,60 +2274,127 @@ def _workflow_scan_entries(text_):
                 finish_yaml_quote()
             continue
 
-        # 3. Continuation of a plain (unquoted) multiline `run:` scalar.
-        if plain_run_indent is not None:
+        # 3. Continuation of a plain (unquoted) multiline scalar.
+        if plain_scalar_indent is not None:
             if not stripped:
-                flush_plain_run()
+                flush_plain_scalar()
                 continue
-            if indent > plain_run_indent and not stripped.startswith("#") and not re.match(r"^[A-Za-z0-9_.-]+\s*:", stripped):
-                emit(stripped, "")
-                plain_run_extended = True
-                if plain_run_buf and _is_shell_continuation(plain_run_buf[-1]):
-                    plain_run_buf[-1] = plain_run_buf[-1][:-1] + stripped
+            if (indent > plain_scalar_indent and not stripped.startswith("#")
+                    and not re.match(r"^-(?:\s|$)", stripped)
+                    and _parse_yaml_line(raw_line)[3] is None):
+                emit(stripped, plain_scalar_in_with)
+                plain_scalar_extended = True
+                if plain_scalar_buf and _is_shell_continuation(plain_scalar_buf[-1]):
+                    plain_scalar_buf[-1] = plain_scalar_buf[-1][:-1] + stripped
                 else:
-                    plain_run_buf.append(stripped)
+                    plain_scalar_buf.append(stripped)
                 continue
-            flush_plain_run()
+            flush_plain_scalar()
 
-        if not stripped:
+        if not stripped or stripped.startswith("#"):
             continue
 
-        key_col = indent + len(re.match(r"^-\s+", raw_line[indent:]).group(0)) if re.match(r"^-\s+", raw_line[indent:]) else indent
+        # 4. Inside an open YAML flow collection (`{...}` / `[...]`). Indentation inside flow collections is
+        # arbitrary in YAML, so block structure is untouched and `name:` is never skipped here.
+        if flow_depth > 0:
+            in_with = (with_action or "with") if with_indent is not None else ""
+            open_q = _unclosed_yaml_quote(stripped)
+            if open_q is not None:
+                yaml_quote = open_q
+                yaml_quote_lines = [stripped]
+                yaml_quote_in_with = in_with
+                yaml_quote_is_name = False
+                continue
+            flow_depth = _advance_yaml_flow(stripped, flow_depth)
+            decoded = _decode_yaml_quoted_scalars(stripped)
+            emit(decoded, in_with)
+            if decoded != stripped:
+                emit(stripped, in_with)
+            continue
+
         if with_indent is not None and indent <= with_indent:
             with_indent = None
+            with_action = ""
 
-        if stripped.startswith("#"):
+        indent, dashes, key_col, key, after_colon, val_anchored, is_doc_marker = _parse_yaml_line(raw_line)
+        if is_doc_marker:
+            stack.clear()
+            root_col = None
+            with_indent = None
+            with_action = ""
+            if not re.match(r"^(?:---|\.\.\.)\s*(?:#.*)?$", stripped):
+                decoded = _decode_yaml_quoted_scalars(stripped)
+                emit(decoded, "")
+                if decoded != stripped:
+                    emit(stripped, "")
             continue
 
-        # The action of the current step (`uses:`), for its `with:` inputs: a new item at that column, or a line left
-        # of it, ends the step.
-        if uses_col is not None and (key_col < uses_col or (key_col == uses_col and re.match(r"-(?:\s|$)", stripped))):
-            step_uses, uses_col = "", None
-        um = WORKFLOW_USES.match(stripped)
-        if um:
-            step_uses, uses_col = um.group(1).lower(), key_col
+        # Update block-structure stack for any leading `-` sequence items, or pop for a non-dash line.
+        if dashes:
+            for d_idx, dash_col in enumerate(dashes):
+                while stack and ((stack[-1][0] == "seq" and stack[-1][1] >= dash_col)
+                                 or (stack[-1][0] != "seq" and stack[-1][1] > dash_col)):
+                    stack.pop()
+                dash_anchored = (d_idx == len(dashes) - 1 and key is None and val_anchored)
+                stack.append(["seq", dash_col, None, dash_anchored, None, ""])
+        else:
+            while stack and stack[-1][1] >= indent:
+                stack.pop()
+            if key is None:
+                if val_anchored and stack:
+                    stack[-1][3] = True
+                else:
+                    stack.append(["other", indent, "", val_anchored, None, ""])
 
         in_with = (with_action or "with") if with_indent is not None else ""
+        has_tab_indent = "\t" in raw_line[:key_col]
 
-        # Check for a YAML block scalar header (`run: |`, `run: >-`, `name: >-`, `name: &a |`, etc.).
-        bm = WORKFLOW_BLOCK_HEADER.match(raw_line)
+        in_step = False
+        is_skippable_name_pos = False
+        step_frame_uses = ""
+        if key is not None:
+            if not stack:
+                if root_col is None:
+                    root_col = key_col
+                col_ok = (key_col == root_col)
+            else:
+                parent = stack[-1]
+                if parent[4] is None:
+                    parent[4] = key_col
+                col_ok = (key_col == parent[4])
+            in_step = (not has_tab_indent and col_ok and _is_step_stack(stack, composite))
+            is_skippable_name_pos = (
+                not has_tab_indent and col_ok and key == "name"
+                and not val_anchored and not any(f[3] for f in stack)
+                and _is_skippable_name_stack(stack, composite)
+            )
+            if in_step:
+                if key == "uses":
+                    um = WORKFLOW_USES_VALUE.match(after_colon)
+                    if um:
+                        stack[-1][5] = um.group(1).lower()
+                step_frame_uses = stack[-1][5]
+            stack.append(["key", key_col, key, val_anchored, None, ""])
+
+        # Step `with:` header binds its inputs to the step's earlier `uses:` action (#332 delta).
+        if in_step and key == "with" and (not after_colon or after_colon.startswith("#")):
+            with_indent = key_col
+            with_action = step_frame_uses
+            continue
+
+        # Check for a YAML block scalar header (`run: |`, `run: >-`, `name: >-`, `name: &a |`, `- >-`, etc.).
+        bm = WORKFLOW_BLOCK_VALUE.match(after_colon) if after_colon else None
         if bm:
-            key = (bm.group(3) or "").strip().lower()
-            anchor = bm.group(4)
-            block_style = bm.group(5)
-            block_indent = indent + len(bm.group(2) or "")
-            is_name_block = (key == "name" and not anchor)
+            block_style = bm.group(1)
+            block_indent = key_col if key is not None else (dashes[-1] if dashes else indent)
+            is_name_block = is_skippable_name_pos
             block_in_with = in_with
             if not is_name_block:
                 emit(stripped, in_with)
             continue
 
-        if WORKFLOW_WITH.match(stripped):
-            with_indent = key_col
-            with_action = step_uses if uses_col == key_col else ""
-            continue
-
-        is_skippable_name = bool(WORKFLOW_NAME.match(stripped) and not WORKFLOW_NAME_ANCHOR.match(stripped))
+        val_body = re.sub(r"^(?:(?:!\S+|&[^\s,\[\]{}]+)\s+)*", "", after_colon) if after_colon else ""
+        is_flow_val = bool(val_body and val_body[0] in "{[")
 
         # Check if this line opens a multiline YAML quoted scalar.
         open_q = _unclosed_yaml_quote(stripped)
@@ -2076,10 +2402,13 @@ def _workflow_scan_entries(text_):
             yaml_quote = open_q
             yaml_quote_lines = [stripped]
             yaml_quote_in_with = in_with
-            yaml_quote_is_name = is_skippable_name
+            yaml_quote_is_name = (is_skippable_name_pos and not is_flow_val)
             continue
 
-        if is_skippable_name:
+        new_flow_depth = _advance_yaml_flow(stripped, 0)
+        flow_depth = new_flow_depth
+
+        if is_skippable_name_pos and not is_flow_val and flow_depth == 0:
             continue
 
         decoded = _decode_yaml_quoted_scalars(stripped)
@@ -2087,33 +2416,39 @@ def _workflow_scan_entries(text_):
         if decoded != stripped:
             emit(stripped, in_with)
 
-        # Track an inline plain `run: ...` value in case it continues on indented lines below.
-        pm = WORKFLOW_PLAIN_RUN.match(raw_line)
-        if pm:
-            plain_run_indent = indent + len(pm.group(2) or "")
-            plain_run_buf = [decoded]
-            plain_run_extended = False
+        # Track an inline plain scalar value in case it continues on indented lines below.
+        if (key is not None and after_colon and flow_depth == 0
+                and not after_colon.startswith(("#", '"', "'", "{", "[", "|", ">"))
+                and not WORKFLOW_NODE_PROPS_ONLY.match(after_colon)):
+            plain_scalar_indent = key_col
+            plain_scalar_buf = [decoded]
+            plain_scalar_extended = False
+            plain_scalar_in_with = in_with
 
     if block_indent is not None:
         flush_block()
     if yaml_quote is not None:
         finish_yaml_quote()
-    if plain_run_indent is not None:
-        flush_plain_run()
+    if plain_scalar_indent is not None:
+        flush_plain_scalar()
     return out
 
 
 def workflow_lines(text_):
-    """The lines of a workflow as a set, spaces collapsed (#311, #332 review)."""
+    """The lines of a workflow as a set, spaces collapsed (#311, #332 review, #335)."""
     return {line for line, _ in _workflow_scan_entries(text_)}
 
 
 def _workflow_restore_tool_flags(line):
     """Whether any shell command segment of line invokes dotnet, msbuild or nuget as its command word with
-    --packages / -PackagesDirectory or an @<file> MSBuild response file (#311, #332 review)."""
-    body = re.sub(r"^(?:-\s*)?run\s*:\s*", "", line, flags=re.IGNORECASE)
-    for seg in re.split(r"&&|\|\||[;|(`]", body):
-        tokens = [t.strip("\"'") for t in seg.split()]
+    --packages / -PackagesDirectory or an @<file> MSBuild response file (#311, #332 review, #335)."""
+    body = WORKFLOW_YAML_KEY_PREFIX.sub("", line)
+    is_flow = body.startswith(("[", "{"))
+    sep_re = r"&&|\|\||[;|(`,]" if is_flow else r"&&|\|\||[;|(`]"
+    for seg in re.split(sep_re, body):
+        if is_flow:
+            seg = WORKFLOW_YAML_KEY_PREFIX.sub("", seg.lstrip(" \t[{"))
+        tokens = [t.strip("\"'[]{},") for t in seg.split()]
         idx = 0
         while idx < len(tokens):
             tok = tokens[idx]
@@ -2152,12 +2487,13 @@ def _input_of(in_with, actions):
 
 def workflow_loosened(path, old, new, names_re):
     """The lines added to a workflow that hand an analyzer switch, a restore switch or a package folder to MSBuild or
-    NuGet (#311, #161). A static scan of the text: what the shell builds at run time is out of its reach."""
+    NuGet (#311, #161, #335). A static scan of the text: what the shell builds at run time is out of its reach."""
     if new is None:
         return []
-    old_entries = _workflow_scan_entries(old or "")
+    composite = path.lower().startswith(".github/actions/")
+    old_entries = _workflow_scan_entries(old or "", composite=composite)
     old_lines = {line for line, _ in old_entries}
-    new_entries = _workflow_scan_entries(new)
+    new_entries = _workflow_scan_entries(new, composite=composite)
     flags = []
     seen = set()
     for line, in_with in sorted(new_entries):
