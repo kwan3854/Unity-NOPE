@@ -46,19 +46,19 @@
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 638
+      "minPassed": 642
     },
     "NOPE.Analyzers.Tests.Roslyn43": {
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 626
+      "minPassed": 630
     },
     "NOPE.Analyzers.Tests.Roslyn56": {
       "frameworks": [
         "net9.0"
       ],
-      "minPassed": 608
+      "minPassed": 612
     },
     "NOPE.HeadToHead.Tests": {
       "frameworks": [
