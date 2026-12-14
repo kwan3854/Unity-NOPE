@@ -131,34 +131,38 @@ namespace NOPE.Runtime.Core.Maybe
         /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this UniTask<Maybe<TOriginal>> asyncMaybe,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepUniTask<TOriginal, TNew, TState>>(
-                asyncMaybe, true, default, new MapStateAsyncStepUniTask<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<TNew>>, byte, TNew, Maybe<TNew>, MapStateAsyncStepUniTask<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncSelector, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct MapStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>>
+        private struct MapStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<TNew>>, byte, TNew, Maybe<TNew>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, UniTask<TNew>> AsyncSelector;
-
-            public bool Start(Maybe<TOriginal> maybe, out UniTask<TNew> pending, out Maybe<TNew> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
             {
-                outcome = default(Maybe<TNew>);
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncSelector(maybe._value, State);
-                return true;
+                return maybe._hasValue;
             }
 
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, TNew newValue)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<TNew> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, UniTask<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(maybe._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            {
+                return default(Maybe<TNew>);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, TNew newValue)
             {
                 return Maybe<TNew>.From(newValue);
             }
@@ -215,13 +219,14 @@ namespace NOPE.Runtime.Core.Maybe
         /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this Maybe<TOriginal> maybe,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
-                default!, false, maybe, new MapStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 
         /// <summary>
@@ -229,34 +234,38 @@ namespace NOPE.Runtime.Core.Maybe
         /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this Awaitable<Maybe<TOriginal>> asyncMaybe,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
-                asyncMaybe, true, default, new MapStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>>
+        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Maybe<TNew>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, Awaitable<TNew>> AsyncSelector;
-
-            public bool Start(Maybe<TOriginal> maybe, out Awaitable<TNew> pending, out Maybe<TNew> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
             {
-                outcome = default(Maybe<TNew>);
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncSelector(maybe._value, State);
-                return true;
+                return maybe._hasValue;
             }
 
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, TNew newValue)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<TNew> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, Awaitable<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(maybe._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            {
+                return default(Maybe<TNew>);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, TNew newValue)
             {
                 return Maybe<TNew>.From(newValue);
             }

@@ -88,13 +88,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
-                default!, false, result, new BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<Result<TNew, E>>>, byte, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
         }
 @end
 
@@ -108,18 +109,16 @@
             TState state,
             Func<TOriginal, TState, Result<TNew, E>> binder)
         {
-            return AsyncCore$Task.Then<Result<TOriginal, E>, Result<TNew, E>, BindStateStep$Task<TOriginal, TNew, E, TState>>(
-                asyncResult, new BindStateStep$Task<TOriginal, TNew, E, TState> { State = state, Binder = binder });
+            return AsyncCore$Task.Then<Result<TOriginal, E>, TState, Func<TOriginal, TState, Result<TNew, E>>, byte, Result<TNew, E>, BindStateStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, state, binder, AsyncCore$Task.NoExtra);
         }
 
-        private struct BindStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        private struct BindStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, TState, Func<TOriginal, TState, Result<TNew, E>>, byte, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, Result<TNew, E>> Binder;
-
-            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, Result<TNew, E>> binder, byte unused)
             {
-                return result.Bind(State, Binder);
+                return result.Bind(state, binder);
             }
         }
 
@@ -152,30 +151,32 @@
             TState state,
             Func<TOriginal, TState, $Task<Result<TNew, E>>> asyncBinder)
         {
-            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
-                asyncResult, true, default, new BindStateAsyncStep$Task<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, $Task<Result<TNew, E>>>, byte, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCore$Task.NoExtra);
         }
 
-        private struct BindStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>>
+        private struct BindStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, $Task<Result<TNew, E>>>, byte, Result<TNew, E>, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, $Task<Result<TNew, E>>> AsyncBinder;
-
-            public bool Start(Result<TOriginal, E> result, out $Task<Result<TNew, E>> pending, out Result<TNew, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<TOriginal, E> result)
             {
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    outcome = new Result<TNew, E>(default, false, result._error);
-                    return false;
-                }
-
-                outcome = default;
-                pending = AsyncBinder(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<TNew, E> Finish(Result<TOriginal, E> result, Result<TNew, E> value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<Result<TNew, E>> Start(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, $Task<Result<TNew, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Skip(Result<TOriginal, E> result)
+            {
+                return new Result<TNew, E>(default, false, result._error);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, byte unused, Result<TNew, E> value)
             {
                 return value;
             }

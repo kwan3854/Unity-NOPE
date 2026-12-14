@@ -240,19 +240,16 @@ namespace NOPE.Runtime.Core.Result
 
             if (completed) return new UniTask<TResult>(outcome);
 #endif
-            return AsyncCoreUniTask.Then<Result<T, E>, TResult, MatchStateStepUniTask<T, E, TResult, TState>>(
-                asyncResult, new MatchStateStepUniTask<T, E, TResult, TState> { State = state, OnSuccess = onSuccess, OnFailure = onFailure });
+            return AsyncCoreUniTask.Then<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult, MatchStateStepUniTask<T, E, TResult, TState>>(
+                asyncResult, state, onSuccess, onFailure);
         }
 
-        private struct MatchStateStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThen<Result<T, E>, TResult>
+        private struct MatchStateStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThen<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, TResult> OnSuccess;
-            internal Func<E, TState, TResult> OnFailure;
-
-            public TResult Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Invoke(Result<T, E> result, TState state, Func<T, TState, TResult> onSuccess, Func<E, TState, TResult> onFailure)
             {
-                return result.Match(State, OnSuccess, OnFailure);
+                return result.Match(state, onSuccess, onFailure);
             }
         }
 
@@ -261,30 +258,39 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<TResult> Match<T, E, TResult, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<TResult>> onSuccessAsync,
             Func<E, TState, UniTask<TResult>> onFailureAsync)
         {
-            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepUniTask<T, E, TResult, TState>>(
-                asyncResult, true, default, new MatchStateAsyncStepUniTask<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAsync, OnFailure = onFailureAsync });
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<TResult>>, Func<E, TState, UniTask<TResult>>, TResult, TResult, MatchStateAsyncStepUniTask<T, E, TResult, TState>>(
+                asyncResult, state, onSuccessAsync, onFailureAsync);
         }
 
-        private struct MatchStateAsyncStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TResult, TResult>
+        private struct MatchStateAsyncStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<TResult>>, Func<E, TState, UniTask<TResult>>, TResult, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, UniTask<TResult>> OnSuccess;
-            internal Func<E, TState, UniTask<TResult>> OnFailure;
-
-            public bool Start(Result<T, E> result, out UniTask<TResult> pending, out TResult outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = default!;
-                pending = result.IsSuccess ? OnSuccess(result._value, State) : OnFailure(result._error, State);
                 return true;
             }
 
-            public TResult Finish(Result<T, E> result, TResult value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<TResult> Start(Result<T, E> result, TState state, Func<T, TState, UniTask<TResult>> onSuccess, Func<E, TState, UniTask<TResult>> onFailure)
+            {
+                return result.IsSuccess ? onSuccess(result._value, state) : onFailure(result._error, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Skip(Result<T, E> result)
+            {
+                return default!;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Result<T, E> result, Func<E, TState, UniTask<TResult>> onFailure, TResult value)
             {
                 return value;
             }
@@ -399,14 +405,15 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
-                default!, false, result, new MatchStateAsyncStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAwaitable, OnFailure = onFailureAwaitable });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
+                default!, false, result, state, onSuccessAwaitable, onFailureAwaitable);
         }
 
         /// <summary>
@@ -420,19 +427,16 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TState, TResult> onSuccess,
             Func<E, TState, TResult> onFailure)
         {
-            return AsyncCoreAwaitable.Then<Result<T, E>, TResult, MatchStateStepAwaitable<T, E, TResult, TState>>(
-                asyncResult, new MatchStateStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccess, OnFailure = onFailure });
+            return AsyncCoreAwaitable.Then<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult, MatchStateStepAwaitable<T, E, TResult, TState>>(
+                asyncResult, state, onSuccess, onFailure);
         }
 
-        private struct MatchStateStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, TResult>
+        private struct MatchStateStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, TState, Func<T, TState, TResult>, Func<E, TState, TResult>, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, TResult> OnSuccess;
-            internal Func<E, TState, TResult> OnFailure;
-
-            public TResult Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Invoke(Result<T, E> result, TState state, Func<T, TState, TResult> onSuccess, Func<E, TState, TResult> onFailure)
             {
-                return result.Match(State, OnSuccess, OnFailure);
+                return result.Match(state, onSuccess, onFailure);
             }
         }
 
@@ -441,30 +445,39 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
-                asyncResult, true, default, new MatchStateAsyncStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAwaitable, OnFailure = onFailureAwaitable });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
+                asyncResult, state, onSuccessAwaitable, onFailureAwaitable);
         }
 
-        private struct MatchStateAsyncStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TResult, TResult>
+        private struct MatchStateAsyncStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<TResult>>, Func<E, TState, Awaitable<TResult>>, TResult, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, Awaitable<TResult>> OnSuccess;
-            internal Func<E, TState, Awaitable<TResult>> OnFailure;
-
-            public bool Start(Result<T, E> result, out Awaitable<TResult> pending, out TResult outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = default!;
-                pending = result.IsSuccess ? OnSuccess(result._value, State) : OnFailure(result._error, State);
                 return true;
             }
 
-            public TResult Finish(Result<T, E> result, TResult value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<TResult> Start(Result<T, E> result, TState state, Func<T, TState, Awaitable<TResult>> onSuccess, Func<E, TState, Awaitable<TResult>> onFailure)
+            {
+                return result.IsSuccess ? onSuccess(result._value, state) : onFailure(result._error, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Skip(Result<T, E> result)
+            {
+                return default!;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Result<T, E> result, Func<E, TState, Awaitable<TResult>> onFailure, TResult value)
             {
                 return value;
             }

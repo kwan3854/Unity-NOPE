@@ -196,19 +196,16 @@ namespace NOPE.Runtime.Core.Result
 
             if (completed) return new UniTask<Result<T, E>>(outcome);
 #endif
-            return AsyncCoreUniTask.Then<Result<T, E>, Result<T, E>, EnsureStateStepUniTask<T, E, TState>>(
-                asyncResult, new EnsureStateStepUniTask<T, E, TState> { State = state, Predicate = predicate, Error = error });
+            return AsyncCoreUniTask.Then<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>, EnsureStateStepUniTask<T, E, TState>>(
+                asyncResult, state, predicate, error);
         }
 
-        private struct EnsureStateStepUniTask<T, E, TState> : AsyncCoreUniTask.IThen<Result<T, E>, Result<T, E>>
+        private struct EnsureStateStepUniTask<T, E, TState> : AsyncCoreUniTask.IThen<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, bool> Predicate;
-            internal E Error;
-
-            public Result<T, E> Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Func<T, TState, bool> predicate, E error)
             {
-                return result.Ensure(State, Predicate, Error);
+                return result.Ensure(state, predicate, error);
             }
         }
 
@@ -217,38 +214,41 @@ namespace NOPE.Runtime.Core.Result
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> Ensure<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<bool>> predicateAsync,
             E error)
         {
-            return AsyncCoreUniTask.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStepUniTask<T, E, TState>>(
-                asyncResult, true, default, new EnsureStateAsyncStepUniTask<T, E, TState> { State = state, AsyncPredicate = predicateAsync, Error = error });
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E, bool, Result<T, E>, EnsureStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, state, predicateAsync, error);
         }
 
-        private struct EnsureStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, bool, Result<T, E>>
+        private struct EnsureStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<bool>>, E, bool, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, UniTask<bool>> AsyncPredicate;
-            internal E Error;
-
-            public bool Start(Result<T, E> result, out UniTask<bool> pending, out Result<T, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncPredicate(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, bool value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<bool> Start(Result<T, E> result, TState state, Func<T, TState, UniTask<bool>> asyncPredicate, E error)
             {
-                return value ? result : new Result<T, E>(default, false, Error);
+                return asyncPredicate(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, E error, bool value)
+            {
+                return value ? result : new Result<T, E>(default, false, error);
             }
         }
 #endif
@@ -313,14 +313,15 @@ namespace NOPE.Runtime.Core.Result
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Ensure<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<bool>> asyncPredicate,
             E error)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new EnsureStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncPredicate = asyncPredicate, Error = error });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<bool>>, E, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncPredicate, error);
         }
 
         /// <summary>
@@ -334,19 +335,16 @@ namespace NOPE.Runtime.Core.Result
             Func<T, TState, bool> predicate,
             E error)
         {
-            return AsyncCoreAwaitable.Then<Result<T, E>, Result<T, E>, EnsureStateStepAwaitable<T, E, TState>>(
-                asyncResult, new EnsureStateStepAwaitable<T, E, TState> { State = state, Predicate = predicate, Error = error });
+            return AsyncCoreAwaitable.Then<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>, EnsureStateStepAwaitable<T, E, TState>>(
+                asyncResult, state, predicate, error);
         }
 
-        private struct EnsureStateStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, Result<T, E>>
+        private struct EnsureStateStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, bool> Predicate;
-            internal E Error;
-
-            public Result<T, E> Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Func<T, TState, bool> predicate, E error)
             {
-                return result.Ensure(State, Predicate, Error);
+                return result.Ensure(state, predicate, error);
             }
         }
 
@@ -355,38 +353,41 @@ namespace NOPE.Runtime.Core.Result
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Ensure<T, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, Awaitable<bool>> predicateAwaitable,
             E error)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
-                asyncResult, true, default, new EnsureStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncPredicate = predicateAwaitable, Error = error });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<bool>>, E, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, state, predicateAwaitable, error);
         }
 
-        private struct EnsureStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, bool, Result<T, E>>
+        private struct EnsureStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<bool>>, E, bool, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, Awaitable<bool>> AsyncPredicate;
-            internal E Error;
-
-            public bool Start(Result<T, E> result, out Awaitable<bool> pending, out Result<T, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncPredicate(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, bool value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<bool> Start(Result<T, E> result, TState state, Func<T, TState, Awaitable<bool>> asyncPredicate, E error)
             {
-                return value ? result : new Result<T, E>(default, false, Error);
+                return asyncPredicate(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, E error, bool value)
+            {
+                return value ? result : new Result<T, E>(default, false, error);
             }
         }
 #endif

@@ -74,13 +74,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this Maybe<TOriginal> maybe,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
-                default!, false, maybe, new MapStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 @end
 
@@ -89,34 +90,38 @@
         /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static $Task<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this $Task<Maybe<TOriginal>> asyncMaybe,
             TState state,
             Func<TOriginal, TState, $Task<TNew>> asyncSelector)
         {
-            return AsyncCore$Task.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStep$Task<TOriginal, TNew, TState>>(
-                asyncMaybe, true, default, new MapStateAsyncStep$Task<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCore$Task.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, $Task<TNew>>, byte, TNew, Maybe<TNew>, MapStateAsyncStep$Task<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncSelector, AsyncCore$Task.NoExtra);
         }
 
-        private struct MapStateAsyncStep$Task<TOriginal, TNew, TState> : AsyncCore$Task.IThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>>
+        private struct MapStateAsyncStep$Task<TOriginal, TNew, TState> : AsyncCore$Task.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, $Task<TNew>>, byte, TNew, Maybe<TNew>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, $Task<TNew>> AsyncSelector;
-
-            public bool Start(Maybe<TOriginal> maybe, out $Task<TNew> pending, out Maybe<TNew> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
             {
-                outcome = default(Maybe<TNew>);
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncSelector(maybe._value, State);
-                return true;
+                return maybe._hasValue;
             }
 
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, TNew newValue)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<TNew> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, $Task<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(maybe._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            {
+                return default(Maybe<TNew>);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, TNew newValue)
             {
                 return Maybe<TNew>.From(newValue);
             }

@@ -158,34 +158,38 @@ namespace NOPE.Runtime.Core.Result
         /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> Check<T, K, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
         {
-            return AsyncCoreUniTask.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepUniTask<T, K, E, TState>>(
-                asyncResult, true, default, new CheckStateAsyncStepUniTask<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepUniTask<T, K, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct CheckStateAsyncStepUniTask<T, K, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, Result<K, E>, Result<T, E>>
+        private struct CheckStateAsyncStepUniTask<T, K, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>, byte, Result<K, E>, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, UniTask<Result<K, E>>> AsyncBinder;
-
-            public bool Start(Result<T, E> result, out UniTask<Result<K, E>> pending, out Result<T, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncBinder(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, Result<K, E> checkResult)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<Result<K, E>> Start(Result<T, E> result, TState state, Func<T, TState, UniTask<Result<K, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<K, E> checkResult)
             {
                 return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
             }
@@ -254,13 +258,14 @@ namespace NOPE.Runtime.Core.Result
         /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
-                default!, false, result, new CheckStateAsyncStepAwaitable<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                default!, false, result, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
         }
 
         /// <summary>
@@ -268,34 +273,38 @@ namespace NOPE.Runtime.Core.Result
         /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
-                asyncResult, true, default, new CheckStateAsyncStepAwaitable<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                asyncResult, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct CheckStateAsyncStepAwaitable<T, K, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, Result<K, E>, Result<T, E>>
+        private struct CheckStateAsyncStepAwaitable<T, K, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<Result<K, E>>>, byte, Result<K, E>, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, Awaitable<Result<K, E>>> AsyncBinder;
-
-            public bool Start(Result<T, E> result, out Awaitable<Result<K, E>> pending, out Result<T, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncBinder(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, Result<K, E> checkResult)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<Result<K, E>> Start(Result<T, E> result, TState state, Func<T, TState, Awaitable<Result<K, E>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<K, E> checkResult)
             {
                 return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
             }

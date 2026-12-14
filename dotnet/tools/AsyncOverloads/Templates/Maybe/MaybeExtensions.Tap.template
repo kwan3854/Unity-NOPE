@@ -1,5 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Tap.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// This file uses System.Runtime.CompilerServices only in its generated blocks, and a using directive that nothing uses without a backend is IDE0005 there: the attribute is written in full.
 @block Tap
         // ------------------- $Task-based Async Methods (TAP) -------------------
 
@@ -73,13 +74,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<T>> Tap<T, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TapStateAsyncStepAwaitable<T, TState>>(
-                default!, false, maybe, new TapStateAsyncStepAwaitable<T, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, TState>>(
+                default!, false, maybe, state, asyncAction);
         }
 @end
 
@@ -88,29 +90,27 @@
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
         /// for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static $Task<Maybe<T>> Tap<T, TState>(
             this $Task<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, $Task> asyncAction)
         {
-            return AsyncCore$Task.ThenTap<Maybe<T>, TapStateAsyncStep$Task<T, TState>>(
-                asyncMaybe, true, default, new TapStateAsyncStep$Task<T, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCore$Task.ThenTap<Maybe<T>, TState, Func<T, TState, $Task>, TapStateAsyncStep$Task<T, TState>>(
+                asyncMaybe, state, asyncAction);
         }
 
-        private struct TapStateAsyncStep$Task<T, TState> : AsyncCore$Task.IThenTap<Maybe<T>>
+        private struct TapStateAsyncStep$Task<T, TState> : AsyncCore$Task.IThenTap<Maybe<T>, TState, Func<T, TState, $Task>>
         {
-            internal TState State;
-            internal Func<T, TState, $Task> AsyncAction;
-
-            public bool Start(Maybe<T> maybe, out $Task pending)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return maybe._hasValue;
+            }
 
-                pending = AsyncAction(maybe._value, State);
-                return true;
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public $Task Start(Maybe<T> maybe, TState state, Func<T, TState, $Task> asyncAction)
+            {
+                return asyncAction(maybe._value, state);
             }
         }

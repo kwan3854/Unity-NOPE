@@ -135,30 +135,28 @@ namespace NOPE.Runtime.Core.Maybe
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
         /// for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Maybe<T>> Tap<T, TState>(
             this UniTask<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, UniTask> asyncAction)
         {
-            return AsyncCoreUniTask.ThenTap<Maybe<T>, TapStateAsyncStepUniTask<T, TState>>(
-                asyncMaybe, true, default, new TapStateAsyncStepUniTask<T, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreUniTask.ThenTap<Maybe<T>, TState, Func<T, TState, UniTask>, TapStateAsyncStepUniTask<T, TState>>(
+                asyncMaybe, state, asyncAction);
         }
 
-        private struct TapStateAsyncStepUniTask<T, TState> : AsyncCoreUniTask.IThenTap<Maybe<T>>
+        private struct TapStateAsyncStepUniTask<T, TState> : AsyncCoreUniTask.IThenTap<Maybe<T>, TState, Func<T, TState, UniTask>>
         {
-            internal TState State;
-            internal Func<T, TState, UniTask> AsyncAction;
-
-            public bool Start(Maybe<T> maybe, out UniTask pending)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return maybe._hasValue;
+            }
 
-                pending = AsyncAction(maybe._value, State);
-                return true;
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public UniTask Start(Maybe<T> maybe, TState state, Func<T, TState, UniTask> asyncAction)
+            {
+                return asyncAction(maybe._value, state);
             }
         }
 #endif
@@ -212,13 +210,14 @@ namespace NOPE.Runtime.Core.Maybe
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
         /// for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<T>> Tap<T, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TapStateAsyncStepAwaitable<T, TState>>(
-                default!, false, maybe, new TapStateAsyncStepAwaitable<T, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, TState>>(
+                default!, false, maybe, state, asyncAction);
         }
 
         /// <summary>
@@ -226,30 +225,28 @@ namespace NOPE.Runtime.Core.Maybe
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken
         /// for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<T>> Tap<T, TState>(
             this Awaitable<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TapStateAsyncStepAwaitable<T, TState>>(
-                asyncMaybe, true, default, new TapStateAsyncStepAwaitable<T, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, TState>>(
+                asyncMaybe, state, asyncAction);
         }
 
-        private struct TapStateAsyncStepAwaitable<T, TState> : AsyncCoreAwaitable.IThenTap<Maybe<T>>
+        private struct TapStateAsyncStepAwaitable<T, TState> : AsyncCoreAwaitable.IThenTap<Maybe<T>, TState, Func<T, TState, Awaitable>>
         {
-            internal TState State;
-            internal Func<T, TState, Awaitable> AsyncAction;
-
-            public bool Start(Maybe<T> maybe, out Awaitable pending)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return maybe._hasValue;
+            }
 
-                pending = AsyncAction(maybe._value, State);
-                return true;
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Awaitable Start(Maybe<T> maybe, TState state, Func<T, TState, Awaitable> asyncAction)
+            {
+                return asyncAction(maybe._value, state);
             }
         }
 #endif

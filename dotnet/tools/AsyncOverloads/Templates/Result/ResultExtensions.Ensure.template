@@ -86,14 +86,15 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Ensure<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<bool>> asyncPredicate,
             E error)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new EnsureStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncPredicate = asyncPredicate, Error = error });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<T, TState, Awaitable<bool>>, E, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncPredicate, error);
         }
 @end
 
@@ -109,19 +110,16 @@
             Func<T, TState, bool> predicate,
             E error)
         {
-            return AsyncCore$Task.Then<Result<T, E>, Result<T, E>, EnsureStateStep$Task<T, E, TState>>(
-                asyncResult, new EnsureStateStep$Task<T, E, TState> { State = state, Predicate = predicate, Error = error });
+            return AsyncCore$Task.Then<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>, EnsureStateStep$Task<T, E, TState>>(
+                asyncResult, state, predicate, error);
         }
 
-        private struct EnsureStateStep$Task<T, E, TState> : AsyncCore$Task.IThen<Result<T, E>, Result<T, E>>
+        private struct EnsureStateStep$Task<T, E, TState> : AsyncCore$Task.IThen<Result<T, E>, TState, Func<T, TState, bool>, E, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, bool> Predicate;
-            internal E Error;
-
-            public Result<T, E> Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Func<T, TState, bool> predicate, E error)
             {
-                return result.Ensure(State, Predicate, Error);
+                return result.Ensure(state, predicate, error);
             }
         }
 
@@ -130,37 +128,40 @@
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static $Task<Result<T, E>> Ensure<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, $Task<bool>> predicate$Async,
             E error)
         {
-            return AsyncCore$Task.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStep$Task<T, E, TState>>(
-                asyncResult, true, default, new EnsureStateAsyncStep$Task<T, E, TState> { State = state, AsyncPredicate = predicate$Async, Error = error });
+            return AsyncCore$Task.ThenAwait<Result<T, E>, TState, Func<T, TState, $Task<bool>>, E, bool, Result<T, E>, EnsureStateAsyncStep$Task<T, E, TState>>(
+                asyncResult, state, predicate$Async, error);
         }
 
-        private struct EnsureStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, bool, Result<T, E>>
+        private struct EnsureStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, TState, Func<T, TState, $Task<bool>>, E, bool, Result<T, E>>
         {
-            internal TState State;
-            internal Func<T, TState, $Task<bool>> AsyncPredicate;
-            internal E Error;
-
-            public bool Start(Result<T, E> result, out $Task<bool> pending, out Result<T, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncPredicate(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, bool value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<bool> Start(Result<T, E> result, TState state, Func<T, TState, $Task<bool>> asyncPredicate, E error)
             {
-                return value ? result : new Result<T, E>(default, false, Error);
+                return asyncPredicate(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, E error, bool value)
+            {
+                return value ? result : new Result<T, E>(default, false, error);
             }
         }

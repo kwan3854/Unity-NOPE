@@ -195,30 +195,39 @@ namespace NOPE.Runtime.Core.Maybe
         /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
         /// can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<TResult> Match<T, TResult, TState>(
             this UniTask<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, UniTask<TResult>> onValueAsync,
             Func<TState, UniTask<TResult>> onNoneAsync)
         {
-            return AsyncCoreUniTask.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepUniTask<T, TResult, TState>>(
-                asyncMaybe, true, default, new MatchStateAsyncStepUniTask<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+            return AsyncCoreUniTask.ThenAwait<Maybe<T>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>, TResult, TResult, MatchStateAsyncStepUniTask<T, TResult, TState>>(
+                asyncMaybe, state, onValueAsync, onNoneAsync);
         }
 
-        private struct MatchStateAsyncStepUniTask<T, TResult, TState> : AsyncCoreUniTask.IThenAwait<Maybe<T>, TResult, TResult>
+        private struct MatchStateAsyncStepUniTask<T, TResult, TState> : AsyncCoreUniTask.IThenAwait<Maybe<T>, TState, Func<T, TState, UniTask<TResult>>, Func<TState, UniTask<TResult>>, TResult, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, UniTask<TResult>> OnValueAsync;
-            internal Func<TState, UniTask<TResult>> OnNoneAsync;
-
-            public bool Start(Maybe<T> maybe, out UniTask<TResult> pending, out TResult outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                outcome = default!;
-                pending = maybe._hasValue ? OnValueAsync(maybe._value, State) : OnNoneAsync(State);
                 return true;
             }
 
-            public TResult Finish(Maybe<T> maybe, TResult value)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public UniTask<TResult> Start(Maybe<T> maybe, TState state, Func<T, TState, UniTask<TResult>> onValueAsync, Func<TState, UniTask<TResult>> onNoneAsync)
+            {
+                return maybe._hasValue ? onValueAsync(maybe._value, state) : onNoneAsync(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Skip(Maybe<T> maybe)
+            {
+                return default!;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Maybe<T> maybe, Func<TState, UniTask<TResult>> onNoneAsync, TResult value)
             {
                 return value;
             }
@@ -339,14 +348,15 @@ namespace NOPE.Runtime.Core.Maybe
         /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
         /// can use it, a CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<TResult> Match<T, TResult, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable<TResult>> onValueAsync,
             Func<TState, Awaitable<TResult>> onNoneAsync)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
-                default!, false, maybe, new MatchStateAsyncStepAwaitable<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                default!, false, maybe, state, onValueAsync, onNoneAsync);
         }
 
         /// <summary>
@@ -354,30 +364,39 @@ namespace NOPE.Runtime.Core.Maybe
         /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
         /// can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<TResult> Match<T, TResult, TState>(
             this Awaitable<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, Awaitable<TResult>> onValueAsync,
             Func<TState, Awaitable<TResult>> onNoneAsync)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
-                asyncMaybe, true, default, new MatchStateAsyncStepAwaitable<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                asyncMaybe, state, onValueAsync, onNoneAsync);
         }
 
-        private struct MatchStateAsyncStepAwaitable<T, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<T>, TResult, TResult>
+        private struct MatchStateAsyncStepAwaitable<T, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>, TResult, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, Awaitable<TResult>> OnValueAsync;
-            internal Func<TState, Awaitable<TResult>> OnNoneAsync;
-
-            public bool Start(Maybe<T> maybe, out Awaitable<TResult> pending, out TResult outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                outcome = default!;
-                pending = maybe._hasValue ? OnValueAsync(maybe._value, State) : OnNoneAsync(State);
                 return true;
             }
 
-            public TResult Finish(Maybe<T> maybe, TResult value)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Awaitable<TResult> Start(Maybe<T> maybe, TState state, Func<T, TState, Awaitable<TResult>> onValueAsync, Func<TState, Awaitable<TResult>> onNoneAsync)
+            {
+                return maybe._hasValue ? onValueAsync(maybe._value, state) : onNoneAsync(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Skip(Maybe<T> maybe)
+            {
+                return default!;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Maybe<T> maybe, Func<TState, Awaitable<TResult>> onNoneAsync, TResult value)
             {
                 return value;
             }

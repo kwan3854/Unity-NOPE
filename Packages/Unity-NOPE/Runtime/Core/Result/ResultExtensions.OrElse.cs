@@ -120,34 +120,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
         /// without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> OrElse<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<TState, UniTask<Result<T, E>>> asyncFallbackFunc)
         {
-            return AsyncCoreUniTask.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepUniTask<T, E, TState>>(
-                asyncResult, true, default, new OrElseStateAsyncStepUniTask<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>, byte, Result<T, E>, Result<T, E>, OrElseStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, state, asyncFallbackFunc, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct OrElseStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, Result<T, E>, Result<T, E>>
+        private struct OrElseStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>, byte, Result<T, E>, Result<T, E>>
         {
-            internal TState State;
-            internal Func<TState, UniTask<Result<T, E>>> AsyncFallbackFunc;
-
-            public bool Start(Result<T, E> result, out UniTask<Result<T, E>> pending, out Result<T, E> outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncFallbackFunc(State);
-                return true;
+                return !result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, Result<T, E> value)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public UniTask<Result<T, E>> Start(Result<T, E> result, TState state, Func<TState, UniTask<Result<T, E>>> asyncFallbackFunc, byte unused)
+            {
+                return asyncFallbackFunc(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<T, E> value)
             {
                 return value;
             }
@@ -196,13 +200,14 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
         /// without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> OrElse<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new OrElseStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>, byte, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncFallbackFunc, AsyncCoreAwaitable.NoExtra);
         }
 
         /// <summary>
@@ -210,34 +215,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
         /// without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> OrElse<T, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
-                asyncResult, true, default, new OrElseStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>, byte, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, state, asyncFallbackFunc, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct OrElseStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, Result<T, E>, Result<T, E>>
+        private struct OrElseStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TState, Func<TState, Awaitable<Result<T, E>>>, byte, Result<T, E>, Result<T, E>>
         {
-            internal TState State;
-            internal Func<TState, Awaitable<Result<T, E>>> AsyncFallbackFunc;
-
-            public bool Start(Result<T, E> result, out Awaitable<Result<T, E>> pending, out Result<T, E> outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                outcome = result;
-                if (result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncFallbackFunc(State);
-                return true;
+                return !result.IsSuccess;
             }
 
-            public Result<T, E> Finish(Result<T, E> result, Result<T, E> value)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Awaitable<Result<T, E>> Start(Result<T, E> result, TState state, Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc, byte unused)
+            {
+                return asyncFallbackFunc(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Skip(Result<T, E> result)
+            {
+                return result;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Finish(Result<T, E> result, byte unused, Result<T, E> value)
             {
                 return value;
             }

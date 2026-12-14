@@ -93,13 +93,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
-                default!, false, result, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 @end
 
@@ -113,18 +114,16 @@
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
-            return AsyncCore$Task.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStep$Task<TOriginal, TNew, E, TState>>(
-                asyncResult, new MapStateStep$Task<TOriginal, TNew, E, TState> { State = state, Selector = selector });
+            return AsyncCore$Task.Then<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>, MapStateStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, state, selector, AsyncCore$Task.NoExtra);
         }
 
-        private struct MapStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        private struct MapStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, TNew> Selector;
-
-            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, TNew> selector, byte unused)
             {
-                return result.Map(State, Selector);
+                return result.Map(state, selector);
             }
         }
 
@@ -133,35 +132,38 @@
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, $Task<TNew>> asyncSelector)
         {
-            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
-                asyncResult, true, default, new MapStateAsyncStep$Task<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, $Task<TNew>>, byte, TNew, Result<TNew, E>, MapStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, state, asyncSelector, AsyncCore$Task.NoExtra);
         }
 
-        private struct MapStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        private struct MapStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, $Task<TNew>>, byte, TNew, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, $Task<TNew>> AsyncSelector;
-
-            public bool Start(Result<TOriginal, E> result, out $Task<TNew> pending, out Result<TNew, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<TOriginal, E> result)
             {
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    outcome = new Result<TNew, E>(default, false, result._error);
-                    return false;
-                }
-
-                outcome = default;
-                pending = AsyncSelector(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task<TNew> Start(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, $Task<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Skip(Result<TOriginal, E> result)
+            {
+                return new Result<TNew, E>(default, false, result._error);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, byte unused, TNew value)
             {
                 return new Result<TNew, E>(value, true, default);
             }

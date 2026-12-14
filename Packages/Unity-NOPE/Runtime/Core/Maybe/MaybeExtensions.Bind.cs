@@ -131,34 +131,38 @@ namespace NOPE.Runtime.Core.Maybe
         /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
             this UniTask<Maybe<TOriginal>> asyncMaybe,
             TState state,
             Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder)
         {
-            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepUniTask<TOriginal, TNew, TState>>(
-                asyncMaybe, true, default, new BindStateAsyncStepUniTask<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepUniTask<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncBinder, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct BindStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>>
+        private struct BindStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, UniTask<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, UniTask<Maybe<TNew>>> AsyncBinder;
-
-            public bool Start(Maybe<TOriginal> maybe, out UniTask<Maybe<TNew>> pending, out Maybe<TNew> outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
             {
-                outcome = default(Maybe<TNew>);
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncBinder(maybe._value, State);
-                return true;
+                return maybe._hasValue;
             }
 
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, Maybe<TNew> bound)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public UniTask<Maybe<TNew>> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(maybe._value, state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            {
+                return default(Maybe<TNew>);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, Maybe<TNew> bound)
             {
                 return bound;
             }
@@ -214,13 +218,14 @@ namespace NOPE.Runtime.Core.Maybe
         /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
             this Maybe<TOriginal> maybe,
             TState state,
             Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
-                default!, false, maybe, new BindStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
         }
 
         /// <summary>
@@ -228,34 +233,38 @@ namespace NOPE.Runtime.Core.Maybe
         /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
         /// CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
             this Awaitable<Maybe<TOriginal>> asyncMaybe,
             TState state,
             Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
-                asyncMaybe, true, default, new BindStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                asyncMaybe, state, asyncBinder, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct BindStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>>
+        private struct BindStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, TState, Func<TOriginal, TState, Awaitable<Maybe<TNew>>>, byte, Maybe<TNew>, Maybe<TNew>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, Awaitable<Maybe<TNew>>> AsyncBinder;
-
-            public bool Start(Maybe<TOriginal> maybe, out Awaitable<Maybe<TNew>> pending, out Maybe<TNew> outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<TOriginal> maybe)
             {
-                outcome = default(Maybe<TNew>);
-                if (!maybe._hasValue)
-                {
-                    pending = default!;
-                    return false;
-                }
-
-                pending = AsyncBinder(maybe._value, State);
-                return true;
+                return maybe._hasValue;
             }
 
-            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, Maybe<TNew> bound)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Awaitable<Maybe<TNew>> Start(Maybe<TOriginal> maybe, TState state, Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder, byte unused)
+            {
+                return asyncBinder(maybe._value, state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Skip(Maybe<TOriginal> maybe)
+            {
+                return default(Maybe<TNew>);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, byte unused, Maybe<TNew> bound)
             {
                 return bound;
             }

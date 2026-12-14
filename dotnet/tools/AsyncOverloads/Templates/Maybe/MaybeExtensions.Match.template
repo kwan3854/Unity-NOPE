@@ -1,5 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Match.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
+@// This file uses System.Runtime.CompilerServices only in its generated blocks, and a using directive that nothing uses without a backend is IDE0005 there: the attribute is written in full.
 @block Match
         /// <summary>
         /// Converts a Maybe to a single value by providing two functions:
@@ -164,14 +165,15 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static Awaitable<TResult> Match<T, TResult, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable<TResult>> onValueAsync,
             Func<TState, Awaitable<TResult>> onNoneAsync)
         {
-            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
-                default!, false, maybe, new MatchStateAsyncStepAwaitable<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TState, Func<T, TState, Awaitable<TResult>>, Func<TState, Awaitable<TResult>>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                default!, false, maybe, state, onValueAsync, onNoneAsync);
         }
 @end
 
@@ -180,30 +182,39 @@
         /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
         /// can use it, a CancellationToken for example, without capturing it (#238).
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static $Task<TResult> Match<T, TResult, TState>(
             this $Task<Maybe<T>> asyncMaybe,
             TState state,
             Func<T, TState, $Task<TResult>> onValueAsync,
             Func<TState, $Task<TResult>> onNoneAsync)
         {
-            return AsyncCore$Task.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStep$Task<T, TResult, TState>>(
-                asyncMaybe, true, default, new MatchStateAsyncStep$Task<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+            return AsyncCore$Task.ThenAwait<Maybe<T>, TState, Func<T, TState, $Task<TResult>>, Func<TState, $Task<TResult>>, TResult, TResult, MatchStateAsyncStep$Task<T, TResult, TState>>(
+                asyncMaybe, state, onValueAsync, onNoneAsync);
         }
 
-        private struct MatchStateAsyncStep$Task<T, TResult, TState> : AsyncCore$Task.IThenAwait<Maybe<T>, TResult, TResult>
+        private struct MatchStateAsyncStep$Task<T, TResult, TState> : AsyncCore$Task.IThenAwait<Maybe<T>, TState, Func<T, TState, $Task<TResult>>, Func<TState, $Task<TResult>>, TResult, TResult>
         {
-            internal TState State;
-            internal Func<T, TState, $Task<TResult>> OnValueAsync;
-            internal Func<TState, $Task<TResult>> OnNoneAsync;
-
-            public bool Start(Maybe<T> maybe, out $Task<TResult> pending, out TResult outcome)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Maybe<T> maybe)
             {
-                outcome = default!;
-                pending = maybe._hasValue ? OnValueAsync(maybe._value, State) : OnNoneAsync(State);
                 return true;
             }
 
-            public TResult Finish(Maybe<T> maybe, TResult value)
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public $Task<TResult> Start(Maybe<T> maybe, TState state, Func<T, TState, $Task<TResult>> onValueAsync, Func<TState, $Task<TResult>> onNoneAsync)
+            {
+                return maybe._hasValue ? onValueAsync(maybe._value, state) : onNoneAsync(state);
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Skip(Maybe<T> maybe)
+            {
+                return default!;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public TResult Finish(Maybe<T> maybe, Func<TState, $Task<TResult>> onNoneAsync, TResult value)
             {
                 return value;
             }

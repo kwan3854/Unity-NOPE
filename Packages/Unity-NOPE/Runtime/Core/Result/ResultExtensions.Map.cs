@@ -190,18 +190,16 @@ namespace NOPE.Runtime.Core.Result
 
             if (completed) return new UniTask<Result<TNew, E>>(outcome);
 #endif
-            return AsyncCoreUniTask.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStepUniTask<TOriginal, TNew, E, TState>>(
-                asyncResult, new MapStateStepUniTask<TOriginal, TNew, E, TState> { State = state, Selector = selector });
+            return AsyncCoreUniTask.Then<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>, MapStateStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, state, selector, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct MapStateStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        private struct MapStateStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThen<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, TNew> Selector;
-
-            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, TNew> selector, byte unused)
             {
-                return result.Map(State, Selector);
+                return result.Map(state, selector);
             }
         }
 
@@ -210,35 +208,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            return AsyncCoreUniTask.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepUniTask<TOriginal, TNew, E, TState>>(
-                asyncResult, true, default, new MapStateAsyncStepUniTask<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreUniTask.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>, byte, TNew, Result<TNew, E>, MapStateAsyncStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, state, asyncSelector, AsyncCoreUniTask.NoExtra);
         }
 
-        private struct MapStateAsyncStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        private struct MapStateAsyncStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, UniTask<TNew>>, byte, TNew, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, UniTask<TNew>> AsyncSelector;
-
-            public bool Start(Result<TOriginal, E> result, out UniTask<TNew> pending, out Result<TNew, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<TOriginal, E> result)
             {
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    outcome = new Result<TNew, E>(default, false, result._error);
-                    return false;
-                }
-
-                outcome = default;
-                pending = AsyncSelector(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask<TNew> Start(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, UniTask<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Skip(Result<TOriginal, E> result)
+            {
+                return new Result<TNew, E>(default, false, result._error);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, byte unused, TNew value)
             {
                 return new Result<TNew, E>(value, true, default);
             }
@@ -287,13 +288,14 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
-                default!, false, result, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 
         /// <summary>
@@ -305,18 +307,16 @@ namespace NOPE.Runtime.Core.Result
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
-            return AsyncCoreAwaitable.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStepAwaitable<TOriginal, TNew, E, TState>>(
-                asyncResult, new MapStateStepAwaitable<TOriginal, TNew, E, TState> { State = state, Selector = selector });
+            return AsyncCoreAwaitable.Then<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>, MapStateStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, state, selector, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct MapStateStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        private struct MapStateStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThen<Result<TOriginal, E>, TState, Func<TOriginal, TState, TNew>, byte, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, TNew> Selector;
-
-            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, TNew> selector, byte unused)
             {
-                return result.Map(State, Selector);
+                return result.Map(state, selector);
             }
         }
 
@@ -325,35 +325,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
-                asyncResult, true, default, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, state, asyncSelector, AsyncCoreAwaitable.NoExtra);
         }
 
-        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<TOriginal, E>, TState, Func<TOriginal, TState, Awaitable<TNew>>, byte, TNew, Result<TNew, E>>
         {
-            internal TState State;
-            internal Func<TOriginal, TState, Awaitable<TNew>> AsyncSelector;
-
-            public bool Start(Result<TOriginal, E> result, out Awaitable<TNew> pending, out Result<TNew, E> outcome)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<TOriginal, E> result)
             {
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    outcome = new Result<TNew, E>(default, false, result._error);
-                    return false;
-                }
-
-                outcome = default;
-                pending = AsyncSelector(result._value, State);
-                return true;
+                return result.IsSuccess;
             }
 
-            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable<TNew> Start(Result<TOriginal, E> result, TState state, Func<TOriginal, TState, Awaitable<TNew>> asyncSelector, byte unused)
+            {
+                return asyncSelector(result._value, state);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Skip(Result<TOriginal, E> result)
+            {
+                return new Result<TNew, E>(default, false, result._error);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, byte unused, TNew value)
             {
                 return new Result<TNew, E>(value, true, default);
             }

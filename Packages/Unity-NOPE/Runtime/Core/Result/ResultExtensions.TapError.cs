@@ -133,30 +133,28 @@ namespace NOPE.Runtime.Core.Result
         /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<T, E>> TapError<T, E, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<E, TState, UniTask> asyncAction)
         {
-            return AsyncCoreUniTask.ThenTap<Result<T, E>, TapErrorStateAsyncStepUniTask<T, E, TState>>(
-                asyncResult, true, default, new TapErrorStateAsyncStepUniTask<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreUniTask.ThenTap<Result<T, E>, TState, Func<E, TState, UniTask>, TapErrorStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, state, asyncAction);
         }
 
-        private struct TapErrorStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenTap<Result<T, E>>
+        private struct TapErrorStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenTap<Result<T, E>, TState, Func<E, TState, UniTask>>
         {
-            internal TState State;
-            internal Func<E, TState, UniTask> AsyncAction;
-
-            public bool Start(Result<T, E> result, out UniTask pending)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                if (!result.IsFailure)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return result.IsFailure;
+            }
 
-                pending = AsyncAction(result._error, State);
-                return true;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public UniTask Start(Result<T, E> result, TState state, Func<E, TState, UniTask> asyncAction)
+            {
+                return asyncAction(result._error, state);
             }
         }
 #endif
@@ -208,13 +206,14 @@ namespace NOPE.Runtime.Core.Result
         /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> TapError<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<E, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new TapErrorStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncAction);
         }
 
         /// <summary>
@@ -222,30 +221,28 @@ namespace NOPE.Runtime.Core.Result
         /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> TapError<T, E, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<E, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
-                asyncResult, true, default, new TapErrorStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, state, asyncAction);
         }
 
-        private struct TapErrorStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenTap<Result<T, E>>
+        private struct TapErrorStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>>
         {
-            internal TState State;
-            internal Func<E, TState, Awaitable> AsyncAction;
-
-            public bool Start(Result<T, E> result, out Awaitable pending)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                if (!result.IsFailure)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return result.IsFailure;
+            }
 
-                pending = AsyncAction(result._error, State);
-                return true;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Awaitable Start(Result<T, E> result, TState state, Func<E, TState, Awaitable> asyncAction)
+            {
+                return asyncAction(result._error, state);
             }
         }
 #endif

@@ -71,13 +71,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> TapError<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<E, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new TapErrorStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<E, TState, Awaitable>, TapErrorStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncAction);
         }
 @end
 
@@ -86,29 +87,27 @@
         /// gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#238).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static $Task<Result<T, E>> TapError<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<E, TState, $Task> asyncAction)
         {
-            return AsyncCore$Task.ThenTap<Result<T, E>, TapErrorStateAsyncStep$Task<T, E, TState>>(
-                asyncResult, true, default, new TapErrorStateAsyncStep$Task<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCore$Task.ThenTap<Result<T, E>, TState, Func<E, TState, $Task>, TapErrorStateAsyncStep$Task<T, E, TState>>(
+                asyncResult, state, asyncAction);
         }
 
-        private struct TapErrorStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenTap<Result<T, E>>
+        private struct TapErrorStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenTap<Result<T, E>, TState, Func<E, TState, $Task>>
         {
-            internal TState State;
-            internal Func<E, TState, $Task> AsyncAction;
-
-            public bool Start(Result<T, E> result, out $Task pending)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                if (!result.IsFailure)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return result.IsFailure;
+            }
 
-                pending = AsyncAction(result._error, State);
-                return true;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task Start(Result<T, E> result, TState state, Func<E, TState, $Task> asyncAction)
+            {
+                return asyncAction(result._error, state);
             }
         }

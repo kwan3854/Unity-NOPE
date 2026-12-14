@@ -124,13 +124,14 @@
 @end
 @// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Awaitable<Result<T, E>> Tap<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TapStateAsyncStepAwaitable<T, E, TState>>(
-                default!, false, result, new TapStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCoreAwaitable.ThenTap<Result<T, E>, TState, Func<T, TState, Awaitable>, TapStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, state, asyncAction);
         }
 @end
 
@@ -144,18 +145,16 @@
             TState state,
             Action<T, TState> action)
         {
-            return AsyncCore$Task.Then<Result<T, E>, Result<T, E>, TapStateStep$Task<T, E, TState>>(
-                asyncResult, new TapStateStep$Task<T, E, TState> { State = state, Action = action });
+            return AsyncCore$Task.Then<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>, TapStateStep$Task<T, E, TState>>(
+                asyncResult, state, action, AsyncCore$Task.NoExtra);
         }
 
-        private struct TapStateStep$Task<T, E, TState> : AsyncCore$Task.IThen<Result<T, E>, Result<T, E>>
+        private struct TapStateStep$Task<T, E, TState> : AsyncCore$Task.IThen<Result<T, E>, TState, Action<T, TState>, byte, Result<T, E>>
         {
-            internal TState State;
-            internal Action<T, TState> Action;
-
-            public Result<T, E> Invoke(Result<T, E> result)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Result<T, E> Invoke(Result<T, E> result, TState state, Action<T, TState> action, byte unused)
             {
-                return result.Tap(State, Action);
+                return result.Tap(state, action);
             }
         }
 
@@ -164,29 +163,27 @@
         /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static $Task<Result<T, E>> Tap<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, $Task> asyncAction)
         {
-            return AsyncCore$Task.ThenTap<Result<T, E>, TapStateAsyncStep$Task<T, E, TState>>(
-                asyncResult, true, default, new TapStateAsyncStep$Task<T, E, TState> { State = state, AsyncAction = asyncAction });
+            return AsyncCore$Task.ThenTap<Result<T, E>, TState, Func<T, TState, $Task>, TapStateAsyncStep$Task<T, E, TState>>(
+                asyncResult, state, asyncAction);
         }
 
-        private struct TapStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenTap<Result<T, E>>
+        private struct TapStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenTap<Result<T, E>, TState, Func<T, TState, $Task>>
         {
-            internal TState State;
-            internal Func<T, TState, $Task> AsyncAction;
-
-            public bool Start(Result<T, E> result, out $Task pending)
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool Runs(Result<T, E> result)
             {
-                if (!result.IsSuccess)
-                {
-                    pending = default!;
-                    return false;
-                }
+                return result.IsSuccess;
+            }
 
-                pending = AsyncAction(result._value, State);
-                return true;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public $Task Start(Result<T, E> result, TState state, Func<T, TState, $Task> asyncAction)
+            {
+                return asyncAction(result._value, state);
             }
         }
