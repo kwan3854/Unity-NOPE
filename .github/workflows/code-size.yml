@@ -141,7 +141,19 @@ jobs:
             if [ "$try" -lt 3 ]; then sleep 30; fi
           done
           exit 1
+      - name: Clean the build folders and logs
+        # Created here, by the runner's user: the container (root) writes build.log into each folder, and
+        # code_size_retry.py can then set aside a crashed build's log before a retry (#328).
+        run: |
+          rm -rf benchmarks/HeadToHead/obj/Sizes/Builds artifacts/code-size
+          mkdir -p artifacts/code-size/builds \
+            benchmarks/HeadToHead/obj/Sizes/Builds/minimal/StandaloneLinux64 \
+            benchmarks/HeadToHead/obj/Sizes/Builds/high/StandaloneLinux64
       - name: Build at Managed Stripping Level Minimal
+        id: build-minimal
+        # An il2cpp or UnityLinker segfault retries this build once below; the verdict step fails the job for any
+        # other failure of this step, as the step itself did before (#328).
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -159,9 +171,56 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig il2cpp-size-minimal
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the Minimal build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-minimal
+        if: ${{ !cancelled() && steps.build-minimal.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-minimal.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build "$CONFIG-minimal"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/minimal/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the Minimal build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-minimal
+        if: ${{ !cancelled() && steps.check-minimal.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/minimal
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-minimal
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: Minimal build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-minimal.outcome == 'success' || steps.build-minimal.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-minimal.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-minimal.outputs.retry }}
+          REASON: ${{ steps.check-minimal.outputs.reason }}
+          RETRY: ${{ steps.retry-minimal.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build "$CONFIG-minimal"
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: Build at Managed Stripping Level High
+        id: build-high
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -178,8 +237,53 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig il2cpp-size-high
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the High build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-high
+        if: ${{ !cancelled() && steps.build-high.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-high.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build "$CONFIG-high"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/high/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the High build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-high
+        if: ${{ !cancelled() && steps.check-high.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: High build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-high.outcome == 'success' || steps.build-high.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-high.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-high.outputs.retry }}
+          REASON: ${{ steps.check-high.outputs.reason }}
+          RETRY: ${{ steps.retry-high.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build "$CONFIG-high"
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: A virtual X display for the smoke runs
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Measure (sections, generated C++, managed DLLs) and run each build once
@@ -241,7 +345,21 @@ jobs:
             if [ "$try" -lt 3 ]; then sleep 30; fi
           done
           exit 1
+      - name: Clean the build folders and logs
+        # Created here, by the runner's user: the container (root) writes build.log into each folder, and
+        # code_size_retry.py can then set aside a crashed build's log before a retry (#328).
+        run: |
+          rm -rf benchmarks/HeadToHead/obj/Sizes/Builds artifacts/code-size
+          mkdir -p artifacts/code-size/builds \
+            benchmarks/HeadToHead/obj/Sizes/Builds/mono-disabled/StandaloneLinux64 \
+            benchmarks/HeadToHead/obj/Sizes/Builds/mono-minimal/StandaloneLinux64 \
+            benchmarks/HeadToHead/obj/Sizes/Builds/mono-high/StandaloneLinux64 \
+            benchmarks/HeadToHead/obj/Sizes/Builds/il2cpp-high/StandaloneLinux64
       - name: Build a Mono player at Managed Stripping Level Disabled
+        id: build-mono-disabled
+        # An il2cpp or UnityLinker segfault retries each build once below; the verdict step fails the job for any
+        # other failure of this step, as the step itself did before (#328).
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -258,9 +376,56 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig mono-stripping-disabled
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the Mono Disabled build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-mono-disabled
+        if: ${{ !cancelled() && steps.build-mono-disabled.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-mono-disabled.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build full-mono-disabled
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-disabled/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the Mono Disabled build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-mono-disabled
+        if: ${{ !cancelled() && steps.check-mono-disabled.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-disabled
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-disabled
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: Mono Disabled build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-mono-disabled.outcome == 'success' || steps.build-mono-disabled.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-mono-disabled.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-mono-disabled.outputs.retry }}
+          REASON: ${{ steps.check-mono-disabled.outputs.reason }}
+          RETRY: ${{ steps.retry-mono-disabled.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-disabled
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: Build a Mono player at Managed Stripping Level Minimal
+        id: build-mono-minimal
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -277,9 +442,56 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig mono-stripping-minimal
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the Mono Minimal build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-mono-minimal
+        if: ${{ !cancelled() && steps.build-mono-minimal.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-mono-minimal.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build full-mono-minimal
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-minimal/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the Mono Minimal build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-mono-minimal
+        if: ${{ !cancelled() && steps.check-mono-minimal.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-minimal
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-minimal
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: Mono Minimal build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-mono-minimal.outcome == 'success' || steps.build-mono-minimal.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-mono-minimal.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-mono-minimal.outputs.retry }}
+          REASON: ${{ steps.check-mono-minimal.outputs.reason }}
+          RETRY: ${{ steps.retry-mono-minimal.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-minimal
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: Build a Mono player at Managed Stripping Level High
+        id: build-mono-high
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -296,9 +508,56 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig mono-stripping-high
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the Mono High build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-mono-high
+        if: ${{ !cancelled() && steps.build-mono-high.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-mono-high.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build full-mono-high
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-high/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the Mono High build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-mono-high
+        if: ${{ !cancelled() && steps.check-mono-high.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/mono-high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig mono-stripping-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: Mono High build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-mono-high.outcome == 'success' || steps.build-mono-high.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-mono-high.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-mono-high.outputs.retry }}
+          REASON: ${{ steps.check-mono-high.outputs.reason }}
+          RETRY: ${{ steps.retry-mono-high.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-high
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: Build an IL2CPP player at Managed Stripping Level High
+        id: build-il2cpp-high
+        continue-on-error: true
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -315,8 +574,53 @@ jobs:
           customParameters: >-
             -releaseCodeOptimization -regressionConfig il2cpp-size-high
             -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
           versioning: None
           allowDirtyBuild: true
+      - name: Check whether the IL2CPP High build hit an il2cpp or UnityLinker segfault (#328)
+        id: check-il2cpp-high
+        if: ${{ !cancelled() && steps.build-il2cpp-high.outcome == 'failure' }}
+        env:
+          EXIT_CODE: ${{ steps.build-il2cpp-high.outputs.engineExitCode }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py check --build full-il2cpp-high
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/il2cpp-high/StandaloneLinux64/build.log
+          --exit-code "$EXIT_CODE" --tables-dir artifacts/code-size --keep-dir artifacts/code-size/builds
+          --github-output "$GITHUB_OUTPUT"
+      - name: Retry the IL2CPP High build once after an il2cpp or UnityLinker segfault (#328)
+        id: retry-il2cpp-high
+        if: ${{ !cancelled() && steps.check-il2cpp-high.outputs.retry == 'true' }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: dotnet/${{ steps.setup.outputs.project }}
+          buildsPath: dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/il2cpp-high
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          customParameters: >-
+            -releaseCodeOptimization -regressionConfig il2cpp-size-high
+            -regressionVariants ${{ steps.setup.outputs.variant }} -regressionDefines ${{ steps.setup.outputs.defines }}
+            -regressionBuildLog build.log
+          versioning: None
+          allowDirtyBuild: true
+      - name: IL2CPP High build verdict (#328)
+        if: ${{ !cancelled() && (steps.build-il2cpp-high.outcome == 'success' || steps.build-il2cpp-high.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.build-il2cpp-high.outcome }}
+          RETRY_REQUESTED: ${{ steps.check-il2cpp-high.outputs.retry }}
+          REASON: ${{ steps.check-il2cpp-high.outputs.reason }}
+          RETRY: ${{ steps.retry-il2cpp-high.outcome }}
+        run: >-
+          python3 -B ../.github/scripts/code_size_retry.py verdict --build full-il2cpp-high
+          --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --summary "$GITHUB_STEP_SUMMARY"
       - name: A virtual X display for the smoke runs
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Check the builds and run each once
