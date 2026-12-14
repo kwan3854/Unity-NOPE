@@ -786,8 +786,8 @@ pull request into `develop`, on every push to `develop` and on dispatch:
 - **What changed.** The job `changes` runs `headtohead.py gate-changes`: a pull request's own changes (from the merge
   base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
   scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
-  `regression.py`, the MSBuild files and SDK pin, the workflow and the scripts it runs, `cs_source.py` and
-  `attempt_artifacts.py`; never a Markdown file). The MSBuild files are those
+  `regression.py`, the MSBuild files and SDK pin, the workflow and the scripts it runs, `cs_source.py`,
+  `attempt_artifacts.py` and `code_size_retry.py`; never a Markdown file). The MSBuild files are those
   MSBuild reads on its own: `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` and
   `Directory.Build.rsp` (whose switches `dotnet msbuild` takes as its own) in every folder above a project that
   `sizes-setup` evaluates, up to the repository's root, whether the file exists today or not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
@@ -795,7 +795,18 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   this script's self-tests.
 - **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and
   `mono-players` (`full`'s project as three Mono players and an IL2CPP player at High, then `stripped-measure`) build
-  and run the players, about 15 minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
+  and run the players, about 15 minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx).
+  Each `game-ci/unity-builder` step passes `-regressionBuildLog build.log` and is paired with `.github/scripts/code_size_retry.py` (#328):
+  when a build fails because `il2cpp --convert-to-cpp` or `UnityLinker` segfaulted (`exit 139` / `Segmentation fault`)
+  — or the Unity process itself exited with `139` without a compile error or clean build failure — and no size table
+  (`sizes-*.json`, `stripped-*.json`) exists yet, that build runs **once more**. Every other failure (C# compile
+  errors, real build errors, non-139 linker/il2cpp errors, size over budget, a crash after a table exists, or a second
+  segfault on retry) stays red immediately. When a retry runs, the crashed build's log is kept in the artifact as
+  `builds/<build>.segfault-1.log`, and the build verdict prints a `::warning::` annotation and records the build, crash
+  reason, and retry outcome in the job summary. Every crash seen so far ended Unity with exit code 1, so `build.log`
+  is all the check can tell a segfault by. The build verdict therefore also fails a build that passed without
+  leaving it, or without its `[Log] RegressionPlayerBuild: … Succeeded in` entry. The artifact keeps each build's
+  last log as `builds/<build>.log`. Their
   artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
 - **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. It
   fails closed: it passes at once only when `changes` succeeded and said that no input changed (`run` is `false`), and
@@ -805,7 +816,8 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on the four files (with files
   missing, it names what it lacks), writes the job summary and `code-size-verdict-attempt<N>` (`gate.json`,
   `gate.md`), and also fails when a build job did not succeed.
-- **Re-runs.** *Re-run failed jobs* is enough after a flaky build (a Docker Hub 5xx, a crashed Editor): it runs the
+- **Re-runs.** *Re-run failed jobs* is still enough after a failure that does not auto-retry (a Docker Hub 5xx, two
+  segfaults in a row, or another transient runner failure): it runs the
   failed jobs and the verdict again, and the verdict reads each build job's artifact from the newest attempt of the
   run that has it (`.github/scripts/attempt_artifacts.py`, #224). A job that passed keeps the artifact of the attempt
   that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another

@@ -6558,6 +6558,8 @@ GATE_INPUTS = (
     ".github/scripts/cs_source.py",
     # What the verdict and the tracking issue read the build jobs' files with (#224, #193; #249).
     ".github/scripts/attempt_artifacts.py",
+    # What the build jobs use to retry an il2cpp/UnityLinker segfault once (#328).
+    ".github/scripts/code_size_retry.py",
 )
 # MSBuild reads these from every folder above a project it evaluates (#222 review): the three imports, and
 # Directory.Build.rsp, the response file whose switches (-p:DefineConstants=..., say) `dotnet msbuild` takes as its own.
