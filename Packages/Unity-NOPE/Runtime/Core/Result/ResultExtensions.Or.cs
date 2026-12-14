@@ -1,3 +1,5 @@
+#nullable enable
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
 using Cysharp.Threading.Tasks;
 #endif
@@ -20,8 +22,8 @@ namespace NOPE.Runtime.Core.Result
             return result.IsSuccess ? result : fallbackResult;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
-        // --- UniTask --
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template#Or
+        // --- UniTask ---
 
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
@@ -37,11 +39,11 @@ namespace NOPE.Runtime.Core.Result
         /// <summary>
         /// Returns the result if it is `Success`; otherwise returns the provided `fallbackResult`.
         /// </summary>
-        public static async UniTask<Result<T, E>> Or<T, E>(
+        public static UniTask<Result<T, E>> Or<T, E>(
             this Result<T, E> result,
             UniTask<Result<T, E>> asyncFallbackResult)
         {
-            return result.IsSuccess ? result : await asyncFallbackResult;
+            return ResultExtensions.Or<T, E>(new UniTask<Result<T, E>>(result), asyncFallbackResult);
         }
 
         /// <summary>
@@ -56,7 +58,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Or.template#Or
         // --- Awaitable ---
 
         /// <summary>

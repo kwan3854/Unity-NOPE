@@ -59,7 +59,7 @@ namespace NOPE.Regression.Player
         }
 
         /// <summary>Starts <paramref name="work"/> on a host object; when it ends, writes its text to the output file and
-        /// quits the player (exit 0), or logs the exception and quits with 1.</summary>
+        /// quits the player (exit 0), or logs the exception and quits with 1, a few frames later (PlayerExit.cs).</summary>
         internal static void Start(IEnumerator work, Func<string> text, Action<string> save)
         {
             QualitySettings.vSyncCount = 0;
@@ -73,6 +73,13 @@ namespace NOPE.Regression.Player
         {
             internal IEnumerator Drive(IEnumerator work, Func<string> text, Action<string> save)
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // The browser's counterpart of vSync off and no target frame rate (WebGLHost.cs), from the first frame:
+                // Unity starts the page's main loop at the display's rate after OnLoad, which called Start, and would
+                // undo a call made before.
+                yield return null;
+                WebGLHost.UncappedFrames();
+#endif
                 while (true)
                 {
                     bool more;
@@ -100,14 +107,14 @@ namespace NOPE.Regression.Player
                     yield break;
                 }
 
-                Application.Quit(0);
+                PlayerExit.Later(0);
             }
 
             private static void Fail(Exception e)
             {
                 Debug.LogError("NOPE.Regression.Player: " + e);
                 Console.Error.WriteLine("NOPE.Regression.Player: " + e.Message);
-                Application.Quit(1);
+                PlayerExit.Later(1);
             }
         }
 
@@ -261,7 +268,12 @@ namespace NOPE.Regression.Player
             GC.WaitForPendingFinalizers();
             GC.Collect();
             var mode = GarbageCollector.GCMode;
-            GarbageCollector.GCMode = GarbageCollector.Mode.Manual;
+            if (!TrySetGcMode(GarbageCollector.Mode.Manual))
+            {
+                // Nothing measured, the mode not applied (result[5] stays 0): the report reads the row as not valid.
+                yield break;
+            }
+
             try
             {
                 result[5] = GarbageCollector.GCMode == GarbageCollector.Mode.Manual ? 1 : 0;
@@ -301,6 +313,22 @@ namespace NOPE.Regression.Player
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
+        }
+
+        /// <summary>Sets GarbageCollector.GCMode; false when the player cannot. Unity 7's CoreCLR player (7000.0.0a23)
+        /// throws "Setting garbage collector mode is not supported on this platform" (#86 phase 3b); Mono and IL2CPP
+        /// players set it.</summary>
+        private static bool TrySetGcMode(GarbageCollector.Mode mode)
+        {
+            try
+            {
+                GarbageCollector.GCMode = mode;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
         }
 
         /// <summary>Slices of <paramref name="c"/>, one per frame, for at least <paramref name="milliseconds"/>.</summary>

@@ -162,7 +162,9 @@ jobs:
             unity-library-mono-${{ matrix.unityVersion }}-
 
       - name: Clean per-run Mono result directory
-        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }}
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-${{ matrix.unityVersion }} && mkdir -p TestResults/ci-mono-${{ matrix.unityVersion }}
 
       - name: Stamp the analyzer probe sources
         # Library/ comes from a cache, and Unity does not compile an unchanged assembly again: without a
@@ -171,6 +173,9 @@ jobs:
 
       - name: Run Mono EditMode and PlayMode tests
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -183,6 +188,73 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
           customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-${{ matrix.unityVersion }} --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ matrix.unityVersion }}
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-${{ matrix.unityVersion }} --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ matrix.unityVersion }}
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-${{ matrix.unityVersion }}
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-${{ matrix.unityVersion }}
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Save the Unity Library (a push to develop)
         if: >-
@@ -240,13 +312,13 @@ jobs:
           retention-days: 14
 
   mono-debug-tests:
-    # The same tests on C# without optimizations (#72). The Mono jobs above and below compile with -optimize+ for
-    # the allocation suite; this one compiles what game-ci/unity-test-runner compiles by default, which is what
-    # an editor in Debug mode and a default development build run: async state machines are classes and every
-    # local is kept. Every test except the allocation cases must pass there. Those report themselves as
-    # skipped, because the run says that it is not optimized. A job of its own, so the three jobs above (one
-    # of them a required check) keep their definitions and names. Named like mono-awaitable-tests (the name
-    # carries the condition of `if:`), so that it can become required later.
+    # The same tests on C# without optimizations (#72, #162). The Mono jobs above and below compile with -optimize+
+    # for the optimized allocation suite; this one compiles what game-ci/unity-test-runner compiles by default,
+    # which is what an editor in Debug mode and a default development build run: async state machines are classes
+    # and every local is kept. Every test passes here, including the allocation cases against their debug C#
+    # expectations (On.MonoDebug). A job of its own, so the three jobs above (one of them a required check) keep
+    # their definitions and names. Named like mono-awaitable-tests (the name carries the condition of `if:`), so
+    # that it can become required later.
     name: >-
       ${{ needs.unity-credentials.outputs.available == 'true'
       && 'Mono, debug C# (EditMode + PlayMode) — Unity 6000.0.85f2' || 'Mono (debug C#): not run, no Unity license' }}
@@ -259,9 +331,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Say that this run compiles debug C# (-define:NOPE_DEBUG_CODE in the checkout, nothing is committed)
-        # The define is how a run says that its C# is unoptimized on purpose: with it the allocation cases skip
-        # themselves through AllocAssert.OptimizedCode (and count as skipped in the gate below), and
-        # Measurement_RunsOnTheCodeTheRunDeclares fails if the code is optimized after all. Without the define,
+        # The define is how a run says that its C# is unoptimized on purpose: on Unity Mono the allocation cases
+        # assert their debug C# expectations (On.MonoDebug, #162), and both AllocationRun.Check and
+        # Measurement_RunsOnTheCodeTheRunDeclares fail if the code is optimized after all. Without the define,
         # unoptimized code fails the allocation suite. docs/testing/README.md, "The allocation suite".
         run: >-
           python3 -B .github/scripts/unity_compiler_arguments.py
@@ -279,10 +351,15 @@ jobs:
             unity-library-mono-6000.0.85f2-
 
       - name: Clean per-run Mono debug result directory
-        run: rm -rf TestResults/ci-mono-debug-6000.0.85f2
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-debug-6000.0.85f2 && mkdir -p TestResults/ci-mono-debug-6000.0.85f2
 
       - name: Run Mono EditMode and PlayMode tests on debug C#
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -296,9 +373,76 @@ jobs:
           artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
           customParameters: '-testCategory !Performance'
 
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-debug-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-debug-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-debug-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-debug-6000.0.85f2
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
-        # Same gate as the Mono jobs (#122). The floor of this job is lower by the allocation cases: a skipped
-        # test does not count as executed, so cases that stop skipping, or more tests that start to, fail here.
+        # Same gate as the Mono jobs (#122). Now that #162 runs the allocation cases on debug C#, the PlayMode floor
+        # matches ci-mono-6000.0.85f2, and unitySkipped pins only the two #164 Unity request tests.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
@@ -312,8 +456,7 @@ jobs:
           path: dotnet-test-lists
 
       - name: Fixture failures, test-set equality and smoke set (gates 9, 10, 11)
-        # As in mono-tests. Gate 10 counts a skipped test like any other, so the allocation cases that skip
-        # themselves here are still the tests of the .NET UniTask build.
+        # As in mono-tests.
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_unity_test_set.py run --flavor unitask
@@ -374,10 +517,15 @@ jobs:
             unity-library-mono-6000.0.85f2-
 
       - name: Clean per-run Mono result directory
-        run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2
+        # Created here, by the runner's user: the container (root) only writes into it, and unity_retry.py can then
+        # keep the log of an Editor that left no results next to the log of the run again (#320).
+        run: rm -rf TestResults/ci-mono-awaitable-6000.0.85f2 && mkdir -p TestResults/ci-mono-awaitable-6000.0.85f2
 
       - name: Run Mono EditMode and PlayMode tests
         id: tests
+        # A crash before results runs again below; the step "Test verdict" fails the job for any other
+        # failure of this step, as the step itself did before (#320).
+        continue-on-error: true
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -390,6 +538,73 @@ jobs:
           testMode: all
           artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
           customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the test step (a crash before results, #320)
+        # The Unity 2022.3 Editor sometimes dies with SIGSEGV (exit code 139) as it enters play mode, before any
+        # PlayMode test ran. Only the modes without results run again, into the same folder; a failure that left
+        # the results of every mode does not (modes= stays empty). .github/scripts/unity_retry.py.
+        id: missing1
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 1
+          --results-dir TestResults/ci-mono-awaitable-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 1 of 2 (#320)
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Modes without results after the first run again (#320)
+        id: missing2
+        if: ${{ !cancelled() && steps.retry1.outcome == 'failure' }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py missing --attempt 2
+          --results-dir TestResults/ci-mono-awaitable-6000.0.85f2 --github-output "$GITHUB_OUTPUT"
+
+      - name: Run the modes without results again, 2 of 2 (#320)
+        id: retry2
+        if: ${{ !cancelled() && steps.missing2.outputs.modes != '' }}
+        continue-on-error: true
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          testMode: ${{ steps.missing2.outputs.modes }}
+          artifactsPath: TestResults/ci-mono-awaitable-6000.0.85f2
+          customParameters: '-testCategory !Performance'
+
+      - name: Test verdict (a failed test, or a failure that left results, fails here; #320)
+        # The test steps above have continue-on-error, so this step is what fails the job for them: a run that
+        # failed with the results of its modes, a second run again that failed, a mode still without results,
+        # a results file with a failed test. A run again that passed shows as a warning and in the summary.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.tests.outcome }}
+          MISSING1: ${{ steps.missing1.outputs.modes }}
+          RETRY1: ${{ steps.retry1.outcome }}
+          MISSING2: ${{ steps.missing2.outputs.modes }}
+          RETRY2: ${{ steps.retry2.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-mono-awaitable-6000.0.85f2
+          --first "$FIRST" --missing1 "$MISSING1" --retry1 "$RETRY1" --missing2 "$MISSING2" --retry2 "$RETRY2"
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
@@ -595,6 +810,181 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unity-il2cpp-awaitable-results-6000.0.85f2
+          path: ${{ steps.il2cpp.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  coexistence:
+    # NOPE next to UniTask, R3, VContainer and MessagePipe in Unity (#109, dotnet/tests/NOPE.Coexistence/README.md): the
+    # project dotnet/tests/NOPE.Coexistence/Unity, with the package from this checkout and the four libraries at the
+    # versions its manifest pins. Compiling AllNamespaces.cs with every namespace of the five libraries is the test of a
+    # collision (an ambiguous name or call fails the compilation, and with it the test step); its EditMode tests run a
+    # scenario through the four libraries and check that the file imports every namespace they hold. The IL checks of
+    # the .NET job (dotnet-ci.yml, coexistence) then run on the assemblies Unity compiled, which hold the calls that only
+    # Unity compiles (VContainer, UniTask's Timeout, MessagePipe's async handlers). One Unity version, both flavors.
+    # No Library cache: the project imports in about a minute, and the cache is near its limit (#133).
+    name: Coexistence in Unity (${{ matrix.flavor }}) — Unity 6000.0.85f2
+    needs: [unity-credentials]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [unitask, awaitable]
+    env:
+      PROJECT: dotnet/tests/NOPE.Coexistence/Unity
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Stage MemoryPack NuGet binaries (locked restore)
+        # MemoryPack's UPM package (com.cysharp.memorypack) ships the Unity layer; MemoryPack.Core.dll,
+        # MemoryPack.Generator.dll and System.Collections.Immutable.dll come from NuGet as dotnet pins them (#88).
+        run: |
+          python3 -B -W error::ResourceWarning .github/scripts/test_prepare_memorypack_unity.py
+          NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/src/NOPE.MemoryPack.Plain/NOPE.MemoryPack.Plain.csproj --locked-mode
+          python3 -B .github/scripts/prepare_memorypack_unity.py --packages "$RUNNER_TEMP/nuget"
+
+      - name: Compile with NOPE_AWAITABLE instead of NOPE_UNITASK
+        # As in mono-awaitable-tests, on the coexistence project's settings. UniTask stays installed: MessagePipe needs it.
+        if: matrix.flavor == 'awaitable'
+        run: |
+          sed -i -E 's/^(    Standalone: .*)NOPE_UNITASK/\1NOPE_AWAITABLE/' "$PROJECT/ProjectSettings/ProjectSettings.asset"
+          grep -qE '^    Standalone: (.*;)?NOPE_AWAITABLE(;|$)' "$PROJECT/ProjectSettings/ProjectSettings.asset"
+          ! grep -qE '^    Standalone: .*NOPE_UNITASK' "$PROJECT/ProjectSettings/ProjectSettings.asset"
+
+      - name: Compile C# with optimizations for this run (-optimize+ in the checkout, nothing is committed)
+        # Enables release IL optimizations so the R3 allocation tests run under the same compiler optimization level as mono-tests (#88).
+        run: >-
+          python3 -B .github/scripts/unity_compiler_arguments.py
+          --project-settings "$PROJECT/ProjectSettings/ProjectSettings.asset" --target Standalone --add=-optimize+
+
+      - name: Clean per-run coexistence result directory
+        run: rm -rf TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
+
+      - name: Compile the coexistence project and run its EditMode and PlayMode tests
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          projectPath: dotnet/tests/NOPE.Coexistence/Unity
+          testMode: all
+          artifactsPath: TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
+          --results-dir TestResults/ci-coexistence-${{ matrix.flavor }}-6000.0.85f2
+
+      - name: Every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        # tools/ApiCoverage --coexistence on Library/ScriptAssemblies, which the test step leaves in the checkout: the
+        # runtime, the optional NOPE.R3 and NOPE.MemoryPack adapters and the smoke assembly as Unity compiled them, with
+        # this flavor's define. Skipped when Unity did not compile the smoke assembly: the test step's log names the
+        # compiler errors.
+        if: >-
+          ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
+          && hashFiles('dotnet/tests/NOPE.Coexistence/Unity/Library/ScriptAssemblies/NOPE.Coexistence.dll') != '' }}
+        run: |
+          dotnet build dotnet/tools/ApiCoverage/ApiCoverage.csproj -c Release --nologo -v q
+          assemblies="$PROJECT/Library/ScriptAssemblies"
+          dotnet dotnet/tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            "$assemblies/NOPE.Runtime.dll" "$assemblies/NOPE.Coexistence.dll"
+          dotnet dotnet/tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            "$assemblies/NOPE.R3.dll" "$assemblies/NOPE.Coexistence.dll"
+          dotnet dotnet/tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            "$assemblies/NOPE.MemoryPack.dll" "$assemblies/NOPE.Coexistence.dll"
+
+      - name: Upload coexistence test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-coexistence-results-${{ matrix.flavor }}-6000.0.85f2
+          path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  memorypack-il2cpp:
+    # NOPE.MemoryPack round-trip, collection, [MemoryPackable], layout-probe and .NET golden-byte tests in a real
+    # Linux IL2CPP standalone player with High managed stripping (#88). Proves IL2CPP-safe explicit registration
+    # without MakeGenericType, [Preserve], or [RuntimeInitializeOnLoadMethod].
+    name: MemoryPack IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2
+    needs: [unity-credentials]
+    if: ${{ !cancelled() && needs.unity-credentials.outputs.available == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PROJECT: dotnet/tests/NOPE.Coexistence/Unity
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Stage MemoryPack NuGet binaries (locked restore)
+        run: |
+          NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/src/NOPE.MemoryPack.Plain/NOPE.MemoryPack.Plain.csproj --locked-mode
+          python3 -B .github/scripts/prepare_memorypack_unity.py --packages "$RUNNER_TEMP/nuget"
+
+      - name: Configure Standalone IL2CPP with High managed stripping (checkout only, nothing committed)
+        run: |
+          python3 - "$PROJECT/ProjectSettings/ProjectSettings.asset" <<'PY'
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              text = f.read()
+          assert "  scriptingBackend: {}" in text, "unexpected scriptingBackend line"
+          assert "  managedStrippingLevel: {}" in text, "unexpected managedStrippingLevel line"
+          text = text.replace("  scriptingBackend: {}", "  scriptingBackend:\n    Standalone: 1", 1)
+          text = text.replace("  managedStrippingLevel: {}", "  managedStrippingLevel:\n    Standalone: 3", 1)
+          with open(path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(text)
+          PY
+
+      - name: Clean per-run MemoryPack IL2CPP result directory
+        run: rm -rf TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Build and run MemoryPack IL2CPP standalone player tests
+        id: il2cpp
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          customImage: unityci/editor:ubuntu-6000.0.85f2-linux-il2cpp-4
+          projectPath: dotnet/tests/NOPE.Coexistence/Unity
+          testMode: standalone
+          artifactsPath: TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.il2cpp.outcome == 'success' || steps.il2cpp.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-memorypack-il2cpp-6000.0.85f2
+          --results-dir TestResults/ci-memorypack-il2cpp-6000.0.85f2
+
+      - name: Upload MemoryPack IL2CPP test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-memorypack-il2cpp-results-6000.0.85f2
           path: ${{ steps.il2cpp.outputs.artifactsPath }}
           if-no-files-found: warn
           retention-days: 14

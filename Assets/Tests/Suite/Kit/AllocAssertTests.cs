@@ -428,7 +428,11 @@ namespace NOPE.Tests.Suite.Kit
         /// Is.AllocatingGCMemory() of the Unity Test Framework does: while another thread allocates, that
         /// recorder sometimes counts one sample of the other thread. This test measures calls that allocate
         /// nothing both ways, alone and next to a thread that allocates while they are made (<see cref="Neighbour"/>),
-        /// and writes what each way counted into the output of the test, with the collections of each census and
+        /// in alternating windows of the same <see cref="Busy"/> delegate (#163): alternating 800 windows against
+        /// the same continuous <see cref="Neighbour"/> keeps each recorder's setup isolated while exposing both to
+        /// the same background allocation pressure and GC cadence, and <see cref="Census"/> counts and reports both
+        /// overlap counts (<c>alongside</c> and <c>filteredAlongside</c>).
+        /// It writes what each way counted into the output of the test, with the collections of each census and
         /// what the other thread allocated. It asserts what AllocAssert relies on (its recorder counts nothing in
         /// any window, and every allocation of the calling thread), and that the other thread allocated while
         /// AllocAssert measured, in at least one window: a neighbour that never ran, or ran only after the census,
@@ -479,7 +483,9 @@ namespace NOPE.Tests.Suite.Kit
         }
 
         /// <summary>
-        /// Asserts the recorder of AllocAssert; returns what the filtered recorder counted in windows of the same calls.
+        /// Asserts the recorder of AllocAssert; returns what the filtered recorder counted in alternating windows of
+        /// the same <see cref="Busy"/> delegate (keeping each recorder's setup isolated while exposing both to the
+        /// same <paramref name="neighbour"/> across 800 back-to-back windows, #163).
         /// Next to a <paramref name="neighbour"/>, it also counts the windows of each recorder in which the other thread
         /// allocated, from before the measurement to after it (<paramref name="alongside"/> for AllocAssert's).
         /// </summary>

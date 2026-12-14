@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template
@@ -36,39 +38,18 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template#BindSafe
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+        public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {
-            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
-
-            UniTask<Result<TNew, E>> task;
-            try
-            {
-                task = asyncBinder(result._value);
-                var awaiter = task.GetAwaiter();
-                if (awaiter.IsCompleted) return awaiter.GetResult();
-            }
-            catch (Exception ex)
-            {
-                return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
-            }
-
-            try
-            {
-                return await task;
-            }
-            catch (Exception ex)
-            {
-                return new Result<TNew, E>(default, false, errorHandler(ex));
-            }
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncBinder, errorHandler);
         }
 
         /// <summary>
@@ -144,7 +125,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindSafeCore(asyncResult, asyncBinder, errorHandler);
+            if (!completed) return BindSafeCore<TOriginal, TNew, E>(asyncResult, asyncBinder, errorHandler);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
@@ -185,7 +166,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.BindSafe.template#BindSafe
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -200,7 +181,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {
@@ -246,7 +227,7 @@ namespace NOPE.Runtime.Core.Result
 
             try
             {
-                return await AwaitWhereStarted(asyncBinder, result._value);
+                return await AwaitWhereStarted(asyncBinder(result._value));
             }
             catch (Exception ex)
             {

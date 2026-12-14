@@ -179,11 +179,16 @@ This rule is also why the cancellation policy in
   NOPE code stays in the build: all of it at the default level, none at *High*
   ([A-10](02-async-architecture.md#a-10-code-size-of-async-overloads-on-il2cpp)).
 - **Inspector serialization.** `Maybe<T>` and `Result<T, E>` have private `readonly` fields and are not
-  serializable. That is correct for them. A serializable optional for the Inspector would be a separate,
-  mutable type in a Unity-specific assembly; the positioning work filed it as part of #85.
-- **Burst and jobs.** `Result<T, E>` with unmanaged arguments is itself unmanaged, but every combinator takes a
-  delegate, which Burst cannot compile. The positioning work measured this (types compile, operators do not)
-  and filed the documentation and test as #93; a delegate-free subset stays out.
+  serializable. That is correct for them. The serializable optional for the Inspector is a separate, mutable
+  type, `SerializableMaybe<T>` (#85): in `NOPE.Runtime` under `NOPE.Runtime.UnityKit`, like the liveness helpers of
+  #148, with `ToMaybe()` built on `Maybe<T>.FromAlive`, and its property drawer in the Editor-only `NOPE.Editor`.
+- **Burst and jobs.** `Result<T, E>` and `Maybe<T>` with unmanaged arguments are themselves unmanaged and compile
+  under Burst (`TryGetValue`, `Deconstruct`, `GetValueOrDefault` included), but every combinator takes a
+  delegate, which Burst cannot compile (`BC1016`). Type-level compatibility is documented
+  (`Packages/Unity-NOPE/Documentation~/performance.md#burst`) and tested in Unity CI (`Assets/Tests/Burst`, #93).
+  **Decision (#93):** Burst-compatible operators (built on the struct-functor prototype in
+  `docs/design/experiments/positioning/Scenarios/NopePrototypes.cs`) are added only on request, in their own separate
+  assembly — never in `NOPE.Runtime`.
 - **`Result.Of` catches everything**, including `NullReferenceException` and `MissingReferenceException`. That is
   the documented purpose of the method, but it also converts programming errors into domain failures. The README
   should recommend narrow use at I/O boundaries.

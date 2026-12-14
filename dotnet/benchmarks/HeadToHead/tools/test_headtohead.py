@@ -6,10 +6,13 @@ Run: python3 -B dotnet/benchmarks/HeadToHead/tools/test_headtohead.py
 Standard library only; nothing here starts dotnet. The runs are synthetic, built from the committed catalogue.json.
 """
 import argparse
+import ast
+import collections
 import contextlib
 import copy
 import glob
 import io
+import itertools
 import json
 import os
 import re
@@ -623,6 +626,11 @@ class PageTests(Base):
             self.assertIn(want, text)
         # the header derives what it says: no release named in advance
         self.assertNotIn("1.7.0", text)
+        # #225 review (Neon N4): a page of CoreCLR only says what #221 publishes later, as a page with players does.
+        self.assertIn("are not published here yet. {} Pending (#221): the timed players on a macOS arm64 workstation, "
+                      "Unity 7 (7000.0.0a23, an alpha; CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), "
+                      "and Unity 7's code sizes.\n".format(H.PHASE_2B), text)
+        self.assertNotIn("is a later phase of #86", text)
         self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
         with open(page, "a", encoding="utf-8") as fh:
             fh.write("edited by hand\n")
@@ -802,7 +810,9 @@ class PageTests(Base):
     def test_a_local_run_is_not_published(self):
         a, b = self.publishable("1"), self.publishable("2")
         a["environment"]["event"] = "local"
-        with self.assertRaisesRegex(H.GateError, "not local runs"):
+        # A workstation publishes its player runs only (#86 phase 3b): CoreCLR's local runs stay refused.
+        with self.assertRaisesRegex(H.GateError, "and a workstation's player runs \\(headtohead.py local\\): not other "
+                                                 "local runs"):
             H.check_publishable(a, b, CFG)
 
     def test_a_pull_request_s_merge_commit_is_not_published(self):
@@ -911,9 +921,12 @@ class PlayerRun:
         # mode)} overrides of the default 0 B for twins and 48 B/op for library rows), and the probes (None: before them;
         # else the state players-run recorded).
         self.gc_off = None
+        # False: setting GarbageCollector.GCMode threw in every GC-off measurement, as in a WebGL player (#214).
+        self.gc_mode = True
         self.calibration = {role: {"gc_off.none": 0, "gc_off.longs3": 48, "gc_off.refs3": 48, "gc_off.longs7x2": 160}
                             for role in H.ROLES}
         self.probe = None
+        self.probe_error = None  # players-run's reason, when the probes did not run
 
     def runtime(self, role):
         return dict(PLAYER_RUNTIME, assemblies=self.assemblies[role])
@@ -941,6 +954,8 @@ class PlayerRun:
                       "frame_slice_ops": self.frames.get((role, "verify"), self.frame_ops)}
             if self.gc_off is not None:
                 def gc(bpo, ops=65536, collections=0, mode=True):
+                    if not self.gc_mode:
+                        bpo, ops, mode = 0, 0, False
                     return {"gc_off_drain_ops": 65536, "gc_off_drain_heap_growth_bytes": 4096, "gc_off_ops": ops,
                             "gc_off_heap_growth_bytes": int(bpo * ops), "gc_off_collections": collections,
                             "gc_off_mode": mode}
@@ -954,7 +969,8 @@ class PlayerRun:
         if self.probe is not None:
             self.env["probe"] = self.probe
             if self.probe != "done":
-                self.env["probe_error"] = "the player exited with 1 writing probe-nope.json:\nTimeoutException"
+                self.env["probe_error"] = self.probe_error or (
+                    "the player exited with 1 writing probe-nope.json:\nTimeoutException")
             save("environment.json", self.env)
         if self.probe == "done":
             for role in H.ROLES:
@@ -1080,6 +1096,78 @@ class PlayerTablesTests(unittest.TestCase):
                          sorted(r["id"] for f in FULL["families"] for r in f["rows"] if r.get("define") == "H2H_AWAITABLE"))
 
 
+class CfeLatestTests(unittest.TestCase):
+    """#213: cfe-latest against a mocked NuGet. Exit 0: the pin is NuGet's newest stable version; 1: it is not; 2:
+    NuGet could not be read or named no stable version, which the release tooling reports as unknown, never a pass.
+    Before #213 a NuGet error was a traceback with exit 1, the same exit as a newer version."""
+
+    CFG = {"cfe": {"package": "CSharpFunctionalExtensions", "version": "3.7.0"}}
+    URL = "https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/index.json"
+
+    def cfe_latest(self, answer):
+        def urlopen(url, timeout):
+            self.assertEqual((url, timeout), (self.URL, 30))
+            if isinstance(answer, BaseException):
+                raise answer
+            return io.BytesIO(answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+        with mock.patch.object(H, "load_catalogue", return_value=self.CFG), \
+                mock.patch.object(H.urllib.request, "urlopen", urlopen), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = H.main(["cfe-latest"])
+        return code, out.getvalue()
+
+    def test_current_and_newer(self):
+        self.assertEqual(self.cfe_latest({"versions": ["3.6.0", "3.7.0", "3.8.0-preview.1"]}),
+                         (0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n"))
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.10.0", "3.9.0", "4.0.0-rc.1"]}),
+                         (1, "CFE on NuGet: 3.10.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_versions_must_be_a_list_of_version_strings(self):
+        # The review of #246: a dict or a string of versions iterated too, non-strings were skipped, int() took "+3",
+        # "3_8", a trailing newline and non-ASCII digits, and JSON nested too deeply escaped as RecursionError (exit 1).
+        cases = {"a dict": {"versions": {"3.7.0": "anything"}}, "a string": {"versions": "3"},
+                 "non-strings": {"versions": [123, None, "3.7.0"]}, "a newline": {"versions": ["3.7.0", "3.8.0\n"]},
+                 "a plus": {"versions": ["3.7.0", "+3.8.0"]}, "an underscore": {"versions": ["3.7.0", "3_8.0"]},
+                 "Arabic-Indic digits": {"versions": ["3.7.0", "\u0663.\u0668.\u0660"]},
+                 "a space": {"versions": ["3.7.0", " 3.8.0"]}, "one number": {"versions": ["3"]},
+                 # A million levels: RecursionError on Python 3.12 (recursion limit) and 3.15 (C stack guard) alike.
+                 "nested too deeply": b'{"versions": ' + b"[" * 1000000 + b"]" * 1000000 + b"}"}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(self.cfe_latest({"versions": ["3.7.0", "3.7.0.1", "4.0.0-rc.1"]}),  # NuGet's 4-part versions
+                         (1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update Directory.Packages.props, restore, then "
+                             "cfe-pin)\n"))
+
+    def test_nuget_out_of_reach_or_unreadable_is_unknown(self):
+        import http.client
+        import socket
+        import urllib.error
+        http_error = urllib.error.HTTPError(self.URL, 503, "Service Unavailable", {}, None)
+        self.addCleanup(http_error.close)  # a file-like object: -W error::ResourceWarning
+        cases = {"no network": urllib.error.URLError("[Errno 8] nodename nor servname provided, or not known"),
+                 "a timeout": socket.timeout("timed out"),
+                 "an HTTP error": http_error,
+                 "a cut connection": http.client.IncompleteRead(b"{"),
+                 "not JSON": b"<html>maintenance</html>",
+                 "no versions": {"data": []},
+                 "not an object": ["3.7.0"],
+                 "no stable version": {"versions": ["3.8.0-rc.1"]},
+                 "an empty list": {"versions": []},
+                 "not X.Y.Z": {"versions": ["latest"]}}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                code, out = self.cfe_latest(answer)
+                self.assertEqual(code, 2, out)
+                self.assertTrue(out.startswith("CFE on NuGet: unknown ({} could not be read: ".format(self.URL)), out)
+                self.assertTrue(out.endswith("); pinned: 3.7.0\n"), out)
+                self.assertEqual(len(out.splitlines()), 1, out)
+
+
 class PlayerBuildTests(unittest.TestCase):
     """players-setup's CFE DLL, the post-build check, players-run's plan."""
 
@@ -1093,11 +1181,30 @@ class PlayerBuildTests(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(data if isinstance(data, bytes) else json.dumps(data).encode())
 
-    def cache(self, dll=CFE_DLL, content_hash=None):
+    def cache(self, dll=CFE_DLL, content_hash=None, net8=None):
         folder = os.path.join(self.tmp, "nuget", "csharpfunctionalextensions", CFG["cfe"]["version"])
         self.write(os.path.join(folder, ".nupkg.metadata"), {"contentHash": content_hash or CFG["cfe"]["content_hash"]})
         self.write(os.path.join(folder, "lib", H.PLAYER_CFE_ASSET, "CSharpFunctionalExtensions.dll"), dll)
+        if net8 is not None:
+            self.write(os.path.join(folder, "lib", "net8.0", "CSharpFunctionalExtensions.dll"), net8)
         return os.path.join(self.tmp, "nuget")
+
+    def test_unity_7s_cfe_dll_is_the_net8_asset_of_the_cache_as_catalogue_json_pins_it(self):
+        # #218 review (Neon N6: M05, M27): the asset's own folder and its own SHA-256; (N4) an asset the catalogue does
+        # not pin is refused even when the cache has no such file either.
+        net8 = b"the net8.0 asset"
+        self.cfg["cfe"]["dll_sha256"]["net8.0"] = sha(net8)
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(net8=net8)):
+            self.assertTrue(H.player_cfe_dll(self.cfg, "net8.0").endswith(os.path.join(
+                "lib", "net8.0", "CSharpFunctionalExtensions.dll")))
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache(net8=CFE_DLL)):
+            with self.assertRaisesRegex(H.GateError, "but catalogue.json pins {} for the net8.0 asset".format(sha(net8))):
+                H.player_cfe_dll(self.cfg, "net8.0")
+        shutil.rmtree(os.path.join(self.tmp, "nuget"))
+        del self.cfg["cfe"]["dll_sha256"]["net8.0"]
+        with mock.patch.object(H, "nuget_cache", return_value=self.cache()):
+            with self.assertRaisesRegex(H.GateError, "SHA-256 None, but catalogue.json pins None for the net8.0 asset"):
+                H.player_cfe_dll(self.cfg, "net8.0")
 
     def test_cfes_dll_comes_from_the_locked_package_in_the_cache(self):
         with mock.patch.object(H, "nuget_cache", return_value=self.cache()):
@@ -1124,7 +1231,7 @@ class PlayerBuildTests(unittest.TestCase):
                    {"dependencies": {n: {"version": resolved, "source": "registry"} for n in manifest["dependencies"]}})
         return project
 
-    def builds(self, config="mono", cfe_in_player=CFE_DLL, cfe_in_nope=False):
+    def builds(self, config="mono", cfe_in_player=CFE_DLL, cfe_in_nope=False, unity_version="6000.0.85f2"):
         builds = os.path.join(self.tmp, "Builds")
         shutil.rmtree(builds, True)
         managed = "regression_Data/Managed" if config == "mono" else \
@@ -1138,7 +1245,8 @@ class PlayerBuildTests(unittest.TestCase):
                            cfe_in_player if name == H.CFE_ASSEMBLY else name.encode())
             self.write(os.path.join(d, "regression.x86_64"))
             self.write(os.path.join(d, "build.txt"), "config={}\nvariant={}\nresult=Succeeded\ntarget=StandaloneLinux64\n"
-                       "executable=regression.x86_64\nvariant_defines=NOPE_UNITASK\n".format(config, variant).encode())
+                       "executable=regression.x86_64\nvariant_defines=NOPE_UNITASK\nunity_version={}\n".format(
+                           config, variant, unity_version).encode())
         return builds
 
     def dirs(self, builds):
@@ -1203,7 +1311,7 @@ class PlayerBuildTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1, frames=1024,
-                                  quick=False, launcher=None)
+                                  quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -1234,9 +1342,80 @@ class PlayerBuildTests(unittest.TestCase):
         self.assertEqual(env["managed"], {role: H.managed_files(d) for role, d in self.dirs(builds).items()})
         self.assertIn("regression_Data/Managed/UniTask.dll", env["managed"]["cfe"])
         self.assertEqual(H.read_player_run(out, self.cfg)["managed"], env["managed"])
+        # #86 phase 3b: when the run started and ended (UTC), and the machine's load average from start to end.
+        self.assertRegex(env["started"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertGreaterEqual(env["finished"], env["started"])
+        self.assertEqual(env["load"]["interval_s"], H.LOAD_INTERVAL_S)
+        self.assertGreaterEqual(len(env["load"]["samples"]), 2)
+        self.assertTrue(all(len(x) == 2 and x[1] >= 0 for x in env["load"]["samples"]), env["load"])
         args.frames = 0
         with self.assertRaisesRegex(H.GateError, "--frames takes a number of operations per frame"):
             H.players_run(args)
+        # #218 review (Neon N6: M14): a run that fails in mixed mode keeps when it ended and the load meanwhile.
+        args.frames = 1024
+
+        def crash(cmd, log, out_file, timeout=None):
+            if "mixed" in cmd:
+                raise H.GateError("the player crashed")
+            return 0.0
+        with mock.patch.object(P, "player_process", crash), mock.patch.object(H, "load_catalogue",
+                                                                              return_value=self.cfg):
+            with self.assertRaisesRegex(H.GateError, "the player crashed"):
+                quiet(H.players_run, args)
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual(env["modes"], {"verify": "done", "mixed": "failed"})
+        # Read from the failed run's own record, before another run writes over it (#218 delta review, Neon B3).
+        self.assertRegex(env["finished"] or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertGreaterEqual(env["finished"], env["started"])
+        self.assertGreaterEqual(len(env["load"]["samples"]), 2)
+        # #218 review (Neon B3): players-run's "changes" is tree_changes(), every input of the players.
+        for changed in (False, True):
+            with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
+                    mock.patch.object(H, "load_catalogue", return_value=self.cfg), \
+                    mock.patch.object(H, "tree_changes", return_value=changed):
+                quiet(H.players_run, args)
+            self.assertIs(read(os.path.join(out, "environment.json"))["changes"], changed)
+
+    def test_players_run_checks_unity_7s_players_against_cfes_net8_asset(self):
+        # #86 phase 3b: Unity 7 loads CFE's net8.0 asset, and its CoreCLR player is not stripped: it holds that DLL as
+        # it is. Which asset applies comes from the players' build.txt, so both must come from one Editor.
+        net8 = b"the net8.0 asset"
+        self.cfg["cfe"]["dll_sha256"]["net8.0"] = sha(net8)
+        unitask = P.unity_manifest(list(H.PLAYER_PACKAGES))["dependencies"]["com.cysharp.unitask"]
+        project = self.project(plugin=net8, resolved=unitask)
+        out = os.path.join(self.tmp, "run")
+
+        def run(builds):
+            args = argparse.Namespace(config="unity7-coreclr", project=project, builds=builds, out=out, passes=1,
+                                      frames=4096, quick=False, launcher=None, chrome=None)
+            with mock.patch.object(P, "player_process", lambda *a, **k: 0.0), \
+                    mock.patch.object(H, "load_catalogue", return_value=self.cfg):
+                return quiet(H.players_run, args)
+
+        builds = self.builds(config="unity7-coreclr", cfe_in_player=net8, unity_version="7000.0.0a23")
+        self.assertEqual(run(builds), 0)
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual(env["config"], "unity7-coreclr")
+        self.assertEqual({k: env["cfe"][k] for k in ("asset", "dll_sha256", "player_dll_sha256")},
+                         {"asset": "net8.0", "dll_sha256": sha(net8), "player_dll_sha256": [sha(net8)]})
+        with self.assertRaisesRegex(H.GateError, "the CoreCLR player's CSharpFunctionalExtensions.dll differs from the "
+                                                 "project's"):
+            run(self.builds(config="unity7-coreclr", cfe_in_player=b"linked", unity_version="7000.0.0a23"))
+        # Unity 6's asset in a Unity 7 project: the project was set up for another Editor.
+        with self.assertRaisesRegex(H.GateError, "catalogue.json pins {} for CFE {}'s net8.0 asset".format(
+                sha(net8), CFG["cfe"]["version"])):
+            self.project(plugin=CFE_DLL, resolved=unitask)
+            run(self.builds(config="unity7-coreclr", cfe_in_player=CFE_DLL, unity_version="7000.0.0a23"))
+        self.project(plugin=net8, resolved=unitask)
+        builds = self.builds(config="unity7-coreclr", cfe_in_player=net8, unity_version="7000.0.0a23")
+        nope_txt = os.path.join(builds, CFG["variants"]["nope"], "build.txt")
+        with open(nope_txt, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(nope_txt, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("unity_version=7000.0.0a23", "unity_version=6000.0.85f2"))
+        with self.assertRaisesRegex(H.GateError, "the two players were built by Unity 6000.0.85f2 and 7000.0.0a23: one "
+                                                 "Editor builds both"):
+            run(builds)
 
 
 
@@ -1261,7 +1440,7 @@ class PlayerReviewTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "run")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=launcher, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=self.build.cfg):
             self.assertEqual(quiet(H.players_run, args), 0)
@@ -1427,16 +1606,42 @@ class PlayerReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(H.GateError, "'cfe' must be CFE's pin"):
             H.analyse_player(run.write(), run.cfg)
         cfg, env = player_cfg(), copy.deepcopy(PlayerRun(self.tmp).env)
-        self.assertEqual(H.player_pin_problems(cfg, env), [])  # IL2CPP holds the linker's copy
+        self.assertEqual(H.player_pin_problems(cfg, env, "6000.0.85f2"), [])  # IL2CPP holds the linker's copy
         env["config"] = "mono"
-        self.assertEqual(H.player_pin_problems(cfg, env), [
+        self.assertEqual(H.player_pin_problems(cfg, env, "6000.0.85f2"), [
             "the Mono player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a Mono player holds it as it "
             "is".format("f" * 64, sha(CFE_DLL))])
         env["cfe"]["player_dll_sha256"] = [sha(CFE_DLL)]
-        self.assertEqual(H.player_pin_problems(cfg, env), [])
+        self.assertEqual(H.player_pin_problems(cfg, env, "6000.0.85f2"), [])
+        # #86 phase 3b: Unity 7 loads CFE's net8.0 asset, and its CoreCLR player is not stripped either.
+        self.assertEqual(H.player_pin_problems(cfg, dict(env, config="il2cpp-release"), "7000.0.0a23"), [
+            "the players' CFE DLL is the netstandard2.0 asset with SHA-256 {}, but catalogue.json pins {} for "
+            "net8.0".format(sha(CFE_DLL), cfg["cfe"]["dll_sha256"]["net8.0"])])
+        env7 = dict(env, config="unity7-coreclr",
+                    cfe=dict(env["cfe"], asset="net8.0", dll_sha256=cfg["cfe"]["dll_sha256"]["net8.0"]))
+        self.assertEqual(H.player_pin_problems(cfg, env7, "7000.0.0a23"), [
+            "the CoreCLR player held CFE's DLL with SHA-256 {}, but catalogue.json pins {}: a CoreCLR player holds it "
+            "as it is".format(sha(CFE_DLL), cfg["cfe"]["dll_sha256"]["net8.0"])])
+        env7["cfe"]["player_dll_sha256"] = [cfg["cfe"]["dll_sha256"]["net8.0"]]
+        self.assertEqual(H.player_pin_problems(cfg, env7, "7000.0.0a23"), [])
+        self.assertEqual(H.player_pin_problems(cfg, env7, None), [
+            "the nope player's runtime names no Unity version (None): which CFE asset it loads is not known"])
+        # #218 review (Neon N6: M04): text that is not a Unity version names none either.
+        self.assertEqual(H.player_pin_problems(cfg, env7, "seven"), [
+            "the nope player's runtime names no Unity version ('seven'): which CFE asset it loads is not known"])
+        # #218 delta review (Neon B2): nor does text that starts as one; the report lists it as a problem.
+        for bad in ("7000.0.0-custom", "7000.0.0/../x", "6000.0.85c1"):
+            self.assertEqual(H.player_pin_problems(cfg, env7, bad), [
+                "the nope player's runtime names no Unity version ({!r}): which CFE asset it loads is not known".format(
+                    bad)])
+        custom = PlayerRun(os.path.join(self.tmp, "custom"))
+        custom.runtime = lambda role: dict(PLAYER_RUNTIME, assemblies=custom.assemblies[role],
+                                           unity_version="7000.0.0-custom")
+        self.assertIn("the nope player's runtime names no Unity version ('7000.0.0-custom'): which CFE asset it loads "
+                      "is not known", H.analyse_player(custom.write(), custom.cfg)["problems"])
         env["unity_packages"] = {"com.cysharp.unitask": "0.0.1"}
-        self.assertEqual(len(H.player_pin_problems(cfg, env)), 1)
-        self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env)[0])
+        self.assertEqual(len(H.player_pin_problems(cfg, env, "6000.0.85f2")), 1)
+        self.assertIn("the players resolved the Unity packages", H.player_pin_problems(cfg, env, "6000.0.85f2")[0])
 
     def test_compare_reads_a_player_series_and_publish_refuses_one_run_twice(self):
         # #86 phase 3: a player run's tables are a series of their own, which compare and publish read.
@@ -2034,7 +2239,7 @@ class PlayerPhase2bTests(unittest.TestCase):
 
         out = os.path.join(self.tmp, "out")
         args = argparse.Namespace(config="mono", project=project, builds=builds, out=out, passes=1,
-                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None)
+                                  frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
         with mock.patch.object(P, "player_process", process), mock.patch.object(H, "load_catalogue",
                                                                                 return_value=build.cfg):
             with self.assertRaisesRegex(H.GateError, "the probe of the mono players failed: the player exited with 1"):
@@ -2047,12 +2252,15 @@ class PlayerPhase2bTests(unittest.TestCase):
         src = read(os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"), False)
         self.assertIn('.Value("main_thread_context", context == null ? "none" : context.GetType().FullName)', src)
         self.assertIn('.Value("main_thread_id", mainThread)', src)
-        probe = src[src.index("private static void Probe("):src.index("private static MethodInfo Method(")]
-        # Read where the probes start (OnLoad, on the player's main thread), before the first frame runs them.
+        probe = src[src.index("private static void Probe("):src.index("private static void Adapters(")]
+        # Read where the probes start (OnLoad, on the player's main thread), before the first frame runs them: Drive
+        # starts the coroutine that runs them (#224: the adapters mode shares it).
+        drive = src[src.index("private static void Drive("):src.index("private static void Probe(")]
+        self.assertIn("host.StartCoroutine(", drive)
         for capture in ("var context = SynchronizationContext.Current;",
                         "var mainThread = Environment.CurrentManagedThreadId;"):
             self.assertEqual(probe.count(capture), 1, capture)
-            self.assertLess(probe.index(capture), probe.index("host.StartCoroutine("), capture)
+            self.assertLess(probe.index(capture), probe.index('Drive("probe", '), capture)
 
     def test_players_setup_copies_this_suites_player_into_the_project(self):
         generated = {}
@@ -2308,15 +2516,18 @@ class SizeTests(unittest.TestCase):
         with mock.patch.object(H.shutil, "which", return_value=None):
             self.assertIsNone(H.size_cross_check("x.so", elf))
 
-    def build(self, root, config, level, sections=1000, managed=None, cpp=None):
-        variant = H.SIZE_CONFIGS[config]["variant"]
-        d = os.path.join(root, level, "StandaloneLinux64", variant)
-        facts = {"config": H.size_build_config(level), "variant": variant, "unity_version": "6000.0.85f2",
+    def build(self, root, config, level, sections=1000, managed=None, cpp=None, version="6000.0.85f2", folder=None,
+              **more):
+        """An IL2CPP build of a project of PROJECT_CONFIGS in root/<folder (default: the level)>; more: other facts."""
+        variant = H.PROJECT_CONFIGS[config]["variant"]
+        d = os.path.join(root, folder or level, "StandaloneLinux64", variant)
+        facts = {"config": H.size_build_config(level), "variant": variant, "unity_version": version,
                  "scripting_backend": "IL2CPP", "configuration": "Release", "il2cpp_compiler_configuration": "Release",
                  "il2cpp_code_generation": "OptimizeSpeed", "managed_stripping": level.capitalize(),
                  "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK",
-                 "extra_defines": ";".join(H.SIZE_CONFIGS[config]["defines"]), "target": "StandaloneLinux64",
+                 "extra_defines": ";".join(H.PROJECT_CONFIGS[config]["defines"]), "target": "StandaloneLinux64",
                  "result": "Succeeded", "executable": "regression.x86_64"}
+        facts.update(more)
         self.write(os.path.join(d, "build.txt"), "".join("{}={}\n".format(k, v) for k, v in facts.items()))
         self.write(os.path.join(d, "regression.x86_64"), "")
         self.write(os.path.join(d, "GameAssembly.so"), elf_bytes([(".text", 1, 0x6, sections), (".rodata", 1, 0x2, 7)]))
@@ -2325,7 +2536,8 @@ class SizeTests(unittest.TestCase):
         # Not shipped, so not measured: a symbol file of the same name (macOS: GameAssembly.dSYM/.../GameAssembly.dylib).
         self.write(os.path.join(backup, "GameAssembly.dSYM", "DWARF", "GameAssembly.so"), elf_bytes([(".text", 1, 6, 9)]))
         self.write(os.path.join(backup, "global-metadata.dat"), "decoy")
-        lib = {"nope": ["NOPE.Runtime"], "both": ["NOPE.Runtime"], "cfe": [H.CFE_ASSEMBLY], "base": []}[config]
+        lib = {"nope": ["NOPE.Runtime"], "both": ["NOPE.Runtime"], "full": ["NOPE.Runtime"], "cfe": [H.CFE_ASSEMBLY],
+               "base": []}[config]
         for name in (managed if managed is not None else ["NOPE.Regression." + variant, "UniTask"] + lib):
             # #83: High strips NOPE.Runtime, Minimal keeps package assemblies whole.
             self.write(os.path.join(backup, "Managed", name + ".dll"), "x" * (3 if name == "NOPE.Runtime" and level ==
@@ -2335,10 +2547,12 @@ class SizeTests(unittest.TestCase):
             self.write(os.path.join(backup, "il2cppOutput", name), "c" * size)
         return d
 
-    def project(self, config, extra=None, lock=None):
-        """A size project after its builds: setup's manifest.json (and extra), the lock that resolved it (lock: edits
-        of it, {package: entry or None}), and for cfe the pinned DLL as sizes-setup copies it."""
+    def project(self, config, extra=None, lock=None, unity_version="6000.0.85f2"):
+        """A size project after its builds: its ProjectVersion.txt, setup's manifest.json (and extra), the lock that
+        resolved it (lock: edits of it, {package: entry or None}), and for cfe the pinned DLL as sizes-setup copies it."""
         project = os.path.join(self.tmp, "project-" + config)
+        self.write(os.path.join(project, "ProjectSettings", "ProjectVersion.txt"),
+                   "m_EditorVersion: {}\n".format(unity_version))
         manifest = H.size_manifest(config, project)
         if extra:
             manifest["dependencies"].update(extra)
@@ -2355,32 +2569,47 @@ class SizeTests(unittest.TestCase):
                 resolved[k] = v
         self.write(os.path.join(project, "Packages", "packages-lock.json"), {"dependencies": resolved})
         # players.py generate()'s linker file, which never names NOPE.Runtime (#83).
-        self.write(os.path.join(project, "Assets", "link.xml"), P.link_xml([H.SIZE_CONFIGS[config]["variant"]]))
-        if H.SIZE_CONFIGS[config]["cfe"]:
+        self.write(os.path.join(project, "Assets", "link.xml"), P.link_xml([H.PROJECT_CONFIGS[config]["variant"]]))
+        if H.PROJECT_CONFIGS[config]["cfe"]:
             package = FULL["cfe"]["package"]
             self.write(os.path.join(project, "Assets", "Regression", "Plugins", package, package + ".dll"), CFE_DLL)
         return project
 
-    def smoke_file(self, config, cmd, rows):
-        """The verify file a size player of config writes for cmd: its runtime facts are the build's."""
-        name = os.path.basename(cmd[cmd.index("-regressionOut") + 1])
+    @staticmethod
+    def player_runtime(config, name):
+        """The runtime facts a size or stripped player of config writes into the file name: its build's."""
         level = name.rsplit("-", 1)[1][:-5]
-        frames = cmd[cmd.index(P.FRAMES_OPTION) + 1] if P.FRAMES_OPTION in cmd else None
         runtime = dict(PLAYER_RUNTIME, player_config=H.size_build_config(level), managed_stripping=level.capitalize(),
                        assemblies={a: OPTIMIZED for a in H.size_smoke_assemblies(config)})
         if "-mono-" in name:  # #83: a stripped Mono player
             runtime.update(name="Mono", framework="Unity 6000.0.85f2 Mono player", scripting_backend="Mono",
                            player_config=H.stripped_build_config(level), il2cpp_compiler_configuration=None,
                            il2cpp_code_generation=None)
-        return {"schema": 1, "mode": "verify", "runtime": runtime, "role": config,
-                "variant": H.SIZE_CONFIGS[config]["variant"], "rows": rows,
+        return runtime
+
+    def smoke_file(self, config, cmd, rows):
+        """The verify file a size player of config writes for cmd: its runtime facts are the build's."""
+        name = os.path.basename(cmd[cmd.index("-regressionOut") + 1])
+        frames = cmd[cmd.index(P.FRAMES_OPTION) + 1] if P.FRAMES_OPTION in cmd else None
+        return {"schema": 1, "mode": "verify", "runtime": self.player_runtime(config, name), "role": config,
+                "variant": H.PROJECT_CONFIGS[config]["variant"], "rows": rows,
                 "frame_slice_ops": int(frames) if frames else None}
 
+    def adapters_file(self, cmd):
+        """The file a stripped player of full writes in the adapters mode (#224): every check as it should be."""
+        name = os.path.basename(cmd[cmd.index("-headToHeadOut") + 1])
+        role = cmd[cmd.index("-headToHeadRole") + 1]
+        return {"schema": 1, "mode": "adapters", "runtime": self.player_runtime(role, name), "role": role,
+                "variant": H.PROJECT_CONFIGS[role]["variant"], "source": "working tree", "frames": 12,
+                "rows": [{"id": i, "value": v} for i, v in H.ADAPTER_CHECKS.items()],
+                "allocation": [{"id": a[0], "value": "8192 64 70 0"} for a in H.ADAPTER_ALLOCATION]}
+
     def measure(self, config, builds, project, smoke=None, launcher=None, log="", cross_check=None, cfg=None,
-                stripped=False):
+                started=None, keep_log=False, stripped=False, adapters=None):
         """sizes-measure with fake players. smoke(rows) or smoke(rows, data) edits what a player writes; log: what its
         log holds (None: it writes none); cross_check: the size tool's verdict (default: it agrees on every section);
-        cfg: the catalogue (default: player_cfg()); stripped: stripped-measure instead (#83, config nope)."""
+        cfg: the catalogue (default: player_cfg()); started: sizes-local's start of the run; stripped: stripped-measure
+        instead (#83, #224: config full); adapters(data, name): edits what a player writes in the adapters mode."""
         cfg = cfg or player_cfg()
         want = H.size_expected_ids(cfg, config)
         fam = H.family_of(cfg)
@@ -2389,13 +2618,20 @@ class SizeTests(unittest.TestCase):
 
         def process(cmd, run_log, out_file, timeout=None):
             self.commands.append(cmd)
-            rows = [{"id": i, "checksum": FAMILY_SUM.get(fam[i]["id"], 1), "checksum_stable": True} for i in want]
-            data = self.smoke_file(config, cmd, rows)
-            if smoke:
-                data["rows"] = smoke(rows) if smoke.__code__.co_argcount == 1 else smoke(rows, data)
+            if "-headToHeadMode" in cmd:
+                data = self.adapters_file(cmd)
+                if adapters:
+                    adapters(data, os.path.basename(out_file))
+            else:
+                rows = [{"id": i, "checksum": FAMILY_SUM.get(fam[i]["id"], 1), "checksum_stable": True} for i in want]
+                data = self.smoke_file(config, cmd, rows)
+                if smoke:
+                    data["rows"] = smoke(rows) if smoke.__code__.co_argcount == 1 else smoke(rows, data)
             self.write(out_file, data)
             if log is not None:
                 self.write(cmd[cmd.index("-logFile") + 1], log)
+            with open(run_log, "a", encoding="utf-8") as fh:
+                fh.write("a smoke run\n")
             return 1.0
 
         def size_tool(path, measured):
@@ -2411,7 +2647,7 @@ class SizeTests(unittest.TestCase):
                                                                     launcher=launcher))
                 return code, read(os.path.join(out, "stripped-{}.json".format(config)))
             code = quiet(H.sizes_measure, argparse.Namespace(config=config, project=project, builds=builds, out=out,
-                                                             launcher=launcher))
+                                                             launcher=launcher, started=started, keep_log=keep_log))
         return code, read(os.path.join(out, "sizes-{}.json".format(config)))
 
     def test_sizes_measure_reads_both_levels_and_runs_every_row(self):
@@ -2438,6 +2674,18 @@ class SizeTests(unittest.TestCase):
                              [P.FRAMES_OPTION, str(H.PLAYER_FRAMES)])
         self.assertEqual(m["smoke"]["frame_slice_ops"], H.PLAYER_FRAMES)
         self.assertEqual(r["defines"], ["NOPE_UNITASK"])
+
+    def test_sizes_measure_empties_run_log_unless_sizes_local_keeps_it(self):
+        # #220 review, N1: sizes-local measures four configurations into one folder and keeps one run.log.
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "nope", level)
+        log = os.path.join(self.tmp, "out-nope", "run.log")
+        for keep, want in ((True, "base's smoke runs\n" + "a smoke run\n" * 2), (False, "a smoke run\n" * 2)):
+            with self.subTest(keep_log=keep):
+                self.write(log, "base's smoke runs\n")
+                self.measure("nope", builds, self.project("nope"), keep_log=keep)
+                self.assertEqual(read(log, False), want)
 
     def test_sizes_measure_refuses_what_would_not_describe_the_configuration(self):
         builds = os.path.join(self.tmp, "builds")
@@ -2587,6 +2835,181 @@ class SizeTests(unittest.TestCase):
             "the project's CSharpFunctionalExtensions.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s "
             "netstandard2.0 asset".format(sha(b"the net8.0 asset"), sha(CFE_DLL), FULL["cfe"]["version"])])
 
+    def test_sizes_measure_takes_the_asset_and_the_editor_of_the_projects_unity_version(self):
+        # #86 phase 3b: Unity 7's cfe project holds CFE's net8.0 asset, and its builds are that Editor's.
+        builds = os.path.join(self.tmp, "builds")
+        for level in H.SIZE_LEVELS:
+            self.build(builds, "cfe", level, version="7000.0.0a23")
+        project = self.project("cfe", unity_version="7000.0.0a23")
+        cfg = player_cfg()
+        cfg["cfe"]["dll_sha256"]["net8.0"] = sha(b"the net8.0 asset")
+
+        def unity7(rows, data):
+            data["runtime"]["unity_version"] = "7000.0.0a23"
+            return rows
+
+        self.assertEqual(self.measure("cfe", builds, project, smoke=unity7, cfg=cfg)[1]["problems"], [
+            "the project's CSharpFunctionalExtensions.dll has SHA-256 {}, but catalogue.json pins {} for CFE {}'s "
+            "net8.0 asset".format(sha(CFE_DLL), sha(b"the net8.0 asset"), FULL["cfe"]["version"])])
+        self.write(os.path.join(project, "Assets", "Regression", "Plugins", "CSharpFunctionalExtensions",
+                                "CSharpFunctionalExtensions.dll"), b"the net8.0 asset")
+        code, r = self.measure("cfe", builds, project, smoke=unity7, cfg=cfg, started="2026-12-11T17:57:48Z")
+        self.assertEqual((code, r["problems"]), (0, []))
+        self.assertEqual(r["cfe"], {"version": FULL["cfe"]["version"], "asset": "net8.0",
+                                    "dll_sha256": sha(b"the net8.0 asset")})
+        self.assertEqual(r["what"], "base and CFE's rows, with CFE's net8.0 DLL as a plugin")
+        self.assertEqual(r["started"], "2026-12-11T17:57:48Z")  # sizes-local's start: a workstation's run
+        self.assertNotIn("started", self.measure("cfe", builds, project, smoke=unity7, cfg=cfg)[1])  # by hand
+        # Builds of another Editor than the project's.
+        nope = self.project("nope", unity_version="7000.0.0a23")
+        self.assertEqual(self.measure("nope", self.builds("nope"), nope)[1]["problems"], [
+            "{}: build.txt's unity_version is '6000.0.85f2', not '7000.0.0a23'".format(level)
+            for level in H.SIZE_LEVELS])
+
+    def test_unity_7s_size_projects_build_net8_with_unity_6s_rows(self):
+        # #86 phase 3b: the variants evaluated for net8.0, without the row define that evaluation sets, and CFE's
+        # net8.0 asset; the cfe project's plugin unconstrained on Unity 7 only.
+        src = self.write(os.path.join(self.tmp, "src", "A.cs"), "class A {}\n")
+        dll = self.write(os.path.join(self.tmp, "src", "CSharpFunctionalExtensions.dll"), b"the net8.0 asset")
+        package = FULL["cfe"]["package"]
+        units = {"Harness": {"name": "NOPE.Regression.Harness", "files": [(src, "A.cs")], "defines": [],
+                             "metadata": [], "packages": [], "references": [], "plugins": []},
+                 "H2HCfe": {"name": "NOPE.Regression.H2HCfe", "files": [(src, "Cfe/A.cs")],
+                            "defines": ["NOPE_UNITASK", "H2H_CFE_VALUETASK"], "metadata": [], "packages": ["UniTask"],
+                            "references": [], "plugins": [package]}}
+        seen, assets = [], []
+
+        def evaluate(project, props=(), plugins=()):
+            seen.append(list(props))
+            name = os.path.basename(os.path.dirname(project))
+            return copy.deepcopy(units["Harness" if name not in units else name])
+
+        def cfe_dll(cfg, asset=H.PLAYER_CFE_ASSET):
+            assets.append(asset)
+            return dll
+
+        metas = {}
+        with mock.patch.object(P, "evaluate", evaluate), mock.patch.object(H, "player_cfe_dll", cfe_dll):
+            for version in ("7000.0.0a23", "6000.0.85f2"):
+                project = os.path.join(self.tmp, "p-" + version)
+                quiet(H.sizes_setup, argparse.Namespace(config="cfe", project=project, unity_version=version,
+                                                        github_output=None))
+                plugins = os.path.join(project, "Assets", "Regression", "Plugins", package)
+                with open(os.path.join(plugins, package + ".dll.meta")) as fh:
+                    metas[version] = fh.read()
+                with open(os.path.join(project, "Assets", "Regression", "Variants", "H2HCfe", "csc.rsp")) as fh:
+                    self.assertEqual(fh.read(), "-define:NOPE_UNITASK\n", version)
+        self.assertEqual([p for p in seen if p], [["TargetFramework=net8.0"], ["TargetFramework=netstandard2.1"]])
+        self.assertEqual(assets, ["net8.0", "netstandard2.0"])
+        self.assertIn("  defineConstraints: []\n", metas["7000.0.0a23"])
+        self.assertIn("  defineConstraints:\n  - NOPE_REGRESSION_VARIANT_H2HCFE\n", metas["6000.0.85f2"])
+        self.assertEqual(H.size_what("cfe", "6000.0.85f2"),
+                         "base and CFE's rows, with CFE's netstandard2.0 DLL as a plugin")
+        self.assertEqual(H.size_framework("7000.0.0a23"), "net8.0")
+        # A meta without a constraint is not one sizes-setup wrote: nothing is lifted silently.
+        project = os.path.join(self.tmp, "p-7000.0.0a23")
+        with self.assertRaisesRegex(H.GateError, "no define constraint to lift"):
+            H.lift_plugin_constraint(project, package)
+
+    def test_sizes_local_builds_measures_and_removes_each_configuration_then_reports(self):
+        unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        self.write(unity, "#!/bin/sh\n")
+        os.chmod(unity, 0o755)
+        calls = []
+
+        def setup(args):
+            calls.append(("setup", args.config, args.unity_version))
+            self.assertFalse(os.path.exists(args.project), "a run starts from the project sizes-setup writes")
+            self.write(os.path.join(args.project, "Library", "big"), "x")
+            self.write(os.path.join(args.project, "global.json"), "{}")  # Unity 7 writes it
+
+        def build(editor, project, out, config, level):
+            calls.append(("build", config, level))
+            self.write(os.path.join(out, "unity-build.log"), "log of {} {}".format(config, level))
+            self.write(os.path.join(out, H.SIZE_CONFIGS[config]["variant"], "build.txt"), "level={}\n".format(level))
+
+        def measure(args):
+            calls.append(("measure", args.config, args.started, args.builds))
+            self.assertTrue(os.path.isdir(os.path.join(args.project, "Library")))
+            self.write(os.path.join(args.out, "sizes-{}.json".format(args.config)), {})
+            return 0
+
+        def report(args):
+            calls.append(("report", [os.path.basename(f) for f in args.files], os.path.basename(args.tables)))
+            return 0
+
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"), \
+                mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
+                mock.patch.object(H, "utc_now", return_value="2026-12-11T17:57:48Z"), \
+                mock.patch.object(H, "sizes_setup", setup), mock.patch.object(H, "size_build", build), \
+                mock.patch.object(H, "sizes_measure", measure), mock.patch.object(H, "sizes_report", report):
+            # A project left by an interrupted run is removed before setup.
+            self.write(os.path.join(self.tmp, "Local", "7000.0.0a23", "Sizes", "base", "Library", "old"), "x")
+            code = quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version=None,
+                                                           out=os.path.join(self.tmp, "out")))
+        self.assertEqual(code, 0)
+        root = os.path.join(self.tmp, "Local", "7000.0.0a23", "Sizes")
+        self.assertEqual(calls, [c for config in H.SIZE_CONFIGS for c in (
+            ("setup", config, "7000.0.0a23"), ("build", config, "minimal"), ("build", config, "high"),
+            ("measure", config, "2026-12-11T17:57:48Z", os.path.join(root, "Builds", config)))] + [
+            ("report", ["sizes-{}.json".format(c) for c in H.SIZE_CONFIGS], "tables-sizes.json")])
+        self.assertEqual(sorted(os.listdir(root)), ["Builds"])
+        self.assertEqual(os.listdir(os.path.join(root, "Builds")), [])
+        out = os.path.join(self.tmp, "out", "sizes-7000.0.0a23", "20261211T175748Z")
+        self.assertEqual(sorted(os.listdir(os.path.join(out, "logs"))),
+                         sorted("build-{}-{}.log".format(c, lv) for c in H.SIZE_CONFIGS for lv in H.SIZE_LEVELS))
+        with open(os.path.join(out, "builds", "cfe-high.txt")) as fh:
+            self.assertEqual(fh.read(), "level=high\n")
+        # A failed build stops the run, and its project is removed all the same.
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"), \
+                mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
+                mock.patch.object(H, "sizes_setup", setup), \
+                mock.patch.object(H, "size_build", side_effect=H.GateError("the minimal build of base failed")):
+            with self.assertRaisesRegex(H.GateError, "the minimal build of base failed"):
+                quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version=None,
+                                                        out=os.path.join(self.tmp, "out")))
+        self.assertFalse(os.path.exists(os.path.join(root, "base")))
+        linux_unity = os.path.join(self.tmp, "opt-unity")
+        self.write(linux_unity, "#!/bin/sh\n")
+        os.chmod(linux_unity, 0o755)
+        with self.assertRaisesRegex(H.GateError, "is not inside a Unity.app bundle"):
+            H.sizes_local(argparse.Namespace(unity=linux_unity, unity_version=None, out=self.tmp))
+        with self.assertRaisesRegex(H.GateError, "Unity Editor not found:"):
+            H.sizes_local(argparse.Namespace(unity="/opt/no-such-unity", unity_version=None, out=self.tmp))
+
+    def test_a_size_build_is_the_ci_jobs_build_with_the_disk_floor(self):
+        cmds = []
+
+        def run(cmd):
+            cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        out = os.path.join(self.tmp, "b", "minimal")
+        with mock.patch.object(H.subprocess, "run", run), \
+                mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=30 * 1024 ** 3)):
+            quiet(H.size_build, "/U", "proj", out, "both", "high")
+        self.assertEqual(cmds, [["/U", "-batchmode", "-nographics", "-quit", "-projectPath", os.path.abspath("proj"),
+                                 "-releaseCodeOptimization", "-logFile", os.path.join(out, "unity-build.log"),
+                                 "-executeMethod", P.BUILD_METHOD, "-regressionConfig", "il2cpp-size-high",
+                                 "-regressionVariants", "H2HNope", "-regressionDefines", "NOPE_UNITASK,NOPE_AWAITABLE",
+                                 "-regressionOut", out]])
+        cmds.clear()
+        with mock.patch.object(H.subprocess, "run", run), \
+                mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=H.LOCAL_DISK_FLOOR)):
+            quiet(H.size_build, "/U", "proj", out, "both", "high")  # at the floor: enough (#220 review, N5)
+        self.assertEqual(len(cmds), 1)
+        with mock.patch.object(H.subprocess, "run", lambda cmd: subprocess.CompletedProcess(cmd, 3)), \
+                mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=30 * 1024 ** 3)):
+            with self.assertRaisesRegex(H.GateError, "the high build of both failed \\(exit 3\\)"):
+                quiet(H.size_build, "/U", "proj", out, "both", "high")
+        cmds.clear()
+        with mock.patch.object(H.subprocess, "run", run), \
+                mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=24 * 1024 ** 3)):
+            with self.assertRaisesRegex(H.GateError,
+                                        "24.0 GB free, under 25 GB: the high build of both is not started"):
+                H.size_build("/U", "proj", out, "both", "high")
+        self.assertEqual(cmds, [])
+
     def test_the_smoke_run_is_the_levels_player_frame_sliced_stable_and_whole(self):
         # #210 review (H11, M13; H13, M14; M16; Neon N3; Opus B1): what the smoke run proves about the player.
         builds = self.builds("nope")
@@ -2674,6 +3097,7 @@ class SizeTests(unittest.TestCase):
                         "dll_sha256": FULL["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET]}}
                if H.SIZE_CONFIGS[config]["cfe"] else {})
         return {"schema": 1, "kind": H.SIZE_KIND, "config": config, "variant": H.SIZE_CONFIGS[config]["variant"],
+                "what": H.size_what(config, "6000.0.85f2"),
                 "defines": list(H.SIZE_CONFIGS[config]["defines"]), "commit": commit, "date": "2026-12-11",
                 "unity_packages": packages, "build_toolchain": ["com.unity.toolchain.linux-x86_64"], "problems": [],
                 "levels": levels, "changes": False, **cfe,
@@ -2891,6 +3315,98 @@ class SizeTests(unittest.TestCase):
         os.remove(link)
         self.assertEqual(H.link_xml_problems(project, "H2HNope"), ["the linker files are none, not Assets/link.xml alone"])
 
+    def test_a_size_projects_sources_root_nothing_but_the_players_entry_points(self):
+        # #224 (Opus N2 of #222): a linker root in the test project's own sources (the harness, the rows, the players,
+        # their build script) could keep NOPE code that no row calls, and High's check only sees a whole assembly kept.
+        project = self.project("nope")
+        assets = os.path.join(project, "Assets", "Regression")
+        main = os.path.join(assets, "Player", "Runtime", "PlayerMain.cs")
+        h2h = os.path.join(assets, H.PLAYER_H2H_FOLDER, "HeadToHeadPlayer.cs")
+        self.write(main, "class PlayerMain {\n  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]\n"
+                         "  static void OnLoad() {}\n}\n")
+        self.write(h2h, "class HeadToHeadPlayer { [UnityEngine.RuntimeInitializeOnLoadMethodAttribute] static void OnLoad() {} }\n")
+        # A comment or a string is not a root; csc.rsp files as players.py writes them are fine.
+        self.write(os.path.join(assets, "Harness", "Notes.cs"), '// [Preserve] here would keep it\n'
+                                                               'class Notes { string s = "DynamicDependency"; }\n')
+        self.write(os.path.join(assets, "Harness", "NOPE.Regression.Harness.asmdef"), "{}")
+        self.write(os.path.join(assets, "Harness", "csc.rsp"), "-langversion:9.0\n")
+        variant = os.path.join(assets, "Variants", "H2HNope")
+        self.write(os.path.join(variant, "NOPE.Regression.H2HNope.asmdef"), "{}")
+        self.write(os.path.join(variant, "csc.rsp"), "-define:NOPE_UNITASK\n-langversion:9.0\n")
+        self.assertEqual(H.size_source_problems(project), [])
+        self.assertEqual(H.size_project_problems("nope", project, {}), [])
+
+        self.write(os.path.join(variant, "Nope", "Keep.cs"),
+                   'class Keep {\n  [DynamicDependency(DynamicallyAccessedMemberTypes.All, "NOPE.Runtime.Core.Result.Result`2",'
+                   ' "NOPE.Runtime")]\n  static void K() {}\n}\n')
+        self.write(os.path.join(assets, "Player", "Editor", "Links.cs"),
+                   "class Links : IUnityLinkerProcessor { }\n")
+        self.write(main, read(main, False) + "class Late { [RuntimeInitializeOnLoadMethod] static void L() {} }\n")
+        self.write(os.path.join(assets, "Harness", "Interpolated.cs"),
+                   'class I { string s = $"{nameof(PreserveAttribute)}"; }\n')
+        self.write(os.path.join(assets, "Harness", "Broken.cs"), "class Broken {\n")
+        self.write(os.path.join(assets, "Harness", "HiddenRoot.cs"), "[Pre\u200cserve] class HiddenRoot { }\n")
+        self.write(os.path.join(variant, "csc.rsp"), "-define:NOPE_UNITASK\n-resource:link.xml\n")
+        self.write(os.path.join(project, "Assets", "csc.rsp"), "-define:X\n")
+        self.write(os.path.join(assets, "Harness", "mcs.rsp"), "-define:X\n")
+        package = os.path.join(self.tmp, "Unity-NOPE")
+        self.write(os.path.join(package, "Runtime", "Kept.cs"), "[Preserve] class Kept { }\n")
+        self.write(os.path.join(package, "Samples~", "Sample.cs"), "[Preserve] class Sample { }\n")  # Unity skips it
+        self.write(os.path.join(package, "Runtime", ".hidden", "Kept.cs"), "[Preserve] class Hidden { }\n")
+        with mock.patch.object(H, "NOPE_PACKAGE_DIR", package):
+            problems = H.size_source_problems(project)
+            measured = H.size_project_problems("nope", project, {})
+        self.assertEqual(measured[-len(problems):], problems)
+        self.assertEqual([p.split(":")[0] for p in problems], [
+            "Assets/Regression/Harness/Broken.cs", "Assets/Regression/Harness/HiddenRoot.cs",
+            "Assets/Regression/Harness/mcs.rsp",
+            "Assets/Regression/Variants/H2HNope/csc.rsp", "Assets/csc.rsp",
+            # NOPE's package, outside the repository here: by its path (repo_path), which sorts first.
+            os.path.join(package, "Runtime", "Kept.cs") + " line 1 names Preserve",
+            "Assets/Regression/Harness/Interpolated.cs line 1 names Preserve",
+            "Assets/Regression/Player/Editor/Links.cs line 1 names IUnityLinkerProcessor",
+            "Assets/Regression/Player/Runtime/PlayerMain.cs line 2, 5 names RuntimeInitializeOnLoadMethod",
+            "Assets/Regression/Variants/H2HNope/Nope/Keep.cs line 2 names DynamicDependency"])
+        self.assertIn("a format character U+200C", problems[1])
+        self.assertIn("(the entry point holds 1, this file 2)", problems[8])
+        self.assertIn("('-resource:link.xml')", problems[3])
+        self.assertIn("could add a reference or a linker descriptor", problems[4])
+
+    def test_the_repositorys_test_sources_root_nothing_but_the_entry_points(self):
+        # #224: the sources sizes-setup copies into a size project (Scenarios/, Harness/, Player/ of both suites) hold the
+        # roots SIZE_LINKER_ROOTS allows and no other, so a new one fails here before a size build does.
+        copies = {os.path.join(P.PLAYER_SRC, "Runtime", "PlayerMain.cs"): "Assets/Regression/Player/Runtime/PlayerMain.cs",
+                  os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"):
+                      "Assets/Regression/{}/HeadToHeadPlayer.cs".format(H.PLAYER_H2H_FOLDER)}
+        found = {}
+        for top in (os.path.join(H.SUITE, "Scenarios"), H.PLAYER_H2H_SRC, os.path.dirname(P.HARNESS_PROJECT), P.PLAYER_SRC):
+            # Any case of the extension, as size_source_problems and Unity take a script (A.CS is one; #249).
+            for path in sorted(glob.glob(os.path.join(glob.escape(top), "**", "*"), recursive=True)):
+                if not (os.path.isfile(path) and path.lower().endswith(".cs")):
+                    continue
+                with open(path, encoding="utf-8-sig") as fh:
+                    for _, root in H.cs_source.linker_roots(fh.read()):
+                        key = (copies.get(path, path), root)
+                        found[key] = found.get(key, 0) + 1
+        self.assertEqual(found, H.SIZE_LINKER_ROOTS)
+
+    def test_the_entry_point_check_reads_a_source_of_any_case(self):
+        # #249 (the review of #241): the check above globbed *.cs, which is case-sensitive, while size_source_problems
+        # and Unity take Extra.CS as a script; so a root in one was caught only by a size build. Here a copy of
+        # Scenarios/ with such a file must fail the check.
+        tmp = tempfile.mkdtemp(prefix="h2h-cs-case-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        shutil.copytree(os.path.join(H.SUITE, "Scenarios"), os.path.join(tmp, "Scenarios"))
+        with open(os.path.join(tmp, "Scenarios", "Extra.CS"), "w", encoding="utf-8") as fh:
+            fh.write("[UnityEngine.Scripting.Preserve] class Extra {}\n")
+        with mock.patch.object(H, "SUITE", tmp):
+            with self.assertRaises(AssertionError) as caught:
+                self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
+        self.assertIn("Extra.CS", str(caught.exception))
+        os.remove(os.path.join(tmp, "Scenarios", "Extra.CS"))
+        with mock.patch.object(H, "SUITE", tmp):  # the copy alone passes: only the planted file failed it
+            self.test_the_repositorys_test_sources_root_nothing_but_the_entry_points()
+
     def test_the_high_players_must_have_stripped_nope_runtime(self):
         # #83: the evidence that the linker treated NOPE.Runtime as a game's. Minimal keeps a package assembly whole
         # (run 48793002576: 153,088 B), High strips what the call sites do not reach (14,336 B).
@@ -2937,8 +3453,9 @@ class SizeTests(unittest.TestCase):
         d = os.path.join(root, level, "StandaloneLinux64", "H2HNope")
         build = {"config": H.stripped_build_config(level), "variant": "H2HNope", "unity_version": "6000.0.85f2",
                  "scripting_backend": "Mono", "configuration": "Release", "managed_stripping": level.capitalize(),
-                 "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK", "extra_defines": "NOPE_UNITASK",
-                 "target": "StandaloneLinux64", "result": "Succeeded", "executable": "regression.x86_64"}
+                 "editor_code_optimization": "Release", "variant_defines": "NOPE_UNITASK;NOPE_AWAITABLE",
+                 "extra_defines": "NOPE_UNITASK;NOPE_AWAITABLE", "target": "StandaloneLinux64", "result": "Succeeded",
+                 "executable": "regression.x86_64"}
         build.update(facts)
         self.write(os.path.join(d, "build.txt"), "".join("{}={}\n".format(k, v) for k, v in build.items()))
         self.write(os.path.join(d, "regression.x86_64"), "")
@@ -2952,87 +3469,243 @@ class SizeTests(unittest.TestCase):
         return d
 
     def mono_builds(self, **kw):
+        """full's stripped players (#83, #224): Mono at every level, and IL2CPP at High (kw["il2cpp"]: build()'s)."""
         builds = os.path.join(self.tmp, "mono")
         for level in H.STRIPPED_LEVELS:
             self.mono_build(builds, level, **kw.get(level, {}))
+        self.build(builds, "full", "high", folder="il2cpp-high", **kw.get("il2cpp", {}))
         return builds
 
-    def test_stripped_measure_runs_nopes_project_as_mono_players_at_every_level(self):
+    def test_stripped_measure_runs_fulls_project_as_mono_players_at_every_level_and_il2cpp_at_high(self):
         # #83: Mono at Disabled, Minimal and High (where CFE 3.7.0 throws at its first Result extension call), NOPE as
-        # its package; each player runs every row once, frame-sliced, as a size build's smoke run.
+        # its package; each player runs every row once, frame-sliced, as a size build's smoke run. #224: the project is
+        # full (both's, with its rows on Awaitable), an IL2CPP player at High joins them, and each player also runs NOPE's
+        # Unity adapters once.
         builds = self.mono_builds()
-        project = self.project("nope", {"com.unity.toolchain.linux-x86_64": "2.0.11"})
-        code, r = self.measure("nope", builds, project, stripped=True, launcher="xvfb-run --auto-servernum")
+        project = self.project("full", {"com.unity.toolchain.linux-x86_64": "2.0.11"})
+        code, r = self.measure("full", builds, project, stripped=True, launcher="xvfb-run --auto-servernum")
         self.assertEqual((code, r["problems"]), (0, []))
-        self.assertEqual((r["kind"], r["config"], r["variant"], r["backend"]), (H.STRIPPED_KIND, "nope", "H2HNope", "Mono"))
+        self.assertEqual((r["kind"], r["config"], r["variant"], r["backend"], r["defines"], r["rows"]),
+                         (H.STRIPPED_KIND, "full", "H2HNope", "Mono", ["NOPE_UNITASK", "NOPE_AWAITABLE"], ["H2H_AWAITABLE"]))
         self.assertEqual(sorted(r["levels"]), sorted(H.STRIPPED_LEVELS))
+        self.assertEqual(list(r["il2cpp_levels"]), ["high"])
         self.assertEqual({lv: v["managed_bytes"] for lv, v in r["levels"].items()}, {
             "disabled": {"NOPE.Runtime": 9, "UniTask": 6}, "minimal": {"NOPE.Runtime": 9, "UniTask": 5},
             "high": {"NOPE.Runtime": 4, "UniTask": 3}})
+        self.assertEqual(r["il2cpp_levels"]["high"]["managed_bytes"], {"NOPE.Runtime": 3, "UniTask": 5})
         self.assertEqual(r["build_toolchain"], ["com.unity.toolchain.linux-x86_64"])
         self.assertIn("com.unity.modules.unitywebrequest", r["unity_lock"])
-        for level in H.STRIPPED_LEVELS:
-            smoke = r["levels"][level]["smoke"]
-            self.assertTrue(smoke["ok"], smoke)
-            self.assertEqual(smoke["file"], "smoke-nope-mono-{}.json".format(level))
-            self.assertEqual(smoke["rows"], len(H.size_expected_ids(FULL, "nope")))
-            self.assertEqual(smoke["checksums"]["A.completed"], FAMILY_SUM["A.completed"])
-            self.assertEqual(r["levels"][level]["build"]["config"], "mono-stripping-" + level)
-        self.assertEqual(len(self.commands), 3)
+        # full's rows are both's and its rows on Awaitable.
+        rows = H.size_expected_ids(FULL, "full")
+        awaitable = [i for i in rows if "awaitable" in i]
+        self.assertTrue(awaitable)
+        self.assertEqual([i for i in rows if i not in awaitable], H.size_expected_ids(FULL, "both"))
+        players = [("mono-" + lv, r["levels"][lv], "mono-stripping-" + lv) for lv in H.STRIPPED_LEVELS]
+        players.append(("high", r["il2cpp_levels"]["high"], "il2cpp-size-high"))
+        for name, v, build_config in players:
+            with self.subTest(player=name):
+                self.assertTrue(v["smoke"]["ok"], v["smoke"])
+                self.assertEqual(v["smoke"]["file"], "smoke-full-{}.json".format(name))
+                self.assertEqual(v["smoke"]["rows"], len(rows))
+                self.assertEqual(v["smoke"]["checksums"]["A.completed"], FAMILY_SUM["A.completed"])
+                self.assertEqual(v["build"]["config"], build_config)
+                self.assertEqual({k: v["adapters"][k] for k in ("ok", "file", "checks", "frames", "problems")},
+                                 {"ok": True, "file": "adapters-full-{}.json".format(name),
+                                  "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": []})
+        self.assertEqual(len(self.commands), 8)
         for cmd in self.commands:
             self.assertEqual(cmd[:2], ["xvfb-run", "--auto-servernum"])
+        smoke = [c for c in self.commands if "-regressionMode" in c]
+        self.assertEqual(len(smoke), 4)
+        for cmd in smoke:
             self.assertEqual(cmd[cmd.index(P.FRAMES_OPTION) + 1], str(H.PLAYER_FRAMES))
             self.assertEqual(cmd[cmd.index("-regressionMode") + 1], "verify")
+        adapters = [c for c in self.commands if "-headToHeadMode" in c]
+        self.assertEqual(len(adapters), 4)
+        for cmd in adapters:
+            i = cmd.index("-headToHeadMode")
+            self.assertEqual(cmd[i:i + 4], ["-headToHeadMode", "adapters", "-headToHeadRole", "full"])
+            self.assertNotIn("-regressionMode", cmd)
 
-    def test_stripped_measure_refuses_what_is_not_a_stripped_player_of_nope(self):
-        project = self.project("nope")
+    def test_the_adapters_check_is_the_variants_and_the_players(self):
+        # #224: what ADAPTER_CHECKS holds is what Scenarios/Nope/NopeAdapters.cs writes, in its order, and only full's
+        # variant compiles it; the player's adapters mode runs it.
+        src = read(os.path.join(H.SUITE, "Scenarios", "Nope", "NopeAdapters.cs"), False)
+        self.assertEqual(src.count("#if H2H_ADAPTERS"), 1)
+        self.assertEqual(re.findall(r'lines\.Add\("([a-z.]+)\\t"', src), list(H.ADAPTER_CHECKS))
+        self.assertIn('Json = "{\\"level\\":7,\\"weapon\\":\\"sword\\",\\"slots\\":[3,1,4]}"', src)
+        self.assertEqual(len('{"level":7,"weapon":"sword","slots":[3,1,4]}'.encode("utf-8")), 44)
+        self.assertEqual(H.ADAPTER_CHECKS["web.bytes.unitask"], "ok 44 bytes")
+        targets = read(os.path.join(H.SUITE, "Variants", "HeadToHead.targets"), False)
+        self.assertIn("<PropertyGroup Condition=\"'$(H2HAdapters)' == 'true'\">\n"
+                      "    <DefineConstants>$(DefineConstants);H2H_ADAPTERS</DefineConstants>", targets)
+        player = read(os.path.join(H.PLAYER_H2H_SRC, "HeadToHeadPlayer.cs"), False)
+        self.assertIn('else if (mode == "adapters") Adapters(', player)
+        self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run")', player)
+        # #164: the allocation rows are ADAPTER_ALLOCATION's, in its order, and run after the checks.
+        ids = re.search(r"string\[\] RowIds =\s*\{(.*?)\};", src, re.S).group(1)
+        self.assertEqual(re.findall(r'"([a-z.]+)"', ids), [a[0] for a in H.ADAPTER_ALLOCATION])
+        rows = re.search(r"enum Row\s*\{(.*?)\}", src, re.S).group(1)
+        self.assertEqual([r.strip().replace("UniTask", "unitask.").replace("Awaitable", "awaitable.").replace(
+            "Hand", "hand.").replace("ToResult", "toresult.").lower() for r in rows.split(",") if r.strip()],
+            [a[0] for a in H.ADAPTER_ALLOCATION])
+        self.assertIn('Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Allocation")', player)
+        self.assertIn('Drive("adapters", Then(checks, measures)', player)
+        self.assertIn('Lines(w, "allocation", role, allocation);', player)
+        for a in H.ADAPTER_ALLOCATION:
+            self.assertIn(a[1], ("frame", "request", "read"))
+            self.assertTrue(a[2] is None or a[2].startswith("hand."), a)
+            self.assertEqual(a[2] is None, a[0].startswith("hand.") or a[0] in ("frames", "toresult.succeeded"), a)
+        # Only full's evaluation sets H2HAdapters, and with it H2HPlayer (the rows on Awaitable).
+        props = {}
+        with mock.patch.object(P, "evaluate", side_effect=lambda project, p=(), plugins=(): props.setdefault(
+                len(props), list(p)) and {"name": "NOPE.Regression.H2HNope", "metadata": [], "references": [],
+                                          "defines": ["NOPE_UNITASK", "H2H_AWAITABLE", "H2H_ADAPTERS"],
+                                          "files": [(os.path.join(H.NOPE_PACKAGE_DIR, "Runtime", "A.cs"), "Runtime/A.cs"),
+                                                    ("Common/B.cs", "Common/B.cs")]}):
+            full, _ = H.size_unit(FULL, "full")
+            both, _ = H.size_unit(FULL, "both")
+        self.assertEqual(props[0][1:], ["H2HPlayer=true", "H2HAdapters=true"])
+        self.assertEqual(props[1][1:], [])
+        self.assertEqual(full["defines"], ["NOPE_UNITASK", "H2H_AWAITABLE", "H2H_ADAPTERS"])
+        self.assertEqual(both["defines"], ["NOPE_UNITASK", "H2H_ADAPTERS"])  # a row define it was not given is dropped
+        self.assertNotIn("full", H.SIZE_CONFIGS)
+        self.assertNotIn("full", H.GATE_CONFIGS)
+
+    def test_stripped_measure_refuses_what_is_not_a_stripped_player_of_full(self):
+        project = self.project("full")
         # A build of another stripping level, backend or defines, in the place of one.
         builds = self.mono_builds(minimal={"managed_stripping": "Disabled"}, high={"scripting_backend": "IL2CPP"},
-                                  disabled={"extra_defines": "NOPE_UNITASK;NOPE_AWAITABLE"})
-        code, r = self.measure("nope", builds, project, stripped=True)
+                                  disabled={"extra_defines": "NOPE_UNITASK"},
+                                  il2cpp={"scripting_backend": "Mono", "il2cpp_code_generation": "OptimizeSize"})
+        code, r = self.measure("full", builds, project, stripped=True)
         self.assertEqual(code, 1)
         for p in ("minimal: build.txt's managed_stripping is 'Disabled', not 'Minimal'",
                   "high: build.txt's scripting_backend is 'IL2CPP', not 'Mono'",
-                  "disabled: build.txt's extra_defines is 'NOPE_UNITASK;NOPE_AWAITABLE', not 'NOPE_UNITASK'"):
+                  "disabled: build.txt's extra_defines is 'NOPE_UNITASK', not 'NOPE_UNITASK;NOPE_AWAITABLE'",
+                  "IL2CPP high: build.txt's scripting_backend is 'Mono', not 'IL2CPP'",
+                  "IL2CPP high: build.txt's il2cpp_code_generation is 'OptimizeSize', not 'OptimizeSpeed'"):
             self.assertIn(p, r["problems"])
         # Not stripped at High, and a player without its library.
-        r = self.measure("nope", self.mono_builds(high={"nope_bytes": 9}), project, stripped=True)[1]
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        r = self.measure("full", self.mono_builds(high={"nope_bytes": 9}), project, stripped=True)[1]
         self.assertEqual(r["problems"], ["Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Disabled: the linker did not "
                                          "strip it, so something keeps it whole",
                                          "Mono: NOPE.Runtime.dll is 9 B at High and 9 B at Minimal: the linker did not "
                                          "strip it, so something keeps it whole"])
         shutil.rmtree(os.path.join(self.tmp, "mono"))
         # Not stripped at Minimal: UniTask.dll as large as at Disabled (#222 review, Opus N8).
-        r = self.measure("nope", self.mono_builds(minimal={"unitask_bytes": 6}), project, stripped=True)[1]
+        r = self.measure("full", self.mono_builds(minimal={"unitask_bytes": 6}), project, stripped=True)[1]
         self.assertEqual(r["problems"], ["Mono: UniTask.dll is 6 B at Minimal and 6 B at Disabled: the linker did not "
                                          "strip it, so something keeps it whole"])
         shutil.rmtree(os.path.join(self.tmp, "mono"))
-        r = self.measure("nope", self.mono_builds(minimal={"nope_bytes": 0}), project, stripped=True)[1]
+        # Not stripped at IL2CPP High (#224): NOPE.Runtime.dll as large as in the Mono player at Disabled.
+        builds = self.mono_builds()
+        self.write(os.path.join(builds, "il2cpp-high", "StandaloneLinux64", "H2HNope",
+                                "regression_BackUpThisFolder_ButDontShipItWithYourGame", "Managed", "NOPE.Runtime.dll"),
+                   "x" * 9)
+        r = self.measure("full", builds, project, stripped=True)[1]
+        self.assertEqual(r["problems"], ["IL2CPP High against Mono: NOPE.Runtime.dll is 9 B at High and 9 B at "
+                                         "Disabled: the linker did not strip it, so something keeps it whole"])
+        shutil.rmtree(os.path.join(self.tmp, "mono"))
+        r = self.measure("full", self.mono_builds(minimal={"nope_bytes": 0}), project, stripped=True)[1]
         self.assertIn("minimal: the player lacks its library: ['NOPE.Regression.H2HNope', 'NOPE.Regression.Harness', "
                       "'NOPE.Regression.Player', 'UniTask', 'mscorlib']", r["problems"])
-        # A smoke run that is not the level's Mono player, or that crashed.
+        # A smoke run that is not the level's player, or that crashed.
         shutil.rmtree(os.path.join(self.tmp, "mono"))
         builds = self.mono_builds()
 
         def il2cpp(rows, data):
             data["runtime"]["scripting_backend"] = "IL2CPP"
             return rows
-        r = self.measure("nope", builds, project, stripped=True, smoke=il2cpp)[1]
+        r = self.measure("full", builds, project, stripped=True, smoke=il2cpp)[1]
         self.assertIn("high: smoke run: the player's scripting_backend is 'IL2CPP', not 'Mono'", r["problems"])
-        r = self.measure("nope", builds, project, stripped=True, log="Received signal SIGSEGV")[1]
+        r = self.measure("full", builds, project, stripped=True, log="Received signal SIGSEGV")[1]
         self.assertIn("disabled: smoke run: the player crashed, though it reported (#192): Received signal SIGSEGV",
                       r["problems"])
-        r = self.measure("nope", builds, project, stripped=True, smoke=lambda rows: rows[:-1])[1]
+        self.assertIn("IL2CPP high: NOPE's Unity adapters: the player crashed, though it reported (#192): Received "
+                      "signal SIGSEGV", r["problems"])
+        r = self.measure("full", builds, project, stripped=True, smoke=lambda rows: rows[:-1])[1]
         self.assertIn("minimal: smoke run: ran {} rows, not the {} it builds".format(
-            len(H.size_expected_ids(FULL, "nope")) - 1, len(H.size_expected_ids(FULL, "nope"))), r["problems"])
+            len(H.size_expected_ids(FULL, "full")) - 1, len(H.size_expected_ids(FULL, "full"))), r["problems"])
+        # #224: NOPE's Unity adapters, each as it should return, in the player loop, by the level's player.
+        ids = list(H.ADAPTER_CHECKS)
+
+        def adapters(data, name):
+            if name == "adapters-full-high.json":
+                data["rows"][5]["value"] = "ok 43 bytes"
+                data["rows"][9]["value"] = "ok "
+            elif name == "adapters-full-mono-minimal.json":
+                data["rows"].pop()
+                data["frames"] = 0
+            elif name == "adapters-full-mono-high.json":
+                data.update(mode="probe", role="nope")
+                data["runtime"]["managed_stripping"] = "Minimal"
+            elif name == "adapters-full-mono-disabled.json":
+                raise P.Refused("a development player")
+        r = self.measure("full", builds, project, stripped=True, adapters=adapters)[1]
+        self.assertEqual(r["problems"], [
+            "disabled: NOPE's Unity adapters: the player refused to report: a development player",
+            "minimal: NOPE's Unity adapters: ran the checks {}, not {}".format(ids[:-1], ids),
+            "minimal: NOPE's Unity adapters: ran in 0 frames: the requests did not wait for the player loop",
+            "high: NOPE's Unity adapters: adapters-full-mono-high.json is probe mode of H2HNope as nope, not adapters of "
+            "H2HNope as full",
+            "high: NOPE's Unity adapters: the player's managed_stripping is 'Minimal', not 'High'",
+            "IL2CPP high: NOPE's Unity adapters: web.bytes.unitask returned 'ok 43 bytes', not 'ok 44 bytes'",
+            "IL2CPP high: NOPE's Unity adapters: web.refused.awaitable returned 'ok ', not 'ConnectionError'"])
+        self.assertFalse(r["levels"]["minimal"]["adapters"]["ok"])
+        self.assertTrue(r["levels"]["minimal"]["smoke"]["ok"])
+
+        def exited(data, name):
+            if name == "adapters-full-high.json":
+                raise H.GateError("the player exited with 1 writing adapters-full-high.json:\nNOPE.HeadToHead.Player: "
+                                  "NOPE.Regression.H2HNope has no NOPE.HeadToHead.Adapters")
+        r = self.measure("full", builds, project, stripped=True, adapters=exited)[1]
+        self.assertEqual(r["problems"], ["IL2CPP high: NOPE's Unity adapters: the player exited with 1 writing "
+                                         "adapters-full-high.json:"])
+        # #164: the allocation rows, each measured or failed in the player (advisory); a file without them all, in
+        # order, or with a row that is neither is a problem of the player.
+        alloc = [a[0] for a in H.ADAPTER_ALLOCATION]
+
+        def allocation(data, name):
+            if name == "adapters-full-high.json":
+                data["allocation"][6]["value"] = "failed: InvalidOperationException: unitask.bytes: a request did not "
+                data["allocation"][6]["value"] += "end as the row means"
+            elif name == "adapters-full-mono-minimal.json":
+                data.pop("allocation")
+            elif name == "adapters-full-mono-high.json":
+                data["allocation"][1]["value"] = "8192 0 70 0"
+                data["allocation"][2]["value"] = "8192 64 70"
+                data["allocation"][3]["value"] = None
+            elif name == "adapters-full-mono-disabled.json":
+                data["allocation"].reverse()
+        r = self.measure("full", builds, project, stripped=True, adapters=allocation)[1]
+        self.assertEqual(r["problems"], [
+            "disabled: NOPE's Unity adapters: measured the allocation rows {}, not {}".format(alloc[::-1], alloc),
+            "minimal: NOPE's Unity adapters: measured the allocation rows [], not {}".format(alloc),
+            "high: NOPE's Unity adapters: the allocation row hand.text is '8192 0 70 0', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.bytes is '8192 64 70', not growth, count, frames and "
+            "collections",
+            "high: NOPE's Unity adapters: the allocation row hand.sent is None, not growth, count, frames and "
+            "collections"])
+        il2cpp = r["il2cpp_levels"]["high"]["adapters"]
+        self.assertTrue(il2cpp["ok"])
+        self.assertEqual(il2cpp["allocation"]["unitask.bytes"], {
+            "failed": "InvalidOperationException: unitask.bytes: a request did not end as the row means"})
+        self.assertEqual(il2cpp["allocation"]["frames"], {"growth": 8192, "count": 64, "frames": 70, "collections": 0})
+        self.assertEqual(list(il2cpp["allocation"]), alloc)
         # The project's checks are sizes-measure's: its manifest, its lock, its linker files.
         os.remove(os.path.join(project, "Assets", "link.xml"))
-        r = self.measure("nope", builds, project, stripped=True)[1]
+        r = self.measure("full", builds, project, stripped=True)[1]
         self.assertEqual(r["problems"], ["the linker files are none, not Assets/link.xml alone"])
         # One build per level.
+        shutil.rmtree(os.path.join(builds, "il2cpp-high"))
+        with self.assertRaisesRegex(H.GateError, "0 builds of H2HNope for il2cpp-size-high"):
+            self.measure("full", builds, self.project("full"), stripped=True)
         shutil.rmtree(os.path.join(builds, "high"))
         with self.assertRaisesRegex(H.GateError, "0 builds of H2HNope for mono-stripping-high"):
-            self.measure("nope", builds, self.project("nope"), stripped=True)
+            self.measure("full", builds, self.project("full"), stripped=True)
 
     def test_every_size_configuration_holds_the_modules_of_nopes_adapters(self):
         # #83 (#210, "For #83"): NOPE's module-gated code is compiled only where the modules resolve, so every
@@ -3056,19 +3729,35 @@ class SizeTests(unittest.TestCase):
 
     # ---- #83: the code-size and stripped-player gate (sizes-gate)
 
-    def stripped(self, commit="c" * 40, nope=(9, 9, 4)):
-        r = self.record("nope", (1000, 1000), commit)
-        levels = {}
-        for level, n in zip(H.STRIPPED_LEVELS, nope):
-            v = copy.deepcopy(r["levels"]["minimal"])
-            levels[level] = {"build": dict(v["build"], scripting_backend="Mono", managed_stripping=level.capitalize()),
-                             "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5}, "smoke": v["smoke"]}
-        return dict(r, kind=H.STRIPPED_KIND, backend="Mono", levels=levels)
+    def stripped(self, commit="c" * 40, nope=(9, 9, 4), il2cpp=3):
+        """stripped-measure's file (#83, #224): full's players, Mono at every level (NOPE.Runtime.dll: nope) and IL2CPP
+        at High (il2cpp), each with its smoke run and its run of NOPE's Unity adapters."""
+        r = self.record("both", (1000, 1000), commit)
+        v = r["levels"]["minimal"]
+
+        def player(backend, level, n):
+            return {"build": dict(v["build"], scripting_backend=backend, managed_stripping=level.capitalize()),
+                    "managed_bytes": {"NOPE.Runtime": n, "UniTask": 5},
+                    "smoke": dict(copy.deepcopy(v["smoke"]), rows=len(H.size_expected_ids(FULL, "full"))),
+                    "adapters": {"ok": True, "checks": len(H.ADAPTER_CHECKS), "frames": 12, "problems": [],
+                                 "allocation": allocation(backend)}}
+
+        def allocation(backend):
+            rows = {a[0]: {"growth": 6400, "count": 64, "frames": 130, "collections": 0} for a in H.ADAPTER_ALLOCATION}
+            rows["frames"] = {"growth": 0, "count": 4096, "frames": 4096, "collections": 0}
+            rows["unitask.text"] = dict(rows["unitask.text"], growth=9632)
+            if backend == "IL2CPP":
+                rows["toresult.failed"] = {"failed": "InvalidOperationException: no"}
+                rows["awaitable.send"] = dict(rows["awaitable.send"], collections=2)
+            return rows
+        return dict(r, kind=H.STRIPPED_KIND, config="full", what=H.FULL_CONFIG["what"], backend="Mono",
+                    rows=["H2H_AWAITABLE"], levels={lv: player("Mono", lv, n) for lv, n in zip(H.STRIPPED_LEVELS, nope)},
+                    il2cpp_levels={"high": player("IL2CPP", "high", il2cpp)})
 
     def gate_files(self, sizes=None, stripped=None):
         sizes = sizes or [self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
                           self.record("both", (3500, 800))]
-        return self.files(sizes) + [self.write(os.path.join(self.tmp, "s", "stripped-nope.json"),
+        return self.files(sizes) + [self.write(os.path.join(self.tmp, "s", "stripped-full.json"),
                                                stripped or self.stripped())]
 
     def budget(self, change=None, files=None):
@@ -3114,8 +3803,12 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Resolution: 1 byte.", out)
         self.assertIn("| nope over base (sections) | Minimal | 2,000 B | 2,000 B | +0.00% | 2,200 B | ok |", out)
-        self.assertIn("| Mono | High | nope | 31 | 4 B | exit 0, every checksum its family's |", out)
-        self.assertIn("| IL2CPP | Minimal | base | 13 | 3 B |", out)
+        self.assertIn("| Mono | High | full | 37 | 4 B | exit 0, every checksum its family's | 10 checks, each as it "
+                      "should |", out)
+        self.assertIn("| IL2CPP | High | full | 37 | 3 B | exit 0, every checksum its family's | 10 checks, each as it "
+                      "should |", out)
+        self.assertIn("| IL2CPP | Minimal | base | 13 | 3 B | exit 0, every checksum its family's | not run |", out)
+        self.assertEqual(len(H.size_expected_ids(FULL, "full")), 37)  # nope's 31 and 6 on Awaitable
         self.assertNotIn("made of in this run", out)
 
         def run(nope_minimal_sections):
@@ -3214,40 +3907,79 @@ class SizeTests(unittest.TestCase):
             self.assertIn("re-measure them with python3 dotnet/benchmarks/HeadToHead/tools/headtohead.py sizes-gate "
                           "--write", out)
 
-    def test_sizes_gate_wants_five_players_that_ran_every_row_alike(self):
+    def test_sizes_gate_wants_every_player_to_run_every_row_alike_and_the_adapters(self):
         # #83, acceptance 1: Mono at Disabled, Minimal and High, IL2CPP at Minimal and High; every smoke run whole, and
-        # each family's checksum the same in every player and in base's hand-written twin.
+        # each family's checksum the same in every player and in base's hand-written twin. #224: full's players (its
+        # Mono ones, and IL2CPP at High) also ran NOPE's Unity adapters, each as it should.
         path = self.budget()
         failed = self.stripped()
         failed["levels"]["high"]["smoke"] = {"ok": False, "rows": 3, "problems": ["the player exited with 134"]}
         failed["problems"] = ["high: smoke run: the player exited with 134"]
         code, out = self.gate(self.gate_files(stripped=failed), path)
         self.assertEqual(code, 1)
-        self.assertIn("::error title=Code size and stripped players::nope (Mono): high: smoke run: the player exited "
-                      "with 134", out)
-        self.assertIn("::error title=Code size and stripped players::nope Mono high: the smoke run failed", out)
-        self.assertIn("| Mono | High | nope | 3 | 4 B | **failed**: the player exited with 134 |", out)
+        self.assertIn("::error title=Code size and stripped players::full (stripped players): high: smoke run: the "
+                      "player exited with 134", out)
+        self.assertIn("::error title=Code size and stripped players::full Mono high: the smoke run failed", out)
+        self.assertIn("| Mono | High | full | 3 | 4 B | **failed**: the player exited with 134 | 10 checks, each as it "
+                      "should |", out)
+        # #164: what the adapters allocate in each player that ran them, against the same request by hand (advisory).
+        self.assertIn("# What NOPE's Unity adapters allocate (advisory)", out)
+        self.assertIn("| Row | What | Mono Disabled | Mono Minimal | Mono High | IL2CPP High |\n|---|---|---|---|---|---|",
+                      out)
+        self.assertIn("| frames | a frame of the player loop, no request | 0.0 B/frame | 0.0 B/frame | 0.0 B/frame | "
+                      "0.0 B/frame |", out)
+        self.assertIn("| hand.text | by hand: UnityWebRequest.Get, SendWebRequest, downloadHandler.text, Dispose | "
+                      "100.0 B/request | 100.0 B/request | 100.0 B/request | 100.0 B/request |", out)
+        self.assertIn("| unitask.text | NopeWebRequest.GetTextUniTask | 150.5 B/request (+50.5 B over hand.text) | ", out)
+        self.assertIn("| awaitable.send | NopeWebRequest.SendAwaitable, the request the caller's | 100.0 B/request "
+                      "(+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over hand.sent) | 100.0 B/request (+0.0 B over "
+                      "hand.sent) | 100.0 B/request (2 collections: not reliable) (+0.0 B over hand.sent) |", out)
+        self.assertIn("| toresult.failed | ToResult() of a refused request | 100.0 B/read (+0.0 B over hand.error) | "
+                      "100.0 B/read (+0.0 B over hand.error) | 100.0 B/read (+0.0 B over hand.error) | failed: "
+                      "InvalidOperationException: no |", out)
+        self.assertNotIn("::error title=Code size and stripped players::full IL2CPP high: NOPE's Unity adapters", out)
         other = self.stripped()
         other["levels"]["minimal"]["smoke"]["checksums"]["P.enum"] = 13
+        other["il2cpp_levels"]["high"]["smoke"]["checksums"]["A.completed"] = 14
         code, out = self.gate(self.gate_files(stripped=other), path)
         self.assertEqual(code, 1)
         self.assertIn("P.enum: the smoke runs return 2 checksums: base minimal 11, base high 11, nope minimal 11, nope "
-                      "high 11, both minimal 11, both high 11, nope (Mono) disabled 11, nope (Mono) minimal 13", out)
+                      "high 11, both minimal 11, both high 11, full (Mono) disabled 11, full (Mono) minimal 13", out)
+        self.assertIn("A.completed: the smoke runs return 2 checksums: base minimal 12, base high 12, nope minimal 12, "
+                      "nope high 12, both minimal 12, both high 12, full (Mono) disabled 12, full (Mono) minimal 12, "
+                      "full (Mono) high 12, full (IL2CPP) high 14", out)
         # A smoke run that passed with fewer rows than this commit's catalogue builds (#222 review: the rows the
-        # budget records are the catalogue's).
+        # budget records are the catalogue's); full's are its own (#224).
         fewer = self.stripped()
-        fewer["levels"]["minimal"]["smoke"] = dict(fewer["levels"]["minimal"]["smoke"], rows=30)
+        fewer["levels"]["minimal"]["smoke"] = dict(fewer["levels"]["minimal"]["smoke"], rows=31)
         code, out = self.gate(self.gate_files(stripped=fewer), path)
         self.assertEqual(code, 1)
-        self.assertIn("::error title=Code size and stripped players::nope Mono minimal: the smoke run ran 30 rows, but "
-                      "this commit's catalogue builds 31", out)
+        self.assertIn("::error title=Code size and stripped players::full Mono minimal: the smoke run ran 31 rows, but "
+                      "this commit's catalogue builds 37", out)
+        # The adapters: a player whose check failed, or one without its run.
+        broken = self.stripped()
+        broken["il2cpp_levels"]["high"]["adapters"] = {"ok": False, "checks": 10, "problems": [
+            "web.text.awaitable returned 'InvalidJson', not 'ok level 7, weapon sword, slots 3,1,4'"]}
+        broken["problems"] = ["IL2CPP high: NOPE's Unity adapters: web.text.awaitable returned 'InvalidJson', not 'ok "
+                              "level 7, weapon sword, slots 3,1,4'"]
+        broken["levels"]["disabled"].pop("adapters")
+        code, out = self.gate(self.gate_files(stripped=broken), path)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Code size and stripped players::full IL2CPP high: NOPE's Unity adapters failed",
+                      out)
+        self.assertIn("::error title=Code size and stripped players::full Mono disabled: NOPE's Unity adapters failed",
+                      out)
+        self.assertIn("| IL2CPP | High | full | 37 | 3 B | exit 0, every checksum its family's | **failed**: "
+                      "web.text.awaitable returned 'InvalidJson', not 'ok level 7, weapon sword, slots 3,1,4' |", out)
+        self.assertIn("| Mono | Disabled | full | 37 | 9 B | exit 0, every checksum its family's | **failed**: the "
+                      "adapters did not run |", out)
         sizes = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
         sizes[1]["problems"] = ["IL2CPP: NOPE.Runtime.dll is 3 B at High and 3 B at Minimal: the linker did not strip it"]
         code, out = self.gate(self.gate_files(sizes), path)
         self.assertEqual(code, 1)
         self.assertIn("nope: IL2CPP: NOPE.Runtime.dll is 3 B at High", out)
 
-    def test_sizes_gate_reads_one_runs_files_of_base_nope_both_and_the_mono_players(self):
+    def test_sizes_gate_reads_one_runs_files_of_base_nope_both_and_the_stripped_players(self):
         files = self.gate_files()
         with self.assertRaisesRegex(H.GateError, "0 files of stripped-measure, not one: none"):
             H.gate_inputs(files[:3])
@@ -3258,7 +3990,7 @@ class SizeTests(unittest.TestCase):
         cfe = self.files([self.record("cfe", (1000, 500))])
         with self.assertRaisesRegex(H.GateError, "sizes-cfe.json: not a size file of sizes-measure of base, nope, both"):
             H.gate_inputs(files + cfe)
-        with self.assertRaisesRegex(H.GateError, "stripped-nope.json: commit d{40}, but the size files are of c{40}"):
+        with self.assertRaisesRegex(H.GateError, "stripped-full.json: commit d{40}, but the size files are of c{40}"):
             H.gate_inputs(self.gate_files(stripped=self.stripped(commit="d" * 40)))
         other = self.stripped()
         other["levels"]["disabled"]["build"]["unity_version"] = "6000.0.86f1"
@@ -3274,14 +4006,26 @@ class SizeTests(unittest.TestCase):
             other["levels"]["high"]["build"][key] = value
             with self.assertRaisesRegex(H.GateError, "the high player was built " + message):
                 H.gate_inputs(self.gate_files(stripped=other))
+            # #224: and the IL2CPP player at High.
+            other = self.stripped()
+            other["il2cpp_levels"]["high"]["build"][key] = value
+            with self.assertRaisesRegex(H.GateError, "the IL2CPP high player was built " + message):
+                H.gate_inputs(self.gate_files(stripped=other))
         other = self.stripped()
         other["unity_packages"] = dict(other["unity_packages"], **{"com.cysharp.unitask": "2.5.10"})
-        with self.assertRaisesRegex(H.GateError, "its project resolved .*, but nope's size project"):
+        with self.assertRaisesRegex(H.GateError, "its project resolved .*, but both's size project"):
             H.gate_inputs(self.gate_files(stripped=other))
         other = self.stripped()
         other["levels"].pop("minimal")
         with self.assertRaisesRegex(H.GateError, r"levels \['disabled', 'high'\], not \['disabled', 'minimal', 'high'\]"):
             H.gate_inputs(self.gate_files(stripped=other))
+        other = self.stripped()
+        other.pop("il2cpp_levels")
+        with self.assertRaisesRegex(H.GateError, r"IL2CPP levels \[\], not \['high'\]"):
+            H.gate_inputs(self.gate_files(stripped=other))
+        # stripped-measure's file of another configuration (before #224, nope's).
+        with self.assertRaisesRegex(H.GateError, "stripped-full.json: not a file of stripped-measure of full"):
+            H.gate_inputs(self.gate_files(stripped=dict(self.stripped(), config="nope")))
         # The order of the files does not matter.
         files = self.gate_files()
         self.assertEqual(H.gate_deltas(H.gate_inputs(files[::-1])[0]), H.gate_deltas(H.gate_inputs(files)[0]))
@@ -3332,21 +4076,145 @@ class SizeTests(unittest.TestCase):
         refused(dirty, message="a budget is recorded from a clean run only:\n- both: minimal: smoke run")
         local = [dict(self.record(c, (1000 * (i + 1), 500)), github={}) for i, c in enumerate(H.GATE_CONFIGS)]
         refused(local, self.stripped(), r"the size files do not name the run of CI that wrote them \(base, nope, both\)")
-        # #222 review (Neon N6): every file's run, not base's alone.
+        # #222 review (Neon N6): every file's run, not base's alone. read_sizes refuses size files of different GitHub
+        # runs first (#220 review, B3), naming the one without a run.
         for i, c in enumerate(H.GATE_CONFIGS[1:], 1):
             one_local = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)),
                          self.record("both", (3500, 800))]
             one_local[i]["github"] = {}
-            refused(one_local, message=r"do not name the run of CI that wrote them \({}\)".format(c))
-        refused(stripped=dict(self.stripped(), github={}), message=r"do not name the run .*\(nope \(Mono\)\)")
+            refused(one_local, message=r"the size files differ in GitHub run: .*\b{} null".format(c))
+        refused(stripped=dict(self.stripped(), github={}), message=r"do not name the run .*\(full \(stripped players\)\)")
         other = self.stripped()
         other["github"] = dict(other["github"], run_id="10")
-        refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*nope \\(Mono\\) "
-                                        ".*runs/10")
+        refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*full "
+                                        "\\(stripped players\\) .*runs/10")
         changed = self.stripped()
         changed["changes"] = True
         refused(stripped=changed, message="built from a working tree with uncommitted changes")
         self.assertEqual(read(path)["deltas"]["nope over base"]["minimal"]["sections"], 2100)
+        # #224, #193: the files of one run's attempts, as a re-run of the failed jobs leaves them (the verdict reads
+        # them so): one run, and the budget names the newest attempt.
+        rerun = [self.record("base", (1000, 500)), self.record("nope", (3000, 800)), self.record("both", (3500, 800))]
+        rerun[1]["github"] = dict(rerun[1]["github"], run_attempt="3")
+        rerun_stripped = self.stripped()
+        rerun_stripped["github"] = dict(rerun_stripped["github"], run_attempt="2")
+        quiet(H.gate_write, *H.gate_inputs(self.gate_files(rerun, rerun_stripped)), path)
+        self.assertEqual(read(path)["measured"]["run"], "https://github.com/o/r/actions/runs/9/attempts/3")
+        quiet(H.gate_write, *H.gate_inputs(self.gate_files()), path)
+        self.assertEqual(read(path)["measured"]["run"], "https://github.com/o/r/actions/runs/9")
+        other = self.stripped()
+        other["github"] = dict(other["github"], run_id="10", run_attempt="2")
+        refused(stripped=other, message="the size files come from different runs: base .*runs/9; .*full "
+                                        "\\(stripped players\\) .*runs/10/attempts/2")
+
+    # ---- #224: develop's push runs (Opus N5 of #222)
+
+    def test_a_failing_push_run_on_develop_keeps_one_tracking_issue(self):
+        # Strict up-to-date checks are off on develop: two pull requests that each pass can together put it over the
+        # budget. The push run's failure opens one issue (or comments on the open one) with what the gate named.
+        path = self.budget(lambda b: b["deltas"]["nope over base"]["minimal"].update(sections=1500))
+        tables = os.path.join(self.tmp, "verdict", "gate.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = H.sizes_gate(argparse.Namespace(files=self.gate_files(), budget=path, write=False, tables=tables,
+                                                   markdown=None, summary=None))
+        self.assertEqual(code, 1)
+        body = H.gate_tracking_body("failed", tables, "https://x/runs/5", "d" * 40)
+        self.assertTrue(body.startswith("The code-size gate failed on `develop` at dddddddddddd ([run](https://x/runs/5))."))
+        self.assertIn("\n- nope over base at Minimal, sections: 2,000 B is 33.33% above the reference 1,500 B", body)
+        self.assertIn("Strict up-to-date checks are off on `develop`", body)
+        self.assertIn("Close this issue once a push run has passed again.", body)
+        for missing in (os.path.join(self.tmp, "none.json"), None, self.write(os.path.join(self.tmp, "x.json"), "[]")):
+            self.assertIn("The gate wrote no table that names a failure",
+                          H.gate_tracking_body("failed", missing, "u", "d" * 40))
+        self.assertEqual(H.gate_tracking_body("passed", tables, "https://x/runs/6", "e" * 40),
+                         "The code-size gate passed again on `develop` at eeeeeeeeeeee ([run](https://x/runs/6)). Close "
+                         "this issue when the cause of the failure above is understood.\n")
+
+        bot = {"login": P.TRACKING_AUTHOR}
+        nightly = {"number": 3, "title": P.TRACKING_TITLE, "user": bot, "body": P.TRACKING_MARK}
+        ours = {"number": 8, "title": "renamed", "user": bot, "body": H.GATE_TRACKING_MARK + "\ntext"}
+        calls = []
+
+        def gh(issues):
+            def fake(*args, stdin=None):
+                calls.append((args, stdin))
+                return json.dumps(issues) if args[0] == "api" else "https://github.com/o/r/issues/9\n"
+            return fake
+
+        def post(issues, *extra, status="failed"):
+            calls.clear()
+            with mock.patch.object(P, "gh", side_effect=gh(issues)):
+                self.assertEqual(quiet(H.main, ["gate-tracking-issue", "--status", status, "--tables", tables,
+                                                "--run-url", "u", "--sha", "d" * 40, "--repo", "o/r"] + list(extra)), 0)
+            return [(a[:2], a, s) for a, s in calls]
+
+        # The nightly's issue is another one: the gate opens its own, with the mark first and the two labels.
+        (_, _, _), (head, create, text) = post([nightly])
+        self.assertEqual(head, ("issue", "create"))
+        self.assertEqual(create[create.index("--title") + 1], H.GATE_TRACKING_TITLE)
+        self.assertEqual([create[i + 1] for i, a in enumerate(create) if a == "--label"], ["performance", "area:ci"])
+        self.assertTrue(text.startswith(H.GATE_TRACKING_MARK + "\n" + "The code-size gate failed"))
+        (_, _, _), (head, comment, text) = post([nightly, ours])
+        self.assertEqual((head, comment[2]), (("issue", "comment"), "8"))
+        (_, _, _), (head, comment, text) = post([ours], status="passed")
+        self.assertEqual((head, comment[2]), (("issue", "comment"), "8"))
+        self.assertIn("passed again", text)
+        self.assertEqual([c[0] for c in post([nightly], status="passed")], [("api", "--paginate")])  # nothing to say
+        self.assertEqual([c[0] for c in post([], "--dry-run")], [("api", "--paginate")])  # a dispatch writes nothing
+
+    def test_a_failed_pull_request_names_develops_last_push_run_that_built(self):
+        # The push runs of develop, newest first: 30 judged nothing (no input changed), 20 built and failed, 10 passed.
+        def run(n, conclusion):
+            return {"id": n, "head_sha": str(n) * 20, "conclusion": conclusion,
+                    "html_url": "https://github.com/o/r/actions/runs/{}".format(n)}
+
+        def jobs(built, conclusion="success"):
+            return {"jobs": [{"name": "Code size: what changed", "conclusion": "success"},
+                             {"name": "Code size, IL2CPP players (nope)", "conclusion": conclusion if built else "skipped"},
+                             {"name": "Code size and stripped players", "conclusion": "success"}]}
+
+        issue = {"number": 8, "title": H.GATE_TRACKING_TITLE, "user": {"login": P.TRACKING_AUTHOR}, "body": ""}
+        state = {"runs": [run(30, "success"), run(20, "failure"), run(10, "success")], "issues": [issue],
+                 "built": {30: False, 20: True, 10: True}}
+        asked = []
+
+        def fake(*args, stdin=None):
+            asked.append(args[-1])
+            url = args[-1]
+            if "/workflows/code-size.yml/runs?branch=develop&event=push&status=completed" in url:
+                return json.dumps({"workflow_runs": state["runs"]})
+            m = re.search(r"/runs/(\d+)/jobs", url)
+            if m:
+                return json.dumps(jobs(state["built"][int(m.group(1))]))
+            return json.dumps(state["issues"])
+
+        with mock.patch.object(P, "gh", side_effect=fake):
+            text = H.gate_develop_text("o/r")
+            self.assertEqual(text, "develop's last push run that built the players, https://github.com/o/r/actions/runs/20 "
+                                   "at 202020202020, ended with failure: develop itself may be over the gate, so a delta "
+                                   "here may hold growth that is not this pull request's. Compare this run's tables with "
+                                   "its. The tracking issue #8 is open.")
+            self.assertNotIn("runs/10/jobs", " ".join(asked))  # the newest that built is enough
+            state["runs"][1]["conclusion"], state["issues"] = "success", []
+            self.assertEqual(H.gate_develop_text("o/r"), "develop's last push run that built the players, "
+                             "https://github.com/o/r/actions/runs/20 at 202020202020, passed: compare this run's tables "
+                             "with its.")
+            state["built"] = {30: False, 20: False, 10: False}
+            self.assertEqual(H.gate_develop_text("o/r"), "No push run of code-size.yml on develop among the last 3 built "
+                                                         "the players: develop's own sizes are not known here.")
+            summary = os.path.join(self.tmp, "summary.md")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(H.main(["gate-develop", "--repo", "o/r", "--summary", summary]), 0)
+            self.assertTrue(out.getvalue().startswith("::error title=Code size and stripped players::No push run"))
+            self.assertTrue(read(summary, False).startswith("### Develop\n\nNo push run"))
+        # What it cannot read is a warning: the verdict fails on its own, never for the pointer.
+        for answer in ("", "{}", json.dumps({"workflow_runs": [{"id": "1"}]})):
+            out = io.StringIO()
+            with mock.patch.object(P, "gh", return_value=answer), contextlib.redirect_stdout(out):
+                self.assertEqual(H.main(["gate-develop", "--repo", "o/r"]), 0)
+            self.assertTrue(out.getvalue().startswith("::warning title=Code size and stripped players::develop's push "
+                                                      "runs cannot be read"), out.getvalue())
 
     def test_the_gate_builds_when_a_file_its_builds_read_changed(self):
         # #83 (.github/workflows/code-size.yml, job changes): the inputs of the gate's builds, and what is not one.
@@ -3377,6 +4245,27 @@ class SizeTests(unittest.TestCase):
             self.assertFalse(H.gate_input(path), path)
         for p in H.GATE_INPUTS:
             self.assertTrue(os.path.exists(os.path.join(H.REPO, p)), p)
+
+    def test_every_script_code_size_yml_runs_is_a_gate_input(self):
+        # #249 (the review of #235): the verdict runs .github/scripts/attempt_artifacts.py, which GATE_INPUTS did not
+        # list, so a PR that changed only that script skipped the builds and never ran the step that downloads them.
+        # Every repository script the workflow runs, and every script of .github/scripts that one imports, is an input.
+        with open(os.path.join(H.REPO, ".github", "workflows", "code-size.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        scripts = sorted(set(re.findall(r"(?:\.\./)?(\.github/scripts/[A-Za-z0-9_-]+\.py)", text)))
+        self.assertIn(".github/scripts/attempt_artifacts.py", scripts)
+        seen = set()
+        while scripts:
+            script = scripts.pop()
+            if script in seen:
+                continue
+            seen.add(script)
+            self.assertTrue(H.gate_input(script), script)
+            with open(os.path.join(H.REPO, script), encoding="utf-8") as fh:
+                for name in re.findall(r"^(?:import|from) ([A-Za-z0-9_]+)", fh.read(), re.MULTILINE):
+                    if os.path.exists(os.path.join(H.REPO, ".github", "scripts", name + ".py")):
+                        scripts.append(".github/scripts/{}.py".format(name))
+        self.assertFalse(H.gate_input(".github/scripts/test_attempt_artifacts.py"))
 
     def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
         # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
@@ -3494,9 +4383,15 @@ class SizeTests(unittest.TestCase):
 
         text = workflow("code-size.yml")
         self.assertEqual(re.findall(r"^        config: \[(.*)\]$", text, re.MULTILINE), [", ".join(H.GATE_CONFIGS)])
-        for config in [H.size_build_config(lv) for lv in H.SIZE_LEVELS] + [H.stripped_build_config(lv)
-                                                                          for lv in H.STRIPPED_LEVELS]:
-            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), 1, config)
+        # The size builds' levels in the job sizes, and the stripped players' (#224: also IL2CPP at High) in mono-players.
+        counts = collections.Counter([H.size_build_config(lv) for lv in H.SIZE_LEVELS + H.STRIPPED_IL2CPP_LEVELS]
+                                     + [H.stripped_build_config(lv) for lv in H.STRIPPED_LEVELS])
+        self.assertEqual(counts["il2cpp-size-high"], 2)
+        for config, n in counts.items():
+            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), n, config)
+        job = text[text.index("\n  mono-players:\n"):text.index("\n  verdict:\n")]
+        self.assertEqual(re.findall(r"sizes-setup --config (\S+)", job), [H.STRIPPED_CONFIG])
+        self.assertEqual(job.count("-regressionConfig il2cpp-size-high\n"), 1)
         self.assertEqual(re.findall(r"^  UNITY_VERSION: (\S+)$", text, re.MULTILINE),
                          re.findall(r"^  UNITY_VERSION: (\S+)$", workflow("benchmark-head-to-head.yml"), re.MULTILINE))
         self.assertIn(".github/workflows/code-size.yml", H.GATE_INPUTS)
@@ -3548,10 +4443,11 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(sorted(n for n in os.listdir(data) if n.startswith("sizes-")),
                          ["sizes-run1.json", "sizes-run2.json", "sizes-runs.json"])
         text = read(page, False)
-        for want in ("code size: IL2CPP players of Unity 6000.0.85f2 at Managed Stripping Level Minimal and High, Linux "
-                     "(ELF64) (section \"Code size\")",
-                     "- Code size runs: every size run dispatched on the commit, in dispatch order; the first two without "
-                     "problems are run 1 and run 2, and every run without problems built the same bytes: "
+        for want in ("code size: IL2CPP players at Managed Stripping Level Minimal and High of Unity 6000.0.85f2, "
+                     "Linux (ELF64) (section \"Code size\")",
+                     "- Code size runs (Unity 6000.0.85f2, Linux (ELF64)): every size run dispatched on the commit, in "
+                     "dispatch order; the first two without problems are run 1 and run 2, and every run without "
+                     "problems built the same bytes: "
                      "[run 20](https://github.com/o/r/actions/runs/20), run 1, published on 2026-12-11, "
                      "[run 21](https://github.com/o/r/actions/runs/21), run 2, [run 22](https://github.com/o/r/actions/runs/22), "
                      "not used, [run 23](https://github.com/o/r/actions/runs/23), not used (not publishable: base: the "
@@ -3563,7 +4459,8 @@ class SizeTests(unittest.TestCase):
                      "; in the code size builds its netstandard2.0 asset (SHA-256 `{}`).".format(
                          FULL["cfe"]["dll_sha256"][H.PLAYER_CFE_ASSET]),
                      "; in the code size builds 2.5.11, the version their projects resolved.",
-                     "## Code size: what each library adds to an IL2CPP player",
+                     "## Code size on Unity 6000.0.85f2, Linux (ELF64): what each library adds to an IL2CPP player",
+                     "On ELF they include the dynamic linker's tables",
                      "Built again by [run 21](https://github.com/o/r/actions/runs/21) to the same bytes, as was every "
                      "size run without problems dispatched on the commit (the header lists them).",
                      # High: CFE adds 250 B of sections over base, NOPE 300 B: CFE as good or better; Minimal: NOPE less.
@@ -3585,7 +4482,7 @@ class SizeTests(unittest.TestCase):
                                                  "high cfe rows code: 375 / 376"):
             quiet(H.page, argparse.Namespace(check=True), data, page)
         os.remove(os.path.join(data, "sizes-run2.json"))
-        with self.assertRaisesRegex(H.GateError, "the sizes need run 1, run 2 and their list of runs"):
+        with self.assertRaisesRegex(H.GateError, "the size series sizes needs run 1, run 2 and their list of runs"):
             quiet(H.page, argparse.Namespace(check=True), data, page)
 
     def test_sizes_publish_refuses_what_is_not_two_runs_of_the_same_bytes(self):
@@ -3597,7 +4494,11 @@ class SizeTests(unittest.TestCase):
              "rows sections: 5000 / 5001; minimal cfe over base sections: 4000 / 4001$"),
             ((20, None), (21, lambda rs: rs[1]["problems"].append("broken")), (), "a size run with problems"),
             ((20, None), (21, env("changes", True)), (), "uncommitted changes"),
-            ((20, None), (21, env("event", "local")), (), "dispatched on a branch"),
+            ((20, None), (21, env("event", "pull_request")), (),
+             "dispatched on a branch, and a workstation's size runs \\(headtohead.py sizes-local\\): not other local "
+             "builds"),
+            # sizes-measure and sizes-report by hand: no start, so not a workstation's run either.
+            ((20, None), (21, env("event", "local")), (), "a workstation size run without the time it started"),
             ((20, None), (20, None), (), "another run than the first, not another attempt"),
             ((21, None), (20, None), (), "run 1 must be the earlier run"),
             ((20, None), (21, env("commit", "d" * 40)), (), "built different commits"),
@@ -3718,7 +4619,7 @@ class SizeTests(unittest.TestCase):
             edit(r)
             with self.assertRaisesRegex(H.GateError, why):
                 H.check_sizes_selection(a, b, r)
-        twice = "the list of size runs names a run twice, a run without an id, or is not a list of size runs"
+        twice = "the list of size runs names a run twice, a run without an id, or is not the list of series sizes"
         selection(lambda r: r.__setitem__("series", "player-6000.0.85f2-il2cpp-release-standalonelinux64"), twice)
         selection(lambda r: r["runs"].append(dict(r["runs"][1], role=H.UNUSED)), twice)
         selection(lambda r: r["runs"].append(dict(r["runs"][1], role=H.UNUSED, run_id=None)), twice)
@@ -3728,7 +4629,13 @@ class SizeTests(unittest.TestCase):
         selection(lambda r: r["runs"][1].__setitem__("run_id", "22"), "names runs 20 and 22, the tables 20 and 21")
         tampered = json.loads(json.dumps(b))
         tampered["levels"]["minimal"]["managed"]["nope"]["NOPE.Runtime"] = 4
-        selection(lambda r: None, "run 2 of the sizes did not build the same bytes as run 1 \\(digests ", b=tampered)
+        # The list says what run 2's tables say (#220 round-2 review, Neon B2) ...
+        selection(lambda r: None, "the list of size runs of sizes says of run 21 other than its tables: digest ",
+                  b=tampered)
+        # ... and run 2 built run 1's bytes.
+        selection(lambda r: next(x for x in r["runs"] if x["role"] == H.RUN2).__setitem__(
+            "digest", H.size_digest(tampered)), "run 2 of the sizes did not build the same bytes as run 1 \\(digests ",
+            b=tampered)
         many = json.loads(json.dumps(b))
         for r in many["levels"]["minimal"]["rows"].values():
             r["sections"] += 1
@@ -3760,6 +4667,402 @@ class SizeTests(unittest.TestCase):
         text = read(page, False)
         self.assertNotIn("- Code size (IL2CPP", text)
         self.assertNotIn("\n\n\n", text)
+
+
+    # #86 phase 3b: a workstation's size runs (sizes-local), a series of their own per Unity version and platform.
+    WS_SERIES = "sizes-7000.0.0a23-standaloneosx-workstation"
+
+    def ws_size_run(self, started, tweak=None, high=(500, 800, 750, 800)):
+        """The tables of one workstation size run: Unity 7's macOS players (Mach-O), started at started."""
+        records = [self.record(c, (m, h)) for c, m, h in zip(H.SIZE_CONFIGS, (1000, 3000, 5000, 3500), high)]
+        for r in records:
+            r.update(event="local", started=started, github={}, machine={"cpu": "Apple M4 Max", "host": "local"},
+                     what=H.size_what(r["config"], "7000.0.0a23"))
+            if "cfe" in r:
+                # Unity 7's size builds hold CFE's net8.0 asset, as its players load it (sizes-measure).
+                asset = H.player_cfe_asset("7000.0.0a23")
+                r["cfe"] = dict(r["cfe"], asset=asset, dll_sha256=FULL["cfe"]["dll_sha256"][asset])
+            r["unity_packages"].pop("com.unity.toolchain.linux-x86_64")
+            r["build_toolchain"] = []
+            for lv in r["levels"].values():
+                lv["build"] = {"unity_version": "7000.0.0a23", "target": "StandaloneOSX"}
+                n = lv["binary"]["sections"]
+                lv["binary"].update(format="Mach-O 64 (arm64)", arch="arm64", section_list=[
+                    ["__TEXT,__text", n // 2, "code"], ["__DATA_CONST,__const", n - n // 2, "data"]])
+        if tweak:
+            tweak(records)
+        return self.write(os.path.join(self.tmp, "sizes-ws-{}.json".format(started.replace(":", ""))),
+                          H.size_tables(H.read_sizes(self.files(records))))
+
+    def test_a_workstations_size_runs_are_a_series_of_their_own(self):
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        self.sizes_publish(self.size_run(20), self.size_run(21))
+        bad = self.ws_size_run("2026-12-11T19:00:00Z", tweak=lambda rs: rs[2]["problems"].append("cfe: no smoke run"))
+        later = self.ws_size_run("2026-12-11T20:00:00Z")
+        data, page = self.sizes_publish(self.ws_size_run("2026-12-11T17:57:00Z"),
+                                        self.ws_size_run("2026-12-11T18:20:00Z"), [later, bad])
+        self.assertEqual(sorted(n for n in os.listdir(data) if n.startswith("sizes-")),
+                         [self.WS_SERIES + "-run1.json", self.WS_SERIES + "-run2.json", self.WS_SERIES + "-runs.json",
+                          "sizes-run1.json", "sizes-run2.json", "sizes-runs.json"])
+        record = read(os.path.join(data, self.WS_SERIES + "-runs.json"))
+        self.assertEqual(record["series"], self.WS_SERIES)
+        self.assertEqual([(r["run_id"], r["role"], r["started"]) for r in record["runs"]], [
+            ("20261211T175700Z", H.RUN1, "2026-12-11T17:57:00Z"), ("20261211T182000Z", H.RUN2, "2026-12-11T18:20:00Z"),
+            ("20261211T190000Z", H.UNUSED, "2026-12-11T19:00:00Z"),
+            ("20261211T200000Z", H.UNUSED, "2026-12-11T20:00:00Z")])
+        text = read(page, False)
+        for want in ("code size: IL2CPP players at Managed Stripping Level Minimal and High of Unity 6000.0.85f2, "
+                     "Linux (ELF64) and of Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation (section "
+                     "\"Code size\")",
+                     "- Code size runs (Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation): every size "
+                     "run its operator reported making of the commit (`headtohead.py sizes-local`), in the order they "
+                     "started, each building every configuration from an empty Library; the first two without "
+                     "problems are run 1 and run 2, and every run without problems built the same bytes (a size is not "
+                     "a timing, so the machine's load is no part of this rule): workstation run 20261211T175700Z "
+                     "(started 2026-12-11 17:57:00 UTC), run 1, published on 2026-12-11, workstation run "
+                     "20261211T182000Z (started 2026-12-11 18:20:00 UTC), run 2, workstation run 20261211T190000Z "
+                     "(started 2026-12-11 19:00:00 UTC), not used (not publishable: cfe: cfe: no smoke run), "
+                     "workstation run 20261211T200000Z (started 2026-12-11 20:00:00 UTC), not used.",
+                     "- Desktop only (CoreCLR, and IL2CPP code size builds for Linux, macOS): ",
+                     "## Code size on Unity 6000.0.85f2, Linux (ELF64): what each library adds",
+                     "## Code size on Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation: what each "
+                     "library adds to an IL2CPP player",
+                     "workstation run 20261211T175700Z; Unity 7000.0.0a23 (alpha), IL2CPP Release (OptimizeSpeed), "
+                     "StandaloneOSX; GameAssembly read as Mach-O 64 (arm64). Built again by workstation run "
+                     "20261211T182000Z to the same bytes, as was every size run without problems its operator reported "
+                     "making of the commit (the header lists them).",
+                     "| cfe | base and CFE's rows, with CFE's net8.0 DLL as a plugin | NOPE_UNITASK |",
+                     "A Mach-O file keeps the dynamic linker's tables in `__LINKEDIT`, outside its sections, so they "
+                     "count in File only, and the Dynamic column (ELF's tables) is 0 here",
+                     "- Code size (IL2CPP, Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation, Managed "
+                     "Stripping Level High; section \"Code size\"): over the same player without a library, CFE adds "
+                     "250 B of sections",
+                     "The sizes: `head-to-head/sizes-run1.json`, `sizes-run2.json` and the list of size runs, "
+                     "`sizes-runs.json`; `head-to-head/sizes-7000.0.0a23-standaloneosx-workstation-run1.json`, ",
+                     # Each series' CFE and UniTask (the merge of 3a into 3b-3), and the workstation's machine (#220
+                     # review, N3).
+                     "; in the code size builds of Unity 6000.0.85f2, Linux (ELF64) its netstandard2.0 asset (SHA-256 "
+                     "`{}`); in the code size builds of Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), "
+                     "workstation its net8.0 asset (SHA-256 `{}`).".format(FULL["cfe"]["dll_sha256"]["netstandard2.0"],
+                                                                           FULL["cfe"]["dll_sha256"]["net8.0"]),
+                     "; in the code size builds of Unity 6000.0.85f2, Linux (ELF64) 2.5.11, the version their projects "
+                     "resolved; in the code size builds of Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), "
+                     "workstation 2.5.11, the version their projects resolved.",
+                     "; code size (Unity 7000.0.0a23 (alpha), macOS (Mach-O 64 (arm64)), workstation): Apple M4 Max.",
+                     # #220 review (N2): Unity 7's sizes without its timed players; what #221 has yet to publish is
+                     # its timed players and Unity 6's on the workstation, not its sizes (#225 review, N4).
+                     "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and "
+                     "IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP).\n- Machines: "):
+            self.assertIn(want, text)
+        # CI's series comes first, the workstation's after it.
+        self.assertLess(text.index("## Code size on Unity 6000"), text.index("## Code size on Unity 7000"))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+        # The page checks every series' files as sizes-publish checked them.
+        path = os.path.join(data, self.WS_SERIES + "-run2.json")
+        run2 = read(path)
+        run2["levels"]["minimal"]["rows"]["nope"]["file"] += 1
+        self.write(path, run2)
+        with self.assertRaisesRegex(H.GateError, "did not build the same bytes, so no size of the commit is published: "
+                                                 "minimal nope rows file"):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+        run2["levels"]["minimal"]["rows"]["nope"]["file"] -= 1
+        self.write(path, run2)
+        # A file holds a run of the series its name gives.
+        os.replace(os.path.join(data, "sizes-run1.json"), os.path.join(self.tmp, "ci-run1.json"))
+        shutil.copyfile(os.path.join(data, self.WS_SERIES + "-run1.json"), os.path.join(data, "sizes-run1.json"))
+        with self.assertRaisesRegex(H.GateError, "sizes-run1.json: not a run of sizes$"):
+            quiet(H.page, argparse.Namespace(check=True), data, page)
+
+    def test_a_workstations_size_runs_are_refused_by_their_own_rules(self):
+        def edit(key, value):
+            return lambda rs: [r.__setitem__(key, value) for r in rs]
+        ws = self.ws_size_run
+        cases = (
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T17:57:00Z"), []), "another run than the first"),
+            (lambda: (ws("2026-12-11T18:20:00Z"), ws("2026-12-11T17:57:00Z"), []),
+             "run 1 must be the earlier run, started before run 2 \\(run 20261211T182000Z came after run "
+             "20261211T175700Z\\)"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), self.size_run(21), []),
+             "the two size runs built sizes-7000.0.0a23-standaloneosx-workstation and sizes: run 1 and run 2 are runs "
+             "of one series"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z", tweak=edit("changes", True)), []),
+             "uncommitted changes"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"), [self.size_run(22)]),
+             "sizes-22-\\d+\\.json is a size run of sizes, not of sizes-7000.0.0a23-standaloneosx-workstation: --also lists "
+             "the other runs of run 1's series"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"), [ws("2026-12-11T17:00:00Z")]),
+             "must be the first two size runs without problems the workstation made of the commit "
+             "\\(20261211T170000Z, 20261211T175700Z\\), not runs 20261211T175700Z and 20261211T182000Z"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"),
+                      [ws("2026-12-11T19:00:00Z", high=(500, 800, 751, 800))]),
+             "size run 20261211T190000Z did not build the same bytes as runs 20261211T175700Z and 20261211T182000Z"),
+            (lambda: (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"),
+                      [ws("2026-12-11T19:00:00Z", tweak=edit("commit", "d" * 40))]),
+             "size run 20261211T190000Z \\(local, commit dddddddddddd\\) is not a run the workstation made of the "
+             "published commit cccccccccccc"),
+        )
+        for k, (make, why) in enumerate(cases):
+            with self.subTest(case=k):
+                run1, run2, also = make()
+                with self.assertRaisesRegex(H.GateError, why):
+                    self.sizes_publish(run1, run2, also)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
+        # The list is checked as the page reads it: a CI run in a workstation's list.
+        a, b = (read(p) for p in (ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z")))
+        record = H.sizes_runs_record(a, b, [])
+        record["runs"].append(dict(record["runs"][0], run_id="9", role=H.UNUSED, event="workflow_dispatch"))
+        with self.assertRaisesRegex(H.GateError, "size run 9 \\(workflow_dispatch, commit cccccccccccc\\) is not a run "
+                                                 "the workstation made of the published commit"):
+            H.check_sizes_selection(a, b, record)
+        record["series"] = "sizes"
+        with self.assertRaisesRegex(H.GateError, "is not the list of series "
+                                                 "sizes-7000.0.0a23-standaloneosx-workstation"):
+            H.check_sizes_selection(a, b, record)
+
+    def test_a_workstations_size_tables_are_refused_where_they_do_not_hold(self):
+        # #220 review, B1: tables whose problems are [] all the same (edited, or written before these checks).
+        def env(**kw):
+            return lambda t: t["environment"].update(kw)
+
+        def tampered(path, fn):
+            t = read(path)
+            fn(t)
+            self.tampered = getattr(self, "tampered", 0) + 1
+            return self.write(os.path.join(self.tmp, "tampered-{}.json".format(self.tampered)), t)
+        ws = self.ws_size_run
+        both = (lambda fn: (tampered(ws("2026-12-11T17:57:00Z"), fn), tampered(ws("2026-12-11T18:20:00Z"), fn)))
+        cases = (
+            (lambda: (ws("2026-12-11T17:57:00Z"), tampered(ws("2026-12-11T18:20:00Z"),
+                                                           env(machine={"cpu": "Apple M1", "host": "local"}))),
+             "the two workstation size runs ran on different CPUs (Apple M4 Max and Apple M1)"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(machine={"host": "local"})), ws("2026-12-11T18:20:00Z")),
+             "a workstation size run without its machine's CPU model is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(started="999")), ws("2026-12-11T18:20:00Z")),
+             "a workstation size run without the time it started is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), env(started="2026-12-11T17:57:00+09:00")),
+                      ws("2026-12-11T18:20:00Z")), "a workstation size run without the time it started is not published"),
+            (lambda: (tampered(ws("2026-12-11T17:57:00Z"), lambda t: t["environment"].pop("changes")),
+                      ws("2026-12-11T18:20:00Z")),
+             "a size run built from a working tree with uncommitted changes (or that does not say) is not published"),
+            (lambda: both(env(unity_version=None)), "a size run whose builds name no Unity version (None)"),
+            (lambda: both(env(unity_version="7000.0.0-a23")),
+             "a size run whose builds name no Unity version ('7000.0.0-a23')"),
+            (lambda: both(env(target=None)), "a size run whose builds name no build target"),
+            (lambda: both(env(format=None)), "a size run whose builds name no binary format"),  # round 2, N1
+            (lambda: both(env(target="Standalone_OSX")),
+             "the size series sizes-7000.0.0a23-standalone_osx-workstation has no name the page's files can carry"),
+            # The merge of 3a's CFE pin: Unity 7's size builds hold the net8.0 asset, Unity 6's netstandard2.0.
+            (lambda: both(lambda t: t["environment"]["cfe"].update(
+                asset="netstandard2.0", dll_sha256=FULL["cfe"]["dll_sha256"]["netstandard2.0"])),
+             '"asset": "netstandard2.0"'),
+            (lambda: (self.size_run(20, edit=lambda t: t["environment"]["cfe"].update(
+                asset="net8.0", dll_sha256=FULL["cfe"]["dll_sha256"]["net8.0"])), self.size_run(21, edit=lambda t:
+                t["environment"]["cfe"].update(asset="net8.0", dll_sha256=FULL["cfe"]["dll_sha256"]["net8.0"]))),
+             'but catalogue.json pins {"asset": "netstandard2.0"'))
+        self.coreclr_data(os.path.join(self.tmp, "data"))
+        before = sorted(os.listdir(os.path.join(self.tmp, "data")))
+        for k, (make, why) in enumerate(cases):
+            with self.subTest(case=k, why=why):
+                run1, run2 = make()
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.sizes_publish(run1, run2)
+                self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "data"))), before)
+        # What gets through the checks but not onto the page writes nothing either (#220 review, B1).
+        with mock.patch.object(H, "page_text", side_effect=H.GateError("the page cannot be made")):
+            with self.assertRaisesRegex(H.GateError, "the page cannot be made"):
+                self.sizes_publish(ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, "data"))), before)
+
+    def test_a_workstations_list_of_size_runs_is_its_machines_runs_with_their_start(self):
+        # #220 round-2 review (Neon B1): --also takes no run of another machine, or without the time it started, even
+        # one with problems; nothing is written.
+        ws = self.ws_size_run
+
+        def on(cpu, changes=False):
+            return lambda rs: [r.update(machine=dict({"host": "local"}, **({"cpu": cpu} if cpu else {})),
+                                        changes=changes) for r in rs]
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        before = sorted(os.listdir(data))
+        run1, run2 = ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z")
+        for also, why in (
+                (ws("2026-12-11T19:00:00Z", tweak=on("Apple M1")),
+                 '--also: workstation size run 20261211T190000Z ran on "Apple M1", run 1 on "Apple M4 Max": a '
+                 "workstation's series is one machine's"),
+                # Earlier than run 1: refused, not taken as the first run without problems.
+                (ws("2026-12-11T17:00:00Z", tweak=on("Apple M1")), '20261211T170000Z ran on "Apple M1"'),
+                (ws("2026-12-11T19:10:00Z", tweak=on(None)), "20261211T191000Z ran on null, run 1 on"),
+                (ws("2026-12-11T19:30:00Z", tweak=on("Apple M1", changes=True)), '20261211T193000Z ran on "Apple M1"'),
+                (ws("2026-12-11T21:00:00+09:00"),
+                 "--also: workstation size run 20261211T210000+0900 has no time it started as sizes-local records it "
+                 "('2026-12-11T21:00:00+09:00')")):
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.sizes_publish(run1, run2, [also])
+                self.assertEqual(sorted(os.listdir(data)), before)
+        # The committed list is held to it as well, and (B2) says of runs 1 and 2 what their tables say.
+        data, page = self.sizes_publish(run1, run2, [ws("2026-12-11T19:00:00Z")])
+        path = os.path.join(data, self.WS_SERIES + "-runs.json")
+        clean = read(path)
+        self.assertEqual({r["cpu"] for r in clean["runs"]}, {"Apple M4 Max"})
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+        for k, edit, why in (
+                (2, {"started": "2026-12-11T21:00:00+09:00"},
+                 'workstation size run 20261211T190000Z (started "2026-12-11T21:00:00+09:00", on "Apple M4 Max") is '
+                 "not a run of run 1's machine (Apple M4 Max) with the time it started"),
+                (2, {"cpu": "Apple M1"}, 'workstation size run 20261211T190000Z (started "2026-12-11T19:00:00Z", on '
+                                         '"Apple M1")'),
+                (2, {"started": None}, "workstation size run 20261211T190000Z (started null"),
+                (0, {"started": "2020-01-01T00:00:00Z", "date": "2020-01-01"},
+                 "the list of size runs of {} says of run 20261211T175700Z other than its tables: date \"2020-01-01\" "
+                 "(tables: \"2026-12-11\"), started \"2020-01-01T00:00:00Z\" (tables: \"2026-12-11T17:57:00Z\")".format(
+                     self.WS_SERIES)),
+                (1, {"cpu": "Apple M1"}, 'says of run 20261211T182000Z other than its tables: cpu "Apple M1" (tables: '
+                                         '"Apple M4 Max")'),
+                (1, {"note": "added by hand"}, 'says of run 20261211T182000Z other than its tables: note "added by '
+                                               'hand" (tables: null)'),
+                (0, {"digest": "0" * 64}, "says of run 20261211T175700Z other than its tables: digest \"" + "0" * 64)):
+            with self.subTest(k=k, edit=edit):
+                record = copy.deepcopy(clean)
+                record["runs"][k].update(edit)
+                self.write(path, record)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    quiet(H.page, argparse.Namespace(check=True), data, page)
+        # The list prints a start only when it is one.
+        self.assertEqual(H.size_run_list((read(os.path.join(data, self.WS_SERIES + "-run1.json")), None, dict(
+            clean, runs=[dict(clean["runs"][0], started="999")]))).split(", ")[0],
+            "workstation run 20261211T175700Z (started at a time not recorded)")
+
+    def test_a_size_run_of_a_dirty_tree_is_one_with_a_problem(self):
+        # #220 review, B2: a workstation's dirty run fails sizes-local and is listed as not publishable, whatever it
+        # built; a run whose files do not say is treated as one that had changes.
+        def changes(value, config=None):
+            return lambda rs: [r.__setitem__("changes", value) for r in rs if config in (None, r["config"])]
+        dirty = read(self.ws_size_run("2026-12-11T17:00:00Z", tweak=changes(True, "nope")))
+        self.assertEqual((dirty["environment"]["changes"], dirty["problems"]),
+                         (True, ["the tree had uncommitted changes (or did not say): a workstation run measures a "
+                                 "commit"]))
+        silent = read(self.ws_size_run("2026-12-11T17:00:00Z", tweak=lambda rs: rs[2].pop("changes")))
+        self.assertEqual((silent["environment"]["changes"], len(silent["problems"])), (None, 1))
+        ci = read(self.size_run(20, tweak=lambda rs: rs[0].pop("changes")))
+        self.assertEqual((ci["environment"]["changes"], ci["problems"]), (None, []))  # CI's sizes job: listed, below
+        self.assertEqual(H.size_run_record(ci, H.UNUSED)["problems"],
+                         ["built from a working tree that does not say whether it had uncommitted changes"])
+        ws = self.ws_size_run
+        self.coreclr_data(os.path.join(self.tmp, "data"))
+        data, page = self.sizes_publish(
+            ws("2026-12-11T17:57:00Z"), ws("2026-12-11T18:20:00Z"),
+            [ws("2026-12-11T17:00:00Z", tweak=changes(True)),
+             ws("2026-12-11T19:30:00Z", tweak=changes(True), high=(500, 800, 751, 800))])
+        record = read(os.path.join(data, self.WS_SERIES + "-runs.json"))
+        self.assertEqual([(r["run_id"], r["role"], bool(r["problems"]), r["digest"] is None) for r in record["runs"]],
+                         [("20261211T170000Z", H.UNUSED, True, True), ("20261211T175700Z", H.RUN1, False, False),
+                          ("20261211T182000Z", H.RUN2, False, False), ("20261211T193000Z", H.UNUSED, True, True)])
+        self.assertIn("workstation run 20261211T193000Z (started 2026-12-11 19:30:00 UTC), not used (not publishable: "
+                      "the tree had uncommitted changes", read(page, False))
+
+    def test_also_lists_a_size_run_that_does_not_say_whether_its_tree_was_clean(self):
+        # #220 review, B2: such a run is not compared with run 1's build, as a dirty one is not.
+        a, b = read(self.size_run(20)), read(self.size_run(21))
+        silent = read(self.size_run(22, edit=lambda t: (t["environment"].pop("changes"), t["environment"][
+            "unity_packages"]["base"].update({"com.cysharp.unitask": "2.5.10"}))))
+        record = H.sizes_runs_record(a, b, [silent])
+        self.assertEqual([(r["run_id"], r["problems"]) for r in record["runs"]][-1],
+                         ("22", ["built from a working tree that does not say whether it had uncommitted changes"]))
+
+    def test_sizes_publish_orders_the_series_as_page_check_does(self):
+        # #220 review, B1 (sizes-publish makes the page in memory): CI's series first, whichever was published first.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        self.sizes_publish(self.ws_size_run("2026-12-11T17:57:00Z"), self.ws_size_run("2026-12-11T18:20:00Z"))
+        data, page = self.sizes_publish(self.size_run(20), self.size_run(21))
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), data, page), 0)
+
+    def test_a_size_project_without_its_plugins_meta_is_refused(self):
+        # The merge of 3b into 3b-3: lift_plugin_constraint finds the .meta as players-build does (plugin_meta).
+        with self.assertRaisesRegex(H.GateError, "CSharpFunctionalExtensions.dll.meta is missing"):
+            H.lift_plugin_constraint(os.path.join(self.tmp, "no-project"), "CSharpFunctionalExtensions")
+
+    def test_a_size_run_is_one_runs_files(self):
+        # #220 review, B3: not a CI job's file with a local one, nor two CI runs' files.
+        def set_(config, **kw):
+            return lambda rs: [r.update(kw) for r in rs if r["config"] == config]
+        with self.assertRaisesRegex(H.GateError, "the size files differ in event: base \"workflow_dispatch\"; nope "
+                                                 "\"local\""):
+            self.size_run(20, tweak=set_("nope", event="local", github={}))
+        with self.assertRaisesRegex(H.GateError, "the size files differ in GitHub run: base \"20\"; nope \"20\"; "
+                                                 "cfe \"21\""):
+            self.size_run(20, tweak=lambda rs: rs[2]["github"].update(run_id="21"))
+        # A re-run of one job is another attempt of the same run.
+        self.size_run(20, tweak=lambda rs: rs[2]["github"].update(run_attempt="2"))
+
+    def test_the_committed_size_series_are_whole(self):
+        # #220 review, N5 (M220-20, M220-21): a series is named by any of its files, and each run file holds its own.
+        data = os.path.join(self.tmp, "data")
+        self.coreclr_data(data)
+        self.sizes_publish(self.ws_size_run("2026-12-11T17:57:00Z"), self.ws_size_run("2026-12-11T18:20:00Z"))
+        name = self.WS_SERIES
+        for gone in ("run1", "run2", "runs"):
+            with self.subTest(gone=gone):
+                path = os.path.join(data, "{}-{}.json".format(name, gone))
+                kept = read(path, False)
+                os.remove(path)
+                with self.assertRaisesRegex(H.GateError, "the size series {} needs run 1, run 2 and their list".format(
+                        name)):
+                    H.data_sizes(data)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(kept)
+        run2 = os.path.join(data, name + "-run2.json")
+        kept = read(run2, False)
+        with open(run2, "w", encoding="utf-8") as fh:
+            json.dump(read(self.size_run(21)), fh)
+        with self.assertRaisesRegex(H.GateError, "{}-run2.json: not a run of {}".format(name, name)):
+            H.data_sizes(data)
+
+    def test_sizes_local_keeps_one_log_and_the_editors_version(self):
+        # #220 review: one run.log for the four configurations (N1), and a --unity-version the bundle contradicts is
+        # refused (N4).
+        unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(unity), exist_ok=True)
+        with open(unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(unity, 0o755)
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"):
+            with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
+                H.sizes_local(argparse.Namespace(unity=unity, unity_version="6000.0.85f2", out=self.tmp))
+        kept = []
+
+        def measure(args):
+            kept.append(args.keep_log)
+            with open(os.path.join(args.out, "run.log"), "a", encoding="utf-8") as fh:
+                fh.write(args.config + "\n")
+            self.write(os.path.join(args.out, "sizes-{}.json".format(args.config)), {})
+        with mock.patch.object(H, "editor_version", return_value="7000.0.0a23"), \
+                mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
+                mock.patch.object(H, "utc_now", return_value="2026-12-11T17:57:48Z"), \
+                mock.patch.object(H, "sizes_setup", lambda args: None), \
+                mock.patch.object(H, "size_build", lambda *a: None), mock.patch.object(H, "sizes_measure", measure), \
+                mock.patch.object(H, "sizes_report", lambda args: 0):
+            out = os.path.join(self.tmp, "out", "sizes-7000.0.0a23", "20261211T175748Z")
+            self.write(os.path.join(out, "run.log"), "an earlier run's log\n")
+            quiet(H.sizes_local, argparse.Namespace(unity=unity, unity_version="7000.0.0a23",
+                                                    out=os.path.join(self.tmp, "out")))
+        self.assertEqual(kept, [True] * 4)
+        self.assertEqual(read(os.path.join(out, "run.log"), False), "".join(c + "\n" for c in H.SIZE_CONFIGS))
+
+    def test_the_size_series_of_a_run(self):
+        self.assertEqual(H.size_series(read(self.size_run(20))), "sizes")
+        t = read(self.ws_size_run("2026-12-11T17:57:00Z"))
+        self.assertEqual((H.size_series(t), H.run_id(t), H.workstation(t), H.run_link(t)),
+                         (self.WS_SERIES, "20261211T175700Z", True, "workstation run 20261211T175700Z"))
+        self.assertEqual(t["environment"]["machine"], {"cpu": "Apple M4 Max", "host": "local"})
+        # A run is one run: the four configurations of one start and one machine.
+        with self.assertRaisesRegex(H.GateError, "the size files differ in the start of the run"):
+            self.ws_size_run("2026-12-11T17:57:00Z",
+                             tweak=lambda rs: rs[3].__setitem__("started", "2026-12-11T18:00:00Z"))
+        with self.assertRaisesRegex(H.GateError, "the size files differ in the machine's CPU"):
+            self.ws_size_run("2026-12-11T17:57:00Z", tweak=lambda rs: rs[1].__setitem__("machine", {"cpu": "Apple M1"}))
 
 
 class PlayerPublishTests(unittest.TestCase):
@@ -3966,7 +5269,9 @@ class PlayerPublishTests(unittest.TestCase):
             (self.player("12", edit=left_out), (), "differ in their rows left out"),
             (self.player("12", edit=debug), (), "player-12-\\d+.json is not a CoreCLR or player run's tables"),
             (self.player("12", cpu="AMD EPYC 9V74"), (), "different CPUs"),
-            (self.player("12", tweak=local), (), "runs of the CI workflow"),
+            # A workstation's run is a series of its own (#86 phase 3b), never CI's run 2.
+            (self.player("12", tweak=local), (), "the two runs measured {} and {}-workstation".format(self.SERIES,
+                                                                                                     self.SERIES)),
             (self.player("12", tweak=unprobed), (), "whose thread-affinity probes did not run is not published"),
             (self.player("12", tweak=probe_failed), (), "whose thread-affinity probes ended failed is not published"),
             (self.player("12", tweak=no_gc_off), (), "without its heap B/op with automatic collection off"),
@@ -4100,6 +5405,1736 @@ class PlayerPublishTests(unittest.TestCase):
         self.assertEqual(H.player_alloc_cell(missed, row("allocates", 48.0), row("allocates", 56.0)),
                          ("heap growth: both allocate (no B/op: GC-off reading withheld)", False))
         self.assertEqual(H.player_alloc_cell({}, row("0 B", None), row("0 B", None)), ("heap growth: 0 B each", True))
+
+
+class LocalPlayerTests(unittest.TestCase):
+    """#86 phase 3b: the players on a workstation, Unity 7 (7000.0.0a23) among them."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-3b-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_unity_7_players_load_cfes_net8_asset_and_build_its_valuetask_rows(self):
+        self.assertEqual([H.player_cfe_asset(v) for v in ("6000.0.85f2", "7000.0.0a23")], ["netstandard2.0", "net8.0"])
+        self.assertEqual(H.player_properties("6000.0.85f2"), ["TargetFramework=netstandard2.1", "H2HPlayer=true"])
+        self.assertEqual(H.player_properties("7000.0.0a23"), ["TargetFramework=net8.0", "H2HPlayer=true"])
+        for bad in (None, "", "7000", "Unity 7"):
+            with self.assertRaisesRegex(H.GateError, "is not a Unity version"):
+                H.unity_major(bad)
+        # catalogue.json pins both assets, and the cfe variant defines H2H_CFE_VALUETASK when evaluated for net8.0.
+        self.assertEqual(sorted(FULL["cfe"]["dll_sha256"]), ["net8.0", "netstandard2.0"])
+        with open(H.variant_project("H2HCfe"), encoding="utf-8") as fh:
+            self.assertIn("<PropertyGroup Condition=\"'$(TargetFramework)' == 'net8.0'\">\n"
+                          "    <DefineConstants>$(DefineConstants);H2H_CFE_VALUETASK</DefineConstants>", fh.read())
+        calls, assets = [], []
+
+        def evaluate(project, properties=(), plugins=()):
+            if project == P.HARNESS_PROJECT:
+                return {"name": "NOPE.Regression.Harness", "files": [], "defines": [], "metadata": [], "packages": [],
+                        "plugins": []}
+            calls.append(list(properties))
+            name = os.path.basename(project)[len("NOPE.Regression."):-len(".csproj")]
+            return {"name": "NOPE.Regression." + name, "files": [], "defines": [], "metadata": [],
+                    "packages": list(H.PLAYER_PACKAGES), "plugins": [FULL["cfe"]["package"]] if name == "H2HCfe" else []}
+
+        with mock.patch.object(H, "player_cfe_dll", side_effect=lambda cfg, asset: assets.append(asset) or "c.dll"), \
+                mock.patch.object(P, "evaluate", side_effect=evaluate), mock.patch.object(P, "generate") as generate, \
+                mock.patch.object(H, "sha256_file", return_value="0" * 64), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            H.players_setup(argparse.Namespace(project=os.path.join(self.tmp, "Unity7"), unity_version="7000.0.0a23"))
+        self.assertEqual((assets, calls), (["net8.0"], [["TargetFramework=net8.0", "H2HPlayer=true"]] * 2))
+        self.assertEqual(generate.call_args[0][1], "7000.0.0a23")
+        self.assertIn("the net8.0 asset from the NuGet cache", out.getvalue())
+
+    def project(self, version):
+        project = os.path.join(self.tmp, "Unity-" + version)
+        os.makedirs(os.path.join(project, "ProjectSettings"))
+        with open(os.path.join(project, "ProjectSettings", "ProjectVersion.txt"), "w", encoding="utf-8") as fh:
+            fh.write("m_EditorVersion: {}\nm_EditorVersionWithRevision: {} (x)\n".format(version, version))
+        package = FULL["cfe"]["package"]
+        folder = os.path.join(project, "Assets", "Regression", "Plugins", package)
+        os.makedirs(folder)
+        with open(os.path.join(folder, package + ".dll.meta"), "w", encoding="utf-8") as fh:
+            fh.write(P.plugin_meta(package, [P.VARIANT_DEFINE_PREFIX + "H2HCFE"]))
+        return project, os.path.join(folder, package + ".dll.meta")
+
+    def editor(self, version):
+        """A Unity.app whose Info.plist names version, as the Hub installs it."""
+        app = os.path.join(self.tmp, "Editor-" + version, "Unity.app")
+        os.makedirs(os.path.join(app, "Contents", "MacOS"), exist_ok=True)
+        with open(os.path.join(app, "Contents", "Info.plist"), "wb") as fh:
+            H.plistlib.dump({"CFBundleVersion": version}, fh)
+        return os.path.join(app, "Contents", "MacOS", "Unity")
+
+    def build(self, version, config, fail=None, built=None, unity=None, edit_meta=None, before=None):
+        """players-build with players.py build replaced: [(variants, the plugin's meta during that session)]. Each
+        player's build.txt names built (default: version; a dict: per player); unity: the Editor (default: a bundle of
+        version); before(the configuration's build folder) runs first."""
+        project, meta = self.project(version)
+        if edit_meta:
+            with open(meta, encoding="utf-8") as fh:
+                text = edit_meta(fh.read())
+            with open(meta, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        builds, sessions = os.path.join(self.tmp, "Builds"), []
+
+        def build(args):
+            with open(meta, encoding="utf-8") as fh:
+                sessions.append((args.variants, fh.read()))
+            os.makedirs(os.path.join(args.builds, args.config), exist_ok=True)
+            with open(os.path.join(args.builds, args.config, "unity-build.log"), "w") as fh:
+                fh.write(args.variants)
+            for v in args.variants.split(","):
+                os.makedirs(os.path.join(args.builds, args.config, v), exist_ok=True)
+                with open(os.path.join(args.builds, args.config, v, "build.txt"), "w") as fh:
+                    fh.write("unity_version={}\nresult=Succeeded\n".format(
+                        (built.get(v) if isinstance(built, dict) else built) or version))
+            return 1 if args.variants == fail else 0
+
+        if before:
+            before(os.path.join(builds, config))
+        with mock.patch.object(P, "build", side_effect=build), mock.patch("sys.stdout", new_callable=io.StringIO):
+            try:
+                H.players_build(argparse.Namespace(unity=unity or self.editor(version), config=config, project=project,
+                                                   builds=builds))
+            finally:
+                with open(meta, encoding="utf-8") as fh:
+                    want = P.plugin_meta(FULL["cfe"]["package"], [P.VARIANT_DEFINE_PREFIX + "H2HCFE"])
+                    self.assertEqual(fh.read(), edit_meta(want) if edit_meta else want)
+        return sessions, os.path.join(builds, config)
+
+    def test_players_build_builds_unity_7s_players_in_a_session_each_and_unity_6s_in_one(self):
+        constrained = "  defineConstraints:\n  - NOPE_REGRESSION_VARIANT_H2HCFE\n"
+        sessions, out = self.build("6000.0.85f2", "il2cpp-release")
+        self.assertEqual([v for v, _ in sessions], ["H2HNope,H2HCfe"])
+        self.assertIn(constrained, sessions[0][1])
+        self.assertEqual([n for n in os.listdir(out) if n.endswith(".log")], ["unity-build-H2HNope-H2HCfe.log"])
+        shutil.rmtree(self.tmp)
+        os.makedirs(self.tmp)
+        sessions, out = self.build("7000.0.0a23", "unity7-coreclr")
+        # Unity 7 checks a plugin's define constraint against the defines the Editor started with: the cfe player's
+        # session lifts it (and builds that player alone), the nope player's keeps it, which keeps CFE out.
+        self.assertEqual([v for v, _ in sessions], ["H2HNope", "H2HCfe"])
+        self.assertIn(constrained, sessions[0][1])
+        self.assertNotIn("NOPE_REGRESSION_VARIANT_H2HCFE", sessions[1][1])
+        self.assertIn("  defineConstraints: []\n  isPreloaded: 0\n", sessions[1][1])
+        self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".log")),
+                         ["unity-build-H2HCfe.log", "unity-build-H2HNope.log"])
+        # #218 delta review (Neon N3): an earlier build's players and local's stamp go first, as local removes them: a
+        # second session that fails leaves no cfe player of another build next to this nope player.
+
+        def earlier(folder):
+            for v in ("H2HNope", "H2HCfe"):
+                os.makedirs(os.path.join(folder, v), exist_ok=True)
+                with open(os.path.join(folder, v, "earlier-player"), "w") as fh:
+                    fh.write("an earlier build")
+            with open(os.path.join(folder, H.LOCAL_STAMP), "w") as fh:
+                fh.write("{}")
+        for version, config, fail in (("7000.0.0a23", "unity7-coreclr", "H2HCfe"), ("6000.0.85f2", "mono", None)):
+            with self.subTest(version=version):
+                shutil.rmtree(self.tmp)
+                os.makedirs(self.tmp)
+                with contextlib.suppress(H.GateError) if fail else contextlib.nullcontext():
+                    _, out = self.build(version, config, fail=fail, before=earlier)
+                out = os.path.join(self.tmp, "Builds", config)
+                self.assertEqual(glob.glob(os.path.join(out, "*", "earlier-player")), [])
+                self.assertFalse(os.path.exists(os.path.join(out, H.LOCAL_STAMP)))
+
+    def test_players_build_refuses_another_editor_or_a_configuration_the_version_does_not_have(self):
+        with self.assertRaisesRegex(H.GateError, "the build of unity7-coreclr \\(H2HCfe\\) failed: see .*"
+                                                 "unity-build-H2HCfe.log"):
+            self.build("7000.0.0a23", "unity7-coreclr", fail="H2HCfe")  # the meta is restored all the same (build())
+        for version, config, why in (
+                ("6000.0.85f2", "unity7-coreclr", "unity7-coreclr is a Unity 7 configuration; the project is Unity "
+                                                  "6000.0.85f2's"),
+                ("7000.0.0a23", "mono", "Unity 7 has no Mono backend")):
+            with self.subTest(config=config):
+                shutil.rmtree(self.tmp)
+                os.makedirs(self.tmp)
+                with self.assertRaisesRegex(H.GateError, why):
+                    self.build(version, config)
+        project, _ = self.project("7000.0.0a24")
+        with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, but the project is 7000.0.0a24's"):
+            H.players_build(argparse.Namespace(unity=self.editor("7000.0.0a23"), config="il2cpp-release",
+                                               project=project, builds=os.path.join(self.tmp, "b")))
+        self.assertIsNone(H.editor_version("/opt/unity/Editor/Unity"))  # a Linux Editor: no bundle to read
+        # #218 review (Neon B2, M28): a link is read where it points; a bundle without Info.plist names no version.
+        link = os.path.join(self.tmp, "unity-link")
+        os.symlink(self.editor("7000.0.0a23"), link)
+        self.assertEqual(H.editor_version(link), "7000.0.0a23")
+        with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, but the project is 7000.0.0a24's"):
+            H.players_build(argparse.Namespace(unity=link, config="il2cpp-release", project=project,
+                                               builds=os.path.join(self.tmp, "b")))
+        exe = self.editor("7000.0.0a23")
+        os.remove(os.path.join(os.path.dirname(os.path.dirname(exe)), "Info.plist"))
+        self.assertIsNone(H.editor_version(exe))
+        version_txt = os.path.join(project, "ProjectSettings", "ProjectVersion.txt")
+        for text, why in (("m_EditorVersion: 2022\n", "'2022' is not a Unity version"),
+                          ("m_EditorVersionWithRevision: 7000.0.0a23 (x)\n", "ProjectVersion.txt names no m_EditorVersion")):
+            with self.subTest(text=text):
+                with open(version_txt, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    H.project_unity_version(project)
+        os.remove(version_txt)
+        with self.assertRaisesRegex(H.GateError, "ProjectVersion.txt is missing: generate the project first"):
+            H.project_unity_version(project)
+
+    def test_players_build_checks_each_players_editor_and_the_plugins_constraint_first(self):
+        # #218 review (Neon B2): an Editor without a bundle (Linux, a wrapper) is checked by what each build.txt names.
+        wrapper = os.path.join(self.tmp, "unity-wrapper")
+        with self.assertRaisesRegex(H.GateError, "unity-wrapper built the H2HNope player with Unity 6000.0.86f1, but "
+                                                 "the project is 6000.0.85f2's"):
+            self.build("6000.0.85f2", "mono", built="6000.0.86f1", unity=wrapper)
+        shutil.rmtree(self.tmp)
+        os.makedirs(self.tmp)
+        sessions, _ = self.build("6000.0.85f2", "mono", unity=wrapper)
+        self.assertEqual([v for v, _ in sessions], ["H2HNope,H2HCfe"])
+        # #218 delta review (Neon N2: D08): the second player's too.
+        for version, config in (("6000.0.85f2", "mono"), ("7000.0.0a23", "unity7-coreclr")):
+            with self.subTest(version=version):
+                shutil.rmtree(self.tmp)
+                os.makedirs(self.tmp)
+                with self.assertRaisesRegex(H.GateError, "unity-wrapper built the H2HCfe player with Unity "
+                                                         "6000.0.86f1, but the project is {}'s".format(version)):
+                    self.build(version, config, built={"H2HCfe": "6000.0.86f1"}, unity=wrapper)
+        # (N3, M11) a plugin left without its constraint is refused before the first session, and by
+        # plugin_unconstrained itself; a missing meta is named.
+        shutil.rmtree(self.tmp)
+        os.makedirs(self.tmp)
+
+        def lifted(text):
+            return re.sub(r"^  defineConstraints:\n(?:  - .*\n)+", "  defineConstraints: []\n", text, flags=re.M)
+        with self.assertRaisesRegex(H.GateError, "CFE's plugin in .* has no define constraint: run players-setup again"):
+            self.build("7000.0.0a23", "unity7-coreclr", edit_meta=lifted)
+        project = os.path.join(self.tmp, "Unity-7000.0.0a23")
+        with self.assertRaisesRegex(H.GateError, "no define constraint to lift"):
+            with H.plugin_unconstrained(project, FULL["cfe"]["package"]):
+                pass
+        os.remove(H.plugin_meta(project, FULL["cfe"]["package"]))
+        with self.assertRaisesRegex(H.GateError, "dll.meta is missing: run players-setup first"):
+            H.plugin_meta(project, FULL["cfe"]["package"])
+
+    def test_the_load_sampler_records_the_load_from_start_to_end(self):
+        # #218 review (Neon N5): readings for as many samples as the sampler takes, however slow the test runner.
+        loads = itertools.chain([1.0, 2.5, 3.25], itertools.repeat(9.0))
+        with mock.patch.object(H.os, "getloadavg", side_effect=lambda: (next(loads), 0.0, 0.0)):
+            sampler = H.LoadSampler(interval=0.02)
+            with sampler:
+                deadline = H.time.monotonic() + 30
+                while len(sampler.record()["samples"]) < 3 and H.time.monotonic() < deadline:
+                    H.time.sleep(0.01)
+        samples = sampler.record()["samples"]
+        self.assertEqual([x[1] for x in samples[:3]], [1.0, 2.5, 3.25])
+        self.assertGreaterEqual(len(samples), 4)  # and one more at the end
+        self.assertEqual([x[0] for x in samples], sorted(x[0] for x in samples))
+        self.assertEqual(sampler.record()["interval_s"], 0.02)
+        # #218 review (Neon N1): a system without a load average (Windows) records none, and a timed local run refuses
+        # to start there.
+        # #218 delta review (Neon B1): a CoreCLR run records the 1-, 5- and 15-minute averages; a workstation's sampler
+        # and local's gate read the first.
+        with mock.patch.object(H.os, "getloadavg", return_value=(0.804, 0.29, 0.1)):
+            self.assertEqual(H.load_average(), [0.8, 0.29, 0.1])
+            self.assertEqual(H.load_average_1m(), 0.8)
+        for failure in (AttributeError, OSError):
+            with mock.patch.object(H.os, "getloadavg", side_effect=failure):
+                self.assertIsNone(H.load_average())
+        with mock.patch.object(H.os, "getloadavg", side_effect=AttributeError):
+            self.assertIsNone(H.load_average_1m())
+            with H.LoadSampler(interval=60) as sampler:
+                pass
+            self.assertEqual([x[1] for x in sampler.record()["samples"]], [None, None])
+
+    def local(self, *, busy=0.5, changes=False, commit="c" * 40, editor="7000.0.0a23", build_error=None,
+              run_error=None, run_env=False, report_code=0, report_error=None, **kw):
+        """local with setup, build, run and report replaced: the steps it took, in order (also self.steps when it
+        raises; its result in self.code). busy None: the system has no load average."""
+        steps = self.steps = []
+        default_unity = os.path.join(self.tmp, "Unity.app", "Contents", "MacOS", "Unity")
+        if "unity" not in kw and not os.path.exists(default_unity):
+            os.makedirs(os.path.dirname(default_unity), exist_ok=True)
+            with open(default_unity, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(default_unity, 0o755)
+        args = argparse.Namespace(unity=default_unity,
+                                  unity_version=None, config="unity7-coreclr", passes=3, out=os.path.join(self.tmp, "out"),
+                                  rebuild=False, quick=False, clean=False)
+        for k, v in kw.items():
+            setattr(args, k, v)
+
+        def build(a):
+            steps.append(("build", a.config))
+            os.makedirs(os.path.join(a.builds, a.config), exist_ok=True)
+            if build_error:
+                raise H.GateError(build_error)
+            return 0
+
+        def run(a):
+            steps.append(("run", a.builds, a.out, a.passes, a.quick))
+            if run_env:
+                os.makedirs(a.out, exist_ok=True)
+                with open(os.path.join(a.out, "environment.json"), "w") as fh:
+                    fh.write("{}")
+            if run_error:
+                raise H.GateError(run_error)
+
+        def report(a):
+            steps.append(("report", a.tables))
+            if report_error:
+                raise H.GateError(report_error)
+            return report_code
+
+        load = {"return_value": (busy, 0.0, 0.0)} if busy is not None else {"side_effect": OSError}
+        with mock.patch.object(H, "LOCAL_ROOT", os.path.join(self.tmp, "Local")), \
+                mock.patch.object(H, "editor_version", return_value=editor), \
+                mock.patch.object(H, "tree_changes", return_value=changes), \
+                mock.patch.object(H.R, "git", return_value=commit), \
+                mock.patch.object(H.os, "getloadavg", **load), \
+                mock.patch.object(H, "players_setup", side_effect=lambda a: steps.append(("setup", a.unity_version))), \
+                mock.patch.object(H, "players_build", side_effect=build), \
+                mock.patch.object(H, "players_run", side_effect=run), \
+                mock.patch.object(H, "players_report", side_effect=report), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.code = H.local(args)
+        return steps
+
+    def test_local_builds_once_per_commit_and_runs_on_a_quiet_machine(self):
+        root = os.path.join(self.tmp, "Local", "7000.0.0a23")
+        steps = self.local()
+        self.assertEqual(steps[:2], [("setup", "7000.0.0a23"), ("build", "unity7-coreclr")])
+        run, report = steps[2], steps[3]
+        self.assertEqual(run[1], os.path.join(root, "Builds", "unity7-coreclr"))
+        self.assertRegex(run[2], re.escape(os.path.join(self.tmp, "out", "7000.0.0a23-unity7-coreclr")) +
+                         r"/\d{8}T\d{6}Z/run$")
+        self.assertEqual(report[1], os.path.join(os.path.dirname(run[2]), "tables-player-unity7-coreclr.json"))
+        stamp = read(os.path.join(root, "Builds", "unity7-coreclr", H.LOCAL_STAMP))
+        self.assertEqual({k: stamp[k] for k in ("commit", "unity_version", "config", "changes")},
+                         {"commit": "c" * 40, "unity_version": "7000.0.0a23", "config": "unity7-coreclr",
+                          "changes": False})
+        # The second run measures the same build; --rebuild, or a tree with changes, builds again.
+        self.assertEqual([x[0] for x in self.local()], ["run", "report"])
+        self.assertEqual([x[0] for x in self.local(rebuild=True)], ["setup", "build", "run", "report"])
+        self.assertEqual([x[0] for x in self.local(changes=True)], ["setup", "build", "run", "report"])
+        self.assertEqual(read(os.path.join(root, "Builds", "unity7-coreclr", H.LOCAL_STAMP))["changes"], True)
+        self.assertEqual([x[0] for x in self.local()], ["setup", "build", "run", "report"])  # not a build of the commit
+        # A build of another commit is not reused either, and the stamp then names the new commit.
+        self.assertEqual([x[0] for x in self.local()], ["run", "report"])
+        self.assertEqual([x[0] for x in self.local(commit="d" * 40)], ["setup", "build", "run", "report"])
+        self.assertEqual(read(os.path.join(root, "Builds", "unity7-coreclr", H.LOCAL_STAMP))["commit"], "d" * 40)
+        self.assertEqual([x[0] for x in self.local(commit="d" * 40)], ["run", "report"])
+        # A timed run starts only on a quiet machine; a quick one, for trying the pipeline, starts anyway.
+        with self.assertRaisesRegex(H.GateError, "load average is 4.50, above 4.0: a timed run starts only on a quiet "
+                                                 "machine"):
+            self.local(busy=4.5)
+        self.assertEqual([x[0] for x in self.local(busy=4.5, quick=True)], ["run", "report"])
+        self.local(clean=True)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "Local")))
+        with self.assertRaisesRegex(H.GateError, "local takes --unity and --config"):
+            self.local(config=None)
+
+    def test_local_checks_its_arguments_and_the_load_at_the_limit(self):
+        # #218 review (Neon N6: M17-M23): the limit is "at or below 4.0"; --unity is required; an Editor without a
+        # bundle takes --unity-version, one with a bundle must agree with it (B2); a configuration the version does not
+        # have is refused before players-setup writes anything (N3); --quick reaches players-run; the report's exit
+        # code is local's.
+        self.assertEqual([x[0] for x in self.local(busy=4.0)], ["setup", "build", "run", "report"])
+        with self.assertRaisesRegex(H.GateError, "load average is 4.01, above 4.0"):
+            self.local(busy=4.01)
+        with self.assertRaisesRegex(H.GateError, "this system gives no load average"):
+            self.local(busy=None)
+        self.assertEqual(self.local(busy=None, quick=True)[0][4], True)
+        with self.assertRaisesRegex(H.GateError, "local takes --unity and --config"):
+            self.local(unity=None)
+        with self.assertRaisesRegex(H.GateError, "is not inside a Unity.app bundle, so its version is not known"):
+            self.local(editor=None)
+        self.assertEqual(self.local(editor=None, unity_version="7000.0.0a23")[-2][0], "run")
+        with self.assertRaisesRegex(H.GateError, "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"):
+            self.local(unity_version="6000.0.85f2")
+        with self.assertRaisesRegex(H.GateError, "Unity 7 has no Mono backend"):
+            self.local(config="mono")
+        self.assertEqual(self.steps, [])
+        # #218 delta review (Neon N2: D15): a caller other than the command line is held to its choices as well.
+        with self.assertRaisesRegex(H.GateError, "^--config is one of mono, il2cpp-release, unity7-coreclr$"):
+            self.local(config="il2cpp-master")
+        self.assertEqual(self.steps, [])
+        with self.assertRaisesRegex(H.GateError, "'7000.0.0/../x' is not a Unity version"):
+            self.local(editor="7000.0.0/../x")
+        self.local(report_code=1)
+        self.assertEqual(self.code, 1)
+        self.local()
+        self.assertEqual(self.code, 0)
+
+    def test_local_builds_again_unless_a_clean_build_of_the_commit_vouches_for_the_players(self):
+        root = os.path.join(self.tmp, "Local", "7000.0.0a23", "Builds", "unity7-coreclr")
+        stamp = os.path.join(root, H.LOCAL_STAMP)
+        self.local()
+        # (M21, N5) a stamp of another configuration, or one that is not a record, vouches for nothing.
+        for text in (json.dumps(dict(read(stamp), config="il2cpp-release")), "[1]"):
+            with open(stamp, "w") as fh:
+                fh.write(text)
+            self.assertEqual([x[0] for x in self.local()], ["setup", "build", "run", "report"])
+        # (B1) a build that fails halfway takes the stamp and the old players with it: the next run builds again.
+        with open(os.path.join(root, "stale-player"), "w") as fh:
+            fh.write("x")
+        with self.assertRaisesRegex(H.GateError, "the build of unity7-coreclr \\(H2HCfe\\) failed"):
+            self.local(changes=True, build_error="the build of unity7-coreclr (H2HCfe) failed")
+        self.assertFalse(os.path.exists(stamp))
+        self.assertFalse(os.path.exists(os.path.join(root, "stale-player")))
+        self.assertEqual([x[0] for x in self.local()], ["setup", "build", "run", "report"])
+
+    def test_local_raises_the_runs_own_error_and_reports_what_got_far_enough(self):
+        # #218 review (Neon B4): a run refused before it wrote its environment gets no report; one that failed later
+        # (its probes) gets its tables; either way the run's error is the one raised, even when the report fails too.
+        with self.assertRaisesRegex(H.GateError, "^the nope player holds CSharpFunctionalExtensions$"):
+            self.local(run_error="the nope player holds CSharpFunctionalExtensions")
+        self.assertEqual([x[0] for x in self.steps if x[0] in ("run", "report")], ["run"])
+        with self.assertRaisesRegex(H.GateError, "^the probe of the unity7-coreclr players failed: x$"):
+            self.local(run_env=True, run_error="the probe of the unity7-coreclr players failed: x")
+        self.assertEqual([x[0] for x in self.steps if x[0] in ("run", "report")], ["run", "report"])
+        with self.assertRaisesRegex(H.GateError, "^the verify player crashed$"):
+            self.local(run_env=True, run_error="the verify player crashed", report_error="mode verify did not finish")
+
+    def test_the_players_are_rebuilt_when_anything_they_are_built_from_changed(self):
+        # #218 review (Neon B3, M16): the harness, players.py, the manifest and the props are inputs too.
+        calls = []
+        with mock.patch.object(H.R, "git", side_effect=lambda *a: calls.append(a) or ""):
+            self.assertFalse(H.tree_changes())
+        with mock.patch.object(H.R, "git", return_value=" M dotnet/benchmarks/Regression/Harness/MixedRunner.cs\n"):
+            self.assertTrue(H.tree_changes())
+        paths = calls[0][2:]
+        self.assertEqual(calls[0][:2], ("status", "--porcelain"))
+        for want in ("Packages/Unity-NOPE/Runtime", "dotnet/benchmarks/HeadToHead", "dotnet/benchmarks/Regression/Player",
+                     "dotnet/benchmarks/Regression/Harness", "dotnet/benchmarks/Regression/tools/players.py",
+                     "Packages/manifest.json", "dotnet/Directory.Build.props", "dotnet/Directory.Packages.props"):
+            self.assertIn(want, [x.replace(os.sep, "/") for x in paths])
+
+    def test_the_phase_2b_note_names_what_these_players_do_not_measure(self):
+        # #218 review (Neon N2): CI's players keep the note as it was; a workstation's Unity 7 players on macOS arm64,
+        # which load CFE's net8.0 asset, are not told they do not run on arm64 or have no ValueTask rows.
+        linux = {"environment": {"target": "StandaloneLinux64", "runtime": {"arch": "X64"},
+                                 "cfe": {"asset": H.PLAYER_CFE_ASSET}}}
+        self.assertEqual(H.phase_2b_note(linux), H.PHASE_2B)
+        run = PlayerRun(os.path.join(self.tmp, "run"))
+        run.gc_off, run.probe = {}, "done"
+        tables = H.analyse_player(run.write(), run.cfg)
+        with mock.patch.object(H, "phase_2b_note", return_value="THE RUN'S OWN NOTE"):
+            self.assertIn("\nTHE RUN'S OWN NOTE\n", H.player_markdown(tables) + "\n")
+        mac = {"environment": {"target": "StandaloneOSX", "runtime": {"arch": "ARM64"}, "cfe": {"asset": "net8.0"}}}
+        self.assertTrue(H.phase_2b_note(mac).endswith(" Nor do the players measure yet: IL2CPP's Master configuration "
+                                                      "or code generation for size."))
+        mac["environment"]["cfe"]["asset"] = H.PLAYER_CFE_ASSET
+        self.assertTrue(H.phase_2b_note(mac).endswith("yet: IL2CPP's Master configuration or code generation for size "
+                                                      "or CFE's ValueTask rows (its netstandard2.0 asset has none)."))
+
+    def test_the_players_tables_carry_when_the_run_started_and_ended_and_the_load(self):
+        run = PlayerRun(os.path.join(self.tmp, "run"))
+        run.gc_off, run.probe = {}, "done"
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        self.assertFalse({"started", "finished", "load"} & set(t["environment"]))  # a run from before #86 phase 3b
+        load = {"interval_s": 10, "samples": [[0, 1.5], [10, 2.25], [20, 3.0]]}
+        run.env.update(started="2026-12-12T01:00:00Z", finished="2026-12-12T01:14:00Z", load=load)
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual({k: t["environment"][k] for k in ("started", "finished", "load")},
+                         {"started": "2026-12-12T01:00:00Z", "finished": "2026-12-12T01:14:00Z", "load": load})
+        # #218 review (Neon N5): their shapes are checked when present.
+        for key, bad, why in (("started", "yesterday", "'started' must be a UTC time"),
+                              ("finished", 3, "'finished' must be a UTC time"),
+                              ("load", {"interval_s": 10, "samples": 3}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, "high"]]}, "'load' must be"),
+                              # #218 delta review (Neon N1): numbers, not text or true, none below 0 (the reader
+                              # refuses NaN before).
+                              ("load", {"samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": "10", "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": True, "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 0, "samples": [[0, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[True, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[-10, 1.5]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, True]]}, "'load' must be"),
+                              ("load", {"interval_s": 10, "samples": [[0, -0.5]]}, "'load' must be")):
+            with self.subTest(key=key, bad=bad):
+                run.env[key] = bad
+                with self.assertRaisesRegex(H.GateError, why):
+                    H.analyse_player(run.write(), run.cfg)
+                run.env.update(started="2026-12-12T01:00:00Z", finished="2026-12-12T01:14:00Z", load=load)
+        # A system without a load average records None, which the record keeps.
+        run.env["load"] = {"interval_s": 10, "samples": [[0, None], [840, None]]}
+        self.assertEqual(H.analyse_player(run.write(), run.cfg)["environment"]["load"], run.env["load"])
+        run.env["load"] = load
+        for bad in (7000, "7000.0.0a23/../x", "7000"):
+            with self.assertRaisesRegex(H.GateError, "is not a Unity version"):
+                H.unity_major(bad)
+
+class WorkstationPublishTests(unittest.TestCase):
+    """#86 phase 3b: a workstation's player runs (headtohead.py local) published as a series of their own."""
+
+    SERIES = PlayerPublishTests.SERIES + "-workstation"
+
+    def setUp(self):
+        self.pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        self.pub.setUp()
+        self.addCleanup(self.pub.doCleanups)
+
+    NO_RECORD = ("no record of when the run started and ended and of the machine's load average meanwhile "
+                 "(players-run records them from #86 phase 3b): a workstation run is published only with it")
+    CHANGES = "the tree had uncommitted changes (or did not say): a workstation run measures a commit"
+
+    def run_at(self, start, minutes=14, peak=2.0, changes=False, other_build=False, cpu="AMD EPYC 7763", env=None,
+               edit=None):
+        """The tables of a workstation run that started at start (UTC, "HH:MM" on 2026-12-12) and lasted minutes; env
+        changes players-run's record after that, edit the tables."""
+        h, m = map(int, start.split(":"))
+        end = h * 60 + m + minutes
+
+        def tweak(run):
+            run.env.update(event="local", github={}, changes=changes, started="2026-12-12T{:02d}:{:02d}:00Z".format(h, m),
+                           finished="2026-12-12T{:02d}:{:02d}:00Z".format(end // 60, end % 60),
+                           load={"interval_s": 10, "samples": [[0, 1.5], [400, peak], [minutes * 60, 1.0]]})
+            run.env["machine"].update(host="local", ci=False)
+            if other_build:
+                dll = next(iter(run.env["managed"]["cfe"]))
+                run.env["managed"]["cfe"][dll] = "2" * 64
+            run.env.update(env or {})
+        return self.pub.player(start.replace(":", ""), cpu=cpu, tweak=tweak, edit=edit)
+
+    def tamper(self, path, fn):
+        """A copy of the tables at path changed by fn, as if edited after analyse_player wrote them."""
+        t = read(path)
+        fn(t)
+        self.tampered = getattr(self, "tampered", 0) + 1
+        out = os.path.join(self.pub.tmp, "tampered-{}.json".format(self.tampered))
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(t, fh)
+        return out
+
+    def check_page(self):
+        return quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page)
+
+    def publish(self, run1, run2, also=()):
+        return self.pub.publish(run1, run2, also)
+
+    def test_a_workstation_series_is_published_by_its_own_rules(self):
+        disturbed, first, soon, again, later = (self.run_at("00:30", peak=5.0), self.run_at("01:00"),
+                                                self.run_at("01:30"), self.run_at("02:20"), self.run_at("03:40"))
+        self.assertEqual(H.series(read(first)), self.SERIES)
+        self.assertEqual(read(disturbed)["problems"], ["the machine's 1-minute load average reached 5.00 while the "
+                                                       "run lasted, above 4.0: a disturbed workstation run is not "
+                                                       "published"])
+        self.pub.coreclr()
+        self.publish(first, again, [disturbed, soon, later])
+        record = read(os.path.join(self.pub.data, self.SERIES + "-runs.json"))
+        self.assertEqual(record["series"], self.SERIES)
+        self.assertEqual([(r["run_id"], r["role"], r["event"], bool(r["problems"])) for r in record["runs"]],
+                         [("20261212T003000Z", H.UNUSED, "local", True), ("20261212T010000Z", H.RUN1, "local", False),
+                          ("20261212T013000Z", H.UNUSED, "local", False), ("20261212T022000Z", H.RUN2, "local", False),
+                          ("20261212T034000Z", H.UNUSED, "local", False)])
+        self.assertEqual({k: record["runs"][1][k] for k in ("started", "finished", "load_peak")},
+                         {"started": "2026-12-12T01:00:00Z", "finished": "2026-12-12T01:14:00Z", "load_peak": 2.0})
+        self.assertEqual(len({r["build_sha256"] for r in record["runs"]}), 1)
+        text = read(self.pub.page, False)
+        for want in ("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release), "
+                     "Linux x64, workstation\n",
+                     "Unity 6000.0.85f2 IL2CPP, Linux x64, workstation: workstation run 20261212T003000Z (2026-12-12 "
+                     "00:30:00 to 00:44:00 UTC, load average at most 5.00) (AMD EPYC 7763), not used (not publishable: "
+                     "the machine's 1-minute load average reached 5.00",
+                     "workstation run 20261212T010000Z (2026-12-12 01:00:00 to 01:14:00 UTC, load average at most "
+                     "2.00) (AMD EPYC 7763), run 1, published on 2026-12-11",
+                     "workstation run 20261212T022000Z (2026-12-12 02:20:00 to 02:34:00 UTC, load average at most "
+                     "2.00) (AMD EPYC 7763), the reproduction",
+                     H.WORKSTATION_RUNS.format(limit=4.0, gap=60),
+                     "A workstation's series ran on one machine by hand, and its two runs measured one build an hour "
+                     "or more apart",
+                     "workstation run 20261212T010000Z; AMD EPYC 7763",
+                     "A workstation series lists the runs its operator reported, in the order they started, and picks "
+                     "its two runs by its own rule",
+                     # #225 review (Neon N4): what #221 publishes and the page does not have yet is pending.
+                     "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR and "
+                     "IL2CPP) and Unity 6 (6000.0.85f2; Mono), and Unity 7's code sizes."):
+            self.assertIn(want, text)
+        self.assertNotIn("Unity 7's CoreCLR player cannot turn automatic collection off", text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
+
+    def test_a_unity_7_coreclr_series_is_labelled_an_alpha_without_its_gc_off_column(self):
+        def unity7(t):
+            t["config"] = "unity7-coreclr"
+            t["environment"]["runtime"].update(unity_version="7000.0.0a23", scripting_backend="CoreCLR",
+                                               il2cpp_compiler_configuration=None, il2cpp_code_generation=None,
+                                               managed_stripping="Disabled")
+            t["environment"]["cfe"]["asset"] = "net8.0"
+            # As Unity 7's CoreCLR player writes its GC-off rows: the mode never applied, so no calibration read true
+            # (#219 review, N2).
+            for role, gc in t["gc_off"].items():
+                gc["calibrated"] = False
+                gc["mode_applied"] = False
+                for c in gc["calibration"]:
+                    c["b_op"] = None
+            for f in t["families"]:
+                for r in f["rows"]:
+                    for m in (r.get("gc_off") or {}).values():
+                        m.update(mode=False, b_op=None)
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+        for path in (first, again):
+            t = read(path)
+            unity7(t)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(t, fh)
+        self.pub.coreclr()
+        self.publish(first, again)
+        series = "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation"
+        self.assertTrue(os.path.exists(os.path.join(self.pub.data, series + "-runs.json")))
+        text = read(self.pub.page, False)
+        for want in ("## Unity 7000.0.0a23 (alpha) CoreCLR player (unity7-coreclr), Linux x64, workstation\n",
+                     "; Unity players: Unity 7000.0.0a23 (alpha) CoreCLR player, Linux x64, workstation. ",
+                     "Unity 7's CoreCLR player cannot turn automatic collection off (setting `GarbageCollector.GCMode` "
+                     "throws), so its \"Heap B/op, GC off\" column is withheld.",
+                     "in the Unity players its net8.0 asset",
+                     "- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).",
+                     "| not measured (the GC mode did not apply) |"):
+            self.assertIn(want, text)
+        # The job summary names the alpha as the page does (N4).
+        self.assertTrue(H.player_markdown(read(first)).startswith(
+            "## Unity 7000.0.0a23 (alpha) CoreCLR player (unity7-coreclr)\n"))
+        # No player loads the netstandard2.0 asset, and Unity 7's CoreCLR player is measured: the scope says what
+        # #221 has yet to publish, and no more.
+        self.assertIn("Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; IL2CPP) "
+                      "and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.", text)
+        self.assertNotIn("is a later phase of #86", text)
+        self.assertNotIn("CFE's ValueTask rows in the players", text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), self.pub.data, self.pub.page), 0)
+
+    def test_a_workstation_pair_is_one_build_an_hour_apart_and_the_rule_picks_it(self):
+        first, soon, again, later = self.run_at("01:00"), self.run_at("01:30"), self.run_at("02:20"), self.run_at("03:40")
+        rebuilt = self.run_at("02:30", other_build=True)
+        for run1, run2, also, why in (
+                (first, soon, [again], "workstation run 20261212T013000Z started 16 min after run 20261212T010000Z "
+                                       "ended: a workstation's reproduction starts at least 60 min after run 1 ended"),
+                (first, rebuilt, [], "workstation runs 20261212T010000Z and 20261212T023000Z measured two builds"),
+                (again, first, [], "run 1 must be the earlier run, started before run 2"),
+                (first, first, [], "another run than the publication"),
+                # The rule picks the pair, not the operator: the first run without problems and its first reproduction.
+                (again, later, [first, soon], "of the runs the workstation made of the commit, the rule picks runs "
+                                              "20261212T010000Z and 20261212T022000Z \\(the first run without problems, "
+                                              "and the first later one of its build that started an hour or more after "
+                                              "it ended\\), not runs 20261212T022000Z and 20261212T034000Z"),
+                (first, again, [self.pub.player("12")], "--also: a run of {} is not a run of {}".format(
+                    PlayerPublishTests.SERIES, self.SERIES)),
+                (first, self.run_at("02:20", cpu="Apple M4 Max"), [], "different CPUs")):
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(H.GateError, why):
+                    self.publish(run1, run2, also)
+                self.assertFalse(os.path.exists(self.pub.data))
+        # A run listed with another event, or of another commit, is not one the workstation made of the commit.
+        record = H.runs_record(read(first), read(again), [read(soon)])
+        record["runs"][1]["event"] = "workflow_dispatch"
+        with self.assertRaisesRegex(H.GateError, "run 20261212T013000Z \\(workflow_dispatch, commit aaaaaaaaaaaa\\) is "
+                                                 "not a run the workstation made of the published commit"):
+            H.check_selection(read(first), read(again), record)
+        record = H.runs_record(read(first), read(again), [read(soon)])
+        record["runs"][1]["commit"] = "b" * 40
+        with self.assertRaisesRegex(H.GateError, "run 20261212T013000Z \\(local, commit bbbbbbbbbbbb\\) is not a run the "
+                                                 "workstation made of the published commit"):
+            H.check_selection(read(first), read(again), record)
+        # A committed list whose run 1 does not say when it ended pairs nothing (page --check reads the lists).
+        r1, r2 = H.run_record(read(first), H.RUN1), H.run_record(read(again), H.RUN2)
+        self.assertIsNone(H.workstation_pair_problem(r1, r2))
+        self.assertEqual(H.workstation_pair_problem(dict(r1, finished=None), r2),
+                         "workstation runs 20261212T010000Z and 20261212T022000Z do not both say when they ran (run 1's "
+                         "end, run 2's start)")
+        self.assertIsNone(H.pick_pair([dict(r1, finished=None), r2], True))
+        # The rule's run 2 is of run 1's CPU model: a run of another, however it fits otherwise, is passed over.
+        other_cpu = H.run_record(read(self.run_at("02:20", cpu="Apple M4 Max")), H.UNUSED)
+        r3 = H.run_record(read(later), H.UNUSED)
+        self.assertEqual([r["run_id"] for r in H.pick_pair([r1, other_cpu, r3], True)],
+                         ["20261212T010000Z", "20261212T034000Z"])
+        # Tables that lost their start, but not as analyse_player wrote them (it lists that as a problem): refused all
+        # the same, before anything reads the missing time.
+        broken = read(first)
+        del broken["environment"]["started"]
+        with self.assertRaisesRegex(H.GateError, "a workstation run without the time it started is not published"):
+            H.check_publishable(broken, read(again), CFG)
+
+    def test_a_workstation_run_measures_a_clean_tree_on_a_quiet_machine_and_says_when(self):
+        self.assertEqual(read(self.run_at("01:00", changes=True))["problems"],
+                         ["the tree had uncommitted changes (or did not say): a workstation run measures a commit"])
+        self.assertEqual(read(self.run_at("01:00", peak=4.0))["problems"], [])  # at the limit: quiet enough
+
+        def no_load(run):
+            run.env.update(event="local", github={}, changes=False)
+        t = read(self.pub.player("1", tweak=no_load))
+        self.assertEqual(t["problems"], ["no record of when the run started and ended and of the machine's load "
+                                         "average meanwhile (players-run records them from #86 phase 3b): a "
+                                         "workstation run is published only with it"])
+        self.assertIsNone(H.run_id(t))
+        # A CI run is judged by CI's rules: none of these apply to it.
+        self.assertEqual(read(self.pub.player("1", tweak=lambda run: run.env.update(changes=True)))["problems"], [])
+
+    def test_publish_and_page_check_apply_a_workstation_runs_rules_to_its_tables_again(self):
+        # #219 review, B1: tables whose problems are [] all the same (edited, or written before analyse_player listed
+        # these) are refused by publish, and by page --check once committed.
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+
+        def env(**kw):
+            return lambda t: t["environment"].update(kw)
+
+        def drop(key):
+            return lambda t: t["environment"].pop(key)
+        cases = ((env(changes=True), self.CHANGES), (drop("changes"), self.CHANGES),
+                 (env(load={"interval_s": 10, "samples": [[0, 25.0], [840, 1.0]]}),
+                  "the machine's 1-minute load average reached 25.00 while the run lasted, above 4.0"),
+                 (drop("load"), self.NO_RECORD), (env(finished=None), self.NO_RECORD),
+                 (env(started="0000"), self.NO_RECORD),
+                 (env(finished="2026-12-12T00:59:00Z"), "the run ended (2026-12-12T00:59:00Z) before it started "
+                                                         "(2026-12-12T"))
+        self.pub.coreclr()
+        for fn, why in cases:
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.publish(self.tamper(first, fn), again)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.publish(first, self.tamper(again, fn))
+        self.publish(first, again)
+        run1 = os.path.join(self.pub.data, self.SERIES + "-run1.json")
+        clean = read(run1)
+        for fn, why in cases:
+            with self.subTest(why="page --check: " + why):
+                t = copy.deepcopy(clean)
+                fn(t)
+                with open(run1, "w", encoding="utf-8") as fh:
+                    json.dump(t, fh)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.check_page()
+        with open(run1, "w", encoding="utf-8") as fh:
+            json.dump(clean, fh)
+        self.assertEqual(self.check_page(), 0)
+
+    def test_a_workstation_runs_times_are_read_as_times(self):
+        # #219 review, B2: a run that ended before it started cannot open the hour before run 2 early.
+        back = self.run_at("02:00", env={"finished": "2026-12-12T01:00:00Z"})
+        self.assertEqual(read(back)["problems"], ["the run ended (2026-12-12T01:00:00Z) before it started "
+                                                  "(2026-12-12T02:00:00Z): a workstation run is published only with "
+                                                  "the times it ran"])
+        soon = self.run_at("02:01")
+        self.pub.coreclr()
+        with self.assertRaisesRegex(H.GateError, "a run with problems is not published: the run ended"):
+            self.publish(back, soon)
+        # A date that does not exist is no record of the time, not a crash.
+        self.assertIsNone(H.utc_stamp("2026-99-99T99:99:99Z"))
+        self.assertIsNone(H.utc_stamp("2026-12-12 01:00:00"))
+        self.assertIsNone(H.utc_stamp("2026-1-2T1:0:0Z"))  # which strptime reads, but players-run never writes
+        self.assertEqual(H.utc_stamp("2026-12-12T01:00:00Z") - H.utc_stamp("2026-12-11T23:00:00Z"), 7200)
+        self.assertEqual(read(self.run_at("01:00", env={"finished": "2026-99-99T99:99:99Z"}))["problems"],
+                         [self.NO_RECORD])
+        r1, r2 = (H.run_record(read(self.run_at(t)), role) for t, role in (("01:00", H.RUN1), ("02:20", H.RUN2)))
+        for a, b in ((r1, dict(r2, started="2026-99-99T99:99:99Z")), (dict(r1, finished="2026-13-01T00:00:00Z"), r2)):
+            self.assertEqual(H.workstation_pair_problem(a, b), "workstation runs 20261212T010000Z and 20261212T022000Z "
+                                                               "do not both say when they ran (run 1's end, run 2's "
+                                                               "start)")
+
+    def test_a_workstation_run_whose_probes_failed_is_listed_with_the_reason(self):
+        # #219 review, B3: players-report fails such a run but writes its tables, with no problems.
+        def failed(t):
+            t["probes"] = {"state": "failed", "error": "the probe scene timed out", "rows": []}
+        early, first, again, late = (self.run_at("00:30", edit=failed), self.run_at("01:00"), self.run_at("02:20"),
+                                     self.run_at("03:40", edit=failed))
+        self.assertEqual(read(early)["problems"], [])
+        self.pub.coreclr()
+        with self.assertRaisesRegex(H.GateError, "a player run whose thread-affinity probes ended failed is not "
+                                                 "published"):
+            self.publish(early, again, [first])
+        self.publish(first, again, [early, late])
+        record = read(os.path.join(self.pub.data, self.SERIES + "-runs.json"))
+        why = "a player run whose thread-affinity probes ended failed is not published (#86 phase 2b)"
+        self.assertEqual([(r["run_id"], r["role"], r["problems"], "comparisons" in r) for r in record["runs"]],
+                         [("20261212T003000Z", H.UNUSED, [why], False), ("20261212T010000Z", H.RUN1, [], False),
+                          ("20261212T022000Z", H.RUN2, [], False), ("20261212T034000Z", H.UNUSED, [why], False)])
+        text = read(self.pub.page, False)
+        self.assertIn("load average at most 2.00) (AMD EPYC 7763), not used (not publishable: " + why + ")", text)
+        self.assertEqual(self.check_page(), 0)
+
+    def test_a_workstation_run_that_did_not_end_is_listed_without_its_times(self):
+        # #219 review, B4: players-run saves the start and the load before the end; a run that died has no end. Its
+        # list entry says nothing of when it ran, and a load that is not a list of pairs reads as none.
+        died = self.run_at("00:30", env={"finished": None})
+        self.assertEqual(read(died)["problems"], [self.NO_RECORD])
+        broken = self.tamper(self.run_at("03:40", env={"finished": None}),
+                             lambda t: t["environment"].update(load={"interval_s": 10, "samples": [[0], "x"]}))
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+        self.pub.coreclr()
+        self.publish(first, again, [died, broken])
+        record = read(os.path.join(self.pub.data, self.SERIES + "-runs.json"))
+        self.assertEqual([(r["run_id"], r["finished"], r["load_peak"]) for r in record["runs"]],
+                         [("20261212T003000Z", None, 2.0), ("20261212T010000Z", "2026-12-12T01:14:00Z", 2.0),
+                          ("20261212T022000Z", "2026-12-12T02:34:00Z", 2.0), ("20261212T034000Z", None, None)])
+        text = read(self.pub.page, False)
+        for rid in ("20261212T003000Z", "20261212T034000Z"):
+            self.assertIn("workstation run {} (AMD EPYC 7763), not used (not publishable: no record of when".format(
+                rid), text)
+        # A run over midnight (UTC) names both dates.
+        r = dict(record["runs"][1], started="2026-12-12T23:55:00Z", finished="2026-12-13T00:09:00Z")
+        self.assertIn("workstation run 20261212T010000Z (2026-12-12 23:55:00 to 2026-12-13 00:09:00 UTC, load average "
+                      "at most 2.00)", H.run_list(None, {"runs": [r]}))
+
+    def test_publish_writes_nothing_until_the_page_is_made(self):
+        # #219 review, B4: publish wrote the runs and their list, then failed making the page.
+        first, again = self.run_at("01:00"), self.run_at("02:20")
+        self.pub.coreclr()
+        before = {n: read(os.path.join(self.pub.data, n), False) for n in os.listdir(self.pub.data)}
+        with mock.patch.object(H, "page_text", side_effect=H.GateError("the page cannot be made")):
+            with self.assertRaisesRegex(H.GateError, "the page cannot be made"):
+                self.publish(first, again)
+        self.assertEqual({n: read(os.path.join(self.pub.data, n), False) for n in os.listdir(self.pub.data)}, before)
+        self.assertFalse(os.path.exists(self.pub.page))
+        self.publish(first, again)
+        self.assertEqual(sorted(os.listdir(self.pub.data)),
+                         sorted(list(before) + [self.SERIES + "-run1.json", self.SERIES + "-run2.json",
+                                                self.SERIES + "-runs.json", H.SAMPLES_CSV]))
+
+    def test_publish_makes_the_page_page_check_makes_whatever_the_order(self):
+        # #219 review, B4: publish makes the page from the runs in memory, in the order page --check reads them back:
+        # here a series that sorts before one already published.
+        self.pub.coreclr()
+        self.publish(self.run_at("01:00"), self.run_at("02:20"))
+        self.publish(self.pub.player("11"), self.pub.player("13"))
+        self.assertEqual(self.check_page(), 0)
+
+    def test_page_check_compares_the_list_of_runs_with_the_two_runs_tables(self):
+        # #219 review, N1: the header quotes the list, so the list says of runs 1 and 2 what their tables say.
+        first, again, later = self.run_at("01:00"), self.run_at("02:20"), self.run_at("03:40")
+        self.pub.coreclr()
+        self.publish(first, again, [later])
+        path = os.path.join(self.pub.data, self.SERIES + "-runs.json")
+        clean = read(path)
+        for k, key, value, why in (
+                (0, "load_peak", 99.99, "says of run 20261212T010000Z other than its tables: load_peak 99.99 (tables: "
+                                        "2.0)"),
+                (1, "cpu", "Apple M4 Max", "says of run 20261212T022000Z other than its tables: cpu \"Apple M4 Max\" "
+                                           "(tables: \"AMD EPYC 7763\")"),
+                (0, "date", "2026-01-01", "date \"2026-01-01\" (tables: \"2026-12-11\")"),
+                # A key the tables do not give at all (#219 round-2 review, R219-11).
+                (1, "note", "added by hand", "says of run 20261212T022000Z other than its tables: note \"added by "
+                                             "hand\" (tables: null)")):
+            with self.subTest(key=key):
+                record = copy.deepcopy(clean)
+                record["runs"][k][key] = value
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(record, fh)
+                with self.assertRaisesRegex(H.GateError, re.escape(why)):
+                    self.check_page()
+        # A CoreCLR list as well.
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(clean, fh)
+        coreclr = os.path.join(self.pub.data, "coreclr-net9.0-runs.json")
+        record = read(coreclr)
+        record["runs"][0]["attempt"] = 7
+        with open(coreclr, "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        with self.assertRaisesRegex(H.GateError, "the list of runs of net9.0 says of run 1 other than its tables: "
+                                                 "attempt 7 \\(tables: "):
+            self.check_page()
+
+    def test_the_workstation_rules_at_their_limits(self):
+        # #219 review, N2.
+        r1 = H.run_record(read(self.run_at("01:00")), H.RUN1)  # ends 01:14
+        r2 = H.run_record(read(self.run_at("02:14")), H.RUN2)
+        self.assertIsNone(H.workstation_pair_problem(r1, r2))  # 60:00 after run 1 ended
+        for started, minutes in (("2026-12-12T02:13:59Z", 59), ("2026-12-12T01:44:00Z", 30),
+                                 ("2026-12-12T02:05:00Z", 51)):  # the last: 65 min after run 1 started
+            self.assertEqual(H.workstation_pair_problem(r1, dict(r2, started=started)),
+                             "workstation run 20261212T021400Z started {} min after run 20261212T010000Z ended: a "
+                             "workstation's reproduction starts at least 60 min after run 1 ended".format(minutes))
+        # Two builds nobody digested are not one build.
+        self.assertIn("measured two builds", H.workstation_pair_problem(dict(r1, build_sha256=None),
+                                                                        dict(r2, build_sha256=None)))
+        no_start = {k: v for k, v in r2.items() if k != "started"}
+        for a, b in ((r1, no_start), (dict(r1, finished=None), r2)):
+            self.assertIn("do not both say when they ran", H.workstation_pair_problem(a, b))
+        good = read(self.run_at("01:00"))["environment"]
+        self.assertEqual(H.workstation_problems(good), [])
+        for change, want in (
+                ({"changes": None}, [self.CHANGES]),
+                ({"load": {"interval_s": 10, "samples": [[0, 4.0]]}}, []),
+                ({"load": {"interval_s": 10, "samples": [[0, 1.0], [10, 4.01]]}},
+                 ["the machine's 1-minute load average reached 4.01 while the run lasted, above 4.0: a disturbed "
+                  "workstation run is not published"]),
+                ({"load": {"interval_s": 10, "samples": []}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, True]]}}, [self.NO_RECORD]),  # N3
+                ({"load": {"interval_s": 10, "samples": [[0, float("nan")]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, None]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0]]}}, [self.NO_RECORD]),
+                ({"load": {"interval_s": 10, "samples": [[0, 1.0, 9.0]]}}, [self.NO_RECORD]),
+                ({"finished": None}, [self.NO_RECORD]), ({"started": None}, [self.NO_RECORD]),
+                # A run that ended the second it started did not end before it started (#219 round-2 review, R219-06).
+                ({"finished": good["started"]}, [])):
+            with self.subTest(change=change):
+                self.assertEqual(H.workstation_problems(dict(good, **change)), want)
+        self.assertEqual(H.workstation_problems({k: v for k, v in good.items() if k != "changes"}), [self.CHANGES])
+
+    def test_a_series_name_does_not_stand_in_for_its_target_or_kind_of_run(self):
+        # #219 review, N5: a CI run whose target ends in "-workstation" names the series of a workstation's runs.
+        ci = read(self.pub.player("11", edit=lambda t: t["environment"].update(target="StandaloneLinux64-workstation")))
+        ws = read(self.run_at("01:00"))
+        self.assertEqual(H.series(ci), H.series(ws))
+        with self.assertRaisesRegex(H.GateError, "the two runs differ in their build target "
+                                                 "\\(StandaloneLinux64-workstation and StandaloneLinux64\\)"):
+            H.same_experiment(ci, ws)
+        # The name joins the two, so the target is the first difference; the list of an --also run names both.
+        self.assertEqual(H.experiment_differences(ci, ws)[-2:],
+                         [("build target", "StandaloneLinux64-workstation", "StandaloneLinux64"),
+                          ("kind of run", "CI", "workstation")])
+
+    def test_the_page_says_what_221_has_not_published_yet(self):
+        def players(*runs):
+            return {i: ({"runtime": "player", "config": config,
+                         "environment": {"event": event, "runtime": {"unity_version": version}}}, None)
+                    for i, (version, config, event) in enumerate(runs)}
+        everything = ("Pending (#221): the timed players on a macOS arm64 workstation, Unity 7 (7000.0.0a23, an alpha; "
+                      "CoreCLR and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending(), everything)
+        # CI's players are not the workstation's.
+        self.assertEqual(H.workstation_pending(players(("6000.0.85f2", "mono", "workflow_dispatch"),
+                                                       ("6000.0.85f2", "il2cpp-release", "workflow_dispatch"))),
+                         everything)
+        # One IL2CPP configuration is Unity 7's, the other Unity 6's.
+        self.assertEqual(H.workstation_pending(players(("7000.0.0a23", "il2cpp-release", "local"),
+                                                       ("6000.0.85f2", "mono", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR) "
+                         "and Unity 6 (6000.0.85f2; IL2CPP), and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending(players(("7000.0.0a23", "il2cpp-release", "local"),
+                                                       ("7000.0.0a23", "unity7-coreclr", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 6 (6000.0.85f2; Mono and IL2CPP), "
+                         "and Unity 7's code sizes.")
+        every = players(("7000.0.0a23", "il2cpp-release", "local"), ("7000.0.0a23", "unity7-coreclr", "local"),
+                        ("6000.0.85f2", "il2cpp-release", "local"), ("6000.0.85f2", "mono", "local"))
+        self.assertEqual(H.workstation_pending(every), "Pending (#221): Unity 7's code sizes.")
+
+        # Size series (#86 phase 3b-3): (run 1, run 2, the list of runs), CI's first.
+        def sizes(*runs):
+            return [({"kind": H.SIZE_TABLES_KIND, "environment": {"event": event, "unity_version": version}}, None, None)
+                    for version, event in runs]
+        ci = ("6000.0.85f2", "workflow_dispatch")
+        self.assertEqual(H.workstation_pending(None, sizes(ci)), everything)
+        # Unity 6's sizes on the workstation are not Unity 7's, but they are the workstation's.
+        self.assertEqual(H.workstation_pending({}, sizes(ci, ("6000.0.85f2", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR "
+                         "and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP), and Unity 7's code sizes.")
+        self.assertEqual(H.workstation_pending({}, sizes(ci, ("7000.0.0a23", "local"))),
+                         "Pending (#221): the timed players on the workstation, Unity 7 (7000.0.0a23, an alpha; CoreCLR "
+                         "and IL2CPP) and Unity 6 (6000.0.85f2; Mono and IL2CPP).")
+        # Nothing is pending once the page has all of it: the scope says nothing of #221.
+        self.assertIsNone(H.workstation_pending(every, sizes(ci, ("7000.0.0a23", "local"))))
+
+    def test_the_page_names_unity_7_an_alpha(self):
+        self.assertEqual([H.unity_label(v) for v in ("7000.0.0a23", "6000.0.85f2", "6000.3.0b4")],
+                         ["Unity 7000.0.0a23 (alpha)", "Unity 6000.0.85f2", "Unity 6000.3.0b4 (beta)"])
+
+
+class ReproduceTests(unittest.TestCase):
+    """#86: the whole table on a developer machine in one command, each series compared with the page's run 1."""
+
+    PLAYER_SERIES = {"mono": "player-6000.0.85f2-mono-standalonelinux64",
+                     "il2cpp-release": "player-6000.0.85f2-il2cpp-release-standalonelinux64"}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-reproduce-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.unity = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app", "Contents", "MacOS", "Unity")
+        os.makedirs(os.path.dirname(self.unity), exist_ok=True)
+        with open(self.unity, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(self.unity, 0o755)
+
+    @staticmethod
+    def page_run(name):
+        return read(os.path.join(H.DATA, "{}-run1.json".format(name)))
+
+    @staticmethod
+    def write(path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    @staticmethod
+    def drop_isolated(tables):
+        t = copy.deepcopy(tables)
+        t["warnings"] = ["isolated mode failed (timeout): the tables have mixed mode only"]
+        t["environment"]["isolated_order"] = None
+        for f in t["families"]:
+            for r in f["rows"]:
+                r["isolated"] = None
+                if r.get("vs_hand"):
+                    r["vs_hand"]["isolated"] = None
+            for c in f["comparisons"]:
+                c["isolated"] = None
+        return t
+
+    def reproduce(self, frameworks=tuple(H.FRAMEWORKS), unity="DEFAULT", unity_version=None, editor="6000.0.85f2",
+                  passes=3, quick=False, report_code=None, argv=None, platform="darwin", display=":99", has_size=True,
+                  coreclr_tweak=None, player_tweak=None, sizes_data=None, dirty_git=False):
+        self.steps, report_code = [], report_code or {}
+        if unity == "DEFAULT":
+            unity = self.unity
+
+        def run(a):
+            self.steps.append(("run", a.framework, a.out, a.passes, a.quick))
+            os.makedirs(a.out)
+            return 0
+
+        def report(a):
+            framework = os.path.basename(os.path.dirname(a.run))[len("coreclr-"):]
+            self.steps.append(("report", framework, a.tables))
+            data = self.page_run("coreclr-" + framework)
+            if coreclr_tweak:
+                data = coreclr_tweak(framework, data)
+            self.write(a.tables, data)
+            with open(a.markdown, "w", encoding="utf-8") as fh:
+                fh.write("tables\n")
+            return report_code.get(framework, 0)
+
+        def local(a):
+            self.steps.append(("local", a.config, a.out, a.unity, a.passes))
+            data = self.page_run(self.PLAYER_SERIES[a.config])
+            if player_tweak:
+                data = player_tweak(a.config, data)
+            self.write(os.path.join(a.out, "6000.0.85f2-" + a.config, "20261213T000000Z",
+                                    "tables-player-{}.json".format(a.config)), data)
+            return report_code.get(a.config, 0)
+
+        def sizes_local(a):
+            self.steps.append(("sizes", a.out, a.unity))
+            data = {} if sizes_data is None else sizes_data
+            self.write(os.path.join(a.out, "sizes-6000.0.85f2", "20261213T000000Z", "tables-sizes.json"), data)
+            return report_code.get("sizes", 0)
+
+        def which(name):
+            if name == "size":
+                return "/usr/bin/size" if has_size else None
+            return "/usr/local/bin/" + name
+
+        env_patch = {"DISPLAY": display} if display is not None else {}
+        with mock.patch.object(H.sys, "platform", platform), \
+                mock.patch.dict(H.os.environ, env_patch, clear=display is None), \
+                mock.patch.object(H.shutil, "which", side_effect=which), \
+                mock.patch.object(H, "check_dotnet", return_value=None), \
+                mock.patch.object(H, "editor_version", return_value=editor), \
+                mock.patch.object(H.R, "git", side_effect=lambda *a: "c" * 40 if a[0] == "rev-parse" else (
+                    " M Packages/Unity-NOPE/Runtime/Core/Result/Result.cs" if dirty_git else "")), \
+                mock.patch.object(H, "run", side_effect=run), mock.patch.object(H, "report", side_effect=report), \
+                mock.patch.object(H, "local", side_effect=local), \
+                mock.patch.object(H, "sizes_local", side_effect=sizes_local), \
+                mock.patch.object(H.R, "run_process", side_effect=lambda cmd, log: self.steps.append(
+                    ("restore", cmd[1:], log)) or 1.0), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", new_callable=io.StringIO):
+            if argv is not None:
+                return H.main(argv)
+            return H.reproduce(argparse.Namespace(frameworks=list(frameworks), unity=unity, unity_version=unity_version,
+                                                  passes=passes, out=self.tmp, quick=quick))
+
+    def index(self):
+        [path] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*", H.REPRODUCE_INDEX))
+        return read(path, as_json=False)
+
+    def test_reproduce_runs_every_framework_then_each_player_of_the_editor_and_its_sizes(self):
+        self.assertEqual(self.reproduce(), 0)
+        self.assertEqual([s[:2] for s in self.steps],
+                         [("run", "net8.0"), ("report", "net8.0"), ("run", "net9.0"), ("report", "net9.0"),
+                          ("restore", self.steps[4][1]), ("local", "mono"), ("local", "il2cpp-release"),
+                          ("sizes", self.steps[-1][1])])
+        [root] = glob.glob(os.path.join(glob.escape(self.tmp), "reproduce", "*"))
+        self.assertRegex(os.path.basename(root), r"^\d{8}T\d{6}Z$")
+        self.assertEqual(self.steps[0][2:], (os.path.join(root, "coreclr-net8.0", "run"), 3, False))
+        self.assertEqual(self.steps[1][2], os.path.join(root, "coreclr-net8.0", "tables-net8.0.json"))
+        self.assertEqual(self.steps[4][1:], (["restore", H.variant_project("H2HCfe"), "--locked-mode", "--nologo", "-v",
+                                              "q"], os.path.join(root, "restore.log")))
+        self.assertEqual([s[2] for s in self.steps[5:7]] + [self.steps[7][1]], [root] * 3)
+        self.assertEqual({s[3] for s in self.steps[5:7]} | {self.steps[7][2]}, {self.unity})
+        text = self.index()
+        self.assertIn("Commit cccccccccccc. Status: complete.", text)
+        self.assertNotIn("Skipped (not requested):", text)
+        for name, path in (("net8.0", "coreclr-net8.0/tables-net8.0.md"), ("net9.0", "coreclr-net9.0/tables-net9.0.md"),
+                           (self.PLAYER_SERIES["mono"], "6000.0.85f2-mono/20261213T000000Z/tables-player-mono.md"),
+                           (self.PLAYER_SERIES["il2cpp-release"],
+                            "6000.0.85f2-il2cpp-release/20261213T000000Z/tables-player-il2cpp-release.md")):
+            # The page's own run 1 as this machine's: every ratio it publishes reproduces.
+            self.assertRegex(text, r"\n- {}: {}; ([1-9]\d*) of run 1's \1 published ratios reproduce \(published "
+                                   r"again, on the same side of 1, within 10%\)".format(re.escape(name),
+                                                                                        re.escape(path)))
+        # Unity 6 players leave out CFE ValueTask rows: reproduce.md lists them explicitly.
+        self.assertIn("not in the players: A.completed.valuetask.cfe.capturing", text)
+        self.assertIn("\n- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; not compared: the page "
+                      "publishes two size runs that built the same bytes (sizes-publish)\n", text)
+
+    def test_a_report_with_problems_does_not_stop_the_rest_but_fails_the_command(self):
+        self.assertEqual(self.reproduce(report_code={"net8.0": 1}), 1)
+        self.assertEqual([s[0] for s in self.steps],
+                         ["run", "report", "run", "report", "restore", "local", "local", "sizes"])
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(report_code={"il2cpp-release": 1}), 1)
+
+    def test_reproduce_validates_all_prerequisites_up_front_before_running(self):
+        # Intentional subsets print Status: partial, list skipped parts, and exit 0 when requested steps pass.
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net9.0"), ("report", "net9.0")])
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given)).", text)
+        self.assertIn("Skipped (not requested): CoreCLR net8.0; Unity players and code size (--unity not given).", text)
+        self.assertNotIn("code size:", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        self.assertEqual(self.reproduce(frameworks=[]), 0)
+        self.assertEqual([s[0] for s in self.steps], ["restore", "local", "local", "sizes"])
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0, net9.0).", self.index())
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+        # Linux with DISPLAY set works cleanly.
+        self.assertEqual(self.reproduce(frameworks=[], platform="linux", display=":99"), 0)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        missing = os.path.join(self.tmp, "no-such-Unity")
+        app_dir = os.path.join(self.tmp, "U", "6000.0.85f2", "Unity.app")
+        plain_dir = os.path.join(self.tmp, "plain-dir")
+        os.makedirs(plain_dir)
+        for kwargs, error in (
+            ({"passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "passes": 0}, "--passes must be at least 1"),
+            ({"frameworks": [], "unity": None}, "reproduce has nothing to run"),
+            ({"frameworks": ["net9.0", "net9.0"], "unity": None}, "more than once: net9.0, net9.0"),
+            ({"unity": None, "unity_version": "6000.0.85f2"}, "give --unity too"),
+            ({"unity": missing}, "Unity Editor not found:"),
+            ({"unity": missing, "unity_version": "6000.0.85f2"}, "Unity Editor not found:"),
+            ({"unity": app_dir}, r"Unity Editor path is a directory, not an executable:.*Contents/MacOS/Unity"),
+            ({"unity": plain_dir}, "Unity Editor path is a directory, not an executable:"),
+            ({"editor": "7000.0.0a23", "unity_version": "6000.0.85f2"},
+             "is Unity 7000.0.0a23, not --unity-version 6000.0.85f2"),
+            ({"editor": None}, "is not inside a Unity.app bundle"),
+            ({"editor": None, "unity_version": "notaversion"}, "'notaversion' is not a Unity version"),
+            ({"editor": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"editor": None, "unity_version": "2022.3.62f2"}, "Unity 2022.3.62f2 is older than Unity 6"),
+            ({"platform": "win32"}, "reproduce --unity is not supported on Windows"),
+            ({"platform": "linux", "display": None}, "reproduce --unity on Linux needs an X display"),
+            ({"has_size": False}, "needs the 'size' tool on PATH"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(H.GateError, error):
+                    self.reproduce(**kwargs)
+                self.assertEqual(self.steps, [])
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        if os.name != "nt":
+            non_exec = os.path.join(self.tmp, "not-exec")
+            with open(non_exec, "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            os.chmod(non_exec, 0o644)
+            with self.assertRaisesRegex(H.GateError, "Unity Editor is not an executable file:"):
+                self.reproduce(unity=non_exec, editor=None, unity_version="6000.0.85f2")
+            self.assertEqual(self.steps, [])
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, "reproduce")))
+
+        # local() also rejects --passes < 1 before setup/build, and size_build turns OSError into GateError.
+        with self.assertRaisesRegex(H.GateError, "--passes must be at least 1"):
+            H.local(argparse.Namespace(unity=self.unity, unity_version="6000.0.85f2", config="mono", passes=0,
+                                       out=self.tmp, rebuild=False, quick=False, clean=False))
+        with mock.patch.object(H.shutil, "disk_usage", return_value=mock.Mock(free=H.LOCAL_DISK_FLOOR * 2)), \
+                mock.patch.object(H.subprocess, "run", side_effect=FileNotFoundError("no such file")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            with self.assertRaisesRegex(H.GateError, "cannot start Unity Editor"):
+                H.size_build(missing, self.tmp, os.path.join(self.tmp, "out"), "base", "minimal")
+
+        self.assertEqual(H.local_player_configs("6000.0.85f2"), ["mono", "il2cpp-release"])
+        self.assertEqual(H.local_player_configs("7000.0.0a23"), ["il2cpp-release", "unity7-coreclr"])
+
+    def test_check_dotnet_validates_cli_sdk_and_requested_runtimes(self):
+        with mock.patch.object(H.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(H.GateError, "dotnet is not on PATH"):
+                H.check_dotnet(["net9.0"])
+
+        def proc(code=0, stdout="", stderr=""):
+            return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+        with mock.patch.object(H.shutil, "which", return_value="/usr/local/bin/dotnet"):
+            with mock.patch.object(H.subprocess, "run", return_value=proc(1, stderr="The command could not be loaded\n")):
+                with self.assertRaisesRegex(H.GateError, "dotnet SDK required by dotnet/global.json is not available"):
+                    H.check_dotnet(["net9.0"])
+            # Empty frameworks checks SDK only and skips --list-runtimes.
+            with mock.patch.object(H.subprocess, "run", return_value=proc(0, stdout="9.0.202\n")) as run_mock:
+                H.check_dotnet([])
+                self.assertEqual(run_mock.call_count, 1)
+            # Only net9.0 runtime installed: net8.0 fails cleanly regardless of order.
+            only9 = "Microsoft.AspNetCore.App 9.0.3 [/x]\nMicrosoft.NETCore.App 9.0.3 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, only9)]):
+                with self.assertRaisesRegex(H.GateError, r"missing \.NET runtime\(s\) for net8\.0: found Microsoft\.NETCore\.App \(net9\.0\)"):
+                    H.check_dotnet(["net9.0", "net8.0"])
+            # Both runtimes installed: passes.
+            both = "Microsoft.NETCore.App 8.0.34 [/x]\nMicrosoft.NETCore.App 9.0.23 [/x]\n"
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), proc(0, both)]):
+                H.check_dotnet(["net8.0", "net9.0"])
+            # --list-runtimes subprocess error becomes GateError, never a traceback.
+            with mock.patch.object(H.subprocess, "run", side_effect=[proc(0, "9.0.202\n"), OSError("boom")]):
+                with self.assertRaisesRegex(H.GateError, "dotnet --list-runtimes failed: boom"):
+                    H.check_dotnet(["net9.0"])
+
+    def test_the_command_line(self):
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "--out", self.tmp]), 1)
+        self.assertEqual(self.steps, [])
+        self.assertEqual(self.reproduce(argv=["reproduce", "--frameworks", "net8.0", "--out", self.tmp]), 0)
+        self.assertEqual([s[:2] for s in self.steps], [("run", "net8.0"), ("report", "net8.0")])
+        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            H.main(["reproduce", "--frameworks", "net7.0"])
+
+    def test_a_run_is_compared_with_the_page_only_when_it_repeats_the_pages_experiment(self):
+        page = self.page_run("coreclr-net9.0")
+        n = len([v for v in H.reproduction(page, page).values() if v["status"] == H.REPRODUCED])
+        self.assertGreater(n, 0)
+        self.assertEqual(H.against_page(copy.deepcopy(page)),
+                         "{0} of run 1's {0} published ratios reproduce (published again, on the same side of 1, "
+                         "within 10%)".format(n))
+        other_cpu = copy.deepcopy(page)
+        other_cpu["environment"]["machine"]["cpu"] = "Apple M4"
+        self.assertTrue(H.against_page(other_cpu).endswith(
+            "; the page's run ran on {}, this one on Apple M4".format(page["environment"]["machine"]["cpu"])))
+        # Moved ratio shows the non-reproduced breakdown.
+        moved = copy.deepcopy(page)
+        for f in moved["families"]:
+            for r in f["rows"]:
+                if r.get("vs_hand") and r["vs_hand"].get("mixed") and r["vs_hand"]["mixed"]["status"] == H.PUBLISHED:
+                    r["vs_hand"]["mixed"]["ratio"] *= 1.5
+                    break
+            break
+        self.assertIn("; not reproduced: 1 moved more than 10%", H.against_page(moved))
+        # Dirty working tree on the page's commit is never compared as repeating the commit.
+        dirty = copy.deepcopy(page)
+        dirty["environment"]["changes"] = True
+        self.assertEqual(H.against_page(dirty),
+                         "not compared: the working tree had uncommitted changes (does not repeat the page's commit)")
+        # Unmeasured / skipped rows (failed isolated mode): never claims full reproduction, lists skipped rows.
+        no_iso = self.drop_isolated(page)
+        out = H.against_page(no_iso)
+        self.assertRegex(out, r"^partial: \d+ of \d+ measured ratios reproduce \(of run 1's {} published ratios, "
+                              r"on the same side of 1, within 10%\); \d+ not measured \(isolated skipped: "
+                              r".*P\.enum\.mixed\.nope\.capturing".format(n))
+        other_commit = copy.deepcopy(page)
+        other_commit["environment"]["head"] = "d" * 40
+        self.assertRegex(H.against_page(other_commit), r"^not compared: the two runs measured different commits "
+                                                       r"\([0-9a-f]{12} and dddddddddddd\)")
+        other_patch = copy.deepcopy(page)
+        other_patch["environment"]["runtime"]["description"] = ".NET 9.0.99"
+        self.assertRegex(H.against_page(other_patch), r"^not compared: the two runs differ in their runtime \(\.NET "
+                                                      r"9\.0\.\d+ and \.NET 9\.0\.99\)")
+        # Refused run surfaces problems even when its series is not on the page (workstation player).
+        problems = copy.deepcopy(page)
+        problems["problems"] = ["the run used --quick settings"]
+        self.assertEqual(H.against_page(problems),
+                         "refused (1 problem): the run used --quick settings; not compared")
+        ws_problems = copy.deepcopy(self.page_run(self.PLAYER_SERIES["mono"]))
+        ws_problems["environment"]["event"] = H.WORKSTATION_EVENT
+        ws_problems["problems"] = ["the tree had uncommitted changes", "load average reached 5.20"]
+        self.assertEqual(H.against_page(ws_problems),
+                         "refused (2 problems): the tree had uncommitted changes; load average reached 5.20; not compared")
+        self.assertEqual(H.against_page(page, data_dir=self.tmp), "not compared: the page has no run of net9.0")
+
+    def test_reproduce_exits_nonzero_on_unmeasured_rows_and_surfaces_dirty_and_refused_runs(self):
+        # Failed isolated mode on the page's commit: partial status, lists skipped rows, exits 1.
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], unity=None,
+            coreclr_tweak=lambda fw, d: self.drop_isolated(d)), 1)
+        text = self.index()
+        self.assertIn("Status: partial (skipped: CoreCLR net8.0; Unity players and code size (--unity not given); "
+                      "unmeasured rows in net9.0).", text)
+        self.assertIn("partial: 28 of 28 measured ratios reproduce (of run 1's 78 published ratios", text)
+        self.assertIn("50 not measured (isolated skipped:", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Failed isolated mode on ANOTHER commit still flags partial + exits 1.
+        def other_commit_no_iso(fw, d):
+            t = self.drop_isolated(d)
+            t["environment"]["head"] = "d" * 40
+            return t
+
+        self.assertEqual(self.reproduce(frameworks=["net9.0"], unity=None, coreclr_tweak=other_commit_no_iso), 1)
+        text = self.index()
+        self.assertIn("unmeasured rows in net9.0", text)
+        self.assertIn("isolated mode skipped/failed (mixed mode only)", text)
+        shutil.rmtree(os.path.join(self.tmp, "reproduce"))
+
+        # Dirty CoreCLR tree + refused workstation player + refused sizes: all surfaced in reproduce.md, exit 1.
+        def dirty_coreclr(fw, d):
+            d["environment"]["changes"] = True
+            return d
+
+        def refused_ws_player(cfg, d):
+            d["environment"]["event"] = H.WORKSTATION_EVENT
+            if cfg == "mono":
+                d["problems"] = ["the machine's 1-minute load average reached 6.10"]
+            return d
+
+        refused_sizes = {"problems": ["the tree had uncommitted changes"], "environment": {"changes": True}}
+        self.assertEqual(self.reproduce(
+            frameworks=["net9.0"], coreclr_tweak=dirty_coreclr, player_tweak=refused_ws_player,
+            sizes_data=refused_sizes, report_code={"mono": 1, "sizes": 1}, dirty_git=True), 1)
+        text = self.index()
+        self.assertIn("Commit cccccccccccc, with uncommitted changes.", text)
+        self.assertIn("not compared: the working tree had uncommitted changes (does not repeat the page's commit)", text)
+        self.assertIn("refused (1 problem): the machine's 1-minute load average reached 6.10; not compared", text)
+        self.assertIn("- code size: sizes-6000.0.85f2/20261213T000000Z/tables-sizes.md; "
+                      "refused (1 problem): the tree had uncommitted changes; not compared", text)
+
+    def test_skipped_rows_note_names_each_kind_of_missing_row_as_the_players_report_does(self):
+        # left_out holds CFE's ValueTask rows, which no player builds ("Not in the players"); not_built holds the rows
+        # these players were built without ("Not built by these players"). Each list keeps its own label.
+        tables = {"runtime": "player", "environment": {"left_out": ["A.valuetask"], "not_built": ["B.awaitable"]}}
+        self.assertEqual(H.skipped_rows_note(tables),
+                         "not in the players: A.valuetask; not built by these players: B.awaitable")
+        tables["environment"] = {"left_out": ["A.valuetask"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not in the players: A.valuetask")
+        tables["environment"] = {"not_built": ["B.awaitable"]}
+        self.assertEqual(H.skipped_rows_note(tables), "not built by these players: B.awaitable")
+
+
+def leb(n):
+    """n as unsigned LEB128."""
+    out = bytearray()
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        out.append(byte | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def wasm_module(code=300, data=40, custom="name"):
+    """A WebAssembly module of a type, a code, a data and a custom section, whose payloads hold code, data bytes."""
+    name = leb(len(custom)) + custom.encode()
+    sections = [(1, b"\x60" * 5), (10, b"\x0b" * code), (11, b"\x00" * data), (0, name + b"x" * 7)]
+    return b"\0asm\x01\0\0\0" + b"".join(bytes([i]) + leb(len(p)) + p for i, p in sections)
+
+
+def web_sizes(code=300):
+    """players-run's web_sizes of two builds whose modules are wasm_module(code)'s."""
+    sections = [["type", 5, 2], ["code", code, 1 + len(leb(code))], ["data", 40, 2], ["custom: name", 12, 2]]
+    return {role: {"files": {"web.wasm": 8 + sum(a + b for _, a, b in sections), "web.framework.js": 1000,
+                             "web.loader.js": 100, "web.data": 5000},
+                   "sections": [list(x) for x in sections], "code": code, "data": 40} for role in H.ROLES}
+
+
+def web_run(run, chrome="pinned", isolated=True, loop=2, launches=None, version="159.0.8154.59"):
+    """Makes a PlayerRun the run of WebGL players (#214): its build target, the browser players-run records, and the
+    probes it skips."""
+    for role in H.ROLES:
+        run.env["builds"][role]["target"] = H.WEB_TARGET
+    run.probe, run.probe_error = "skipped", H.WEB_NO_PROBES
+    run.env["web_sizes"] = web_sizes()
+    n = len(H.ROLES) + len(list(H.mixed_plan(run.passes))) if launches is None else launches
+    run.env["browser"] = {
+        "browser": "Chrome/" + version, "puppeteer": "26.1.0", "chrome": chrome, "flags": ["--no-sandbox"],
+        "headless": True, "cross_origin_isolated": isolated, "hardware_concurrency": 4,
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/" + version,
+        "webgl_renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
+        "launches": [{"name": "l{}".format(k), "main_loop": H.WEB_TIMINGS[loop], "main_loop_value": 1,
+                      "timer_resolution_us": 5, "seconds": 3.0} for k in range(n)]}
+    return run
+
+
+class WebPlayerTests(unittest.TestCase):
+    """#214: the WebGL players' run, its tables and its series on the page."""
+
+    def test_the_player_uncaps_the_browser_loop_from_its_first_frame(self):
+        """Unity starts the page's main loop at the display's rate after OnLoad, which starts the frame-sliced work: a
+        call made there is undone, as on the first CI run (49074070974: requestAnimationFrame, 7 minutes a launch)."""
+        runtime = os.path.join(P.PLAYER_SRC, "Runtime")
+        with open(os.path.join(runtime, "FrameSliced.cs"), encoding="utf-8") as fh:
+            src = fh.read()
+        start = src[src.index("internal static void Start("):src.index("private sealed class Host")]
+        self.assertNotIn("UncappedFrames", start)
+        drive = src[src.index("internal IEnumerator Drive("):]
+        self.assertLess(drive.index("yield return null;"), drive.index("WebGLHost.UncappedFrames();"))
+        self.assertLess(drive.index("WebGLHost.UncappedFrames();"), drive.index("work.MoveNext()"))
+        # The page keeps the timing of the save, the end of the measured work, not the one at the exit.
+        with open(os.path.join(runtime, "WebGLHost.jslib"), encoding="utf-8") as fh:
+            jslib = fh.read()
+        save = jslib[jslib.index("NopeWebSave: function"):jslib.index("NopeWebUncappedFrames__deps")]
+        self.assertIn("timingMode: loop.timingMode", save)
+        with open(H.WEB_PAGE_FILE, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertIn("save(path, text, mainLoop) {", page)
+        self.assertIn("if (host.mainLoop === null) host.mainLoop = mainLoop || null;", page)
+
+    SERIES = "player-6000.0.85f2-il2cpp-release-webgl"
+    HEADING = ("## Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player (il2cpp-release), WebGL "
+               "in headless Chrome for Testing 159.0.8154.59\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="h2h-web-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.made = 0
+
+    def analyse(self, **web):
+        self.made += 1
+        run = PlayerRun(os.path.join(self.tmp, "run{}".format(self.made)))
+        run.gc_off = {}
+        return H.analyse_player(web_run(run, **web).write(), run.cfg)
+
+    def test_a_webgl_run_keeps_its_browser_and_skips_the_probes_only_there(self):
+        t = self.analyse()
+        self.assertEqual(t["problems"], [])
+        self.assertEqual(H.series(t), self.SERIES)
+        b = t["environment"]["browser"]
+        self.assertEqual((b["name"], b["version"], b["headless"], b["main_loop"], b["timer_resolution_us"]),
+                         ("Chrome for Testing", "159.0.8154.59", True, "setImmediate", 5))
+        self.assertEqual(t["probes"]["state"], "skipped")
+        self.assertEqual(H.player_unpublishable(t), [])
+        self.assertIsNone(H.probe_unfinished(t))
+        text = H.player_markdown(t)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", text)
+        self.assertIn("AMD EPYC 7763, 4 cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and "
+                      "software (SwiftShader) WebGL, clock resolution 5 µs; one headless Chrome for Testing "
+                      "159.0.8154.59 per launch, the frames uncapped (setImmediate)", text)
+        self.assertIn("These WebGL players do not probe: " + H.WEB_NO_PROBES, text)
+        # A desktop run that skipped its probes is not published, and its report says why.
+        run = PlayerRun(os.path.join(self.tmp, "desktop"))
+        run.gc_off, run.probe, run.probe_error = {}, "skipped", H.WEB_NO_PROBES
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertIn("the probes were skipped, but only a WebGL player, which has no threads, skips them (#214)",
+                      t["problems"])
+
+    def test_a_webgl_run_in_another_browser_or_with_capped_frames_is_not_judged(self):
+        for web, want in (({"chrome": "given"}, "not the Chrome for Testing that tools/web pins"),
+                          ({"isolated": False}, "was not cross-origin isolated"),
+                          ({"loop": 1}, "launches ran their frames by requestAnimationFrame, not uncapped"),
+                          ({"launches": 3}, "the browser record lists 3 launches, but verify and 1 pass(es) of mixed "
+                                            "mode are 10")):
+            with self.subTest(web=web):
+                self.assertTrue(any(want in p for p in self.analyse(**web)["problems"]), want)
+        run = web_run(PlayerRun(os.path.join(self.tmp, "none")))
+        run.gc_off = {}
+        run.env["browser"] = None
+        self.assertIn("a WebGL run without the record of the browser that ran it (players-run writes it, #214)",
+                      H.analyse_player(run.write(), run.cfg)["problems"])
+
+    def test_the_server_isolates_the_page_and_serves_the_launch_page(self):
+        import urllib.request
+        root = os.path.join(self.tmp, "builds")
+        os.makedirs(os.path.join(root, "H2HNope", "web", "Build"))
+        with open(os.path.join(root, "H2HNope", "web", "Build", "web.wasm"), "wb") as fh:
+            fh.write(b"\0asm")
+        with H.WebServer(root) as server:
+            url = server.url("H2HNope/web", ["-regressionRole", "nope"])
+            self.assertIn("player=H2HNope%2Fweb", url)
+            self.assertIn("args=%5B%22-regressionRole%22%2C+%22nope%22%5D", url)
+            with urllib.request.urlopen(url) as r:
+                self.assertEqual(r.headers["Cross-Origin-Opener-Policy"], "same-origin")
+                self.assertEqual(r.headers["Cross-Origin-Embedder-Policy"], "require-corp")
+                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                with open(H.WEB_PAGE_FILE, "rb") as fh:
+                    self.assertEqual(r.read(), fh.read())
+            with urllib.request.urlopen(url.split(H.WEB_PAGE)[0] + "H2HNope/web/Build/web.wasm") as r:
+                self.assertEqual((r.headers["Content-Type"], r.read()), ("application/wasm", b"\0asm"))
+
+    def test_a_launch_keeps_the_players_file_and_refuses_what_a_desktop_launch_refuses(self):
+        logs = os.path.join(self.tmp, "logs")
+        os.makedirs(logs)
+        server = mock.Mock()
+        server.url.return_value = "http://127.0.0.1:1/nope-run.html"
+        options = ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"]
+
+        def page(**got):
+            def run(cmd, **kwargs):
+                result = dict({"browser": "Chrome/159.0.8154.59", "chrome": "pinned", "crossOriginIsolated": True,
+                               "mainLoop": {"timingMode": 2, "timingValue": 1}, "timerResolutionUs": 5, "code": 0,
+                               "files": {"verify-nope.json": '{"reasons": ["P-13: not optimized"]}'},
+                               "console": ["[log] hi"], "timedOut": False}, **got)
+                with open(cmd[cmd.index("--out") + 1], "w") as fh:
+                    json.dump(result, fh)
+                return subprocess.CompletedProcess(cmd, 0)
+            return run
+
+        def launch(players=None, **got):
+            players = players or H.WebPlayers(server, logs)
+            out_file = os.path.join(self.tmp, "verify-nope.json")
+            if os.path.exists(out_file):
+                os.remove(out_file)
+            with mock.patch.object(subprocess, "run", page(**got)):
+                quiet(players.launch, "H2HNope/web", "verify-nope.json", options, os.path.join(self.tmp, "run.log"),
+                      out_file)
+            return players, out_file
+
+        players, out_file = launch()
+        self.assertTrue(os.path.exists(out_file))
+        self.assertEqual(players.browser()["launches"][0]["main_loop"], "setImmediate")
+        self.assertEqual(read(os.path.join(logs, "verify-nope.log"), False), "[log] hi\n")
+        with self.assertRaisesRegex(P.Refused, "P-13: not optimized"):
+            launch(code=P.EXIT_REFUSED)
+        with self.assertRaisesRegex(H.GateError, "the player exited with 1 writing verify-nope.json: boom"):
+            launch(code=1, errors=["boom"])
+        with self.assertRaisesRegex(H.GateError, "did not finish within"):
+            launch(timedOut=True, code=None)
+        with self.assertRaisesRegex(H.GateError, r"saved \['other.json'\], not only verify-nope.json"):
+            launch(files={"other.json": "{}"})
+        with self.assertRaisesRegex(H.GateError, "the browser differs from the run's first launch"):
+            launch(players, browser="Chrome/160.0.0.0")
+
+    def test_players_run_runs_a_webgl_build_in_the_browser_without_probes(self):
+        builds = os.path.join(self.tmp, "builds")
+        for role in H.ROLES:
+            d = os.path.join(builds, CFG["variants"][role])
+            os.makedirs(os.path.join(d, "web", "Build"))
+            for name in H.WEB_FILES:
+                with open(os.path.join(d, "web", "Build", name), "wb") as fh:
+                    fh.write(wasm_module() if name == "web.wasm" else b"x" * 10)
+            with open(os.path.join(d, "build.txt"), "w") as fh:
+                fh.write("result=Succeeded\nconfig=il2cpp-release\nvariant={}\ntarget=WebGL\nunity_version=6000.0.85f2\n"
+                         "executable=web\n".format(CFG["variants"][role]))
+        launched = []
+
+        class Players:
+            def __init__(self, server, logs, chrome=None):
+                self.chrome = chrome
+
+            def launch(self, player, name, options, log, out_file):
+                launched.append((player, name, options))
+                return 1.0
+
+            def browser(self):
+                return {"browser": "Chrome/159.0.8154.59", "launches": []}
+
+        out = os.path.join(self.tmp, "run")
+        args = argparse.Namespace(config="il2cpp-release", project=os.path.join(self.tmp, "Unity"), builds=builds,
+                                  out=out, passes=1, frames=H.PLAYER_FRAMES, quick=False, launcher=None, chrome=None)
+        manifest = {"cfe": {}, "unity_packages": {}, "build_toolchain": [], "managed": {}}
+        with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]), \
+                mock.patch.object(H, "player_manifest", return_value=manifest), \
+                mock.patch.object(H, "WebPlayers", Players), \
+                mock.patch.object(P, "player_process", side_effect=AssertionError("no desktop process")):
+            self.assertEqual(quiet(H.players_run, args), 0)
+        self.assertEqual([n for _, n, _ in launched][:2], ["verify-nope.json", "verify-cfe.json"])
+        self.assertEqual(len(launched), 2 + len(list(H.mixed_plan(1))))
+        self.assertEqual(launched[0][0], CFG["variants"]["nope"] + "/web")
+        self.assertEqual(launched[0][2][:4], ["-regressionRole", "nope", "-regressionOut", "verify-nope.json"])
+        env = read(os.path.join(out, "environment.json"))
+        self.assertEqual((env["probe"], env["probe_error"]), ("skipped", H.WEB_NO_PROBES))
+        self.assertEqual(env["browser"]["browser"], "Chrome/159.0.8154.59")
+        self.assertEqual(env["web_sizes"]["nope"], web_sizes()["nope"] | {"files": dict(
+            {n: 10 for n in H.WEB_FILES}, **{"web.wasm": len(wasm_module())})})
+        for bad, want in (({"launcher": "xvfb-run"}, "--launcher prefixes a desktop player's command"),):
+            with self.subTest(bad=bad):
+                with mock.patch.object(H, "load_catalogue", return_value=player_cfg()), \
+                        mock.patch.object(P, "check_variant", side_effect=lambda d, role, variant: [variant]):
+                    with self.assertRaisesRegex(H.GateError, want):
+                        quiet(H.players_run, argparse.Namespace(**dict(vars(args), **bad)))
+
+    def publish_web(self, extra_edit=None):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        web = lambda run: web_run(run)
+        return pub, pub.player("11", tweak=web), pub.player("13", tweak=web, edit=extra_edit)
+
+    def test_a_webgl_series_follows_every_desktop_series_on_the_page(self):
+        """The READMEs link the desktop sections' anchors (#async-the-task-types-floors-2 is the Mono player's): a WebGL
+        section after them leaves them where they were."""
+        names = ["player-6000.0.85f2-mono-standalonelinux64", self.SERIES,
+                 "player-6000.0.85f2-il2cpp-release-standalonelinux64",
+                 "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation"]
+        self.assertEqual(H.player_order(names), [
+            "player-6000.0.85f2-il2cpp-release-standalonelinux64", "player-6000.0.85f2-mono-standalonelinux64",
+            "player-7000.0.0a23-unity7-coreclr-standalonelinux64-workstation", self.SERIES])
+
+    def test_a_webgl_player_that_cannot_turn_the_collector_off_says_so(self):
+        """As the first CI run's players (49074070974): setting GarbageCollector.GCMode threw in every measurement. The
+        column is withheld, as Unity 7's CoreCLR player's, the summary and the page say why, and the README's
+        allocation chart draws no group for the series."""
+        def no_gc(run):
+            web_run(run)
+            run.gc_mode = False
+        t = self.analyse()
+        self.assertFalse(H.gc_off_never_applied(t))
+        run = PlayerRun(os.path.join(self.tmp, "no-gc"))
+        run.gc_off = {}
+        no_gc(run)
+        t = H.analyse_player(run.write(), run.cfg)
+        self.assertEqual(t["problems"], [])
+        self.assertTrue(H.gc_off_never_applied(t))
+        self.assertEqual(t["warnings"], [
+            "the {} process could not turn automatic collection off (setting GarbageCollector.GCMode failed in every "
+            "measurement): its Heap B/op column is not measured".format(role) for role in H.ROLES])
+        md = H.player_markdown(t)
+        self.assertIn("| not measured (the GC mode did not apply) |", md)
+        self.assertIn("- nope: **not measured** (setting `GarbageCollector.GCMode` failed in every measurement).", md)
+        self.assertNotIn("withheld (calibration)", md)
+        self.assertNotIn("not calibrated: withheld", md)
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        pub.publish(pub.player("11", tweak=no_gc), pub.player("13", tweak=no_gc))
+        self.assertIn(H.WEB_GC_RULE.strip(), read(pub.page, False))
+
+    def test_a_webgl_series_has_its_own_section_and_says_what_it_measured(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        self.assertTrue(os.path.exists(os.path.join(pub.data, self.SERIES + "-run1.json")))
+        text = read(pub.page, False)
+        section = text.split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn(H.PLAYER_TWO_RUNS, section)
+        self.assertIn("Not measured: " + H.WEB_NO_PROBES + ".", section)
+        for want in ("Unity players: Unity 6000.0.85f2 IL2CPP (Release, OptimizeSpeed, stripping Minimal) player, WebGL "
+                     "in headless Chrome for Testing 159.0.8154.59",
+                     "Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59: AMD EPYC 7763, 4 "
+                     "cores, Linux, GitHub-hosted ubuntu24; the page saw 4 logical processors and software "
+                     "(SwiftShader) WebGL, clock resolution 5 µs",
+                     "- Desktop (CoreCLR) and WebGL: the Unity 6000.0.85f2 IL2CPP player's WebAssembly in headless "
+                     "Chrome for Testing 159.0.8154.59 on a CI runner's AMD EPYC 7763 (Linux x64), software WebGL, one "
+                     "thread. Nothing here is a claim about Android, iOS, another browser or a browser on another "
+                     "machine (#214).",
+                     H.WEB_RULE.strip()):
+            self.assertIn(want, text)
+        self.assertNotIn("nothing here is a claim about Android, iOS or WebGL", text)
+        # Its players turned the collector off: no word of a WebGL player that cannot.
+        self.assertNotIn(H.WEB_GC_RULE.strip(), text)
+        self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+
+    def test_a_modules_sections_are_read_exact_to_the_byte(self):
+        path = os.path.join(self.tmp, "web.wasm")
+        for code in (5, 300, 70000):
+            with open(path, "wb") as fh:
+                fh.write(wasm_module(code))
+            self.assertEqual(H.wasm_sections(path), web_sizes(code)["nope"]["sections"])
+        good = wasm_module()
+        for bad, want in ((b"\0asx" + good[4:], "not a WebAssembly module"),
+                          (good[:4] + b"\x02\0\0\0" + good[8:], "binary version 2, not 1"),
+                          (good[:-1], "runs past the end of the file"),
+                          (good + b"\x0a", "runs past the end of the module"),
+                          (good + b"\x0e\x00", "unknown section id 14")):
+            with self.subTest(want=want):
+                with open(path, "wb") as fh:
+                    fh.write(bad)
+                with self.assertRaisesRegex(H.GateError, want):
+                    H.wasm_sections(path)
+
+    def test_the_page_shows_the_players_sections_and_whether_run_2_built_the_same_bytes(self):
+        pub, run1, run2 = self.publish_web()
+        pub.publish(run1, run2)
+        section = read(pub.page, False).split(self.HEADING)[1].split("\n## ")[0]
+        self.assertIn("### WebAssembly sections of the two players", section)
+        self.assertIn("| code | 300 B | 300 B | +0 B |", section)
+        self.assertIn("| `web.wasm` (file) | 374 B | 374 B | +0 B |", section)
+        self.assertIn("Run 2's builds hold the same bytes in every section and file.", section)
+
+        # Each run builds its own players: sizes that differ are shown, not refused (the timings are each run's).
+        def other(t):
+            t["environment"]["web_sizes"]["cfe"]["sections"][1][1] = 301
+            t["environment"]["web_sizes"]["cfe"]["files"]["web.wasm"] = 375
+        shutil.rmtree(pub.data)
+        os.remove(pub.page)
+        pub, run1, run2 = self.publish_web(other)
+        pub.publish(run1, run2)
+        self.assertIn("Run 2's builds differ from these: cfe player's code: 301 B in run 2; cfe player's `web.wasm`: "
+                      "375 B in run 2.", read(pub.page, False))
+
+    def test_two_webgl_runs_in_two_chrome_versions_are_not_a_reproduction(self):
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        run1 = pub.player("11", tweak=lambda run: web_run(run))
+        run2 = pub.player("13", tweak=lambda run: web_run(run, version="160.0.8200.1"))
+        with self.assertRaisesRegex(H.GateError, "the two runs differ in their browser"):
+            pub.publish(run1, run2)
+
+    def test_the_header_names_each_measured_commits_package_version_from_its_package_json(self):
+        """#316 review: when two series measure different commits, the header names each commit's package version from
+        that commit's Packages/Unity-NOPE/package.json (falling back to the run's nope_version when git lacks it),
+        never attributing a 1.7.0 commit to CoreCLR's 1.6.0."""
+        repo = os.path.join(self.tmp, "repo")
+        pkg = os.path.join(repo, "Packages", "Unity-NOPE", "package.json")
+        os.makedirs(os.path.dirname(pkg))
+
+        def git(*args):
+            r = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, check=True)
+            return r.stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.6.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.6.0")
+        c1 = git("rev-parse", "HEAD")
+        with open(pkg, "w", encoding="utf-8") as fh:
+            json.dump({"name": "com.kwanjoong.nope", "version": "1.7.0"}, fh)
+        git("add", "Packages/Unity-NOPE/package.json")
+        git("commit", "-q", "-m", "1.7.0")
+        c2 = git("rev-parse", "HEAD")
+
+        self.assertEqual(H.commit_package_version(c1, repo=repo), "1.6.0")
+        self.assertEqual(H.commit_package_version(c2, repo=repo), "1.7.0")
+        self.assertIsNone(H.commit_package_version("0" * 40, repo=repo))
+
+        pub = PlayerPublishTests("test_a_player_series_is_published_next_to_coreclr_by_the_same_rules")
+        pub.tmp, pub.data, pub.page = self.tmp, os.path.join(self.tmp, "data"), os.path.join(self.tmp, "page.md")
+        pub.coreclr()
+        # Rewrite CoreCLR committed tables to c1 (1.6.0) and publish WebGL at c2 (1.7.0, with a stale recorded
+        # nope_version to verify header() reads package.json at c2 rather than trusting CoreCLR's version or a stale field).
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, "coreclr-net9.0-{}.json".format(part))
+            d = read(p)
+            d["environment"]["commit"] = c1
+            d["environment"]["nope_version"] = "1.6.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        rp = os.path.join(pub.data, "coreclr-net9.0-runs.json")
+        rec = read(rp)
+        for entry in rec["runs"]:
+            entry["commit"] = c1
+        with open(rp, "w", encoding="utf-8") as fh:
+            H.dump(rec, fh)
+
+        def web_c2(run):
+            web_run(run)
+            run.env["commit"] = c2
+            run.env["nope_version"] = "0.0.0"
+
+        orig = H.commit_package_version
+        with mock.patch.object(H, "commit_package_version", side_effect=lambda c: orig(c, repo=repo)):
+            pub.publish(pub.player("11", tweak=web_c2), pub.player("13", tweak=web_c2))
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        text = read(pub.page, False)
+        want = ("- NOPE: the sources (working tree) of commit {} (package version 1.6.0: net9.0) and commit {} "
+                "(package version 1.7.0: Unity 6000.0.85f2 IL2CPP, WebGL in headless Chrome for Testing 159.0.8154.59), "
+                "which also holds the suite.".format(c1[:12], c2[:12]))
+        self.assertIn(want, text)
+
+        # Shallow clone fallback (git lacks the commits): each commit still carries its own recorded nope_version.
+        for part in ("run1", "run2"):
+            p = os.path.join(pub.data, self.SERIES + "-{}.json".format(part))
+            d = read(p)
+            d["environment"]["nope_version"] = "1.7.0"
+            with open(p, "w", encoding="utf-8") as fh:
+                H.dump(d, fh)
+        with mock.patch.object(H, "commit_package_version", return_value=None):
+            quiet(H.page, argparse.Namespace(check=False), pub.data, pub.page)
+            self.assertEqual(quiet(H.page, argparse.Namespace(check=True), pub.data, pub.page), 0)
+        self.assertIn(want, read(pub.page, False))
+
+    def test_chrome_download_is_pinned_and_sha256_verified(self):
+        """#316 review: benchmark-web.yml runs with Unity secrets, so Chrome for Testing must not be downloaded
+        unverified by npm postinstall; npm ci runs with --ignore-scripts and install-chrome.mjs verifies the archive
+        against tools/web/chrome.json before unpacking."""
+        wf = read(os.path.join(H.REPO, ".github", "workflows", "benchmark-web.yml"), False)
+        self.assertIn("PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts --no-audit --no-fund", wf)
+        self.assertIn("node install-chrome.mjs --fresh", wf)
+        pin = read(os.path.join(H.WEB_DIR, "chrome.json"))
+        self.assertEqual(pin["version"], "159.0.8154.59")
+        self.assertRegex(pin["sha256"]["linux"], r"^[0-9a-f]{64}$")
+        installer = read(os.path.join(H.WEB_DIR, "install-chrome.mjs"), False)
+        self.assertIn("PUPPETEER_REVISIONS.chrome", installer)
+        self.assertIn("expectedHash:", installer)
+        self.assertIn("process.exit(1)", installer)
+
+
+class SourceTests(unittest.TestCase):
+    def test_no_name_of_the_tool_is_defined_twice(self):
+        # #218 delta review (Neon B1): a second def load_average() replaced CoreCLR's, which records three averages.
+        with open(H.__file__, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        names = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

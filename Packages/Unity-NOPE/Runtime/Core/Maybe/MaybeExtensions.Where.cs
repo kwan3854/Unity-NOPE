@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 
@@ -47,20 +49,16 @@ namespace NOPE.Runtime.Core.Maybe
             return predicate(maybe._value, state) ? maybe : default(Maybe<T>);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template#Where
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)
         /// </summary>
-        public static async UniTask<Maybe<T>> Where<T>(
+        public static UniTask<Maybe<T>> Where<T>(
             this Maybe<T> maybe,
             Func<T, UniTask<bool>> predicateAsync)
         {
-            if (!maybe._hasValue)
-                return maybe;
-
-            bool valid = await predicateAsync(maybe._value);
-            return valid ? maybe : default(Maybe<T>);
+            return MaybeWhereExtensions.Where<T>(new UniTask<Maybe<T>>(maybe), predicateAsync);
         }
 
         /// <summary>
@@ -95,7 +93,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Where.template#Where
         /// <summary>
         /// Returns this Maybe if the predicate is true; otherwise returns None.
         /// (If the Maybe is already None, it just remains None.)

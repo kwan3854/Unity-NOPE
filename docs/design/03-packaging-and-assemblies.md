@@ -21,7 +21,7 @@ Packages/Unity-NOPE/
 - The asmdef references `UniTask` by name. Unity ignores a named reference that does not resolve, so the package
   compiles without UniTask as long as the define is off.
 - The sample (`Assets/NOPE_Examples`) and the tests (`Assets/Tests`) live in the development project, not in the
-  package.
+  package. (The sample was removed in #108; the samples are in the package's `Samples~` now: K-7.)
 
 ## 3.2 Findings
 
@@ -129,7 +129,53 @@ the maintainer:
 | **B. Stay opt-in in 1.x** (recommended) | The README says that scripting defines are per build target and names the symptom (#92). Nothing else changes. | The define pitfall stays until 2.0. |
 | **A. Detect in 1.5.0, with the condition above** | New projects need no define; a lost or per-target define no longer removes the async API. | The four changes above for the fifth row, two of them silent. Needs the maintainer's approval as a breaking change, a release note that names all four, and the opt-out symbol. |
 
-For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
+**Decision (#104): B, final for 1.x.** Detection stays off. Turning the UniTask overloads on because UniTask is
+installed changes what compiles in projects that chose nothing (the fifth row: rows 1 and 2, CS0029 and CS0121 on
+`async` and throw-only lambdas) and what runs (row 3). That is a behaviour change, and 1.x does not make one. 2.0 is
+not pursued, so "until 2.0" in the table above means for as long as 1.x lasts, and nothing of `NOPE_UNITASK_INSTALLED`
+or `NOPE_DISABLE_UNITASK` above goes into `NOPE.Runtime`.
+
+What 1.x does instead is make the real problem visible when it happens, not at the next build: a define is stored
+per build target and gets lost. The package has a second assembly for this, `NOPE.Editor`
+(`Packages/Unity-NOPE/Editor/`):
+
+- `includePlatforms: ["Editor"]`, `autoReferenced: false`, and one reference, `NOPE.Runtime`, for the property drawer
+  of `SerializableMaybe<T>` (#85). It never reaches a player, so code size is unchanged. `release.py package-check`
+  holds it to the Editor (`PACKAGE_ASSEMBLIES`: an asmdef the gate does not know fails, and so does `NOPE.Editor`
+  with any other platform or a player assembly that references it).
+- Its own `versionDefines` entry defines `NOPE_UNITASK_INSTALLED` (`com.cysharp.unitask` 2.0.0 or later) for
+  `NOPE.Editor` alone. It decides a warning, never what NOPE compiles.
+- After a domain reload it logs **one** warning when either holds for the active build target:
+  - UniTask is installed and the target defines neither `NOPE_UNITASK` nor `NOPE_AWAITABLE`;
+  - `NOPE_UNITASK` or `NOPE_AWAITABLE` is defined for another build target (Player Settings, read per
+    `NamedBuildTarget`) and not for this one, whether UniTask is installed or not. This is the lost define, and it
+    is checked first.
+
+  The text names the active target and the targets that have the symbol, says where to add it, and says that
+  scripting define symbols are stored per build target.
+- A build-target switch recompiles the scripts, so the check runs again after it. The `IActiveBuildTargetChanged`
+  callback only re-arms the warning: during the callback the compiled symbols still belong to the previous target.
+- The active target's symbols are the ones `NOPE.Editor` was compiled with (Player Settings, `csc.rsp`, a build
+  profile's defines) plus that target's Player Settings.
+- `NOPE_NO_SETUP_WARNING`, defined for the active build target, turns the check off. A define is the simplest
+  opt-out: it is shared with the project like the symbols it is about, where an EditorPrefs key is per machine and a
+  ProjectSettings key needs a file of its own. When `NOPE.Editor` is compiled with it, the check returns before it
+  reads any build target.
+- One warning per Editor session and text: `SessionState` keeps the last one logged, and a reload logs again only
+  when the text changed; a reload with nothing to say forgets it.
+- The build targets are `NamedBuildTarget`'s public static fields, without the obsolete ones and `Unknown`: no
+  `NamedBuildTarget.FromBuildTargetGroup`, which throws for every retired `BuildTargetGroup` (14 of them in
+  6000.0.85f2; Stadia only from 2023.1). An active target without a group (`BuildTarget.NoTarget`) is not checked;
+  an active platform without a field of its own (GameCoreXboxSeries, GameCoreXboxOne; PS5 on 2022.3) is named by
+  `FromBuildTargetGroup`, which has a name for every platform the Editor builds for. Symbols are split on `;`, `,`
+  and spaces, as Unity splits them.
+- The check never throws into a domain reload: an unexpected exception becomes at most one warning per session that
+  names NOPE and says how to turn the check off.
+- The decisions are pure functions, `SetupCheck.Warning(installed, defines per target, active target)` and
+  `SetupCheck.Report(warning, session state, log)`, which `Assets/Tests/EditMode/SetupCheckTests.cs` tests in the
+  Unity CI's Mono jobs, with the re-arming on a build-target switch and a check that throws.
+
+*Kept as it was written; 2.0 is not pursued.* For 2.0, which is a redesign without a compatibility constraint, detection is a design input (label
 `2.0-design`), not a compatibility question: there is no existing project to surprise. Under #112's Option 1
 layout — UniTask extension methods in namespace `NOPE.UniTasks` (inside `NOPE.Runtime`) and `Awaitable`
 overloads in assembly `NOPE.Awaitable` / namespace `NOPE.Awaitables` — auto-detecting UniTask no longer collides
@@ -141,7 +187,7 @@ same `NOPE.UniTasks` namespace eliminates that ~575 KB cost when unreferenced (m
 [K-3](#k-3-integration-assemblies)), at the cost of moving UniTask static factories off `Result` (to a
 `UniTaskResult`) — a 2.0 design trade weighed in #112.
 
-**Issue:** #104 (holds the decision between A and B).
+**Issue:** #104 (decided: B, with the setup warning of `NOPE.Editor`).
 
 ### K-2. `Awaitable` stays opt-in in 1.x
 
@@ -178,28 +224,36 @@ Packages/Unity-NOPE/
   Runtime/                         NOPE.Runtime            (core + UniTask + Awaitable, as today)
   Integrations/
     R3/NOPE.R3.asmdef              needs com.cysharp.r3
+    MemoryPack/NOPE.MemoryPack.asmdef  needs com.cysharp.memorypack
 ```
 
 ```json
 {
   "name": "NOPE.R3",
-  "references": ["NOPE.Runtime", "R3.Unity"],
-  "overrideReferences": true,
-  "precompiledReferences": ["R3.dll"],
+  "rootNamespace": "NOPE.R3",
+  "references": ["NOPE.Runtime"],
+  "overrideReferences": false,
+  "precompiledReferences": [],
   "autoReferenced": true,
-  "versionDefines": [{ "name": "com.cysharp.r3", "expression": "1.0.0", "define": "NOPE_R3_INTEGRATION" }],
-  "defineConstraints": ["NOPE_R3_INTEGRATION"]
+  "versionDefines": [{ "name": "com.cysharp.r3", "expression": "1.0.4", "define": "NOPE_R3_INTEGRATION" }],
+  "defineConstraints": ["NOPE_R3_INTEGRATION"],
+  "noEngineReferences": true
 }
 ```
 
 Notes:
 
-- R3's core is a precompiled `R3.dll` delivered through NuGetForUnity; `com.cysharp.r3` (assembly `R3.Unity`,
-  `overrideReferences: true`, `precompiledReferences: ["R3.dll", ...]`) is the Unity layer. A NOPE integration
-  needs the DLL reference for `Observable<T>`. The package version define is a proxy for "R3 is installed".
+- R3's core is a precompiled `R3.dll` delivered through NuGetForUnity or UnityNuGet (`org.nuget.r3`), bringing
+  four transitive DLLs (`Microsoft.Bcl.TimeProvider`, `System.Threading.Channels`,
+  `System.ComponentModel.Annotations`, `System.Runtime.CompilerServices.Unsafe`); `com.cysharp.r3` (`R3.Unity`)
+  is the Unity layer. `NOPE.R3` ships with `overrideReferences: false` and `precompiledReferences: []` so it
+  auto-references `R3.dll` and its transitive DLLs without referencing `R3.Unity` or loosening the #83 package
+  gate (`release.py check_assembly_definitions` rejects `precompiledReferences` and foreign asmdef references).
+  `expression` is `1.0.4`, the first R3 version whose `SelectAwait` accepts `cancelOnCompleted`, guarded by
+  `dotnet/src/NOPE.R3.Floor` in CI (#88).
 - Every new file and folder needs a `.meta` file (release rule from #44).
-- `[assembly: InternalsVisibleTo("NOPE.R3")]` in the core lets integrations use the unchecked accessors from
-  [P-1](01-runtime-performance.md#p-1-accessors-and-factories-are-called-out-of-line).
+- `NOPE.R3` uses public `TryGetValue`/`TryGetError` and `Result.Success`/`Failure` instead of adding
+  `[assembly: InternalsVisibleTo("NOPE.R3")]` to `NOPE.Runtime`, keeping `NOPE.Runtime` untouched.
 - What each integration should contain is in [4. Ecosystem coexistence](04-ecosystem-coexistence.md).
 
 **Why not separate UPM packages** (`com.kwanjoong.nope.r3`)? They would declare real dependencies in
@@ -289,11 +343,20 @@ single `NOPE` namespace is a breaking change proposed for 2.0: #111.
 
 **Issue:** #108.
 
+**Done in #108** (samples only): `Samples~` holds *Basics*, *Async with UniTask* and *CSharpFunctionalExtensions
+interop* (#87), each listed in `package.json`'s `samples`. Basics and Async with UniTask have `versionDefines` on
+`com.kwanjoong.nope` and `defineConstraints` (Async with UniTask also `NOPE_UNITASK`), so that an import without their
+dependencies compiles nothing instead of failing. The interop sample has none: CSharpFunctionalExtensions comes as a DLL,
+which no version define can detect, so its description warns first (#87). The *Unity samples* workflow compiles every
+sample in Unity, with and without UniTask (#216), and `release.py package-check` matches the `samples` entries with the
+folders. `Assets/NOPE_Examples` is gone. `changelogUrl` and `licensesUrl` are still open.
+
 ## 3.3 Target layout
 
 ```
 Packages/Unity-NOPE/
-  Runtime/                        NOPE.Runtime      UniTask detection only if #104 chooses option A (K-1)
+  Runtime/                        NOPE.Runtime      no UniTask detection (K-1: #104 chose option B)
+  Editor/                         NOPE.Editor       Editor only: the setup warning of K-1 (#104), the drawer of SerializableMaybe<T> (#85)
   Integrations/R3/                NOPE.R3           1.6
   Analyzers/                      NOPE.Analyzers.dll (RoslynAnalyzer label)  1.6
   Samples~/                       importable samples  1.6

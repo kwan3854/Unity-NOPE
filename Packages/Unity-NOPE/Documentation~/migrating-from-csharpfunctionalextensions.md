@@ -1,6 +1,6 @@
 # Migrating from CSharpFunctionalExtensions
 
-Written against: **CSharpFunctionalExtensions 3.7.0** (its `netstandard2.0` assembly, the one Unity loads) and **NOPE 1.7.0**.
+Written against: **CSharpFunctionalExtensions 3.7.0** (its `netstandard2.0` assembly, the one Unity loads) and **NOPE 1.8.0**.
 
 If you have used [CSharpFunctionalExtensions](https://github.com/vkhorikov/CSharpFunctionalExtensions) (CFE below) on a
 server, most of NOPE will look familiar: the two libraries share most operator names. That makes a migration look like a
@@ -106,7 +106,7 @@ each name once over every result type and every asynchronous shape. In NOPE they
 | <a id="r-bindzip"></a>`BindZip` | skipped (deferred) | | `result.Bind(x => step(x).Map(y => (x, y)))` |
 | <a id="r-check"></a>`Check` | same name | `Check` | Since 1.7.0 (#91), every shape |
 | <a id="r-checkif"></a>`CheckIf` | skipped (conditional variant) | | `condition ? result.Check(step) : result` |
-| <a id="r-combine"></a>`Combine` | renamed to | `Result.CombineValues` | CFE's `Combine()` on a list of results is NOPE's static `Result.CombineValues(results.ToArray())`, or `Result.Combine(…)` for results of `Unit`. NOPE returns the first failure: [behaviour differences](#behaviour-differences). Overloads for lists: #103 |
+| <a id="r-combine"></a>`Combine` | renamed to | `Result.CombineValues` | CFE's `Combine()` on a list of results is NOPE's static `Result.CombineValues(results)` for a `List` or any `IReadOnlyList` (another sequence needs `ToArray()`), or `Result.Combine(results)` to drop the values. NOPE returns the first failure: [behaviour differences](#behaviour-differences) |
 | <a id="r-combineinorder"></a>`CombineInOrder` | skipped (deferred) | | Await the tasks one after the other, then `Result.CombineValues` |
 | <a id="r-compensate"></a>`Compensate` | renamed to | `OrElse` | `OrElse(() => fallback)` takes no argument and keeps `E`. For a fallback that reads the error or changes its type: `result.Match(v => Result<T, E2>.Success(v), e => fallback(e))`. `Or(fallbackResult)` is the eager form |
 | <a id="r-deconstruct"></a>`Deconstruct` | same name | `Deconstruct` | Since 1.7.0 (#90), one shape: `var (isSuccess, value, error) = result;`. Replace `isFailure` with `!isSuccess`. The three-element form is a trap: [behaviour differences](#behaviour-differences) |
@@ -169,11 +169,31 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 | <a id="m-tolist"></a>`ToList` | skipped (composition) | | `maybe.Match(v => new List<T> { v }, () => new List<T>())` (#91) |
 | <a id="m-toresult"></a>`ToResult` | same name | `ToResult(error)` | CFE's `ToResult(message)` for a `Result<T>` is `ToResult<T, string>(message)`. CFE's `ToResult(Func<E> errorFactory)`: [Passing state without a closure](#passing-state-without-a-closure) |
 | <a id="m-tounitresult"></a>`ToUnitResult` | skipped (composition) | | `maybe.ToResult(error).Map(_ => Unit.Value)`; CFE's `ToUnitResult()` on a `Maybe<E>`: `maybe.HasValue ? Result<Unit, E>.Failure(maybe.Value) : Result<Unit, E>.Success(Unit.Value)` |
-| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IDictionary<TKey, TValue>` (a `Dictionary` works with both). CFE's is on `IReadOnlyDictionary`: not yet in NOPE (#103) |
+| <a id="m-tryfind"></a>`TryFind` | same name | `TryFind` | On `IReadOnlyDictionary<TKey, TValue>`, as CFE's, and on `Dictionary<TKey, TValue>` and `IDictionary<TKey, TValue>` (#103). With both libraries imported, which one a call binds depends on where the `using`s are, and NOPE's returns NOPE's `Maybe`: [TryFind with both libraries imported](#tryfind-with-both-libraries-imported) |
 | <a id="m-tryfirst"></a>`TryFirst` | same name | `TryFirst` | |
 | <a id="m-trylast"></a>`TryLast` | same name | `TryLast` | |
 | <a id="m-where"></a>`Where` | same name | `Where` | |
 <!-- families:maybe:end -->
+
+### TryFind with both libraries imported
+
+CFE's `TryFind` takes an `IReadOnlyDictionary<TKey, TValue>` and its key by value; NOPE's has one for
+`IReadOnlyDictionary` that takes the key as `in`, one for `Dictionary` and one for `IDictionary` (#103). The compiler
+takes the `TryFind` it finds first, searching outward from the call; between two at the same level it prefers CFE's
+by-value key. An `IDictionary` receiver always binds NOPE's, as CFE has none for it.
+
+| Where the `using`s are | `Dictionary` | `IReadOnlyDictionary` | `SortedDictionary`, `ReadOnlyDictionary` |
+|---|---|---|---|
+| At the same level: both at the top of the file, both inside the `namespace` block (StyleCop's SA1200), or both after a file-scoped `namespace` | NOPE's (until 1.7.0: `CS0121`) | CFE's | `CS0121`, as before |
+| CFE's outside (at the top of the file, or a `global using`), NOPE's inside the `namespace` block or after a file-scoped `namespace` | NOPE's | **NOPE's, silently** (until 1.7.0: CFE's) | NOPE's, as before |
+| NOPE's outside, CFE's inside | CFE's | CFE's | CFE's |
+
+A call that moves from CFE's to NOPE's returns a `NOPE.Runtime.Core.Maybe.Maybe<TValue>` instead of a
+`CSharpFunctionalExtensions.Maybe<TValue>`. Code that names CFE's type, or passes the result to a CFE parameter, stops
+compiling (`CS0029`, `CS1503`). Code that writes `var` and uses only members both types have compiles and behaves
+differently: `ToString()` prints `Some(v)` / `None` instead of `v` / `No value` ([below](#b-maybe-tostring)),
+`ToResult(error)` returns NOPE's `Result<T, E>` instead of CFE's `Result<T>`, and a `null` dictionary throws
+`ArgumentNullException` (`dict`) where CFE's throws `NullReferenceException`.
 
 ## Asynchronous code
 
@@ -190,12 +210,14 @@ CFE 3.7.0 has 27 families of extension methods on `Maybe<T>`, counting the ones 
 
 CFE 3.7.0 has overloads that take a context argument after the function (`TContext`), so that the function captures
 nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and `Bind`, `Map` and `Match` on
-`Maybe`. NOPE 1.7.0 has the same overloads with the state first, before the functions (#81). Move the context to the
+`Maybe`. Since 1.7.0, NOPE has the same overloads with the state first, before the functions (#81). Move the context to the
 front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
 nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
-with, so wrap it: `static (x, c) => func(x, c)`. The functions are synchronous: a function that returns a task does not
-compile with a state (CS0619 for `Map`, `MapError`, `Match` and `ToResultWith`, whose asynchronous shapes are reserved
-for #105); capture the state in the lambda of the asynchronous overload instead.
+with, so wrap it: `static (x, c) => func(x, c)`. Since 1.8.0, `Map`, `Bind`, `Tap`, `Ensure` and `Match` of a result
+also take a state with a function that returns a task, and on a `UniTask` or `Awaitable` of a result (#105, #212). For
+`MapError` of a result, and `Map`, `Match` and `ToResultWith` of `Maybe`, a function that returns a task does not
+compile with a state (CS0619: their asynchronous shapes are reserved for #105 and planned in #238); capture the state in
+the lambda of the asynchronous overload instead.
 Each row runs both libraries side by side in the test it names.
 
 <!-- state-overloads:begin -->
@@ -215,7 +237,7 @@ Each row runs both libraries side by side in the test it names.
 Code that compiles after a search-and-replace can still behave differently. Each row is a test that runs both libraries
 side by side (`dotnet/migration/Tests` in the repository).
 
-| Topic | CFE 3.7.0 | NOPE 1.7.0 | Test |
+| Topic | CFE 3.7.0 | NOPE 1.8.0 | Test |
 |---|---|---|---|
 | <a id="b-default"></a>`default(Result<T, E>)` | a success with `default(T)`; the same for `Result<T>`, `UnitResult<E>` and `Result`. It equals `Success(default(T))` | a failure with `default(E)`, which equals `Failure(default(E))`. Otherwise `Equals` agrees: two results are equal when both are successes with equal values or failures with equal errors. CFE's result types have no `==`; NOPE's `==` and `!=` answer as `Equals` | `BehaviourTableTests.Default_IsASuccessInCfe_AndAFailureInNope`, `BehaviourTableTests.ResultEquals_AgreesExceptForDefault` |
 | <a id="b-null-error"></a>A failure with a `null` error, or an empty `string` | throws `ArgumentNullException`, for every result type | allowed | `BehaviourTableTests.NullOrEmptyError_ThrowsInCfe_AndIsAllowedInNope` |

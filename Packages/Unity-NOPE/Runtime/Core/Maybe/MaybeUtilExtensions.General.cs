@@ -1,4 +1,7 @@
+#nullable enable
+
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
@@ -21,7 +24,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// <exception cref="InvalidOperationException"></exception>
         public static T GetValueOrThrow<T>(
             this Maybe<T> maybe,
-            Exception customException = null)
+            Exception? customException = null)
         {
             if (maybe._hasValue)
                 return maybe._value;
@@ -36,9 +39,10 @@ namespace NOPE.Runtime.Core.Maybe
         /// Returns the inner value if present; otherwise returns the specified default value.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static T GetValueOrDefault<T>(
+        [return: NotNullIfNotNull("defaultValue")]
+        public static T? GetValueOrDefault<T>(
             this Maybe<T> maybe,
-            T defaultValue = default)
+            T? defaultValue = default)
         {
             return maybe._hasValue ? maybe._value : defaultValue;
         }
@@ -59,12 +63,12 @@ namespace NOPE.Runtime.Core.Maybe
         /// </summary>
         public static Maybe<T> Or<T>(
             this Maybe<T> maybe,
-            T fallbackValue)
+            T? fallbackValue)
         {
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template#General
 
         /// <summary>
         /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.
@@ -72,7 +76,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// <exception cref="InvalidOperationException"></exception>
         public static async UniTask<T> GetValueOrThrow<T>(
             this UniTask<Maybe<T>> asyncMaybe,
-            Exception customException = null)
+            Exception? customException = null)
         {
             var maybe = await asyncMaybe;
             if (maybe._hasValue)
@@ -85,14 +89,13 @@ namespace NOPE.Runtime.Core.Maybe
         /// <summary>
         /// Awaits an async Maybe and returns its value, or a provided default if no value.
         /// </summary>
-        public static async UniTask<T> GetValueOrDefault<T>(
+        public static async UniTask<T?> GetValueOrDefault<T>(
             this UniTask<Maybe<T>> asyncMaybe,
-            T defaultValue = default)
+            T? defaultValue = default)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe._value : defaultValue;
         }
-
 
         /// <summary>
         /// Asynchronously returns this Maybe if it has a value; if None, returns the fallback Maybe.
@@ -110,22 +113,22 @@ namespace NOPE.Runtime.Core.Maybe
         /// </summary>
         public static async UniTask<Maybe<T>> Or<T>(
             this UniTask<Maybe<T>> asyncMaybe,
-            T fallbackValue)
+            T? fallbackValue)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template#General
 
         /// <summary>
-        /// Awaits an async Maybe (Awaitable) and returns its value, or throws if no value.
+        /// Awaits an async Maybe and returns its value, or throws an exception if it has no value.
         /// </summary>
         /// <exception cref="InvalidOperationException"></exception>
         public static async Awaitable<T> GetValueOrThrow<T>(
             this Awaitable<Maybe<T>> asyncMaybe,
-            Exception customException = null)
+            Exception? customException = null)
         {
             var maybe = await asyncMaybe;
             if (maybe._hasValue)
@@ -136,11 +139,11 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Awaits an async Maybe (Awaitable) and returns its value, or a default if no value.
+        /// Awaits an async Maybe and returns its value, or a provided default if no value.
         /// </summary>
-        public static async Awaitable<T> GetValueOrDefault<T>(
+        public static async Awaitable<T?> GetValueOrDefault<T>(
             this Awaitable<Maybe<T>> asyncMaybe,
-            T defaultValue = default)
+            T? defaultValue = default)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe._value : defaultValue;
@@ -162,7 +165,7 @@ namespace NOPE.Runtime.Core.Maybe
         /// </summary>
         public static async Awaitable<Maybe<T>> Or<T>(
             this Awaitable<Maybe<T>> asyncMaybe,
-            T fallbackValue)
+            T? fallbackValue)
         {
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);

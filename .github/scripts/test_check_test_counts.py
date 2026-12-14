@@ -290,24 +290,53 @@ TEST_MODES = {"all": {"editmode", "playmode"}, "editmode": {"editmode"}, "playmo
 VERSION_RE = r"[0-9]+\.[0-9]+\.[0-9]+[abf][0-9]+"  # 6000.0.85f2, and alpha/beta such as 7000.0.0a23
 
 
-def unity_jobs_from_workflow(workflow):
-    """Read unity-tests.yml without a YAML library: return ({job: platforms}, problems).
+def matrix_values(job_text, key):
+    """The values of one matrix key of a job, an inline list (`flavor: [unitask, awaitable]`) or a block list."""
+    inline = re.search(r"^\s+" + re.escape(key) + r":\s*\[([^\]]*)\]", job_text, re.M)
+    if inline:
+        return [v.strip().strip("'\"") for v in inline.group(1).split(",") if v.strip()]
+    block = re.search(r"^( +)" + re.escape(key) + r":\s*\n((?:\1 +- .*\n)+)", job_text, re.M)
+    return [re.match(r"\s+- (\S+)", line).group(1).strip("'\"") for line in block.group(2).splitlines()] if block else []
 
-    Every step that uses game-ci/unity-test-runner gives one job per matrix version, named by its
+
+def unity_jobs_from_workflow(workflow):
+    """Read a workflow (unity-tests.yml, unity-samples.yml) without a YAML library: return ({job: platforms}, problems).
+
+    Every step that uses game-ci/unity-test-runner gives one job per matrix version (and per value of any other
+    matrix key its artifactsPath names, such as the flavor of the coexistence job, #109), named by its
     artifactsPath (TestResults/<job>), with the platforms its testMode writes. It needs a step before it that
-    empties that folder (so old results cannot stand in) and a gate step after it that runs
-    check_test_counts.py with the same --unity-job and --results-dir.
+    empties that folder (so old results cannot stand in; `rm -rf <folder>`, optionally `&& mkdir -p <folder>`)
+    and a gate step after it that runs check_test_counts.py with the same --unity-job and --results-dir.
+    A later unity-test-runner step of the same job with the same artifactsPath runs modes again into that
+    folder (#320, a crash before results): the first step's clean step and gate cover it, so the gate must
+    come after the last such step.
     """
     jobs, problems = {}, []
     body = workflow.split("\njobs:\n", 1)[1]
     for job_text in re.split(r"^  (?=[A-Za-z0-9_-]+:\s*$)", body, flags=re.M)[1:]:
         job_id = job_text.split(":", 1)[0]
+        header = job_text.split("\n    steps:\n", 1)[0]
         versions = re.findall(r"^\s+- (" + VERSION_RE + r")\b", job_text, re.M)
         steps = re.split(r"^      - ", job_text, flags=re.M)[1:]
+        runners = [(i, re.search(r"^\s+artifactsPath: (.+?)\s*$", s, re.M)) for i, s in enumerate(steps)
+                   if re.search(r"^\s*uses: game-ci/unity-test-runner@", s, re.M)]
+        runners = [(i, m.group(1) if m else None) for i, m in runners]
+        if runners:
+            if re.search(r"^    continue-on-error:", header, re.M):
+                problems.append("{}: job-level continue-on-error is not allowed on a Unity test job".format(job_id))
+            runner_indices = {idx for idx, _ in runners}
+            for idx, st in enumerate(steps):
+                if idx not in runner_indices and re.search(r"^\s+continue-on-error:", st, re.M):
+                    problems.append("{}: step {} must not use continue-on-error in a Unity test job".format(
+                        job_id, idx + 1))
         for i, step in enumerate(steps):
             if not re.search(r"^\s*uses: game-ci/unity-test-runner@", step, re.M):
                 continue
             path = re.search(r"^\s+artifactsPath: (.+?)\s*$", step, re.M)
+            if path and any(j < i and p == path.group(1) for j, p in runners):
+                continue  # runs modes again into an earlier step's folder (#320); that step's checks cover it
+            group = [j for j, p in runners if path and p == path.group(1)] or [i]
+            last = max(group)
             mode = re.search(r"^\s+testMode: (\S+)\s*$", step, re.M)
             step_id = re.search(r"^\s+id: (\S+)\s*$", step, re.M)
             mode = mode.group(1).strip("'\"") if mode else "all"  # game-ci's default
@@ -316,17 +345,39 @@ def unity_jobs_from_workflow(workflow):
                                 "testMode of {}".format(job_id, ", ".join(sorted(TEST_MODES))))
                 continue
             path = path.group(1)
-            if "${{ matrix.unityVersion }}" in path:
-                if not versions:
-                    problems.append("{}: {} uses matrix.unityVersion, but no versions were found".format(job_id, path))
-                expand = lambda t: [t.replace("${{ matrix.unityVersion }}", v) for v in versions]  # noqa: E731
-            else:
-                expand = lambda t: [t]  # noqa: E731
-            clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"\s*$", s, re.M)]
+            if any(re.search(r"^\s+continue-on-error:", steps[j], re.M) for j in group):
+                verdicts = [j for j in range(last + 1, len(steps)) if "unity_retry.py verdict" in steps[j]]
+                verdict_step = steps[verdicts[0]] if len(verdicts) == 1 else ""
+                verdict_flat = " ".join(verdict_step.split())
+                expected_verdict = "unity_retry.py verdict --results-dir {}".format(path)
+                if expected_verdict not in verdict_flat or "--first" not in verdict_flat:
+                    problems.append("{}: continue-on-error test steps writing {} need one unity_retry.py verdict "
+                                    "step after them with {}".format(job_id, path, expected_verdict))
+                elif re.search(r"^\s+continue-on-error:", verdict_step, re.M):
+                    problems.append("{}: the verdict step for {} must not use continue-on-error".format(job_id, path))
+                elif ("steps.{}.outcome".format(step_id.group(1)) not in verdict_flat
+                      or "!cancelled()" not in verdict_flat or (mode == "all" and "--modes" in verdict_flat)):
+                    problems.append("{}: the verdict step for {} must run on steps.{}.outcome under !cancelled() "
+                                    "without narrowing --modes".format(job_id, path, step_id.group(1)))
+                else:
+                    for retry_idx in group[1:]:
+                        retry_id = re.search(r"^\s+id: (\S+)\s*$", steps[retry_idx], re.M)
+                        if not retry_id or "steps.{}.outcome".format(retry_id.group(1)) not in verdict_flat:
+                            problems.append("{}: the verdict step for {} must inspect every retry step's outcome"
+                                            .format(job_id, path))
+                            break
+            expanded_paths = [path]
+            for key in dict.fromkeys(re.findall(r"\$\{\{ matrix\.([A-Za-z0-9_]+) \}\}", path)):
+                values = versions if key == "unityVersion" else matrix_values(job_text, key)
+                if not values:
+                    problems.append("{}: {} uses matrix.{}, but no values were found".format(job_id, path, key))
+                expanded_paths = [p.replace("${{ matrix." + key + " }}", v) for p in expanded_paths for v in values]
+            clean = [s for s in steps[:i] if re.search(r"^\s+run: rm -rf " + re.escape(path) + r"(?: && mkdir -p "
+                                                       + re.escape(path) + r")?\s*$", s, re.M)]
             if not clean:
                 problems.append("{}: no step before the tests empties {}".format(job_id, path))
-            gates = [s for s in steps[i + 1:] if "check_test_counts.py" in s]
-            gate = " ".join(gates[0].split()) if len(gates) == 1 else ""
+            gates = [j for j in range(i + 1, len(steps)) if "check_test_counts.py" in steps[j]]
+            gate = " ".join(steps[gates[0]].split()) if len(gates) == 1 and gates[0] > last else ""
             expected_args = "--unity-job {} --results-dir {}".format(path[len("TestResults/"):], path)
             if expected_args not in gate:
                 problems.append("{}: the tests writing {} need one executed-test gate step after them with {}".format(
@@ -334,7 +385,7 @@ def unity_jobs_from_workflow(workflow):
             elif "steps.{}.outcome".format(step_id.group(1)) not in gate or "!cancelled()" not in gate:
                 problems.append("{}: the gate for {} must run when steps.{}.outcome is success or failure".format(
                     job_id, path, step_id.group(1)))
-            for expanded in expand(path):
+            for expanded in expanded_paths:
                 jobs[expanded[len("TestResults/"):]] = set(TEST_MODES[mode])
     return jobs, problems
 UNITY = {"projects": FLOORS["projects"], "unity": {"ci-mono-6000.0.85f2": {"editmode": 0, "playmode": 455},
@@ -459,6 +510,55 @@ class UnityTests(unittest.TestCase):
                 problems = c.unity_floor_problems({"projects": FLOORS["projects"], "unity": unity})
                 self.assertTrue(problems and text in problems[0], problems)
 
+    def test_unity_skipped_pins_exact_skip_count_and_rejects_partial_skips(self):
+        # #163: with maxAboveFloor=10, a partial skip (e.g. 95 skipped instead of 100, so 1007 executed <= 1002+10)
+        # used to pass silently. Pinning unitySkipped fails on any deviation in either direction.
+        floors = {
+            "projects": FLOORS["projects"],
+            "unity": {"ci-mono-debug-6000.0.85f2": {"editmode": 23, "playmode": 1002}},
+            "unitySkipped": {"ci-mono-debug-6000.0.85f2": {"editmode": 0, "playmode": 100}},
+        }
+        self.assertEqual(c.unity_floor_problems(floors), [])
+        self.results("editmode", 23, skipped=0)
+        self.results("playmode", 1102, skipped=100)
+        problems, report = c.check_unity(floors, "ci-mono-debug-6000.0.85f2", str(self.dir))
+        self.assertEqual(problems, [])
+        self.assertTrue(any("expected skipped 100" in line for line in report), report)
+
+        # Partial skip (95 skipped, 1007 executed is still within floor+10) must fail.
+        self.results("playmode", 1102, skipped=95)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("95 tests skipped, expected exactly 100", problems[0])
+
+        # Extra skip while executed stays at floor (e.g. 1002 executed, 101 skipped) must also fail.
+        self.results("playmode", 1103, skipped=101)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("101 tests skipped, expected exactly 100", problems[0])
+
+        # EditMode unexpected skip (1 skipped, 23 executed) fails.
+        self.results("playmode", 1102, skipped=100)
+        self.results("editmode", 24, skipped=1)
+        problems = self.gate(job="ci-mono-debug-6000.0.85f2", floors=floors)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("1 tests skipped, expected exactly 0", problems[0])
+
+    def test_malformed_unity_skipped_section_gives_messages(self):
+        base = {"projects": FLOORS["projects"], "unity": {"ci-debug": {"editmode": 23, "playmode": 1002}}}
+        for skipped, needle in (
+            ([], "'unitySkipped' must be an object"),
+            ({"unknown-job": {"playmode": 10}}, "unknown Unity job"),
+            ({"ci-debug": {}}, "must map each pinned platform"),
+            ({"ci-debug": {"standalone": 10}}, "platform not listed under unity.ci-debug"),
+            ({"ci-debug": {"playmode": -1}}, "must be a whole number >= 0"),
+            ({"ci-debug": {"playmode": True}}, "must be a whole number >= 0"),
+            ({"ci-debug": {"playmode": "100"}}, "must be a whole number >= 0"),
+        ):
+            with self.subTest(skipped=skipped):
+                problems = c.unity_floor_problems(dict(base, unitySkipped=skipped))
+                self.assertTrue(problems and needle in problems[0], problems)
+
     def test_command_line_exit_codes(self):
         floors = self.dir / "floors.json"
         floors.write_text(json.dumps(UNITY), encoding="utf-8")
@@ -493,15 +593,24 @@ class UnityTests(unittest.TestCase):
             self.assertEqual(c.main(args), 0, out.getvalue())
 
     def test_repository_floors_cover_every_unity_job(self):
-        # The jobs come from unity-tests.yml: every unity-test-runner step, per matrix version, has a floor for
-        # each platform its testMode writes, an emptied results folder and a gate step.
+        # The jobs come from every workflow with a unity-test-runner step (unity-tests.yml, and unity-samples.yml
+        # since #216): each such step, per matrix value, has a floor for each platform its testMode writes, an
+        # emptied results folder and a gate step.
         root = Path(__file__).resolve().parents[2]
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"),
                             object_pairs_hook=c.unique_keys)
         self.assertEqual(c.unity_floor_problems(floors), [])
-        workflow = (root / ".github/workflows/unity-tests.yml").read_text(encoding="utf-8")
-        jobs, problems = unity_jobs_from_workflow(workflow)
-        self.assertEqual(problems, [])
+        jobs, readers = {}, []
+        for path in sorted((root / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text(encoding="utf-8")
+            if "game-ci/unity-test-runner@" not in workflow:
+                continue
+            readers.append(path.name)
+            found, problems = unity_jobs_from_workflow(workflow)
+            self.assertEqual(problems, [], path.name)
+            self.assertFalse(set(found) & set(jobs), "{}: a results folder of another workflow".format(path.name))
+            jobs.update(found)
+        self.assertEqual(readers, ["unity-samples.yml", "unity-tests.yml"])
         self.assertGreaterEqual(len(jobs), 4)  # 3 Mono versions + IL2CPP today
         self.assertEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
 
@@ -540,9 +649,27 @@ class UnityTests(unittest.TestCase):
           --unity-job ci-webgl-${{ matrix.unityVersion }} --results-dir TestResults/ci-webgl-${{ matrix.unityVersion }}
 """
         self.assertEqual(unity_jobs_from_workflow(workflow + third + gate)[1], [])
+        # #320: a later runner step into the same folder runs modes again; the first step's clean step and
+        # gate cover it, and the clean step may create the folder as the runner user.
+        rerun = """      - name: Run the modes without results again
+        id: retry1
+        if: ${{ !cancelled() && steps.missing1.outputs.modes != '' }}
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        with:
+          testMode: ${{ steps.missing1.outputs.modes }}
+          artifactsPath: TestResults/ci-webgl-${{ matrix.unityVersion }}
+"""
+        mkdir = "rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }} && mkdir -p TestResults/ci-webgl-${{ matrix.unityVersion }}"
+        self.assertEqual(unity_jobs_from_workflow(workflow + third + rerun + gate)[1], [])
+        self.assertEqual(unity_jobs_from_workflow(
+            workflow + third.replace("rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }}", mkdir) + rerun + gate)[1], [])
         mutants = {
             "no clean step": (third.replace("rm -rf TestResults/ci-webgl", "rm -rf TestResults/other") + gate,
                               "no step before the tests empties"),
+            "clean step creates another folder": (
+                third.replace("rm -rf TestResults/ci-webgl-${{ matrix.unityVersion }}", mkdir + "/x") + gate,
+                "no step before the tests empties"),
+            "gate before a run again": (third + gate + rerun, "need one executed-test gate step"),
             "gate for another folder": (third + gate.replace("--results-dir TestResults/ci-webgl", "--results-dir x"),
                                         "need one executed-test gate step"),
             "gate before the tests": (third.replace("      - name: Run WebGL", gate + "      - name: Run WebGL"),
@@ -557,10 +684,95 @@ class UnityTests(unittest.TestCase):
                 problems = unity_jobs_from_workflow(workflow + text)[1]
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(message, problems[0])
+        # A runner step into another folder is not a run again: it needs its own clean step and gate.
+        problems = unity_jobs_from_workflow(workflow + third + rerun.replace("ci-webgl", "ci-other") + gate)[1]
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("webgl-tests: no step before the tests empties TestResults/ci-other", problems[0])
+        self.assertIn("webgl-tests: the tests writing TestResults/ci-other", problems[1])
+        # #322 review: continue-on-error on a Unity runner step requires a verdict step after the last runner,
+        # and job-level or non-runner continue-on-error is rejected in any Unity test job.
+        third_coe = third.replace("        id: webgl\n", "        id: webgl\n        continue-on-error: true\n")
+        rerun_coe = rerun.replace("        id: retry1\n", "        id: retry1\n        continue-on-error: true\n")
+        verdict = """      - name: Test verdict
+        if: ${{ !cancelled() && (steps.webgl.outcome == 'success' || steps.webgl.outcome == 'failure') }}
+        env:
+          FIRST: ${{ steps.webgl.outcome }}
+          RETRY1: ${{ steps.retry1.outcome }}
+        run: >-
+          python3 -B .github/scripts/unity_retry.py verdict --results-dir TestResults/ci-webgl-${{ matrix.unityVersion }}
+          --first "$FIRST" --retry1 "$RETRY1"
+"""
+        self.assertEqual(unity_jobs_from_workflow(workflow + third_coe + rerun_coe + verdict + gate)[1], [])
+        coe_mutants = {
+            "continue-on-error runner without verdict": (
+                third_coe + gate, "need one unity_retry.py verdict step after them"),
+            "verdict before retry": (
+                third_coe + verdict + rerun_coe + gate, "need one unity_retry.py verdict step after them"),
+            "verdict missing retry outcome": (
+                third_coe + rerun_coe + verdict.replace("RETRY1: ${{ steps.retry1.outcome }}\n", "") + gate,
+                "must inspect every retry step's outcome"),
+            "verdict without !cancelled()": (
+                third_coe + rerun_coe + verdict.replace("!cancelled() && ", "") + gate,
+                "must run on steps.webgl.outcome under !cancelled()"),
+            "job-level continue-on-error": (
+                third.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    continue-on-error: true\n") + gate,
+                "job-level continue-on-error is not allowed"),
+            "non-runner step continue-on-error": (
+                third + gate.replace("      - name: Gate\n", "      - name: Gate\n        continue-on-error: true\n"),
+                "must not use continue-on-error"),
+        }
+        for name, (text, message) in coe_mutants.items():
+            with self.subTest(name):
+                problems = unity_jobs_from_workflow(workflow + text)[1]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(message, problems[0])
+        # Putting continue-on-error on the verdict step itself is caught (as a non-runner continue-on-error too).
+        problems = unity_jobs_from_workflow(
+            workflow + third_coe + rerun_coe
+            + verdict.replace("      - name: Test verdict\n", "      - name: Test verdict\n        continue-on-error: true\n")
+            + gate)[1]
+        self.assertTrue(any("must not use continue-on-error" in p for p in problems), problems)
         # And the real floors file no longer covers the workflow with a third (gated) job.
         floors = json.loads((root / "dotnet/tests/test-floors.json").read_text(encoding="utf-8"))
         jobs = unity_jobs_from_workflow(workflow + third + gate)[0]
         self.assertNotEqual({k: set(v) for k, v in floors["unity"].items()}, jobs)
+
+    def test_workflow_reader_expands_every_matrix_key_of_the_results_folder(self):
+        # #109: the coexistence job runs one Unity version per flavor; its folder names matrix.flavor.
+        job = """
+  flavors:
+    name: Flavors
+    strategy:
+      matrix:
+        flavor: [unitask, 'awaitable']
+        unityVersion:
+          - 6000.0.85f2
+          - 6000.6.12f1
+    steps:
+      - name: Clean
+        run: rm -rf TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+      - name: Run
+        id: x
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        with:
+          testMode: editmode
+          artifactsPath: TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+      - name: Gate
+        if: ${{ !cancelled() && (steps.x.outcome == 'success' || steps.x.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+          --results-dir TestResults/ci-x-${{ matrix.flavor }}-${{ matrix.unityVersion }}
+"""
+        jobs, problems = unity_jobs_from_workflow("on: push\njobs:\n" + job)
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(jobs), ["ci-x-awaitable-6000.0.85f2", "ci-x-awaitable-6000.6.12f1",
+                                        "ci-x-unitask-6000.0.85f2", "ci-x-unitask-6000.6.12f1"])
+        block = job.replace("flavor: [unitask, 'awaitable']", "flavor:\n          - unitask\n          - awaitable")
+        self.assertEqual(unity_jobs_from_workflow("on: push\njobs:\n" + block)[0], jobs)
+        problems = unity_jobs_from_workflow("on: push\njobs:\n" + job.replace("flavor: [unitask, 'awaitable']", "os: [linux]"))[1]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("uses matrix.flavor, but no values were found", problems[0])
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

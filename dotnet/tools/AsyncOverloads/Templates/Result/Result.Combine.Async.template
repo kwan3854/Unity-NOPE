@@ -1,6 +1,6 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/Result.Combine.Async.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Combine
         /// <summary>
         /// Combines multiple Results into a single Result. If any of the input Results are failures, the first failure is returned.
         /// </summary>
@@ -10,19 +10,10 @@
             var values = new T[results.Length];
             for (int i = 0; i < results.Length; i++)
             {
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@uniTask
-                var r = await results[i];
-                if (!r.IsSuccess)
-                    return new Result<T[], E>(default, false, r._error);
-                values[i] = r._value;
-@end
-@awaitable
                 var rr = await results[i];
                 if (!rr.IsSuccess)
                     return new Result<T[], E>(default, false, rr._error);
                 values[i] = rr._value;
-@end
             }
             return new Result<T[], E>(values, true, default);
         }

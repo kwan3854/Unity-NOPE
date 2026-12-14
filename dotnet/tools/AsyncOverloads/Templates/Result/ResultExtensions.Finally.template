@@ -1,20 +1,28 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.Finally.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Finally
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
         /// </summary>
-        public static async $Task<TOut> Finally<T, E, TOut>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<TOut> Finally<T, E, TOut>(
             this Result<T, E> result,
-            Func<Result<T, E>, $Task<TOut>> finalFunc)
+            Func<Result<T, E>, UniTask<TOut>> finalFunc)
+        {
+            return ResultExtensions.Finally<T, E, TOut>(new UniTask<Result<T, E>>(result), finalFunc);
+        }
+@end
+@awaitable
+        public static async Awaitable<TOut> Finally<T, E, TOut>(
+            this Result<T, E> result,
+            Func<Result<T, E>, Awaitable<TOut>> finalFunc)
         {
             return await finalFunc(result);
         }
-@// Drift between the hand-written backends, kept byte for byte until #203.
-@awaitable
-
 @end
+
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.

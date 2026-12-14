@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The coexistence smoke test (#109), Awaitable flavor, compile-only: the sources of tests/NOPE.Coexistence against
+    src/NOPE.Runtime.Awaitable (NOPE_AWAITABLE, the compile-only stub of UnityEngine.Awaitable). UniTask is referenced
+    as in a Unity project with MessagePipe, which depends on it; NOPE itself is built without NOPE_UNITASK.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.Coexistence.Awaitable</AssemblyName>
+    <RootNamespace>Coexistence</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);NOPE_AWAITABLE</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../NOPE.Coexistence/Unity/Assets/Coexistence/*.cs" Link="Coexistence/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj" />
+    <ProjectReference Include="../../src/NOPE.R3.Awaitable/NOPE.R3.Awaitable.csproj" />
+    <ProjectReference Include="../../src/NOPE.MemoryPack.Awaitable/NOPE.MemoryPack.Awaitable.csproj" />
+    <PackageReference Include="UniTask" />
+    <PackageReference Include="R3" />
+    <PackageReference Include="MessagePipe" />
+    <PackageReference Include="MemoryPack" />
+  </ItemGroup>
+</Project>

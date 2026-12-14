@@ -277,13 +277,16 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 756 user-like call sites: 681 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
-the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, and 20, in
-the obsolete method `Reserved`, the overloads reserved for #105 that a task-returning callback with a state binds to),
-the 39 with an `async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
-`EnsureWith`: 35 call sites, 2 of them CS0121), and the 36 of `ReservedProbe`: a task-returning callback with a state is
-CS0619 (22), and an `async` lambda or a lambda that only throws, with a state, is CS0121 between the two flavours'
-reserved overloads (14; `behavior-contract.md` section 10).
+holds 795 user-like call sites: 721 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, 46 the
+state-passing overloads of the async shapes (#105, #212) in `AsyncStatePassing`, and 14, in the obsolete method
+`Reserved`, the overloads still reserved for #105 that a task-returning callback with a state binds to), the 39 with an
+`async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
+`EnsureWith`: 35 call sites, 2 of them CS0121), and the 35 of `ReservedProbe`: a task-returning callback with a state
+is CS0619 for the 7 shapes still reserved (14), an `async` lambda or a lambda that only throws, with a state, is CS0121
+between the two flavours' reserved or asynchronous state overloads (16), and an untyped `null`, `default` or
+throw-only callback with a state to `Ensure`, or to `Bind` with explicit type arguments, is CS0121 between the
+synchronous and the asynchronous overload with any defines since #105 (5; `behavior-contract.md` section 10).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
 (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
 qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
@@ -433,7 +436,8 @@ the shape of A-1's "For #101's generator", and `Backend.cs` is the one place for
 first output reproduces the hand-written code, drift included: the runtime diff is comments on directive lines,
 and the runtime DLLs of 15 define combinations are byte-identical before and after
 (`docs/design/experiments/issue101/`). The 16 places where the two copies had drifted apart are kept as
-`@uniTask` / `@awaitable` sections until #203 unifies them. CI runs `check` in the build job; CONTRIBUTING.md,
+`@uniTask` / `@awaitable` sections; #203 wrote each of them once for both backends, which changes the IL of four
+`MoveNext` bodies of the UniTask builds only (`docs/design/experiments/issue203/`). CI runs `check` in the build job; CONTRIBUTING.md,
 "Adding or changing an async overload", shows how to add one.
 
 Only the backend dimension is generated: each async shape of an operation is still written out in the template,
@@ -444,7 +448,9 @@ because the bodies differ per shape. A Roslyn source generator was rejected for 
 - The gates that read the runtime text would see none of it: `BuildRegions`, ApiCoverage, `baseline.json` and
   Stryker.
 
-The web-request adapter is the one async code still written by hand; `check` compares its two files (#206).
+Since #206 the web-request adapter is generated too: its template's `@condition NOPE_WEBREQUEST_SUPPORT` puts the
+module's symbol before the backend's condition in each generated `#if`, so no async code of the runtime is written by
+hand (`docs/design/experiments/issue206/`).
 
 ### A-10. Code size of async overloads on IL2CPP
 
@@ -516,7 +522,18 @@ Consequences:
 - Enabling the UniTask overloads is not free for a project that never calls them
   ([K-1](03-packaging-and-assemblies.md#k-1-detect-unitask-automatically)).
 
-**Fix.** There is nothing to fix in the existing overloads. The numbers set a budget for new ones: see
+**Since #307** the fixed cost is smaller where one overload can serve another without a cost a caller can see.
+A UniTask overload with a `Result` or `Maybe` receiver and a callback that returns a task, whose overload with a
+task receiver has the same body after it awaits the receiver, is no longer `async`: it calls that overload with
+`new UniTask<Result<T, E>>(result)`, a completed task that allocates nothing and whose `await` does not suspend.
+35 overloads are such forwarders, and IL2CPP compiles no state machine, builder or runner instantiation for them;
+their callbacks run as before, and an exception of one faults the returned task as before. `Bind`, `BindSafe` and
+`MapSafe` reach the fast path of [A-1](#a-1-a-completed-source-still-pays-for-a-state-machine) through it on
+Mono and IL2CPP. The `Awaitable` overloads cannot do the same: an `Awaitable` has no completed task that allocates
+nothing ([A-1](#a-1-a-completed-source-still-pays-for-a-state-machine)). The template keeps their text
+(`@uniTask` / `@awaitable`, `dotnet/tools/AsyncOverloads/README.md`).
+
+**Fix.** Apart from #307, there is nothing to fix in the existing overloads. The numbers set a budget for new ones: see
 [6. Feature candidates](06-feature-candidates.md#61-the-cost-of-one-more-method). The README should mention the
 stripping level (#92), and the size gate should track both figures: the package footprint and
 the cost of a reference scenario (#83, which owns the gate; #97).

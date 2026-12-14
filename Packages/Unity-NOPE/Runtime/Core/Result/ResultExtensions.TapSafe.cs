@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template
@@ -48,22 +50,13 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template
-        public static async UniTask<Result<T, E>> TapSafe<T, E>(
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template#TapSafe
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, UniTask> asyncAction,
             Func<Exception, E> errorHandler)
         {
-            try
-            {
-                if (result.IsSuccess)
-                    await asyncAction(result._value);
-                return result;
-            }
-            catch (Exception e)
-            {
-                return new Result<T, E>(default, false, errorHandler(e));
-            }
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
         }
 
         public static async UniTask<Result<T, E>> TapSafe<T, E>(
@@ -102,21 +95,12 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
-        public static async UniTask<Result<T, E>> TapSafe<T, E>(
+        public static UniTask<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<UniTask> asyncAction,
             Func<Exception, E> errorHandler)
         {
-            try
-            {
-                if (result.IsSuccess)
-                    await asyncAction();
-                return result;
-            }
-            catch (Exception e)
-            {
-                return new Result<T, E>(default, false, errorHandler(e));
-            }
+            return ResultExtensions.TapSafe<T, E>(new UniTask<Result<T, E>>(result), asyncAction, errorHandler);
         }
 
         public static async UniTask<Result<T, E>> TapSafe<T, E>(
@@ -156,7 +140,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.TapSafe.template#TapSafe
         public static async Awaitable<Result<T, E>> TapSafe<T, E>(
             this Result<T, E> result,
             Func<T, Awaitable> asyncAction,

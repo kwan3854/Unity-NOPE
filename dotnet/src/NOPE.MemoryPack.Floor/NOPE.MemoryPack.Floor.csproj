@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compile-floor guard for NOPE.MemoryPack (#88): builds Packages/Unity-NOPE/Integrations/MemoryPack against
+    the minimum MemoryPack version declared in NOPE.MemoryPack.asmdef (1.21.0, pinned in Directory.Packages.props
+    here), so an adapter change that uses a newer MemoryPack API cannot break users on the floor version.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <LangVersion>11.0</LangVersion>
+    <AssemblyName>NOPE.MemoryPack</AssemblyName>
+    <RootNamespace>NOPE.MemoryPack</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)Packages/Unity-NOPE/Integrations/MemoryPack/**/*.cs" Link="MemoryPack/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../NOPE.Runtime.Plain/NOPE.Runtime.Plain.csproj" />
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../api/memorypack/PublicAPI.*.txt" />
+  </ItemGroup>
+</Project>

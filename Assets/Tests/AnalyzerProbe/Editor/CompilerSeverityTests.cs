@@ -10,7 +10,7 @@
 //   [NOPE compiler probe] setup | every analyzer = error; NOPE001 = suggestion in the .globalconfig | nothing | exit 0
 //
 // .github/scripts/check_analyzer_probe.py reads these lines and puts them in the job summary. A test
-// fails only when the outcome is not the one documented for this compiler (README, "Severity").
+// fails only when the outcome is not the one documented for this compiler (Documentation~/analyzers.md, "Severity").
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

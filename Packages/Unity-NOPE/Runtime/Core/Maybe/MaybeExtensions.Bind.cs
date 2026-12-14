@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
@@ -40,21 +42,18 @@ namespace NOPE.Runtime.Core.Maybe
                 : default(Maybe<TNew>);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template#Bind
         // ------------------- UniTask-based Async Methods (BIND) -------------------
 
         /// <summary>
         /// Converts the inner value into another Maybe if present; otherwise returns None.
         /// (similar to Bind/flatMap)
         /// </summary>
-        public static async UniTask<Maybe<TNew>> Bind<T, TNew>(
+        public static UniTask<Maybe<TNew>> Bind<T, TNew>(
             this Maybe<T> maybe,
             Func<T, UniTask<Maybe<TNew>>> asyncBinder)
         {
-            if (!maybe._hasValue)
-                return default(Maybe<TNew>);
-
-            return await asyncBinder(maybe._value);
+            return MaybeExtensions.Bind<T, TNew>(new UniTask<Maybe<T>>(maybe), asyncBinder);
         }
 
         /// <summary>
@@ -82,7 +81,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<TNew>>(ex);
             }
 
-            if (!completed) return BindCore(asyncMaybe, binder);
+            if (!completed) return BindCore<T, TNew>(asyncMaybe, binder);
             return new UniTask<Maybe<TNew>>(outcome);
         }
 
@@ -115,7 +114,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template#Bind
         // ------------------- Awaitable-based Async Methods (BIND) -------------------
 
         /// <summary>

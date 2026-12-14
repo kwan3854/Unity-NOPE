@@ -91,7 +91,7 @@ namespace NOPE.Analyzers.Tests
     void M()
     {
         Save().Map(x => x + 1); // expect NOPE001
-        Save().Tap(x => Log(x)); // expect NOPE001
+        Save().Tap(x => Log(x)); // expect NOPE001 NOPE004
         Save().Bind(x => SaveStatic()); // expect NOPE001
         Save().Ensure(x => x > 0, ""negative""); // expect NOPE001
         Result<int, string>.Success(1); // expect NOPE001
@@ -110,7 +110,7 @@ namespace NOPE.Analyzers.Tests
             Check.Members(@"
     async UniTask M()
     {
-        Save().TapError(e => Log(e)); // expect NOPE001
+        Save().TapError(e => Log(e)); // expect NOPE001 NOPE004
         Save().Check(x => SaveStatic()); // expect NOPE001
         Save().EnsureWith(x => x > 0, x => ""negative "" + x); // expect NOPE001
         await Save().TapError(e => WorkUniTask()); // expect NOPE001
@@ -433,6 +433,31 @@ public class Level
         Forget(); // expect NOPE001
         Match(); // expect NOPE001
     }");
+        }
+
+        /// <summary>
+        /// A call through a function pointer drops the pointer's return value as a method call does.
+        /// Roslyn 3.8 has no operation for that call, and later versions have one that an analyzer built
+        /// against 3.8 cannot name (#165).
+        /// </summary>
+        [Test]
+        public void IgnoredResult_CallThroughAFunctionPointer_IsReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    unsafe void M(delegate*<Result<int, string>> save, delegate*<int, Task<Result<int, string>>> saveTask, delegate*<int> count)
+    {
+        save(); // expect NOPE001
+        saveTask(1); // expect NOPE001
+        count();
+        _ = save();
+        Use(save());
+    }
+
+    unsafe void N()
+    {
+        delegate*<Result<int, string>> pointer = &SaveStatic;
+        pointer(); // expect NOPE001
+    }")).Options(options => options.WithAllowUnsafe(true)).Verify();
         }
     }
 }

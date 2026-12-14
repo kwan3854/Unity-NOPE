@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 
@@ -57,18 +59,16 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this Result<T, E> result,
             Func<T, UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction(result._value);
-            return result;
+            return ResultExtensions.Tap<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
         }
 
         /// <summary>
@@ -96,7 +96,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -133,13 +133,11 @@ namespace NOPE.Runtime.Core.Result
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
         /// </summary>
-        public static async UniTask<Result<T, E>> Tap<T, E>(
+        public static UniTask<Result<T, E>> Tap<T, E>(
             this Result<T, E> result,
             Func<UniTask> asyncAction)
         {
-            if (result.IsSuccess)
-                await asyncAction();
-            return result;
+            return ResultExtensions.Tap<T, E>(new UniTask<Result<T, E>>(result), asyncAction);
         }
 
         /// <summary>
@@ -167,7 +165,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return TapCore(asyncResult, action);
+            if (!completed) return TapCore<T, E>(asyncResult, action);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -201,23 +199,83 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
-        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
-        /// any call that compiles.
+        /// Awaits the given asynchronous action if the Result is successful, then returns the original Result as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#105).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static UniTask<Result<T, E>> Tap<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, UniTask> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return ResultExtensions.Tap<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncAction);
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is. The action gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
+        /// </summary>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<T, E>> Tap<T, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Action<T, TState> action)
+        {
+            // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
+            var completed = false;
+            Result<T, E> outcome = default;
+            try
+            {
+                if (asyncResult.Status == UniTaskStatus.Succeeded)
+                {
+                    outcome = asyncResult.GetAwaiter().GetResult().Tap(state, action);
+                    completed = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                return UniTask.FromException<Result<T, E>>(ex);
+            }
+
+            if (!completed) return TapCore<T, E, TState>(asyncResult, state, action);
+            return new UniTask<Result<T, E>>(outcome);
+        }
+
+        private static async UniTask<Result<T, E>> TapCore<T, E, TState>(
+            UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Action<T, TState> action)
+#else
+        public static async UniTask<Result<T, E>> Tap<T, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Action<T, TState> action)
+#endif
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                action(result._value, state);
+            return result;
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Result is successful, then returns the original Result as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#105).
+        /// </summary>
+        public static async UniTask<Result<T, E>> Tap<T, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                await asyncAction(result._value, state);
+            return result;
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Tap.template#Tap
         /// <summary>
         /// Executes the given action if the Result is successful, then returns the original Result as-is.
         /// (side-effect only)
@@ -301,19 +359,49 @@ namespace NOPE.Runtime.Core.Result
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it an action that returns a task would bind the synchronous Tap(state, action) and
-        /// drop the task; with it that call is CS0619, and #105 can replace this method without changing the binding of
-        /// any call that compiles.
+        /// Awaits the given asynchronous action if the Result is successful, then returns the original Result as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#105).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-        public static Awaitable<Result<T, E>> Tap<T, E, TState>(
+        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable> asyncAction)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            if (result.IsSuccess)
+                await asyncAction(result._value, state);
+            return result;
+        }
+
+        /// <summary>
+        /// Executes the given action if the Result is successful, then returns the original Result as-is. The action gets
+        /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
+        /// </summary>
+        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Action<T, TState> action)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                action(result._value, state);
+            return result;
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous action if the Result is successful, then returns the original Result as-is. The
+        /// action gets <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for
+        /// example, without capturing it (#105).
+        /// </summary>
+        public static async Awaitable<Result<T, E>> Tap<T, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, Awaitable> asyncAction)
+        {
+            var result = await asyncResult;
+            if (result.IsSuccess)
+                await asyncAction(result._value, state);
+            return result;
         }
 #endif
     }

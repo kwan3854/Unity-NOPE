@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
@@ -36,17 +38,18 @@ namespace NOPE.Runtime.Core.Result
             return finalFunc(result, state);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template#Finally
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
         /// </summary>
-        public static async UniTask<TOut> Finally<T, E, TOut>(
+        public static UniTask<TOut> Finally<T, E, TOut>(
             this Result<T, E> result,
             Func<Result<T, E>, UniTask<TOut>> finalFunc)
         {
-            return await finalFunc(result);
+            return ResultExtensions.Finally<T, E, TOut>(new UniTask<Result<T, E>>(result), finalFunc);
         }
+
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.
@@ -58,7 +61,7 @@ namespace NOPE.Runtime.Core.Result
         {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
-            TOut outcome = default;
+            TOut outcome = default!;
             try
             {
                 if (asyncResult.Status == UniTaskStatus.Succeeded)
@@ -72,7 +75,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TOut>(ex);
             }
 
-            if (!completed) return FinallyCore(asyncResult, finalFunc);
+            if (!completed) return FinallyCore<T, E, TOut>(asyncResult, finalFunc);
             return new UniTask<TOut>(outcome);
         }
 
@@ -118,7 +121,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Finally.template#Finally
         /// <summary>
         /// Executes a final function regardless of success or failure,
         /// returning whatever finalFunc produces.

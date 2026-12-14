@@ -8,7 +8,7 @@ using System.Runtime.Versioning;
 // change this file's bytes. Raise it when a rule changes.
 [assembly: AssemblyTitle("NOPE.Analyzers")]
 [assembly: AssemblyProduct("NOPE")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyInformationalVersion("1.4.0")]
 [assembly: TargetFramework(".NETStandard,Version=v2.0", FrameworkDisplayName = ".NET Standard 2.0")]

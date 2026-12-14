@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 
@@ -57,23 +59,17 @@ namespace NOPE.Runtime.Core.Result
             return result;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the
         /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.
         /// A failed Result is returned as-is, and the binder does not run.
         /// </summary>
-        public static async UniTask<Result<T, E>> Check<T, K, E>(
+        public static UniTask<Result<T, E>> Check<T, K, E>(
             this Result<T, E> result,
             Func<T, UniTask<Result<K, E>>> asyncBinder)
         {
-            if (result.IsSuccess)
-            {
-                var checkResult = await asyncBinder(result._value);
-                if (checkResult.IsFailure)
-                    return new Result<T, E>(default, false, checkResult._error);
-            }
-            return result;
+            return ResultExtensions.Check<T, K, E>(new UniTask<Result<T, E>>(result), asyncBinder);
         }
 
         /// <summary>
@@ -102,7 +98,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return CheckCore(asyncResult, binder);
+            if (!completed) return CheckCore<T, K, E>(asyncResult, binder);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -145,7 +141,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
         /// <summary>
         /// If this Result is successful, runs the binder on its value and keeps the original Result when the
         /// binder succeeds; when the binder fails, returns its error. The binder's value is discarded.

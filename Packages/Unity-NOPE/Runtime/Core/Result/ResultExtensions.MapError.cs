@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 
@@ -50,20 +52,15 @@ namespace NOPE.Runtime.Core.Result
             return new Result<T, E2>(result._value, true, default);
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template#MapError
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
-        public static async UniTask<Result<T, E2>> MapError<T, E1, E2>(
+        public static UniTask<Result<T, E2>> MapError<T, E1, E2>(
             this Result<T, E1> result,
             Func<E1, UniTask<E2>> errorSelectorAsync)
         {
-            if (!result.IsSuccess)
-            {
-                var newErr = await errorSelectorAsync(result._error);
-                return new Result<T, E2>(default, false, newErr);
-            }
-            return new Result<T, E2>(result._value, true, default);
+            return ResultExtensions.MapError<T, E1, E2>(new UniTask<Result<T, E1>>(result), errorSelectorAsync);
         }
 
         /// <summary>
@@ -90,7 +87,7 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<T, E2>>(ex);
             }
 
-            if (!completed) return MapErrorCore(asyncResult, errorSelector);
+            if (!completed) return MapErrorCore<T, E1, E2>(asyncResult, errorSelector);
             return new UniTask<Result<T, E2>>(outcome);
         }
 
@@ -145,7 +142,7 @@ namespace NOPE.Runtime.Core.Result
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapError.template#MapError
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>

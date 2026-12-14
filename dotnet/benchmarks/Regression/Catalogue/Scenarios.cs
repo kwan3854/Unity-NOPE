@@ -9,8 +9,8 @@
 //   optimization it measures (B-1).
 // - It compiles against the last release: it may only use API that release has. A scenario for new API arrives
 //   with a define that only the variants that have the API set, and the report says which variants ran it: its
-//   entry in baseline.json has "since": "v1.7.0" (the release that brings the API, newer than baseline.json's
-//   release), and its registration sits inside `#if NOPE_SINCE_1_7_0`. tools/regression.py run defines that symbol
+//   entry in baseline.json has "since": "v1.8.0" (the release that brings the API, newer than baseline.json's
+//   release), and its registration sits inside `#if NOPE_SINCE_1_8_0`. tools/regression.py run defines that symbol
 //   for the Candidate variant only, so the Baseline variant (the release) leaves the scenario out and the report
 //   judges it in the candidate alone. When the release that has the API becomes the baseline, the `since` and the
 //   `#if` go (CONTRIBUTING.md, release step 5) and the scenario counts for both variants.
@@ -63,10 +63,8 @@ namespace NOPE.Regression.Catalogue
             Add("S2", "Result<class, string>: lookup, Ensure, Map, Bind, Match", Sync, true, ReferencePayload);
             Add("S3", "Result<48-byte struct, enum>: Ensure, Map, Bind, Match", Sync, true, LargeStruct);
             Add("S4", "Lambdas that capture per-call state (closures)", Sync, false, CapturedClosures);
-#if NOPE_SINCE_1_7_0
             Add("S4.state", "S4 with state-passing overloads: one ValueTuple state, nothing captured", Sync, true, StatePassing);
-#endif
-            Add("S5", "MapSafe, nothing thrown", Sync, false, MapSafeNoThrow);
+            Add("S5", "MapSafe, nothing thrown", Sync, true, MapSafeNoThrow);
             Add("S6.tuple", "CombineValues of 3 results (tuple)", Sync, true, CombineTuple);
             Add("S6.params", "CombineValues of 6 results (params array)", Sync, false, CombineParams);
             Add("S7", "Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses", Sync, true, MaybeLookup);
@@ -77,10 +75,8 @@ namespace NOPE.Regression.Catalogue
             Add("C1", "Conversions: Maybe to Result to Maybe to Result", Sync, true, Conversions);
             Add("P1.closure", "Purchase: Ensure, Ensure, Bind, Map, Match; lambdas capture the player and the shop", Sync, false, PurchaseClosure);
             Add("P1.static", "Purchase: the same, lambdas read a static shop and capture nothing", Sync, true, PurchaseStatic);
-#if NOPE_SINCE_1_7_0
             Add("P1.state", "Purchase: the same, state-passing overloads, reference-type state", Sync, true, PurchaseState);
             Add("P1.tuple", "Purchase: the same, state-passing overloads, ValueTuple state", Sync, true, PurchaseTuple);
-#endif
 #if NOPE_UNITASK
             AddAsync(list);
 #endif

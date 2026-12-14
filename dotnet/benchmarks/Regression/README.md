@@ -71,7 +71,7 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | S2 | `Result<class, string>`: lookup, Ensure, Map, Bind, Match | yes | reference payloads, shared generic code |
 | S3 | `Result<48-byte struct, enum>`: Ensure, Map, Bind, Match | yes | copies of a large payload |
 | S4 | lambdas that capture per-call state | no | what closures cost (the allocation is the user's) |
-| S5 | MapSafe, nothing thrown | no | the try/catch path when nothing throws |
+| S5 | MapSafe, nothing thrown | yes | the try/catch path when nothing throws |
 | S6.tuple, S6.params | CombineValues of 3 results (tuple), of 6 (params array) | tuple: yes | arities, the params array |
 | S7 | Maybe: TryFind, Where, Map, GetValueOrDefault; 5% misses | yes | Maybe |
 | M1.int, M2.class | 16 distinct pipelines per combinator, distinct lambdas, `Result<int, enum>` and `Result<class, string>` | yes | B-4 rule 2: no delegate target dominates the PGO profile |
@@ -79,7 +79,8 @@ returns a checksum (B-3). It compiles against the last release, so it uses only 
 | L1 | 13 steps on `Result<int, enum>` | yes | long chains |
 | C1 | Maybe to Result to Maybe to Result | yes | conversions |
 | A1, A2, A3 | async (UniTask): source completed, source pending, one real await mid-chain | yes | the async paths of #82 |
-| A4 | async MapSafe, source completed | no | |
+| A4 | async MapSafe, source completed | yes | |
+| A5 | A1 with a CancellationToken that Bind, Ensure and Tap take as their state (`since` v1.8.0) | yes | the state-passing overloads of the async shapes (#105, #212): a token without a closure |
 | X1 | MapSafe, every call throws | no | **reported separately**: an exception's cost swamps the library's; isolated mode only |
 
 *Zero-alloc* marks a scenario that must allocate exactly 0 B on CoreCLR. The mark is the catalogue's claim, judged
@@ -98,8 +99,8 @@ net8.0, net9.0 (both is `true`). Marked `true`, such a scenario would fail on ne
 net9.0.
 
 **A scenario for new API** (`since`). The catalogue compiles against the last release, so a scenario that uses API
-the release does not have needs two things in one commit: its entry says `"since": "v1.7.0"` (the release that brings
-the API, newer than `release`), and its registration in `Catalogue/*.cs` sits inside `#if NOPE_SINCE_1_7_0`.
+the release does not have needs two things in one commit: its entry says `"since": "v1.8.0"` (the release that brings
+the API, newer than `release`), and its registration in `Catalogue/*.cs` sits inside `#if NOPE_SINCE_1_8_0`.
 `regression.py run` defines that symbol for the **Candidate** variant only (`NopeSinceDefines`,
 [`Variants/Variant.targets`](Variants/Variant.targets)), so the Baseline variant, the release, leaves the scenario out;
 `players.py setup` does the same for the players ([Players](#players-phase-2)).
@@ -129,14 +130,14 @@ run by the benchmark job only. When the release that has the API becomes the bas
 
 The C# sources add the scenarios; [`baseline.json`](baseline.json)'s `catalogue` lists what they must add, in
 catalogue order: each id with its kind, its pipeline executions per call (`ops`), its zero-allocation mark, the
-compile symbols it needs (A1 to A4: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
+compile symbols it needs (A1 to A5: `NOPE_UNITASK`) and, for new API, `since`. The report fails when either variant
 measured anything else (the Baseline variant without the `since` scenarios): a scenario removed, renamed, repeated or
 added without its entry, an empty catalogue, a changed mark, kind, ops or order. Each verify file records its
 variant's whole catalogue in registration order, so a `since` scenario listed in the wrong place fails on its pull
-request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A4 from both variants, and that fails too.
+request, although it runs apart, after the others (#186). A lost `NOPE_UNITASK` in `Variants/Variant.targets` drops A1 to A5 from both variants, and that fails too.
 Since the list is in `baseline.json`, the ratchet sees a scenario leave or lose its mark.
 
-Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3) folds what the action
+Every scenario that runs a side-effect-only operator (`Tap`: S1, S4, M1, M2, L1, A1 to A3, A5) folds what the action
 wrote into its checksum: the action writes a static (S4: `World.Applied`) that the scenario resets when it starts.
 A `Tap` that skipped its action, or ran it twice, changes the checksum. M1.int's pipelines fail in every stage on
 some inputs, as S1.90's do: per 1,000 entities, 106 at `Validate`, 87 at `Bind`, 66 at `Ensure`.
@@ -173,9 +174,9 @@ instantiation of `System.*` code for whichever variant reaches it first, and tha
 - **mixed**: one process per variant, scenario order and pass (the candidate's without its `since` scenarios);
 - **isolated**: BenchmarkDotNet, one process per scenario and variant, for the scenarios the baseline has.
 
-**Baseline** is the release in `baseline.json` (now `v1.6.0`). `regression.py fetch-baseline` runs
+**Baseline** is the release in `baseline.json` (now `v1.7.0`). `regression.py fetch-baseline` runs
 `git archive` of the tag into `Variants/Baseline/obj/source/` (git-ignored), fetching the tag first when the
-checkout lacks it (`git fetch --depth=1 origin +refs/tags/v1.6.0:refs/tags/v1.6.0`, which a shallow CI
+checkout lacks it (`git fetch --depth=1 origin +refs/tags/v1.7.0:refs/tags/v1.7.0`, which a shallow CI
 checkout needs), and warns when origin has a newer release. Without those sources the Baseline project
 compiles a stub whose catalogue says to run `fetch-baseline`, so `dotnet build NOPE.sln` works everywhere. The
 extracted sources are marked generated code, so `dotnet format` and the analyzers leave the release as it was
@@ -278,13 +279,13 @@ A run that cannot be judged stops the report with one `::error` and a job summar
 
 ```json
 {
-  "release": "v1.6.0",
-  "commit": "55ad50b07d69b83824b474239301ae9e544ac1bc",
+  "release": "v1.7.0",
+  "commit": "5d68f381e1d0d74404a446edac6ec2d7b3313505",
   "catalogue": {
     "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S6.params": {"kind": "sync", "ops": 1000, "zero_allocation": ["net9.0"]},
     "A1": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
-    "S8": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.7.0"}
+    "S8": {"kind": "sync", "ops": 1000, "zero_allocation": true, "since": "v1.8.0"}
   },
   "allocation_ceilings": [],
   "allocation_increases": [],
@@ -293,7 +294,7 @@ A run that cannot be judged stops the report with one `::error` and a job summar
 ```
 
 (The catalogue is shortened here, and S6.params's list and S8 show the two forms that the file does not use yet: a
-mark on one framework, a scenario for new API. The file lists all twenty scenarios.)
+mark on one framework, a scenario for new API. The file lists all twenty-five scenarios.)
 
 `release` is the last release: the Baseline variant's tag, and what every entry is against. `commit` pins it:
 `fetch-baseline` refuses a tag that resolves to any other commit (a release tag never moves, CONTRIBUTING.md), and
@@ -549,9 +550,9 @@ files of the CoreCLR host, so one report reads both.
 
 | Configuration | Player | When | Time gate |
 |---|---|---|---|
-| `mono` | Mono, Unity 6000.0.85f2 | nightly; any branch on request | 10%, see [noise floor](#the-players-noise-floor) |
-| `il2cpp-release` | IL2CPP *Faster runtime*, compiler configuration *Release* | nightly; any branch | 10%, see noise floor |
-| `il2cpp-master` | IL2CPP *Faster runtime*, *Master* | before a release | 10%, see noise floor |
+| `mono` | Mono, Unity 6000.0.85f2 | nightly; any branch on request | 10%, advisory (see [noise floor](#the-players-noise-floor)) |
+| `il2cpp-release` | IL2CPP *Faster runtime*, compiler configuration *Release* | nightly; any branch | 10%, **blocking** on what a second build confirms ([#188](#the-time-gate-188)) |
+| `il2cpp-master` | IL2CPP *Faster runtime*, *Master* | before a release | 10%, advisory (see noise floor) |
 | `il2cpp-smaller` | IL2CPP *Faster (smaller) builds*, *Release* | before a release | informational |
 | `unity7-coreclr` | Unity 7 (7000.0.0a23) CoreCLR | before a release, on a workstation | 10%, advisory (no CI floor) |
 
@@ -560,14 +561,16 @@ a player that refuses to report because code under test was compiled without opt
 cannot be judged (a file missing or malformed, a development player, a player whose backend, IL2CPP compiler
 configuration or Unity version is not its configuration's, a player that holds another variant's assembly (the
 one-variant check, below), a CoreCLR reference from another commit). The 10% time gate (7.3) blocks only where the
-committed noise floor allows it (below), and **today it allows it nowhere**: a slower scenario is a warning in every
-configuration. Allocation is advisory (B-6).
+committed noise floor allows it (below): today on IL2CPP *Release*, on a slowdown of the fastest processes that an
+independent build on another runner shows too ([#188](#the-time-gate-188)). In the other configurations a slower
+scenario is a warning. Allocation is advisory (B-6).
 
 ### How a player is made
 
 ```
 Player/Runtime/PlayerMain.cs         -regressionMode verify|mixed: the entry point ([RuntimeInitializeOnLoadMethod])
-Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), off unless asked for
+Player/Runtime/FrameSliced.cs        the frame-sliced mode (-regressionFrames), the mode CI runs (#202)
+Player/Runtime/PlayerExit.cs         how every process quits: a few frames after its file is written (#192)
 Player/Runtime/PlayerEnvironment.cs  the build facts and the `runtime` object of every raw file
 Player/Editor/RegressionPlayerBuild.cs  one release player per variant, for one configuration
 tools/players.py setup               generates the Unity project (git-ignored, Player/obj/Unity)
@@ -643,24 +646,68 @@ a scenario that is zero-allocation on CoreCLR but shows a collection or more tha
 block or allocation context) in a player; a candidate that allocates where the release did not; a candidate with
 more collections than the release (by 10% and at least 3).
 
-**Frame-sliced mode** (#86 phase 2, #202). By default a player runs each verify measurement and each mixed round in one
-frame, as the CoreCLR host does; the nightly runs and the players' noise floor were measured that way. With
-`players.py run --frames N` (`-regressionFrames N`; `Player/Runtime/FrameSliced.cs`), every process runs at most N
-operations per frame and lets the player loop run between slices: the same checksums, the same two allocation
-measurements (after 16 warm-up frames and a full collection, across the sliced frames), and mixed mode's warm-up,
-pause and rounds with each round's time summed over its slices, never over the frames between them. UniTask returns
-its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so a UniTask scenario run in one frame on IL2CPP
-measures a pool that never refills; #202 records what A2 and A3 show in each mode. `environment.json` records
-`frame_slice_ops` (`null` in the tight loop), and so does each raw file of a frame-sliced process (a tight-loop raw
-file has no such key). The report blocks a run any of whose processes did not run the mode `environment.json`
-records, the candidate's `since` process (`verify-candidate-since.json`) included, and notes a frame-sliced run; its
-tables carry `frame_slice_ops` only then, and `noise` refuses such a table, as the noise floor and its samples are the
-nightly's tight loop until the nightly switches modes (#202). For the same reason a frame-sliced run's time gate is
-advisory: no noise floor describes frame-sliced runs yet. The
-head-to-head players always run frame-sliced. A Linux player that runs frames
-needs an X display, even with `-nographics`: without one both head-to-head players crashed in their first frame
-(SIGSEGV, run 48651046428), so a frame-sliced run on Linux goes under `xvfb-run` (`run --launcher "xvfb-run
---auto-servernum"`). The default mode quits before the first frame and needs none.
+**Frame-sliced mode** (#86 phase 2, #202). Every player run is frame-sliced: `players.py run` runs every process at
+most `FRAMES` (65,536) operations per frame (`-regressionFrames N`; `Player/Runtime/FrameSliced.cs`) and lets the
+player loop run between slices: the same checksums, the same two allocation measurements (after 16 warm-up frames and
+a full collection, across the sliced frames), and mixed mode's warm-up, pause and rounds with each round's time summed
+over its slices, never over the frames between them. The mode is players.py's default, not an argument of the
+workflow, because the scheduled nightly runs the default branch's workflow file against `develop`'s players.py: an
+argument would reach the nightly only with a release. `run --frames N` runs another slice; `run --tight` runs each
+verify measurement and each mixed round in one frame, as the CoreCLR host does, which was the players' mode until
+#202. `environment.json` records `frame_slice_ops` (`null` in the tight loop), and so does each raw file of a
+frame-sliced process (a tight-loop raw file has no such key). The report blocks a run any of whose processes did not
+run the mode `environment.json` records, the candidate's `since` process (`verify-candidate-since.json`) included, and
+notes the mode. A table, a sample and a floor entry carry `frame_slice_ops`; the floor of a configuration is measured
+in `FRAMES` once a sample of that mode exists (the tight loop's otherwise), and a time gate is advisory when its floor
+describes another mode than `FRAMES`, or the run another mode than its floor (a local `--tight` run). A confirmation
+refuses a first run of another mode. The head-to-head players always run frame-sliced.
+
+Why (#202): UniTask returns its pooled runners at the end of a frame (positioning.md 8.2, trap 2), so on IL2CPP a
+UniTask scenario run in one frame rents a new runner for every suspended method of every operation, from a pool that
+never refills. Run 49089834997 ran the same A/A builds in both modes, one after the other on one runner each (B/op is
+the heap growth of verify; ns/op the fastest process of mixed mode):
+
+| Row | IL2CPP *Release*, tight loop | IL2CPP *Release*, 65,536 per frame | Mono, tight loop | Mono, 65,536 per frame |
+|---|---|---|---|---|
+| A2 (source pending) | 2,086 B/op, 2,770 ns | **0** B/op, **2,112** ns | 0 B/op | 0 B/op, 1.00 of the tight loop |
+| A3 (one real await) | 896 B/op, 1,413 ns | **0** B/op, **1,114** ns | 0 B/op | 0 B/op, 0.99 |
+| A1, A4 | 0 B/op, 168.6 and 78.1 ns | 0 B/op, 168.7 and 78.1 ns | 0 B/op | 0 B/op, 0.99 and 1.00 |
+| the other rows of mixed mode | | median 0.999 of the tight loop (0.989 to 1.119) | | median 1.001 (0.957 to 1.011) |
+
+In one frame, A2 and A3 measured UniTask's allocation too (about 660 and 300 ns of every operation, 31% and 27% of
+their frame-sliced time), so a slowdown of NOPE's code showed as a smaller ratio: 15% of A2's frame-sliced time is
+11.4% of its tight-loop time. The runner was a Xeon Platinum 8573C (IL2CPP) and an AMD
+EPYC 9V74 (Mono); a second frame-sliced pass on the same runner gave the same figures (A2 2,134 ns, A3 1,116 ns; the
+other rows 0.993 to 1.115). One row of IL2CPP moved by more than 2.1%: P1.closure, which allocates a closure per call,
+1.119 (360 against 322 ns; 1.115 in the second pass, 1.066 at 4,096 per frame), so the floor is measured in the mode the
+gate compares. Slices of 4,096 and 1,024 operations removed the allocation as well, but moved the other rows more
+(medians 1.004 and 1.011; at 4,096 S1.100 reached 1.118, and at 1,024 S6.params reached 1.146, S4 1.222 and P1.closure
+1.256). A Linux player that runs frames needs an X display,
+even with `-nographics`: without one both head-to-head players crashed in their first frame (SIGSEGV, run
+48651046428). Since #192 that holds for `--tight` too, which runs a few frames before it quits (below). So
+`players.py run` starts each player under `xvfb-run --auto-servernum` on Linux when there is no `DISPLAY` and
+`--launcher` gives no other prefix, records it as `launcher` in `environment.json`, and refuses to start a player
+when there is neither a display nor `xvfb-run` (#298). The display does not depend on the workflow: the scheduled
+nightly runs develop's `players.py` with the default branch's benchmark-players.yml, and v1.7.0's passed no
+`--launcher`, so every player of the nightly of 2026-12-13 (run 49082763394) crashed after its complete output, in
+the frames before it quits (exit -11), and the run failed.
+
+**How a player quits** (#192). The tight loop used to call `Application.Quit` in the frame that measured, before the
+player loop had run a frame, and about one process in twelve then crashed while the player shut down, after its file
+was complete: `Received signal SIGSEGV (11) - code:1 errno:0 addr:0x20` (IL2CPP) or `Got a SIGSEGV while executing
+native code` (Mono), on a thread of `UnityPlayer.so` other than the main one, with the same frames every time. That was
+225 of 2,782 processes in the 58 runs of 2026-12-09 to 12-12 (IL2CPP Release 10.5%, Master 10.7%, Faster (smaller)
+builds 8.0%, Mono 4.7%), in both roles, in verify and mixed processes. The exit code was mostly 0, so most of those
+runs passed. The frame-sliced players, which quit from a coroutine after frames, never crashed. Now every process ends in
+`Player/Runtime/PlayerExit.cs`: its file is written as before, then the player loop runs ten frames in which nothing is
+measured, then the player quits with its code. `players.py run` still counts what the logs say: `environment.json`
+records `player_processes` and `shutdown_crashes` (each crash's file, exit code, line, and whether it came after the
+process's complete output: its last line of output and its file written; only such a crash is called one while it
+shut down), the report shows the count (a warning when there is one, a note when there is none), and a run that stops
+on an exit code other than 0, or on an exit 0 without its file, names the crash. A Mono player that crashed without an
+X display printed a third line, `Caught fatal signal - signo:11` (#298), which counts as well. Any exit code other
+than 0 still fails the run (through `xvfb-run` a signal is 128 plus its number, 139 for SIGSEGV), and nothing is
+retried.
 
 ### The report
 
@@ -674,10 +721,12 @@ not be an A/A run, both of its roles must hold the same scenarios, and each chec
 otherwise the run cannot be judged. The report has the phase 1 layout with the player's environment line (Unity version, backend, configuration and
 IL2CPP compiler configuration, code generation, stripping, GC mode, OS, CPU, runner, commits and the candidate's
 `NOPE_SINCE_*` symbols, passes), a table of
-checksums and allocation, and the B-4 time table with each row's bound (10%, or a declared worst case's
-`player_bound`). Declared worst cases and cross-runtime trades in `baseline.json` are evaluated on the player
-whose name they use (`mono`, `il2cpp-release`, `il2cpp-master`, `unity7-coreclr`). `--tables` writes
-`players-<config>[-aa].json` and `.md`.
+checksums and allocation, and the time table: B-4's statistic and the gate's (*Fastest processes*, below), with
+each row's bound (10%, or a declared worst case's `player_bound`); a row is marked by the gate's. Declared worst
+cases and cross-runtime trades in `baseline.json` are evaluated on the player whose name they use (`mono`,
+`il2cpp-release`, `il2cpp-master`, `unity7-coreclr`), with the gate's statistic. `--tables` writes
+`players-<config>[-aa].json` and `.md`; with `--confirm-of FIRST.json` (one `--player`) the run confirms the first
+run of that table, and the tables are `players-<config>[-aa]-confirmation.*`.
 
 Two rules of the CoreCLR suite (#182) work differently here. Verify on CoreCLR runs with `DOTNET_TieredPGO=0`; the
 players are not held to it: Mono and IL2CPP have no dynamic PGO, and the Unity 7 CoreCLR player runs on its runtime's
@@ -695,54 +744,134 @@ not run them apart or whose baseline ran one, and judges such a scenario by its 
 candidate's (the reference run has it from its own process apart). Its row says "— (not in it)" in the release's
 column and has no time.
 
+### The time gate (#188)
+
+B-4's statistic takes, per cell (scenario order, variant order, role), the median over the passes of each process's
+median, and per scenario order the geometric mean over the two variant orders. On the hosted runners it moved past
+the gate in runs of the same code, for two reasons that the 46 runs of the same code downloaded for #188 (15 Mono,
+12 IL2CPP *Release*, 11 *Master*, 8 *Faster (smaller) builds*; AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 8573C and
+6975P/6973P) show apart:
+
+- **Slow processes.** Now and then a whole process runs 20% to 100% slower: S6.params cells of 60 ns against 82 to
+  101 ns, P1.closure 190 against 395 ns, S3 113.6 against 137 and 170 ns. Two slow passes of three move a cell's
+  median. Nothing makes a process faster than its code, so the gate compares **the fastest process of each role**:
+  per scenario order, the minimum over every pass and both variant orders, candidate over baseline; the worse order
+  decides (`players.py` `GATE_STATISTIC`; the table's *Fastest processes*). In those 12 IL2CPP *Release* runs it
+  stayed below 1.042 upwards; B-4's statistic reached 1.097.
+- **A build's own bias.** In run 48434852762 (EPYC 7763) L1 measured 0.837 because that run's baseline player was
+  slow: 117.8 ns, where the same v1.6.0 code took about 98 ns in 15 other runs on that CPU and the run's candidate
+  97.5 ns. Every process of that build is slow, so no statistic of one run can tell it from a change; about one build
+  in 70 did this. A second build can. So on IL2CPP *Release* (`CONFIGS` `confirm`) a time failure of the player job
+  is **confirmed** by an independent build on another runner, and blocks only when both runs show it.
+
+How a run goes ([`benchmark-players.yml`](../../../.github/workflows/benchmark-players.yml)): the player job reports
+its time failures as *to be confirmed* (warnings, and `to_confirm` in its table). *Time failures to confirm* reads
+that table (`players.py confirm-needed`, from the newest attempt that has it); when it lists failures and the first
+run failed nothing else, *Confirmation (il2cpp-release)* builds both players again, runs them as the player job did,
+and reports with `--confirm-of` the first table: a failure both runs show blocks, and its line gives both runs'
+figures; one the second run does not show is a note ("not confirmed"); one only the second run shows is a warning. A
+missing or unreadable first table fails the check, so a time failure never passes unconfirmed. Re-running a failed
+confirmation is a third independent build: a slowdown fails it again. Mono and IL2CPP *Master* have no confirmation
+run, so one run would decide, and their gates stay advisory.
+
+What the fastest process cannot see: a slowdown that only some processes show. A slowdown of every call moves every
+process; one that comes in bursts longer than a round, or with some state of a process, moves B-4's statistic, which
+the table shows next to the gate's, but not the fastest processes.
+
+**Proof, on top of #192's shutdown fix** (in the tight loop, before #202). Five runs of IL2CPP *Release* with a 15% slowdown seeded into the
+candidate's S3, L1, A2 and P1.closure (3 of every 20 calls run twice; a commit that was never merged) blocked S3, L1
+and P1.closure in all five: the player job listed them (1.114 to 1.494 on the fastest processes), and the
+confirmation, on another runner, showed them again (1.109 to 1.355). A2 never reached the gate, which is right for
+that seed. A2 runs 1 to 4 calls per 10 ms round, so the seed slowed whole rounds in bursts rather than every call,
+and half of the candidate's processes ran at the baseline's speed (run 49058637651: 2,034 to 2,094 ns, the other half
+2,697 to 3,369 ns). The 20 unseeded rows of those runs run the same code in both roles over 10 independent builds on
+5 CPU models. What a run's two builds both showed stayed within 0.945 to 1.018. One build reached 1.137 once:
+S6.params, whose garbage collections make about half of its catalogue-order processes slow, and all six of that
+build's candidate processes were slow. Its confirmation cleared it. The seed also moves code of the candidate's
+assembly: M1.int measured about 0.945 on both AMD 9V models and S1.50 about 1.05 on the Xeon 6973P in every build.
+An A/A run on top of #192 (49067441812, Xeon 6975P; none of its 26 player processes crashed) stayed within 0.994 to
+1.004 on the fastest processes, while B-4's statistic reached 1.190 (P1.closure). It is not among the floor's samples:
+it would widen B-4's recorded range, which is the maintainer's call (the Ratchet). With it, the gate's floor would stay
+0.993 to 1.025 (28 pairs on 5 CPU models).
+
 ### The players' noise floor
 
-Measured on the pull request that added the players, on `ubuntu-latest` (4 cores; AMD EPYC 7763, 9V45 and 9V74
-and an Intel Xeon Platinum 8573C machine), with the settings of CI. Every run counts in which both roles ran the same
-code: three A/A runs (the v1.6.0 player in both roles: runs 48412666217, 48412672785, 48412679689) and the runs of
+Measured on `ubuntu-latest` (4 cores) with the settings of CI, from runs in which both roles ran the same code. On a
+perfect machine every ratio would be 1.00. Mono and IL2CPP *Release* are measured frame-sliced at `FRAMES` (65,536
+operations per frame), as CI runs them (#202): four A/A runs of v1.7.0 (the release player in both roles), the
+diagnostic 49089834997 (its main tables; its second frame-sliced pass is not a sample) and 49109307542, 49109314559,
+49109321373, on AMD EPYC 7763 and 9V74 and Intel Xeon Platinum 8573C (Mono) and AMD EPYC 9V74 and Intel Xeon Platinum
+8573C and 6975P-C (IL2CPP *Release*); none of their 208 player processes crashed. An A/A run uses one build in both
+roles, so this floor has no difference between two builds of the same code; for IL2CPP *Release* the confirmation, an
+independent build, covers that ([#188](#the-time-gate-188)). IL2CPP *Master* and *Faster (smaller) builds* keep the
+tight loop's floor (below) until a pre-release A/A run measures them frame-sliced: until then their gates are advisory
+or informational for that reason as well.
+
+| Configuration | Mode | Runs | Mixed, B-4 statistic | 90% of rows within | The gate's statistic (#188) | 90% of rows within | Time gate (7.3) |
+|---|---|---|---|---|---|---|---|
+| `mono` | 65,536 per frame | 4 | 0.973 (A1) to 1.071 (A1) | ±1.2% | 0.976 to 1.026 (S6.params), single runs | ±1.2% | **advisory**: no confirmation run |
+| `il2cpp-release` | 65,536 per frame | 4 | 0.941 (P1.closure) to **1.182** (S6.params) | ±1.8% | **0.994 to 1.009** (A3), what both runs of 6 pairs show | ±0.2% | **blocking** |
+| `il2cpp-master` | tight loop | 4 | 0.965 to **1.215** (S5) | ±2.0% | 0.988 to 1.034 (S1.100), single runs | ±1.8% | **advisory**: no confirmation run, and a floor of the tight loop |
+| `il2cpp-smaller` | tight loop | 1 | 0.995 to 1.149 (S5) | ±1.9% | 0.996 to 1.031 (S1.50), single runs | ±2.4% | informational (B-5) |
+
+B-4's statistic of IL2CPP *Release* reaches 1.182 on S6.params in catalogue order in 49109307542 (80.6 against
+68.2 ns), whose fastest processes gave 0.9995 and whose reversed order gave 1.002: the processes that S6.params's
+garbage collections make slow (#188), which the gate's statistic does not read. With Mono's A1 at 0.973 (49109321373,
+AMD EPYC 7763), the frame-sliced floor widens three of B-4's figures against the tight loop's (IL2CPP *Release*
+0.837 to 1.097 and ±1.7%, Mono 0.974 to 1.120), a loosening under the Ratchet (`ratchet-loosening`, #202), while the
+statistic the gate compares narrows from 0.993 to 1.025 (±0.6%) to 0.994 to 1.009 (±0.2%).
+
+The tight loop's floor was measured on the pull request that added the players (AMD EPYC 7763, 9V45 and 9V74 and an
+Intel Xeon Platinum 8573C machine): three A/A runs of v1.6.0 (48412666217, 48412672785, 48412679689) and the runs of
 the candidate against v1.6.0 while the working tree's runtime was v1.6.0's, which compare two players built
 separately from identical sources (nightly suite: 48408772368, 48412652639, and for IL2CPP *Release* the later
-48434852762 and 48440449303; pre-release suite: 48412658371).
-Run 48408772368 failed one gate, a CoreCLR reference from another commit (the workflow then checked out the branch
-by name, fixed since); its player code was the final one, so its times count. On a perfect machine every ratio
-would be 1.00.
+48434852762 and 48440449303; pre-release suite: 48412658371). Run 48408772368 failed one gate, a CoreCLR reference
+from another commit (the workflow then checked out the branch by name, fixed since); its player code was the final
+one, so its times count. Its figures for Mono and IL2CPP *Release*, which no longer decide:
 
-| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | Time gate (7.3) |
-|---|---|---|---|---|
-| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | **advisory**: two separately built players of the same code differ by 12% |
-| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | **advisory**: two runs of the same code on EPYC 7763 runners measured L1 16% apart (and S3 9.7%) |
-| `il2cpp-master` | 4 | 0.965 to **1.215** (S5) | ±2.0% | **advisory**: one A/A run measured S5 21% apart |
-| `il2cpp-smaller` | 1 | 0.995 to 1.149 (S5) | ±1.9% | informational (B-5) |
+| Configuration | Runs | Mixed, B-4 statistic | 90% of rows within | The gate's statistic (#188) | 90% of rows within |
+|---|---|---|---|---|---|
+| `mono` | 5 | 0.974 to **1.120** (S1.50) | ±3.1% | 0.964 to **1.099** (A1), single runs | ±3.6% |
+| `il2cpp-release` | 7 | **0.837** (L1) to 1.097 (S3) | ±1.7% | 0.993 to 1.025 (M1.int), what both runs of 21 pairs show | ±0.6% |
 
 [`results/players/noise-floor.json`](results/players/noise-floor.json) holds these figures, and
 [`results/players/samples.json`](results/players/samples.json) where they come from: one record per run (its run
-id, commits, runner, CPU, Unity version, checksums against CoreCLR, blocking lines and each scenario's mixed
-statistic). A test checks that the floor is computed from the samples. The full tables stay in each run's artifact
-and job summary; the samples keep what the floor needs (17 KB, where the tables took 548 KB). `players.py noise
+id, commits, runner, CPU, Unity version, checksums against CoreCLR, blocking lines, each scenario's mixed statistic
+and, since #188, the gate's: `gate_statistics`, computed for the 17 runs of the tight loop from their artifacts, where
+B-4's statistic came out as committed; since #202 its mode, `frame_slice_ops`). A configuration's floor is computed
+from its samples of the mode `FRAMES` once it has one, from the tight loop's otherwise, and records the mode, so a
+floor of one mode never mixes in the other's runs. A test checks that the floor is computed from the samples. The
+full tables stay in each run's artifact and job summary; the samples keep what the floor needs. `players.py noise
 TABLE.json... --write results/players/noise-floor.json` adds runs: it takes a table only from an A/A run, or from a
 run whose two commits have the same `Packages/Unity-NOPE/Runtime` (a `git diff` it runs itself); a run that
 measured a change is refused, since it is not noise.
 
-The report decides from the floor, per configuration, and says why in the job summary: the time gate blocks when at
-least three runs are measured, their largest deviation is below the 10% gate, and three times the 90% figure fits
-within it (7.3: a threshold of about three times the floor). So on hosted runners **no player time gate blocks
-today**: Mono, IL2CPP *Release* and IL2CPP *Master* report their time rows as warnings until a quieter runner, a
-sturdier statistic (#188), or more runs that show the outliers above were rare, are measured the same way. It
-fails closed: a missing, empty or malformed
+The report decides from the floor, per configuration, and says why in the job summary. The floor of the gate's
+statistic (`gate` in `noise-floor.json`) is of single runs, or, for a configuration whose failures are confirmed, of
+every pair of its runs: per scenario, what both runs show (the smaller ratio when both are above 1, the larger when
+both are below, 1 when they disagree), which is what a confirmed failure has to exceed. The time gate blocks when the
+configuration has a confirmation run, at least three runs on at least two CPU models are measured, the gate floor's
+largest deviation is below **half** the 10% gate (#188: "well inside" it), and three times its 90% figure fits
+within the gate (7.3: a threshold of about three times the floor). So **IL2CPP *Release* blocks**: 6 pairs of its 4
+frame-sliced runs on 3 CPU models stay within 0.994 and 1.009. Mono and IL2CPP *Master* report their time rows as
+warnings: one run would decide there. A floor of another mode than `FRAMES`, or a run of another mode than its floor,
+is advisory too (#202). It fails closed: a missing, empty or malformed
 `noise-floor.json`, a configuration CI measures without an entry, or an entry whose recorded gate is not what its
 figures give, stops the report instead of turning a gate advisory. Only the Unity 7 CoreCLR player, measured on a
 workstation, is advisory without an entry. `noise-floor.json` is under the ratchet (`check_ratchet.py`): a time
-gate moved down (blocking to advisory), a wider floor or a removed entry needs the label `ratchet-loosening`. A new
-floor is a change to `noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
+gate moved down (blocking to advisory), a wider floor or a removed entry needs the label `ratchet-loosening`, and so
+does a gate floor that is removed, of another statistic, no longer confirmed by a second run, wider, or with a higher
+90% figure. `read_floor` holds the recorded gate to what the figures and the rule give, and a gate floor's
+`confirmed` to the configuration's `confirm`, so the rule cannot change without the floor. A new floor is a change to
+`noise-floor.json` and `samples.json` in one pull request, not an edit of the thresholds.
 
-IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code, both on AMD
-EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
+In the tight loop, IL2CPP *Release* blocked on its first five runs (0.992 to 1.044). Two later runs of the same code,
+both on AMD EPYC 7763 runners, measured L1 at **0.837** (run 48434852762, commit abb7836) and S3 at **1.097** (run 48440449303,
 commit 4c3562f), while 90% of the floor's rows stay within ±1.7%. One row past the gate in runs of the same code is
 what the rule above reads, so the gate became advisory: the floor was recomputed with the rule unchanged, and the
-maintainer approved the loosening (`ratchet-loosening` on #184). #188 looks for a statistic that one outlying row does
-not decide. Until then, what holds a release is the checksums, unoptimized builds (P-13), the one-variant check, a
-failed or missing full run of the released files, and an open tracking issue (below, "A release waits for the
-players"); read the time warnings in the run summaries before preparing a release.
+maintainer approved the loosening (`ratchet-loosening` on #184). #188 made it blocking again with the statistic and
+the confirmation above, keeping B-4's floor as it was: L1's 0.837 was the baseline build's bias, which a second build
+does not repeat, and S3's 1.097 came from slow processes (its fastest processes: 1.002).
 
 Mono's outliers are between two builds, not between two runs of one build: in its A/A runs no row passed 1.039,
 while two runs of separately built players gave S1.50 1.120 and 1.001 (S1.90 1.075 and 1.000). Comparing two
@@ -765,7 +894,9 @@ rm -rf dotnet/benchmarks/Regression/Player/obj      # the project, its Library/ 
 
 `build` passes `-releaseCodeOptimization` to every Editor, as the CI builder step does, and builds for the workstation's platform
 (`--target linux64|macos|windows64` for another). `run --quick` tries the pipeline in about a minute; `run --aa`
-runs the baseline player in both roles; `run --frames N` runs frame-sliced, at most N operations per frame. Local times are not evidence: other work on the machine moves them.
+runs the baseline player in both roles. `run` runs every pass frame-sliced at players.py `FRAMES` (65,536 operations
+per frame), as CI does; `--frames N` runs at most N operations per frame, and `--tight` every pass in one frame, the
+tight loop, whose time gate is advisory (#202). Local times are not evidence: other work on the machine moves them.
 
 **Unity 7 CoreCLR player** (before a release, while Unity 7 is in alpha and has no CI image): the same commands
 with a project of its own, so that the Unity 6 project is not upgraded.
@@ -792,8 +923,9 @@ no job of it is a pull request check:
   reaches `main` with a release; until then, dispatch the nightly suite on `develop`. On a failure, the job
   *Tracking issue* opens the issue "Nightly player benchmarks fail on develop (#97)" (labels `performance`,
   `area:ci`), or comments on it if it is open: one issue, never one per night. It does so whatever failed, the plan
-  or the CoreCLR job with no artifact included. A passing nightly comments on an open issue and leaves closing it to
-  a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
+  or the CoreCLR job with no artifact included, but not for a run cancelled by hand (#249). It lists the failed
+  gates of the tables of the commit it reports only: a table of an earlier attempt that measured another commit is
+  named, not read (#249). A passing nightly comments on an open issue and leaves closing it to a person. The issue is the one `github-actions[bot]` opened (by its title, or by a mark in its body if it was
   renamed); an issue somebody else opens with that title is not it.
 - **Pre-release** (`workflow_dispatch`, suite `pre-release`, on `develop`): `il2cpp-master` and
   `il2cpp-smaller` (informational). The Unity 7 CoreCLR player runs on a workstation (above).
@@ -804,7 +936,9 @@ no job of it is a pull request check:
   <configs> at <commit>* (verify mode of both variants: the reference), one *Player (<config>), <mode> run at
   <commit>* per configuration (generate the project, build both players with
   [game-ci/unity-builder](https://github.com/game-ci/unity-builder) in the `unityci/editor` IL2CPP image, run them,
-  report into the job summary), and *Tracking issue* (scheduled runs only, the one job with `issues: write`) or
+  report into the job summary), *Time failures to confirm* and *Confirmation (<config>), <mode> run at <commit>*
+  (IL2CPP *Release*: [#188](#the-time-gate-188); the confirmation runs only when the player job's table lists time
+  failures to confirm), and *Tracking issue* (scheduled runs only, the one job with `issues: write`) or
   *Tracking issue (dry run)* (dispatched runs: read-only, prints what the nightly would do). The plan job resolves
   the measured commit once (`develop`'s head for the nightly, the dispatched commit otherwise), and every job checks
   out that commit. The mode is `full` (no A/A, 3 passes), `A/A` or `<n> passes`; the job names are what the release
@@ -812,7 +946,13 @@ no job of it is a pull request check:
   The Unity license secrets go to the builder step only. No `Library/` cache: the project is small, and the
   repository's cache budget belongs to the test jobs.
 - Artifacts: `benchmark-players-<config>[-aa]-attempt<n>` (the raw files, the players' logs, the tables, each
-  build's `build.txt`) and `benchmark-players-coreclr-attempt<n>`, for 90 days.
+  build's `build.txt`), `benchmark-players-<config>[-aa]-confirmation-attempt<n>` (the same, of a confirmation) and
+  `benchmark-players-coreclr-attempt<n>`, for 90 days.
+- Re-runs (#193): *Re-run failed jobs* can pass. It does not run the CoreCLR job again when that passed, so a player
+  job reads the CoreCLR artifact from the newest attempt of the run that has it, and the tracking issue reads each
+  player's tables the same way (`.github/scripts/attempt_artifacts.py`). Every attempt of a run builds the same
+  commit; the script refuses an artifact of another run, head commit or later attempt, or two of one name, and then
+  downloads nothing (#249), and the report refuses a reference of another commit than the players'. The release check reads a run's final attempt only (below).
 
 Cost, measured in the runs above (GitHub-hosted `ubuntu-latest`; this repository is public, so the minutes are
 free; a private copy would pay for the Linux minutes):
@@ -825,7 +965,12 @@ free; a private copy would pay for the Linux minutes):
 
 The build step includes pulling the `unityci/editor` image (about two minutes) and two players; the run step is
 verify (2 processes: 12 s on Mono, 33 s on IL2CPP) and 24 mixed processes (about 300 s, the same settings as
-CoreCLR). The job timeout is 120 minutes.
+CoreCLR). Those figures are of the tight loop. Frame-sliced (#202), the run step of the A/A runs 49109307542,
+49109314559 and 49109321373 took 8.1 to 8.8 minutes on Mono and 9.0 to 10.5 on IL2CPP *Release*; on one runner each,
+run 49089834997 measured verify at 68 s against 13 s in the tight loop (Mono) and 115 s against 34 s (IL2CPP), and
+mixed mode at 414 s against 383 s and 476 s against 381 s: about 1.4 to 2.9 more runner minutes per player job. The job timeout is 120 minutes. #188 adds *Time failures to confirm* (under a minute) to every run with
+IL2CPP *Release*, and a confirmation, one more IL2CPP *Release* player job (about 17 minutes), to a run whose player
+job has a time failure to confirm; in the runs of the same code above that would have been none.
 
 ### A release waits for the players
 
@@ -847,13 +992,17 @@ in a read-only job of its own. The check passes when:
   way. A run on another branch or commit counts when, and only when, its files are the release's; a dispatched
   run must name its own head commit as measured, and a scheduled run must be on `main`. The dates of
   commits play no part: a change committed before a run and merged after it is a different tree, so that run
-  does not count;
+  does not count. A run is its **final attempt** (#193): its conclusion and the jobs the API lists for that attempt
+  (`runs/<id>/attempts/<n>/jobs`; a job listed under another attempt fails the check), which after *Re-run failed
+  jobs* are the jobs it ran and the ones it kept as they ended. An earlier attempt that passed never counts, and
+  one that failed does not hold a run whose final attempt passed in full;
 - the tracking issue (the bot's) is closed.
 
 A run fails when a player's checksums differ from CoreCLR's, when a player was built without optimization (P-13),
-when a player holds another variant's assembly (the one-variant check), or when the run cannot be judged; so what
-holds a release is those, a failed or missing full run of the released files, and an open tracking issue. No player
-time gate blocks today (the noise floor above; #188): a slower scenario is a warning in the run's summary.
+when a player holds another variant's assembly (the one-variant check), when the run cannot be judged, or when its
+confirmation shows a time failure on IL2CPP *Release* ([#188](#the-time-gate-188)); so what holds a release is those,
+a failed or missing full run of the released files, and an open tracking issue. A run's conclusion includes its
+confirmation job. In Mono and IL2CPP *Master* a slower scenario is a warning in the run's summary.
 
 A run older than 48 hours is a warning, not a block: its files are the release's, so it is still evidence, and a
 weekend cannot hold a correct release. A schedule that stopped shows up as "no full nightly run measured the files

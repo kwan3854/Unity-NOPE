@@ -12,11 +12,18 @@
 # Blocking (the job fails): a checksum that differs from CoreCLR's, a player that refuses to report because its code
 # was compiled without optimization (P-13), a run that cannot be judged, and the 10% time gate of 07-benchmark-
 # methodology.md 7.3 where the committed noise floor (results/players/noise-floor.json) allows it; otherwise the time
-# gate is a warning. Allocation is advisory (B-6). No job here is a pull_request check.
+# gate is a warning. The gate compares the fastest processes, and where it blocks (IL2CPP Release) a time failure of
+# the player job is confirmed first (#188): the confirmation job builds both players again on another runner and fails
+# on a failure that both runs show. Allocation is advisory (B-6). No job here is a pull_request check.
 #
 # A release PR into main is checked against these runs (Release rules, package-gate.yml; players.py release-check): the
 # job names say what a run measured (mode, configurations, commit), and a run counts only when that commit has the
-# release's files. So the names of the CoreCLR and player jobs are part of that check; players.py reads them.
+# release's files. So the names of the CoreCLR and player jobs are part of that check; players.py reads them, from the
+# run's final attempt.
+#
+# "Re-run failed jobs" can pass (#193): the jobs that read another job's artifact take it from the newest attempt of
+# the run that has it (.github/scripts/attempt_artifacts.py), so a re-run player job reads the CoreCLR job's artifact
+# of the attempt that ran it. Every attempt of a run builds one commit; the script checks the run's head commit.
 name: Benchmark players
 run-name: >-
   Benchmark players (${{ github.event_name == 'schedule' && 'nightly' || inputs.suite }}${{ inputs.aa && ', A/A' || ''
@@ -84,6 +91,7 @@ jobs:
       configs: ${{ steps.plan.outputs.configs }}
       configs_text: ${{ steps.plan.outputs.configs_text }}
       mode: ${{ steps.plan.outputs.mode }}
+      confirm: ${{ steps.plan.outputs.confirm }}
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,6 +151,9 @@ jobs:
     runs-on: ubuntu-latest
     # Measured in the PR of #97 phase 2 (README, "Players", "Cost"): about 25 minutes for Mono, 40 for IL2CPP.
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # the CoreCLR job's artifact, of the attempt that ran it (attempt_artifacts.py)
     env:
       CONFIG: ${{ matrix.config }}
     steps:
@@ -182,19 +193,31 @@ jobs:
           customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
           versioning: None
           allowDirtyBuild: true
+      - name: A virtual X display for the players
+        # Every player now runs a few frames before it quits (Player/Runtime/PlayerExit.cs, #192: quitting before the
+        # first frame crashed one process in twelve at shutdown), and a Linux player that runs frames needs an X display
+        # even with -nographics (README, "Frame-sliced mode"). What is measured runs before those frames.
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
       - name: Run the players (verify, then mixed mode in the documented orders)
         id: run
+        # No --launcher: players.py run starts each player under xvfb-run itself on Linux without DISPLAY (#298). The
+        # scheduled nightly runs this step as the default branch has it, so a dispatch takes the same path.
         run: |
           aa=()
           if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
           python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
             --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
             --passes "$REGRESSION_PASSES" "${aa[@]}"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: The CoreCLR reference, from the newest attempt that has it
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
-        with:
-          name: benchmark-players-coreclr-attempt${{ github.run_attempt }}
-          path: artifacts/players/coreclr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # "Re-run failed jobs" does not run the CoreCLR job again when it passed: its artifact stays the attempt's that
+        # ran it, of the same commit (#193). The report also refuses a reference of another commit than the players'.
+        run: >-
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" --slot benchmark-players-coreclr --flat
+          --out artifacts/players/coreclr --summary "$GITHUB_STEP_SUMMARY"
       - name: Gates and job summary
         if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
         run: >-
@@ -219,34 +242,193 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  confirm-needed:
+    # #188: the configurations whose time failures a second run confirms (players.py CONFIGS confirm: IL2CPP Release)
+    # block only on a failure that an independent build on another runner shows too. This reads each one's first run
+    # (the player job's table) and names those with failures to confirm; a missing or unreadable table fails it.
+    name: Time failures to confirm
+    needs: [plan, coreclr, players]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.coreclr.result == 'success'
+      && needs.plan.outputs.confirm != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the player jobs' artifacts, of the attempts that ran them (attempt_artifacts.py)
+    outputs:
+      configs: ${{ steps.needed.outputs.configs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: The first runs' tables, each from the newest attempt that has it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRM: ${{ needs.plan.outputs.confirm }}
+        run: |
+          slots=()
+          for c in $(jq -r '.[]' <<< "$CONFIRM"); do
+            slots+=(--slot "benchmark-players-$c$([ "$REGRESSION_AA" = true ] && echo -aa || true)")
+          done
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" "${slots[@]}" --out artifacts/players/first
+      - name: What to confirm
+        id: needed
+        env:
+          CONFIRM: ${{ needs.plan.outputs.confirm }}
+        run: >-
+          python3 -B "$SUITE_DIR/tools/players.py" confirm-needed --tables artifacts/players/first --configs "$CONFIRM"
+          --aa "$REGRESSION_AA" --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
+
+  confirmation:
+    # #188: builds both players of a configuration again on another runner and runs them as the player job did; the
+    # report blocks on a time failure that both runs show (--confirm-of the first run's table). Runner noise and one
+    # build's own bias do not repeat in an independent build; a slowdown does. Not a player job's name (players.py
+    # PLAYER_JOB): the release check reads what a run measured from those, and this job's failure from the run's.
+    name: Confirmation (${{ matrix.config }}), ${{ needs.plan.outputs.mode }} run at ${{ needs.plan.outputs.sha }}
+    needs: [plan, coreclr, players, confirm-needed]
+    if: ${{ !cancelled() && needs.confirm-needed.result == 'success' && needs.confirm-needed.outputs.configs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(needs.confirm-needed.outputs.configs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # the first run's and the CoreCLR job's artifacts, of the attempts that ran them (attempt_artifacts.py)
+    env:
+      CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: The first run's table, from the newest attempt that has it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "AA_SUFFIX=$([ "$REGRESSION_AA" = true ] && echo -aa || true)" >> "$GITHUB_ENV"
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" \
+            --slot "benchmark-players-$CONFIG$([ "$REGRESSION_AA" = true ] && echo -aa || true)" --flat \
+            --out artifacts/players/first --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # MSBuild's evaluation of the variant projects is the list of files each player compiles.
+          dotnet-version: 9.0.x
+      - name: The baseline's sources (git archive of the release tag)
+        run: python3 -B "$SUITE_DIR/tools/regression.py" fetch-baseline
+      - name: Generate the players' Unity project
+        run: |
+          variants=Baseline,Candidate
+          if [ "$REGRESSION_AA" = true ]; then variants=Baseline; fi
+          echo "VARIANTS=$variants" >> "$GITHUB_ENV"
+          python3 -B "$SUITE_DIR/tools/players.py" setup --variants "$variants" --unity-version "$UNITY_VERSION"
+      - name: Build the players (one release player per variant)
+        id: build
+        # game-ci/unity-builder (#97 phase 2): the four Unity secrets go to this step only, as in unity-tests.yml.
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-${{ env.UNITY_VERSION }}-linux-il2cpp-4
+          targetPlatform: StandaloneLinux64
+          projectPath: ${{ env.SUITE_DIR }}/Player/obj/Unity
+          buildsPath: ${{ env.SUITE_DIR }}/Player/obj/Builds
+          buildMethod: NOPE.Regression.Player.Editor.RegressionPlayerBuild.Build
+          # -releaseCodeOptimization, as players.py build passes it: the Editor's default in Unity 6, required in Unity 7
+          # batch mode (P-13; the players refuse to run otherwise).
+          customParameters: -releaseCodeOptimization -regressionConfig ${{ matrix.config }} -regressionVariants ${{ env.VARIANTS }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: A virtual X display for the players
+        # Every player now runs a few frames before it quits (Player/Runtime/PlayerExit.cs, #192: quitting before the
+        # first frame crashed one process in twelve at shutdown), and a Linux player that runs frames needs an X display
+        # even with -nographics (README, "Frame-sliced mode"). What is measured runs before those frames.
+        run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
+      - name: Run the players (verify, then mixed mode in the documented orders)
+        id: run
+        # No --launcher: players.py run starts each player under xvfb-run itself on Linux without DISPLAY (#298). The
+        # scheduled nightly runs this step as the default branch has it, so a dispatch takes the same path.
+        run: |
+          aa=()
+          if [ "$REGRESSION_AA" = true ]; then aa=(--aa); fi
+          python3 -B "$SUITE_DIR/tools/players.py" run --config "$CONFIG" \
+            --builds "$SUITE_DIR/Player/obj/Builds/StandaloneLinux64" --out artifacts/players/run \
+            --passes "$REGRESSION_PASSES" "${aa[@]}"
+      - name: The CoreCLR reference, from the newest attempt that has it
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # "Re-run failed jobs" does not run the CoreCLR job again when it passed: its artifact stays the attempt's that
+        # ran it, of the same commit (#193). The report also refuses a reference of another commit than the players'.
+        run: >-
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" --slot benchmark-players-coreclr --flat
+          --out artifacts/players/coreclr --summary "$GITHUB_STEP_SUMMARY"
+      - name: Gates and job summary
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        run: >-
+          python3 -B "$SUITE_DIR/tools/regression.py" report artifacts/players/coreclr --player artifacts/players/run
+          --summary "$GITHUB_STEP_SUMMARY" --tables artifacts/players/tables
+          --confirm-of "artifacts/players/first/tables/players-$CONFIG$AA_SUFFIX.json"
+      - name: Keep the build facts and logs
+        if: always()
+        run: |
+          mkdir -p artifacts/players/builds
+          for d in "$SUITE_DIR"/Player/obj/Builds/StandaloneLinux64/*/; do
+            [ -f "$d/build.txt" ] && cp "$d/build.txt" "artifacts/players/builds/$(basename "$d").txt"
+          done
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-players-${{ matrix.config }}${{ env.REGRESSION_AA == 'true' && '-aa' || '' }}-confirmation-attempt${{ github.run_attempt }}
+          path: |
+            artifacts/players/run/
+            artifacts/players/tables/
+            artifacts/players/builds/
+          if-no-files-found: warn
+          retention-days: 90
+
   tracking-issue:
     # The nightly only: one issue, opened on the first failure and commented on afterwards (never one per night). It
-    # runs whatever failed before it (the plan, the CoreCLR job with no artifact at all), and it is the only job of
-    # this workflow with issues: write.
+    # runs whatever failed before it (the plan, the CoreCLR job with no artifact at all), but not in a run cancelled
+    # by hand, which measured nothing to report (#249). It is the only job of this workflow with issues: write.
     name: Tracking issue
-    needs: [plan, coreclr, players]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    needs: [plan, coreclr, players, confirm-needed, confirmation]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
+      actions: read # the players' artifacts, of the attempts that ran them (attempt_artifacts.py)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha || env.MEASURED_REF }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: The players' tables, each from the newest attempt that has them
         # No artifact (or none to download) only leaves the issue without the failed gates' lines.
         continue-on-error: true
-        with:
-          pattern: benchmark-players-*-attempt${{ github.run_attempt }}
-          path: artifacts/players/all
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" --pattern 'benchmark-players-.+'
+          --out artifacts/players/all
       - name: Open or update the issue
         env:
           GH_TOKEN: ${{ github.token }}
           STATUS: >-
-            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success')
-            && 'passed' || 'failed' }}
+            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success'
+            && contains(fromJSON('["success", "skipped"]'), needs.confirm-needed.result)
+            && contains(fromJSON('["success", "skipped"]'), needs.confirmation.result)) && 'passed' || 'failed' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
           python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/all
@@ -255,28 +437,33 @@ jobs:
   tracking-issue-dry-run:
     # A dispatched run: what the nightly would do with the issue, read-only (--dry-run, and no issues: write).
     name: Tracking issue (dry run)
-    needs: [plan, coreclr, players]
-    if: ${{ always() && github.event_name != 'schedule' }}
+    needs: [plan, coreclr, players, confirm-needed, confirmation]
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha || env.MEASURED_REF }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: The players' tables, each from the newest attempt that has them
         continue-on-error: true
-        with:
-          pattern: benchmark-players-*-attempt${{ github.run_attempt }}
-          path: artifacts/players/all
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B .github/scripts/attempt_artifacts.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --head-sha "$GITHUB_SHA" --pattern 'benchmark-players-.+'
+          --out artifacts/players/all
       - name: What the nightly would do
         env:
           GH_TOKEN: ${{ github.token }}
           STATUS: >-
-            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success')
-            && 'passed' || 'failed' }}
+            ${{ (needs.plan.result == 'success' && needs.coreclr.result == 'success' && needs.players.result == 'success'
+            && contains(fromJSON('["success", "skipped"]'), needs.confirm-needed.result)
+            && contains(fromJSON('["success", "skipped"]'), needs.confirmation.result)) && 'passed' || 'failed' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
           python3 -B "$SUITE_DIR/tools/players.py" tracking-issue --status "$STATUS" --tables artifacts/players/all

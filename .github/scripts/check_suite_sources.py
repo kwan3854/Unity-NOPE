@@ -5,26 +5,49 @@
       Gate 7, the part a compiler cannot see. BannedApiAnalyzers (dotnet/build/NOPE.BannedApis.targets) checks
       the APIs that .NET compiles; this checks every source of Assets/Tests/Suite and Assets/Tests/TestKit
       as text, including code that only Unity compiles (#if UNITY_5_3_OR_NEWER):
-        - no asynchronous test method: a [Test], [TestCase], [TestCaseSource], [Theory] or [UnityTest] method
-          that is `async` or returns Task, ValueTask, UniTask, UniTaskVoid or Awaitable;
-        - [UnityTest] only in Suite/UnitySmoke (the smoke set, section 3);
+        - no asynchronous test or fixture lifecycle method: a [Test], [TestCase], [TestCaseSource], [Theory],
+          [UnityTest], [SetUp], [TearDown], [OneTimeSetUp], [OneTimeTearDown], [UnitySetUp] or [UnityTearDown] method
+          that is `async` or returns Task, ValueTask, UniTask, UniTaskVoid or Awaitable (#161);
+        - [UnityTest], [UnitySetUp] and [UnityTearDown] only in Suite/UnitySmoke (the smoke set, section 3);
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
           BannedSymbols.txt, outside Suite/UnitySmoke;
-        - nothing that hands work to another thread (#179), outside Suite/UnitySmoke: Task.Run, Task.Factory,
+        - nothing that hands work to another thread (#179, #181, #283), outside Suite/UnitySmoke: Task.Run, Task.Factory,
           Factory.StartNew, TaskFactory, ThreadPool.QueueUserWorkItem, UnsafeQueueUserWorkItem,
           UnsafeQueueNativeOverlapped, (Unsafe)RegisterWaitForSingleObject, Parallel.For, ForEach, Invoke,
-          ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...) and Timer.
+          ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...), Timer,
+          TimeProvider, ITimer, PeriodicTimer, Task.Yield, YieldAwaitable, Task.ContinueWith,
+          CancellationTokenSource.CancelAfter and delayed CancellationTokenSource(...) constructors,
+          Task.WaitAsync, timed/blocking waits (.Wait(...), .WaitOne(...), Task.WaitAll/WaitAny, WaitHandle.WaitAll/WaitAny),
+          PLINQ (ParallelEnumerable, ParallelQuery, .AsParallel), BackgroundWorker,
+          SynchronizationContext.Post / new SynchronizationContext(...), TaskCompletionSource,
+          RunContinuationsAsynchronously / TaskCreationOptions / TaskContinuationOptions / ConfigureAwaitOptions,
+          Activator.CreateInstance<T> / multi-arg CreateInstance / CreateInstanceFrom, Thread.CurrentThread,
+          Type.GetType / Assembly.GetType (.GetType(...)), typeof(...) mentioning banned types (including arrays and
+          generic arguments), and references to UnitySmoke outside Suite/UnitySmoke. An object creation is read with
+          or without an argument list: `new X { ... }` creates X as `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
-          tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay and new Task<...>(...) are matched one by one,
-          so the type arguments hide nothing and every name inside them is still read (Task<Random>);
+          tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay, Task<...>.Yield, Task<...>.WaitAll/WaitAny and
+          new Task<...>(...) are matched one by one, so the type arguments hide nothing and every name inside them is
+          still read (Task<Random>);
+        - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
+          or `typeof(...)`, and no type declaration deriving (directly or across files, including via Suite/UnitySmoke)
+          from a banned type (such as Task, TaskScheduler, TaskCompletionSource, Thread, Timer, WaitHandle, Time or
+          Assert), outside Suite/UnitySmoke (#181, #283). A `using` alias is resolved wherever a written type name is
+          looked up (base lists, `new`, `typeof`), in the file that declares a type and in the file that uses it, as
+          C# reads it: in the namespace body where the name is written, through an alias of an alias, and past the
+          type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias counts every name on
+          its right-hand side, type arguments included (#283);
         - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
           an argument whose parameter another file declares); the one exception is the constructor constraint of
           a type parameter, `where T : ..., new()` with nothing between the parentheses;
         - no using static or alias directive that names Task, Parallel, ThreadPool, Thread, Timer, TaskScheduler,
-          TaskFactory, Stopwatch, DateTime, Random, UniTask, Awaitable, Time or Assert: it hides the type's name
-          from the patterns (`using static System.Threading.Tasks.Task;`, then Run(...));
+          TaskFactory, TaskCompletionSource, TimeProvider, ITimer, PeriodicTimer, YieldAwaitable, YieldAwaiter,
+          CancellationTokenSource, ParallelEnumerable, ParallelQuery, BackgroundWorker, SynchronizationContext,
+          TaskCreationOptions, TaskContinuationOptions, ConfigureAwaitOptions, Activator, WaitHandle, Type, Assembly,
+          Stopwatch, DateTime, Random, UniTask, Awaitable, Time or Assert: it hides the type's name from the patterns
+          (`using static System.Threading.Tasks.Task;`, then Run(...));
         - THREAD_HOPS (docs/testing/thread-hops.txt) allows one statement per line for a test whose purpose is the
           thread hop: the file, Namespace.Type.Method, pragma or unity-only, the statement, #issue and reason. The
           method must be the only declaration of its name in the file (no overload, no other or nested type of
@@ -33,27 +56,33 @@
           statement stands alone between `#pragma warning disable RS0030` and `#pragma warning restore RS0030`
           (nothing else between, no directive). A rule of BANNED is never allowed, and a line that matches
           nothing fails: the list only shrinks;
-        - nothing else switches the banned-API analyzer (RS0030) off for the suite: no `#pragma warning disable`
-          that names RS0030 or names nothing, in Suite and TestKit, but the pair of a line of THREAD_HOPS, and no
-          pragma of another shape than `#pragma warning disable|restore <names> // <comment>` (a /* */ comment on
-          the line, a name with '@' or a \\u escape, another token or pragma: the compiler may read RS0030 there); no
-          SuppressMessage or UnconditionalSuppressMessage that names RS0030, or whose diagnostic is not a string
-          literal, in Suite, TestKit, Regression (it compiles into NOPE.Tests) and dotnet/tests (an assembly-level
-          one reaches the whole test project); no .editorconfig but the one at the root, and no .globalconfig
-          (the SDK reads one in any folder above a project).
+        - nothing else switches the banned-API analyzer (RS0030) off for the suite (#133, #161): no `#pragma warning
+          disable` that names RS0030 or names nothing, in Suite, TestKit, Regression and dotnet/tests, but the pair of
+          a line of THREAD_HOPS, and no pragma of another shape than `#pragma warning disable|restore <names> //
+          <comment>` (a /* */ comment on the line, a name with '@' or a \\u escape, another token or pragma: the
+          compiler may read RS0030 there); no SuppressMessage or UnconditionalSuppressMessage that names RS0030, whose
+          diagnostic is not a string literal, or whose diagnostic string contains a backslash escape (\\u / \\x), in
+          any tracked *.cs file outside docs/ (an assembly-level one compiled into a test project reaches the whole
+          project; docs/ holds documentation and audit templates that no project compiles); no
+          .editorconfig but the one at the root, no .globalconfig outside
+          dotnet/build/NOPE.Runtime.globalconfig and Assets/Tests/AnalyzerProbe/, and no *.ruleset or *.rsp outside
+          Assets/Tests/AnalyzerProbe/ and docs/.
       The legacy folders are exempt until they are deleted (section 12).
 
   check_suite_sources.py skips [--root DIR] [--repo OWNER/REPO] [--offline]
-      Gate 8: every [Ignore], [Explicit], Ignore = / IgnoreReason = / Explicit = of a test attribute,
-      .Ignore( / .Explicit( of a TestCaseData, Assert.Ignore and Assert.Inconclusive names an issue as #<number>
-      in its reason, and that issue is open (GitHub REST API through `gh api`; GH_TOKEN in CI). A kit helper
-      that skips with the issue of its caller (SKIP_HELPERS) is checked at its call sites, which must pass the
-      issue as a number. Scope: every *.cs under Assets/Tests, dotnet/tests and dotnet/tools.
-      --offline checks the reasons but not the issue states.
-      The reason is the text of the string literals of the skip's own argument: of Ignore = or IgnoreReason =,
-      and of Reason = for Explicit = (Explicit = false is no skip); never a comment or another argument. The
-      gate cannot see types, so it reads every .Ignore( and .Explicit( call as a TestCaseData one; a method of
-      another type with that name needs an issue in its argument as well (none exists today).
+      Gate 8: every [Ignore], [Explicit], [Platform], [UnityPlatform], Ignore = / IgnoreReason = / Explicit = /
+      ExcludePlatform = / IncludePlatform = of a test attribute, .Ignore( / .Explicit( of a TestCaseData,
+      Assert.Ignore, Assert.Inconclusive and Assume.That names an issue as #<number>, and that issue is open
+      (GitHub REST API through `gh api`; GH_TOKEN in CI; #161). A kit helper that skips with the issue of its
+      caller (SKIP_HELPERS) is checked at its call sites, which must pass the issue as a number. Scope: every *.cs
+      under Assets/Tests, dotnet/tests and dotnet/tools. --offline checks the reasons but not the issue states.
+      For every construct except [UnityPlatform], the reason is the text of the string literals of the skip's own
+      argument: of Ignore = or IgnoreReason =, of Reason = for Explicit =, [Platform], ExcludePlatform = and
+      IncludePlatform = (Explicit = false is no skip), and of the message argument for Assume.That; never a comment
+      or another argument. UnityPlatformAttribute has no Reason property, so [UnityPlatform] must carry #<number> in
+      a comment on the attribute's line or the line directly above it (for example `// #73`). The gate cannot see
+      types, so it reads every .Ignore( and .Explicit( call as a TestCaseData one; a method of another type with
+      that name needs an issue in its argument as well (none exists today).
 
   Gates 7 and 8 read the sources with cs_source.py, a C# lexer and declaration parser (interpolated, verbatim
   and raw strings, directives, attribute targets and arguments). A source it cannot read fails the gate:
@@ -70,6 +99,9 @@
         - a mark of generated code: `<auto-generated` or `<autogenerated` in a comment (Stryker skips such a
           file), a file name that ends in .designer.cs (Stryker skips it too);
         - any #line directive (`#line hidden` hides lines from coverlet, `#line 5 "x.cs"` moves them);
+        - any `#if` / `#elif` referencing `UNITY_5_3_OR_NEWER` in a runtime file not allowlisted by exact path under
+          Packages/Unity-NOPE/Runtime/Core/ in dotnet/tools/ApiCoverage/BuildRegions.cs (`UnityRegionAllowedFiles`,
+          watched by Ratchet; #150/#161), or any `public` declaration inside a `#if UNITY_5_3_OR_NEWER` block;
         - ExcludeFromCodeCoverage, ExcludeFromCoverage, GeneratedCode or CompilerGenerated, as an attribute
           or any other use of the name.
       A listed file that has no such exclusion any more fails too: the list only shrinks. An exclusion removes
@@ -105,6 +137,7 @@ SUITE_DIRS = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/")
 SMOKE_DIR = "Assets/Tests/Suite/UnitySmoke/"
 SKIP_SCOPE = ("Assets/Tests/", "dotnet/tests/", "dotnet/tools/")
 RUNTIME_DIR = "Packages/Unity-NOPE/Runtime/"
+RUNTIME_CORE_PREFIX = "Packages/Unity-NOPE/Runtime/Core/"
 EXCLUSIONS = "docs/testing/measurement-exclusions.txt"
 EXCLUDING_NAMES = ("ExcludeFromCodeCoverage", "ExcludeFromCoverage", "GeneratedCode", "CompilerGenerated")
 # Stryker.NET 4.16.0, Stryker.Core/Mutants/CsharpNodeOrchestrators/CommentParser.cs: the pattern a comment must match
@@ -117,6 +150,12 @@ STRYKER_WORDS = re.compile(r"Stryker\s*(?:disable|restore)", re.IGNORECASE)
 GENERATED_MARK = re.compile(r"<\s*auto-?generated", re.IGNORECASE)
 GENERATED_NAME = re.compile(r"\.designer\.cs$", re.IGNORECASE)
 LINE_DIRECTIVE = re.compile(r"^#\s*line\b")
+IF_DIRECTIVE = re.compile(r"^#\s*if\b")
+ELIF_DIRECTIVE = re.compile(r"^#\s*elif\b")
+ELSE_DIRECTIVE = re.compile(r"^#\s*else\b")
+ENDIF_DIRECTIVE = re.compile(r"^#\s*endif\b")
+UNITY_DIRECTIVE = re.compile(r"^#\s*(?:if|elif)\b.*\bUNITY_5_3_OR_NEWER\b")
+BUILD_REGIONS = "dotnet/tools/ApiCoverage/BuildRegions.cs"
 META_ROOT = "Assets/Tests"
 
 # Kit methods that skip a test with an issue their caller passes (Assert.Ignore("... #" + issue)): the call
@@ -126,11 +165,50 @@ SKIP_HELPERS = ("RequireOptimizedCode",)
 SKIP_HELPER_SELF_TESTS = "Assets/Tests/Suite/Kit/"
 
 TEST_ATTRIBUTES = ("Test", "TestCase", "TestCaseSource", "Theory", "UnityTest")
+LIFECYCLE_ATTRIBUTES = ("SetUp", "TearDown", "OneTimeSetUp", "OneTimeTearDown", "UnitySetUp", "UnityTearDown")
+SMOKE_ONLY_ATTRIBUTES = ("UnityTest", "UnitySetUp", "UnityTearDown")
 
 # Waits, clocks and schedulers (section 3). BannedApiAnalyzers checks what .NET compiles; this list also
 # covers Unity-only APIs (UniTask's PlayerLoop methods, UnityEngine.Awaitable's frame methods) and code
 # that only Unity compiles.
+QUALIFIER = r"(?:\w+\s*(?:\.|::)\s*)*"  # System.Threading., global::System.Threading.Tasks.
 WAIT = "a test never waits; complete a kit source instead"
+TIME_PROVIDER = "TimeProvider is a clock and creates thread-pool timers (#181); complete a kit source instead"
+TIMER_181 = "a timer is a wait that fires on the thread pool (#181); complete a kit source instead"
+YIELD_181 = ("Task.Yield schedules a continuation on the thread pool or a context (#181); complete a kit source on "
+             "the test's thread instead")
+CANCEL_AFTER = "delayed cancellation fires on a timer on the thread pool (#181); cancel synchronously on the test's thread instead"
+WAIT_ASYNC = "Task.WaitAsync uses an internal timer or detaches from a pending task (#181); complete a kit source on the test's thread instead"
+REFLECTION_TYPEOF = ("typeof(...) mentioning a banned type (including arrays and generic arguments) can construct or "
+                     "reach a thread, timer, context or option flag through reflection (#181, #283); complete a kit "
+                     "source on the test's thread instead")
+SYNC_POST = ("SynchronizationContext.Post on the base class queues to the thread pool (#181); complete a kit source "
+             "on the test's thread instead")
+CONFIGURE_AWAIT_OPTIONS = ("ConfigureAwaitOptions (such as ForceYielding) can dispatch continuations to the thread "
+                           "pool (#181); complete a kit source inline on the test's thread instead")
+OPTION_TYPE = ("TaskCreationOptions and TaskContinuationOptions can pass RunContinuationsAsynchronously or LongRunning "
+               "by value or indirectly (#181, #283); complete a kit source inline on the test's thread instead")
+TASK_COMPLETION_SOURCE = ("TaskCompletionSource can dispatch continuations on the thread pool via TaskCreationOptions "
+                          "(#283); use ManualUniTask or ManualAwaitable instead")
+ACTIVATOR_CREATE = ("Activator.CreateInstance<T>(), multi-argument Activator.CreateInstance, and "
+                    "Activator.CreateInstanceFrom can construct banned types without new (#283); construct test types "
+                    "directly instead")
+TIMED_WAIT = ("a test never blocks on a timed or multi-handle wait (#283); complete a kit source on the test's thread "
+              "instead")
+THREAD_CURRENT = ("Thread.CurrentThread exposes a Thread instance for reflection (#283); use "
+                  "Environment.CurrentManagedThreadId if a thread ID is needed")
+DYNAMIC_GET_TYPE = ("Type.GetType and Assembly.GetType resolve types by string and can reach banned "
+                    "Thread/Timer/SynchronizationContext types (#283)")
+UNITY_SMOKE_REF = ("Suite/UnitySmoke is exempt from gate 7 (#283); non-smoke suite and kit code may not reference "
+                   "UnitySmoke types or helpers")
+SYNC_CONTEXT_REQUIRED_OVERRIDES = ("Post", "Send", "CreateCopy")
+BANNED_TYPEOF_TYPES = (
+    "Thread", "ThreadPool", "Timer", "SynchronizationContext", "Task", "TaskScheduler", "TaskFactory",
+    "TaskCompletionSource", "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions",
+    "PeriodicTimer", "TimeProvider", "ITimer", "BackgroundWorker", "CancellationTokenSource",
+    "Parallel", "ParallelEnumerable", "ParallelQuery", "WaitHandle", "SemaphoreSlim", "ManualResetEventSlim",
+    "Stopwatch", "Random",
+)
 BANNED = [
     (re.compile(r"\bUniTask\s*\.\s*(Delay|DelayFrame|NextFrame|Yield|WaitForEndOfFrame|WaitForFixedUpdate|"
                 r"WaitForSeconds|WaitUntil|WaitWhile|WaitUntilValueChanged|WaitUntilCanceled|Run|RunOnThreadPool|"
@@ -147,9 +225,23 @@ BANNED = [
     (re.compile(r"\bRandom\b"), "use the kit's Rng (a fixed seed)"),
     (re.compile(r"\bAssert\s*\.\s*(?:ThrowsAsync|CatchAsync|DoesNotThrowAsync)\b"),
      "no asynchronous assertions; read the outcome through a probe"),
+    (re.compile(r"\bTimeProvider\b|\.\s*CreateTimer\b"), TIME_PROVIDER),
+    (re.compile(r"\bPeriodicTimer\b|\bITimer\b"), TIMER_181),
+    (re.compile(r"\bTask\s*\.\s*Yield\b|\bYieldAwaitable\b|\bYieldAwaiter\b"), YIELD_181),
+    (re.compile(r"\.\s*CancelAfter\b|\bnew\s+" + QUALIFIER + r"CancellationTokenSource\s*\(\s*[^)\s]"), CANCEL_AFTER),
+    (re.compile(r"\.\s*WaitAsync\b"), WAIT_ASYNC),
+    (re.compile(r"\bConfigureAwaitOptions\b"), CONFIGURE_AWAIT_OPTIONS),
+    (re.compile(r"\bTaskCreationOptions\b|\bTaskContinuationOptions\b"), OPTION_TYPE),
+    (re.compile(r"\bTaskCompletionSource\b"), TASK_COMPLETION_SOURCE),
+    (re.compile(r"\.\s*Wait\s*\("), TIMED_WAIT),
+    (re.compile(r"\.\s*WaitOne\s*\(\s*[^)\s]"), TIMED_WAIT),
+    (re.compile(r"\b(?:Task|WaitHandle)\s*\.\s*(?:WaitAll|WaitAny)\b"), TIMED_WAIT),
+    (re.compile(r"\bThread\s*\.\s*CurrentThread\b"), THREAD_CURRENT),
+    (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]"), DYNAMIC_GET_TYPE),
+    (re.compile(r"\bUnitySmoke\b"), UNITY_SMOKE_REF),
 ]
 
-# The thread hops of the BCL (#179), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
+# The thread hops of the BCL (#179, #181), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
 # and a branch that only some runs take (an `await` that finds its task completed in one run and pending in the next)
 # makes the coverage of gate 4 differ between runs. A line of THREAD_HOPS may allow one of these in one statement, never
 # a rule of BANNED. BANNED and HOPS read scan_view (no '@' before a name); generic_task_sites finds the forms that the
@@ -160,23 +252,34 @@ THREAD = ("a thread of the test's own races the test and the coverage (#179); co
           "or, for a test whose purpose is the thread hop, list the statement in " + THREAD_HOPS)
 TASK = ("a task the test creates runs on the thread pool when it is started, and LongRunning gives it a thread of its own "
         "(#179); complete a kit source on the test's thread instead")
-QUALIFIER = r"(?:\w+\s*(?:\.|::)\s*)*"  # System.Threading., global::System.Threading.Tasks.
 HOPS = [
     (re.compile(r"\bTask\s*\.\s*(?:Run|Factory)\b|\bFactory\s*\.\s*StartNew\b|\bTaskFactory\b|"
                 r"\bThreadPool\s*\.\s*(?:QueueUserWorkItem|UnsafeQueueUserWorkItem|UnsafeQueueNativeOverlapped|"
                 r"RegisterWaitForSingleObject|UnsafeRegisterWaitForSingleObject)\b|"
                 r"\bParallel\s*\.\s*(?:For|ForEach|Invoke|ForAsync|ForEachAsync)\b"), POOL),
-    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*\(|\bLongRunning\b"), TASK),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Task\s*[({]|\bLongRunning\b"), TASK),
     (re.compile(r"\bTaskScheduler\s*\.\s*Default\b"),
      "TaskScheduler.Default is the thread pool (#179); complete a kit source on the test's thread instead"),
-    (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*\("), THREAD),
+    (re.compile(r"\bnew\s+" + QUALIFIER + r"Thread\s*[({]"), THREAD),
     # Any use of the name, but not a variable or a member named Timer that is assigned (`var Timer = 1;`): no type is
     # followed by '='. Reading such a variable (`_ = Timer;`) fails too: the text half cannot tell it from the type.
     (re.compile(r"\bTimer\b(?!\s*=(?!=))"), "a timer is a wait that fires on the thread pool (#179); complete a kit source instead"),
+    (re.compile(r"\.\s*ContinueWith\b"),
+     "Task.ContinueWith schedules continuations on a TaskScheduler and can fall back to the thread pool (#181); "
+     "observe through a kit probe on the test's thread instead"),
+    (re.compile(r"\bParallelEnumerable\b|\bParallelQuery\b|\.\s*AsParallel\b"),
+     "PLINQ runs work on the thread pool (#181); run sequentially on the test's thread instead"),
+    (re.compile(r"\bBackgroundWorker\b"),
+     "BackgroundWorker runs work on the thread pool (#181); complete a kit source on the test's thread instead"),
+    (re.compile(r"\.\s*Post\b|\bnew\s+" + QUALIFIER + r"SynchronizationContext\s*[({]"), SYNC_POST),
+    (re.compile(r"\bRunContinuationsAsynchronously\b"),
+     "RunContinuationsAsynchronously dispatches continuations to the thread pool (#181); "
+     "complete a kit source inline on the test's thread instead"),
 ]
 # The members of Task that BANNED and HOPS name, after the type arguments of Task<...> (Task<int>.Run is Task.Run).
 # (member, a rule of BANNED or a thread hop, why).
-GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Run": (False, POOL), "Factory": (False, POOL)}
+GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Yield": (True, YIELD_181), "WaitAll": (True, TIMED_WAIT),
+                        "WaitAny": (True, TIMED_WAIT), "Run": (False, POOL), "Factory": (False, POOL)}
 # A target-typed new( hides the type it creates from the text half: `Thread worker = new(body);`, `Random r = new(1);`,
 # `Thread[] all = { new(body) };`, a field, a return, an argument whose parameter another file declares. Every one fails
 # in Suite and TestKit outside the smoke set (test-architecture.md section 3 asks for the type), like a rule of BANNED:
@@ -185,8 +288,21 @@ GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Run": (False, POOL), "Factory": 
 TARGET_TYPED = "a target-typed new( hides the type it creates from the text half of gate 7 (#179); write the type, new X(...)"
 # A using static or alias directive that names one of these hides it from the text half: after
 # `using static System.Threading.Tasks.Task;` a test calls Run(...) and Delay(...) with no `Task.` before them.
-DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory", "Stopwatch",
-                   "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
+DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory",
+                   "TaskCompletionSource", "TimeProvider", "ITimer", "PeriodicTimer", "YieldAwaitable", "YieldAwaiter",
+                   "CancellationTokenSource", "ParallelEnumerable", "ParallelQuery", "BackgroundWorker",
+                   "SynchronizationContext", "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions",
+                   "Activator", "WaitHandle", "Type", "Assembly", "Stopwatch", "DateTime", "Random", "UniTask",
+                   "Awaitable", "Time", "Assert")
+# Declaring a type derived from one of these lets Unity-only code reach banned static/instance members through the
+# derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted here and
+# checked by `incomplete_sync_context_sites` instead: QueueContext legitimately derives from it to queue callbacks
+# synchronously on the test's thread, provided it overrides Post, Send and CreateCopy (and Post calls are still checked).
+BANNED_BASE_TYPES = ("Task", "TaskScheduler", "TaskFactory", "TaskCompletionSource", "Thread", "ThreadPool", "Timer",
+                     "PeriodicTimer", "ITimer", "TimeProvider", "BackgroundWorker", "CancellationTokenSource",
+                     "WaitHandle", "Parallel", "ParallelEnumerable", "ParallelQuery", "Stopwatch", "DateTime", "Random",
+                     "UniTask", "Awaitable", "Time", "Assert")
+CONDITIONAL_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif)(?![\w\\])")
 # A line of THREAD_HOPS: the file, Namespace.Type.Method, pragma or unity-only, the statement in backquotes, #issue, reason.
 HOP_LINE = re.compile(r"^(\S+)\s+(\S+)\.(\w+)\s+(pragma|unity-only)\s+`([^`]+)`\s+#(\d+)\s+\S")
 
@@ -221,7 +337,9 @@ def git_files(root, prefixes):
 
 
 def read(root, rel):
-    with open(os.path.join(root, rel), encoding="utf-8-sig") as fh:
+    # Preserve raw line endings (newline=""): universal newlines would silently convert lone "\r" to "\n" before
+    # cs_source.py can refuse it, and would hide "\r\n" from the lexer (#161).
+    with open(os.path.join(root, rel), encoding="utf-8-sig", newline="") as fh:
         return fh.read()
 
 
@@ -231,13 +349,18 @@ ASYNC_TYPES = ("Task", "ValueTask", "UniTask", "UniTaskVoid", "Awaitable")
 
 
 def type_name(tokens):
-    """The simple name of a type written as tokens: Task for global::System.Threading.Tasks.Task<int>?."""
+    """The simple name of a type written as tokens: Task for global::System.Threading.Tasks.Task<int>?, and Inner for
+    Outer<int>.Inner (qualified_type reads past the type arguments of each part, #283)."""
     name = None
-    for tok in tokens:
-        if tok.kind == "punct" and tok.text in ("<", "?", "[", "("):
+    i = 0
+    while i < len(tokens):
+        if tokens[i].kind == "ident":
+            last, i = qualified_type(tokens, i)
+            name = last.text
+        elif tokens[i].kind == "punct" and tokens[i].text in ("<", "?", "[", "("):
             break
-        if tok.kind == "ident":
-            name = tok.text
+        else:
+            i += 1
     return name
 
 
@@ -279,6 +402,39 @@ def type_arguments_end(tokens, k):
     return None
 
 
+def skip_type_arguments(tokens, j):
+    """The index after the type argument list that opens at tokens[j], balanced at any depth (`<int>` in
+    Outer<int>.Inner, `<List<int>>`); j when none opens there. The one skipper of type arguments: type_name and
+    smoke_instantiation_sites read type names through qualified_type, which uses it (#283)."""
+    if j < len(tokens) and tokens[j].is_("<"):
+        close = type_arguments_end(tokens, j)
+        if close is not None:
+            return close + 1
+    return j
+
+
+def qualified_type(tokens, j):
+    """(Token, index after the type) for the type name that starts at tokens[j], read through its qualifiers and the
+    type arguments of every part: the token Inner for global::NS.Outer<int>.Inner<string>, with the index after
+    <string>. (None, j) when no name starts at tokens[j]."""
+    last = None
+    while j < len(tokens) and tokens[j].kind == "ident":
+        last = tokens[j]
+        j = skip_type_arguments(tokens, j + 1)
+        if j < len(tokens) and tokens[j].kind == "punct" and tokens[j].text in (".", "::"):
+            j += 1
+            continue
+        break
+    return last, j
+
+
+def creation_follows(tok):
+    """The token after the type of `new <type>` starts an object creation: an argument list `(`, or an object or
+    collection initializer `{` with no argument list (`new SynchronizationContext { }` calls the same constructor as
+    `new SynchronizationContext()`, #283). An array creation (`new Thread[1]`, `new Thread[] { }`) is neither."""
+    return tok.is_("(") or tok.is_("{")
+
+
 def generic_task_sites(tokens, code):
     """[(offset, construct, banned, why, member offset)] of the forms whose type arguments hide them from the patterns:
     Task<...>.Delay (a rule of BANNED), Task<...>.Run, Task<...>.Factory and new Task<...>(...) (thread hops), read token by
@@ -301,25 +457,42 @@ def generic_task_sites(tokens, code):
             while (first >= 2 and tl[first - 1].kind == "punct" and tl[first - 1].text in (".", "::")
                    and tl[first - 2].kind == "ident"):
                 first -= 2  # the qualifier of new System.Threading.Tasks.Task<int>(
-            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and tl[close + 1].is_("("):
+            if first >= 1 and tl[first - 1].is_("new") and close + 1 < len(tl) and creation_follows(tl[close + 1]):
                 sites.append((tl[first - 1].start, construct(code[tl[first - 1].start:tl[close + 1].end]), False, TASK, None))
     return sites
 
 
-CONSTRAINT_PUNCT = (".", "::", "<", ">", ",", "?")
+CONSTRAINT_PUNCT = (".", "::", ",", "?")
+CONSTRAINT_INNER_PUNCT = ("(", ")", "[", "]")
 
 
 def constructor_constraint(tokens, k):
     """The `new` at tokens[k] is the constructor constraint of a type parameter: `new()` with nothing between its
     parentheses, as the last of the constraints after `where T :` (`where T : new()`, `where T : class, IComparable<T>,
-    new()`). Anything else, `where` in a query included, is a target-typed new(."""
+    IList<(int, string[])>, new()`). Anything else, `where` in a query included, is a target-typed new(."""
     if not (k + 2 < len(tokens) and tokens[k + 1].is_("(") and tokens[k + 2].is_(")")):
         return False
     j = k - 1
     if j >= 0 and tokens[j].is_(","):
         j -= 1
-        while j >= 0 and (tokens[j].kind == "ident" or tokens[j].kind == "punct" and tokens[j].text in CONSTRAINT_PUNCT):
-            j -= 1  # the constraints before new(): class, struct, notnull, IComparable<T>?, global::N.I
+        angle_depth = 0
+        while j >= 0:
+            tok = tokens[j]
+            if tok.is_(">"):
+                angle_depth += 1
+            elif tok.is_("<"):
+                if angle_depth == 0:
+                    break
+                angle_depth -= 1
+            elif tok.kind == "ident" or (tok.kind == "punct" and tok.text in CONSTRAINT_PUNCT):
+                pass
+            elif angle_depth > 0 and tok.kind == "punct" and tok.text in CONSTRAINT_INNER_PUNCT:
+                pass
+            else:
+                break
+            j -= 1
+        if angle_depth != 0:
+            return False
     return j >= 2 and tokens[j].is_(":") and tokens[j - 1].kind == "ident" and tokens[j - 2].is_("where")
 
 
@@ -329,11 +502,91 @@ def target_typed_new_sites(tokens):
                   if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and not constructor_constraint(tl, k))
 
 
-def banned_sites(code, tokens):
+def banned_typeof_sites(tokens, code, extra_types=(), aliases=None):
+    """[(offset, construct, why)] for typeof(...) mentioning any identifier in BANNED_TYPEOF_TYPES or extra_types
+    (including arrays, nullable types, generic type arguments, cross-file SynchronizationContext/banned-base
+    subclasses, and a file-local `using` alias of one of them, #181/#283). Every name inside typeof(...) is read, type
+    arguments included, so nothing is skipped here; an alias stands for every name on its right-hand side, type
+    arguments included (`using L = List<Ctx>;` makes typeof(L) mention Ctx, #283)."""
+    banned_names = set(BANNED_TYPEOF_TYPES) | set(extra_types)
+    if aliases is None:
+        aliases = UsingAliases(tokens)
+    sites = []
+    for tl in token_lists(tokens):
+        for k, tok in enumerate(tl):
+            if tok.is_("typeof") and k + 1 < len(tl) and tl[k + 1].is_("("):
+                end = closing(tl, k + 1)
+                if any(t.kind == "ident" and any(n in banned_names for n in aliases.names(t, every_name=True))
+                       for t in tl[k + 2:end]):
+                    sites.append((tok.start, construct(code[tok.start:tl[end].end]), REFLECTION_TYPEOF))
+    return sites
+
+
+def activator_sites(tokens, code):
+    """[(offset, construct, why)] for Activator.CreateInstance<...>, multi-argument Activator.CreateInstance, and
+    Activator.CreateInstanceFrom (#283). Leaves 1-arg Activator.CreateInstance(Type) for AllocationCatalogueTests."""
+    sites = []
+    for tl in token_lists(tokens):
+        for k, tok in enumerate(tl):
+            if not (tok.kind == "ident" and tok.text == "Activator"
+                    and k + 2 < len(tl) and tl[k + 1].is_(".") and tl[k + 2].kind == "ident"):
+                continue
+            member = tl[k + 2]
+            if member.text == "CreateInstanceFrom":
+                sites.append((tok.start, construct(code[tok.start:member.end]), ACTIVATOR_CREATE))
+            elif member.text == "CreateInstance":
+                if k + 3 < len(tl) and tl[k + 3].is_("<"):
+                    close = type_arguments_end(tl, k + 3)
+                    if close is not None:
+                        sites.append((tok.start, construct(code[tok.start:tl[close].end]), ACTIVATOR_CREATE))
+                elif k + 3 < len(tl) and tl[k + 3].is_("("):
+                    end = closing(tl, k + 3)
+                    args = tl[k + 4:end]
+                    depth = 0
+                    has_comma = False
+                    for t in args:
+                        if t.kind == "punct" and t.text in "([{":
+                            depth += 1
+                        elif t.kind == "punct" and t.text in ")]}":
+                            depth -= 1
+                        elif depth == 0 and t.is_(","):
+                            has_comma = True
+                            break
+                    if not args or has_comma:
+                        sites.append((tok.start, "Activator.CreateInstance(...)", ACTIVATOR_CREATE))
+    return sites
+
+
+def smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases=None):
+    """[(offset, construct, why)] for `new <SmokeDerived>(...)` or `new <SmokeDerived> { ... }` instantiating a
+    SynchronizationContext or banned-base subclass declared inside exempt Suite/UnitySmoke, also as a nested type of a
+    generic type (`new Outer<int>.Ctx()`) and through a file-local `using` alias (#283)."""
+    if not smoke_derived_names:
+        return []
+    if aliases is None:
+        aliases = UsingAliases(tokens)
+    sites = []
+    for tl in token_lists(tokens):
+        for k, tok in enumerate(tl):
+            if not tok.is_("new"):
+                continue
+            last, j = qualified_type(tl, k + 1)
+            if (last is not None and any(n in smoke_derived_names for n in aliases.names(last))
+                    and j < len(tl) and creation_follows(tl[j])):
+                sites.append((tok.start, construct(code[tok.start:tl[j].end]), UNITY_SMOKE_REF))
+    return sites
+
+
+def banned_sites(code, tokens, extra_typeof_types=(), smoke_derived_names=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
-    Task<...>.Delay and every target-typed new(."""
+    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations
+    (`new X(...)` or `new X { ... }`, also through a file-local alias), and every target-typed new(."""
+    aliases = UsingAliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
+    sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
+    sites += activator_sites(tokens, code)
+    sites += smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases)
     sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
     return sites
 
@@ -370,6 +623,275 @@ def directive_sites(text, tokens):
         if names:
             sites.append((tok, construct(text[tok.start:tokens[min(end, len(tokens) - 1)].end]), names))
     return sites
+
+
+def base_type_tokens(decl, tokens):
+    """[Token] of the simple names in a type declaration's base list (before any `where` clause)."""
+    a, b = decl.header
+    depth = 0
+    colon = None
+    for k in range(a, b):
+        tok = tokens[k]
+        if tok.kind == "punct" and tok.text in "([<":
+            depth += 1
+        elif tok.kind == "punct" and tok.text in ")]>":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if tok.is_("where"):
+                return []
+            if tok.is_(":"):
+                colon = k
+                break
+    if colon is None:
+        return []
+    out = []
+    depth = 0
+    for k in range(colon + 1, b):
+        tok = tokens[k]
+        if tok.kind == "punct" and tok.text in "([<":
+            depth += 1
+        elif tok.kind == "punct" and tok.text in ")]>":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if tok.is_("where"):
+                break
+            if tok.kind == "ident" and not (k + 1 < b and tokens[k + 1].kind == "punct"
+                                            and tokens[k + 1].text in (".", "::")):
+                out.append(tok)
+    return out
+
+
+class UsingAliases:
+    """The `using Alias = ...;` directives of one file, each in the scope that declares it: the compilation unit or a
+    namespace body (a file-scoped namespace runs to the end of the file). Every check that looks a written type name up
+    in a set of names goes through names(), in the file that declares a type and in the file that uses it, so an alias
+    hides nothing (#283). A name is looked up as C# does: the innermost scope around it that declares an alias of that
+    name decides (it shadows the aliases of outer scopes; a sibling namespace body never applies), and the right-hand
+    side of an alias is read in the scope around the one that declares it. An alias that names another alias is
+    followed to a fixpoint, each alias once: `using A = Ctx;`, then `namespace N { using B = A; }`, makes B read as
+    Ctx inside N."""
+
+    def __init__(self, tokens):
+        # (start offset, end offset, {alias: (type name, [every name of the right-hand side])}); 0 is the compilation unit.
+        self.scopes = [(-1, float("inf"), {})]
+        for k, tok in enumerate(tokens):
+            if tok.is_("namespace"):
+                b = k + 1
+                while b < len(tokens) and not (tokens[b].is_("{") or tokens[b].is_(";")):
+                    b += 1
+                if b < len(tokens):
+                    end = tokens[closing(tokens, b)].end if tokens[b].is_("{") else float("inf")
+                    self.scopes.append((tokens[b].start, end, {}))
+        self.parents = [self.scope_at(start) for start, _, _ in self.scopes]
+        for k, tok in enumerate(tokens):
+            if not tok.is_("using"):
+                continue
+            j = k + 1
+            if j < len(tokens) and tokens[j].is_("unsafe"):
+                j += 1
+            if not (j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].is_("=")):
+                continue  # a using directive of a namespace, a using static directive, a using statement or declaration
+            end = j + 2
+            while end < len(tokens) and not tokens[end].is_(";"):
+                end += 1
+            right = tokens[j + 2:end]
+            target = type_name(right)
+            if target:
+                every = [t.text for t in right if t.kind == "ident"]
+                self.scopes[self.scope_at(tok.start)][2][tokens[j].text] = (target, every)
+
+    def scope_at(self, offset):
+        """The innermost scope around offset; None for the start of the compilation unit, which no scope is around."""
+        inner = None
+        for i, (start, end, _) in enumerate(self.scopes):
+            if start < offset < end and (inner is None or start > self.scopes[inner][0]):
+                inner = i
+        return inner
+
+    def names(self, tok, every_name=False):
+        """The names the name written at tok can stand for, the written name last: [Ctx, A, B] for B above. An alias
+        stands for the type it names (List for `using L = List<Ctx>;`): what `class X : L` derives from and `new L()`
+        creates. With every_name, it stands for every name on its right-hand side, type arguments included (List and
+        Ctx): what typeof(L) mentions."""
+        out = []
+        self.follow(tok.text, self.scope_at(tok.start), every_name, out, set())
+        return out[::-1]
+
+    def follow(self, name, scope, every_name, out, seen):
+        if name not in out:
+            out.append(name)
+        while scope is not None:
+            directive = self.scopes[scope][2].get(name)
+            if directive is not None:
+                if (scope, name) not in seen:
+                    seen.add((scope, name))
+                    target, every = directive
+                    for named in every if every_name else [target]:
+                        self.follow(named, self.parents[scope], every_name, out, seen)
+                return
+            scope = self.parents[scope]
+
+
+def resolved_base_names(decl, tokens, aliases):
+    """[(Token, name)] of the simple names in a type declaration's base list, with each name that a `using` alias in
+    scope stands for: `class Leaf : H` with `using H = Hidden;` gives (H, Hidden) and (H, H)."""
+    return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in aliases.names(tok)]
+
+
+def collect_derived_types(root, parsed_suite):
+    """Cross-file transitive closure of types deriving from SynchronizationContext or BANNED_BASE_TYPES across
+    SUPPRESSION_SCOPE (including Suite/UnitySmoke, Regression and dotnet/tests, #283). Also returns the subset of
+    those derived type names declared inside exempt Suite/UnitySmoke."""
+    all_types = []
+    smoke_declared = set()
+    for rel in [f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs")]:
+        if rel in parsed_suite:
+            declarations, parser = parsed_suite[rel]
+        else:
+            try:
+                declarations, parser = cs_source.parse(read(root, rel))
+            except cs_source.CsSyntaxError:
+                continue  # check_shape fails on it anyway: the RS0030 suppression scan reads all of SUPPRESSION_SCOPE
+        aliases = UsingAliases(parser.tokens)
+        is_smoke = rel.startswith(SMOKE_DIR)
+        for decl in cs_source.walk(declarations):
+            if decl.kind == "type" and decl.name:
+                if is_smoke:
+                    smoke_declared.add(decl.name)
+                bases = {name for _, name in resolved_base_names(decl, parser.tokens, aliases)}
+                if bases:
+                    all_types.append((decl.name, bases))
+    sync_context_names = {"SynchronizationContext"}
+    banned_base_map = {name: name for name in BANNED_BASE_TYPES}
+    changed = True
+    while changed:
+        changed = False
+        for name, bases in all_types:
+            if name not in sync_context_names and (bases & sync_context_names):
+                sync_context_names.add(name)
+                changed = True
+            if name not in banned_base_map:
+                for b in sorted(bases):
+                    if b in banned_base_map:
+                        banned_base_map[name] = banned_base_map[b]
+                        changed = True
+                        break
+    smoke_derived = (sync_context_names | set(banned_base_map)) & smoke_declared
+    return sync_context_names, banned_base_map, smoke_derived
+
+
+def banned_base_sites(declarations, tokens, banned_base_map=None):
+    """[(token, derived_name, base_name, root_banned)] of types whose base list names a banned base type (directly,
+    via another file such as Suite/UnitySmoke, or through a file-local `using` alias, #181/#283). base_name is the
+    name the alias stands for, or the name as written."""
+    if banned_base_map is None:
+        banned_base_map = {name: name for name in BANNED_BASE_TYPES}
+    aliases = UsingAliases(tokens)
+    sites = []
+    for decl in cs_source.walk(declarations):
+        if decl.kind != "type":
+            continue
+        seen = set()
+        for tok, name in resolved_base_names(decl, tokens, aliases):
+            if name in banned_base_map and id(tok) not in seen:
+                seen.add(id(tok))
+                sites.append((tok, decl.name, name, banned_base_map[name]))
+    return sites
+
+
+def sync_context_subclasses(declarations, tokens, known_sync_context_names=None):
+    """Type declarations deriving from SynchronizationContext directly or through another type in the file or another
+    file of the suite/smoke/regression scope (#181, #283)."""
+    types = [decl for decl in cs_source.walk(declarations) if decl.kind == "type"]
+    aliases = UsingAliases(tokens)
+    bases = {id(decl): {name for _, name in resolved_base_names(decl, tokens, aliases)} for decl in types}
+    derived_names = set(known_sync_context_names) if known_sync_context_names else {"SynchronizationContext"}
+    derived = []
+    seen = set()
+    changed = True
+    while changed:
+        changed = False
+        for decl in types:
+            if id(decl) in seen:
+                continue
+            if bases[id(decl)] & derived_names:
+                seen.add(id(decl))
+                derived.append(decl)
+                if decl.name:
+                    derived_names.add(decl.name)
+                changed = True
+    return derived
+
+
+def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names=None):
+    """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy (#181, #283)."""
+    sites = []
+    for decl in sync_context_subclasses(declarations, tokens, known_sync_context_names):
+        overrides = {
+            member.name
+            for member in decl.children
+            if member.kind == "member" and member.is_method and "override" in member.modifiers
+        }
+        missing = [name for name in SYNC_CONTEXT_REQUIRED_OVERRIDES if name not in overrides]
+        if missing and decl.name_token is not None:
+            sites.append((decl.name_token, decl.name, missing))
+    return sites
+
+
+def sync_context_post_sites(declarations, tokens, known_sync_context_names=None):
+    """[(offset, construct, why)] for unqualified `Post` or `base.CreateCopy` inside a SynchronizationContext subclass (#181, #283)."""
+    decl_names = {id(d.name_token) for d in cs_source.walk(declarations) if d.name_token is not None}
+    sites = []
+    seen = set()
+    for decl in sync_context_subclasses(declarations, tokens, known_sync_context_names):
+        if not decl.body:
+            continue
+        body_tokens = tokens[decl.body[0] + 1:decl.body[1]]
+        for tl in token_lists(body_tokens):
+            for k, tok in enumerate(tl):
+                if tok.kind != "ident" or id(tok) in decl_names or tok.start in seen:
+                    continue
+                if tok.text == "Post":
+                    if k > 0 and tl[k - 1].kind == "punct" and tl[k - 1].text in (".", "?."):
+                        continue  # already caught by HOPS `\.\s*Post\b`
+                    seen.add(tok.start)
+                    sites.append((tok.start, "Post", SYNC_POST))
+                elif (tok.text == "CreateCopy" and k >= 2
+                      and tl[k - 1].kind == "punct" and tl[k - 1].text == "."
+                      and tl[k - 2].is_("base")):
+                    seen.add(tl[k - 2].start)
+                    sites.append((tl[k - 2].start, "base.CreateCopy", SYNC_POST))
+    return sites
+
+
+def split_access_sites(text, parser):
+    """[(offset, what)] for #if/#elif/#else/#endif splitting a member access (., ?., ::), `new` or `typeof(...)` (#181)."""
+    cond_dirs = sorted(a for a, b in parser.lexer.trivia if text[a] == "#" and CONDITIONAL_DIRECTIVE.match(text, a, b))
+    if not cond_dirs:
+        return []
+    sites = {}
+    for tl in token_lists(parser.tokens):
+        for k in range(len(tl) - 1):
+            a, b = tl[k], tl[k + 1]
+            if (a.kind == "punct" and a.text in (".", "?.", "::")) or (b.kind == "punct" and b.text in (".", "?.", "::")):
+                op = a.text if a.kind == "punct" and a.text in (".", "?.", "::") else b.text
+                for d in cond_dirs:
+                    if a.end <= d < b.start:
+                        sites.setdefault(d, "a conditional directive splits `{}`".format(op))
+            elif a.is_("new"):
+                for d in cond_dirs:
+                    if a.end <= d < b.start:
+                        sites.setdefault(d, "a conditional directive splits `new` from its type")
+            elif a.is_("typeof"):
+                for d in cond_dirs:
+                    if a.end <= d < b.start:
+                        sites.setdefault(d, "a conditional directive splits `typeof`")
+                if b.is_("("):
+                    end_paren = closing(tl, k + 1)
+                    for d in cond_dirs:
+                        if b.end <= d < tl[end_paren].start:
+                            sites.setdefault(d, "a conditional directive inside `typeof(...)`")
+    return sorted(sites.items())
 
 
 class Hop:
@@ -485,6 +1007,7 @@ def check_shape(root):
     hops, problems = read_thread_hops(root)
     allowed = {}       # a line of THREAD_HOPS whose statement was found -> the thread hops that statement holds
     pragmas = {}       # rel -> lines of the `#pragma warning disable RS0030` of a line of THREAD_HOPS
+    parsed = {}        # rel -> (text, declarations, parser, code)
     for rel in sources:
         text = read(root, rel)
         try:
@@ -493,25 +1016,40 @@ def check_shape(root):
         except cs_source.CsSyntaxError as e:
             problems.append(unreadable(rel, e))
             continue
+        parsed[rel] = (text, declarations, parser, code)
+    sync_context_names, banned_base_map, smoke_derived = collect_derived_types(
+        root, {rel: (decls, parser) for rel, (_, decls, parser, _) in parsed.items()})
+    extra_typeof_types = (
+        sync_context_names
+        | {name for name, root_banned in banned_base_map.items() if root_banned in BANNED_TYPEOF_TYPES}
+    ) - set(BANNED_TYPEOF_TYPES)
+    for rel in sources:
+        if rel not in parsed:
+            continue
+        text, declarations, parser, code = parsed[rel]
         line = parser.lexer.line
         smoke = rel.startswith(SMOKE_DIR)
         for decl in cs_source.walk(declarations):
             names = [a.name for a in decl.attributes if a.target in (None, "method")]
-            if decl.is_method and any(n in TEST_ATTRIBUTES for n in names):
+            is_test = any(n in TEST_ATTRIBUTES for n in names)
+            is_lifecycle = any(n in LIFECYCLE_ATTRIBUTES for n in names)
+            if decl.is_method and (is_test or is_lifecycle):
                 written = "".join(t.text for t in decl.return_type)
                 if "async" in decl.modifiers or type_name(decl.return_type) in ASYNC_TYPES:
-                    problems.append("{}:{}: {} is an asynchronous test ({}{}); every test of the suite is a synchronous "
-                                    "[Test] public void that completes its inputs itself (test-architecture.md section 3)"
-                                    .format(rel, line(decl.name_token.start), decl.name,
+                    kind = "test" if is_test else "fixture lifecycle method"
+                    problems.append("{}:{}: {} is an asynchronous {} ({}{}); every test and lifecycle method of the suite "
+                                    "is synchronous and completes its inputs itself (test-architecture.md section 3)"
+                                    .format(rel, line(decl.name_token.start), decl.name, kind,
                                             "async " if "async" in decl.modifiers else "", written))
             if not smoke:
                 for attribute in decl.attributes:
-                    if attribute.name == "UnityTest":
-                        problems.append("{}:{}: [UnityTest] outside Suite/UnitySmoke; the smoke set is the only place for "
-                                        "frame-based tests (test-architecture.md section 3)".format(rel, line(attribute.token.start)))
+                    if attribute.name in SMOKE_ONLY_ATTRIBUTES:
+                        problems.append("{}:{}: [{}] outside Suite/UnitySmoke; the smoke set is the only place for "
+                                        "frame-based tests (test-architecture.md section 3)".format(
+                                            rel, line(attribute.token.start), attribute.name))
         if smoke:
             continue
-        for pos, what, why in banned_sites(code, parser.tokens):
+        for pos, what, why in banned_sites(code, parser.tokens, extra_typeof_types, smoke_derived):
             problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
         spans = []
         for hop in [h for h in hops if h.rel == rel]:
@@ -524,7 +1062,8 @@ def check_shape(root):
             spans.append((span, hop))
             if pragma is not None:
                 pragmas.setdefault(rel, set()).add(pragma)
-        for pos, what, why in hop_sites(code, parser.tokens):
+        for pos, what, why in sorted(hop_sites(code, parser.tokens) +
+                                     sync_context_post_sites(declarations, parser.tokens, sync_context_names)):
             holder = [hop for (a, b), hop in spans if a <= pos < b]
             if holder:
                 allowed[holder[0]].append(what)
@@ -534,6 +1073,25 @@ def check_shape(root):
             problems.append("{}:{}: `{}`: a using static or alias directive that names {} hides it from the text half of "
                             "gate 7 (#179); write the type's name where it is used (test-architecture.md section 3)"
                             .format(rel, line(tok.start), directive, " and ".join(names)))
+        for tok, derived, base, root_banned in banned_base_sites(declarations, parser.tokens, banned_base_map):
+            notes = []
+            if tok.text != base:
+                notes.append("the alias `{}` stands for `{}`".format(tok.text, base))
+            if base != root_banned:
+                notes.append("via `{}`".format(root_banned))
+            via = " ({})".format(", ".join(notes)) if notes else ""
+            problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
+                            "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
+                                rel, line(tok.start), derived, tok.text, via))
+        for tok, derived, missing in incomplete_sync_context_sites(declarations, parser.tokens, sync_context_names):
+            problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181, #283): an "
+                            "inherited Post, Send or CreateCopy can queue work to the thread pool or return a base "
+                            "SynchronizationContext (test-architecture.md section 3)".format(
+                                rel, line(tok.start), derived, ", ".join(missing)))
+        for pos, what in split_access_sites(text, parser):
+            problems.append("{}:{}: {} (#181): a preprocessor branch inside a member access, `new` or `typeof` can hide a "
+                            "banned API from the text half of gate 7; put the whole call inside each branch "
+                            "(test-architecture.md section 3)".format(rel, line(pos), what))
     for hop in hops:
         if hop.rel not in sources or hop.rel.startswith(SMOKE_DIR):
             problems.append("{}: {} is not a source that the gate checks (Suite and TestKit outside Suite/UnitySmoke): "
@@ -560,9 +1118,31 @@ OTHER_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif|define|undef|region|
 # PR #180, finding 1).
 PRAGMA_WARNING = re.compile(r"#[ \t]*pragma[ \t]+warning[ \t]+(disable|restore)"
                             r"((?:[ \t]+[A-Za-z0-9_]+(?:[ \t]*,[ \t]*[A-Za-z0-9_]+)*)?)[ \t]*(?://.*)?")
-# Regression compiles into NOPE.Tests with Suite and TestKit: an assembly-level SuppressMessage there reaches them.
+# Regression and dotnet/tests compile into NOPE.Tests with Suite and TestKit: pragmas and assembly-level
+# SuppressMessage attributes there reach them (#133, #161).
 SUPPRESSION_SCOPE = SUITE_DIRS + ("Assets/Tests/Regression/", "dotnet/tests/")
-ANALYZER_CONFIGS = (".editorconfig", ".globalconfig")
+ALLOWED_GLOBALCONFIG = "dotnet/build/NOPE.Runtime.globalconfig"
+ALLOWED_PROBE_OR_DOC_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
+# Gate 7's SuppressMessage scan reads every tracked *.cs file of the repository, so it fails closed without depending on
+# MSBuild path resolution (#161 / #255 delta 4). docs/ holds documentation and audit templates that no project compiles,
+# some of them not C# (docs/design/experiments/NopeAudit/probes/async-state/Sites/CallSites.cs has $Sites placeholders).
+# A docs/ file the lexer reads is scanned like any other; one it cannot read is not a problem as such, but is read as
+# plain text and fails on any RS0030 or SuppressMessage in it (#279): a build file that compiled a docs/ file into the
+# suite would bring its attributes along.
+# The text is read with its C# escapes decoded (review of PR #304): `Suppress\u004dessage` in an identifier and
+# `"\x52S0030"` in a string are what the compiler reads. The pragma scan stays in SUPPRESSION_SCOPE: a pragma acts
+# only on its own file, and every route that would compile a docs/ file into an analyzed project is Ratchet's to flag.
+SUPPRESS_SCAN_TEXT_ONLY_PREFIXES = ("docs/",)
+TEXT_ONLY_SWITCH = re.compile(r"RS0030|SuppressMessage", re.IGNORECASE)
+CS_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{1,4}))")
+
+
+def decode_cs_escapes(line):
+    """line with its \\uXXXX, \\UXXXXXXXX and \\x escapes decoded (an escape past U+10FFFF stays as written)."""
+    def one(m):
+        code = int(m.group(1) or m.group(2) or m.group(3), 16)
+        return chr(code) if code <= 0x10FFFF else m.group(0)
+    return CS_ESCAPE.sub(one, line)
 
 
 def pragma_warning(line):
@@ -624,6 +1204,9 @@ def suppress_message_sites(text):
             check_id = named.get("checkId", positional[1] if len(positional) > 1 else None)
             if check_id is None or len(check_id) != 1 or check_id[0].kind != "string" or check_id[0].holes:
                 sites.append((lexer.line(tok.start), "{} whose diagnostic is not a string literal".format(tok.text)))
+            elif "\\" in check_id[0].value:
+                sites.append((lexer.line(tok.start),
+                              "{} whose diagnostic string contains an escape sequence".format(tok.text)))
     return sites
 
 
@@ -631,41 +1214,59 @@ def check_analyzer_switches(root, suite_sources, pragmas=None):
     """pragmas: {file: lines of the `#pragma warning disable RS0030` that check_shape found right before the statement
     of a line of THREAD_HOPS, with its restore right after it}."""
     pragmas = pragmas or {}
+    suite_set = set(suite_sources)
     problems = []
-    for rel in suite_sources:
+    suppression_set = set(f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs"))
+    all_cs = [f for f in git_files(root, ["."]) if f.endswith(".cs")]
+    for rel in all_cs:
+        text = read(root, rel)
         try:
-            sites = pragma_sites(read(root, rel))
-        except cs_source.CsSyntaxError:
-            continue  # reported as unreadable above
-        for line, what, unreadable_shape in sites:
+            p_sites = pragma_sites(text) if rel in suppression_set else []
+            s_sites = suppress_message_sites(text)
+        except cs_source.CsSyntaxError as e:
+            if rel.startswith(SUPPRESS_SCAN_TEXT_ONLY_PREFIXES):
+                for number, line in enumerate(text.splitlines(), 1):
+                    m = TEXT_ONLY_SWITCH.search(decode_cs_escapes(line))
+                    if m:
+                        problems.append("{}:{}: `{}` in a file the gate cannot read as C# ({}); a build file that compiled "
+                                        "it could turn off {}, the banned-API analyzer of gate 7. Keep {} and "
+                                        "SuppressMessage out of docs/ templates (test-architecture.md section 3)".format(
+                                            rel, number, m.group(0), e, RS0030, RS0030))
+                continue
+            if rel not in suite_set:
+                problems.append(unreadable(rel, e))
+            continue
+        for line, what, unreadable_shape in p_sites:
             if unreadable_shape:
                 problems.append("{}:{}: {} is a pragma the gate cannot read, and the compiler may read it as turning off {}, "
                                 "the banned-API analyzer of gate 7 (a /* */ comment on the line, a name that is not letters, "
                                 "digits and '_', another token, another pragma); write `#pragma warning disable|restore "
                                 "<names> // <why>` (test-architecture.md section 3)".format(rel, line, what, RS0030))
                 continue
-            if line in pragmas.get(rel, ()):
+            if rel in suite_set and line in pragmas.get(rel, ()):
                 continue
             problems.append("{}:{}: {} turns off {}, the banned-API analyzer of gate 7 (with every other warning, when "
                             "it names none); call what the kit offers instead (test-architecture.md section 3)".format(
                                 rel, line, what, RS0030))
-    for rel in [f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs")]:
-        try:
-            sites = suppress_message_sites(read(root, rel))
-        except cs_source.CsSyntaxError as e:
-            if not rel.startswith(SUITE_DIRS):
-                problems.append(unreadable(rel, e))
-            continue
-        for line, what in sites:
+        for line, what in s_sites:
             problems.append("{}:{}: {} may turn off {}, the banned-API analyzer of gate 7 (the gate reads the diagnostic "
-                            "of a SuppressMessage only as a string literal); call what the kit offers instead "
-                            "(test-architecture.md section 3)".format(rel, line, what, RS0030))
+                            "of a SuppressMessage only as a plain string literal without escapes); call what the kit offers "
+                            "instead (test-architecture.md section 3)".format(rel, line, what, RS0030))
     for rel in git_files(root, ["."]):
         name = os.path.basename(rel)
-        if (name == ".editorconfig" and rel != ".editorconfig") or name == ".globalconfig":
+        low_name = name.lower()
+        if low_name == ".editorconfig" and rel != ".editorconfig":
             problems.append("{}: a {} besides the root .editorconfig can turn off {} (the banned-API analyzer of gate 7) "
                             "for the sources below it; put analyzer settings in the root .editorconfig, where the "
                             "check Ratchet watches them".format(rel, name, RS0030))
+        elif (low_name.endswith(".globalconfig") and rel != ALLOWED_GLOBALCONFIG
+              and not rel.startswith("Assets/Tests/AnalyzerProbe/")):
+            problems.append("{}: a {} besides the root .editorconfig can turn off {} (the banned-API analyzer of gate 7) "
+                            "for the sources below it; put analyzer settings in the root .editorconfig, where the "
+                            "check Ratchet watches them".format(rel, name, RS0030))
+        elif low_name.endswith((".ruleset", ".rsp")) and not rel.startswith(ALLOWED_PROBE_OR_DOC_PREFIXES):
+            problems.append("{}: a {} file can turn off {} (the banned-API analyzer of gate 7) for the build (#161); "
+                            "remove it".format(rel, os.path.splitext(name)[1].lower(), RS0030))
     return problems
 
 
@@ -694,10 +1295,69 @@ def forwarded_issue(tokens):
                and tokens[k + 1].is_("+") and tokens[k + 2].kind == "ident" for k, t in enumerate(tokens))
 
 
+def split_arguments(arguments):
+    """Splits a call's argument token list at top-level commas."""
+    if not arguments:
+        return []
+    parts, depth, part = [], 0, []
+    for t in arguments:
+        if t.kind == "punct" and t.text in "([{":
+            depth += 1
+        elif t.kind == "punct" and t.text in ")]}":
+            depth -= 1
+        if depth == 0 and t.is_(","):
+            parts.append(part)
+            part = []
+        else:
+            part.append(t)
+    parts.append(part)
+    return parts
+
+
+def looks_like_message(tokens):
+    """Whether an Assume.That argument is a message expression (string literal or () => ...), not a constraint."""
+    if not tokens:
+        return False
+    if tokens[0].kind == "string":
+        return True
+    return len(tokens) >= 4 and tokens[0].is_("(") and tokens[1].is_(")") and tokens[2].is_("=>")
+
+
+def assume_that_reason(arguments):
+    """The token list of Assume.That's message argument, or [] if no message argument is passed (#161)."""
+    parts = split_arguments(arguments)
+    named = {p[0].text: p[2:] for p in parts if len(p) >= 2 and p[0].kind == "ident" and p[1].is_(":")}
+    for key in ("message", "getExceptionMessage"):
+        if key in named:
+            return named[key]
+    positional = [p for p in parts if not (len(p) >= 2 and p[0].kind == "ident" and p[1].is_(":"))]
+    if len(positional) < 2:
+        return []
+    if looks_like_message(positional[1]):
+        return positional[1]
+    if len(positional) >= 3:
+        return positional[2]
+    return []
+
+
+def unity_platform_comment_issues(text, lexer, attr_line):
+    """Issue numbers cited in a comment on attr_line or the line directly above it (#161/#256)."""
+    issues = []
+    for start, end in lexer.trivia:
+        span = text[start:end]
+        if not (span.startswith("//") or span.startswith("/*")):
+            continue
+        start_line = lexer.line(start)
+        end_line = lexer.line(end - 1)
+        if start_line <= attr_line <= end_line or start_line <= attr_line - 1 <= end_line:
+            issues.extend(int(n) for n in ISSUE.findall(span))
+    return issues
+
+
 def skip_sites(rel, text):
-    """[(line, construct, issues, problem)] for one file: issues found in the reason, or a problem. The reason
-    is the text of the string literals of the skip's own argument (comments are not arguments). Raises
-    cs_source.CsSyntaxError for a source the gate cannot read."""
+    """[(line, construct, issues, problem)] for one file: issues found in the reason (or, for [UnityPlatform], in a
+    comment on the attribute's line or the line directly above it), or a problem. Raises cs_source.CsSyntaxError
+    for a source the gate cannot read."""
     declarations, parser = cs_source.parse(text)
     line = parser.lexer.line
     sites = []
@@ -725,6 +1385,17 @@ def skip_sites(rel, text):
                 positional = [value for name, value in attribute.args if name is None]
                 add(attribute.token, "[{}]".format(attribute.name),
                     positional[0] if positional else named.get("reason", []))
+            elif attribute.name == "Platform":
+                add(attribute.token, "[Platform]", named.get("Reason", []))
+            elif attribute.name == "UnityPlatform":
+                attr_line = line(attribute.token.start)
+                issues = unity_platform_comment_issues(text, parser.lexer, attr_line)
+                problem = None
+                if not issues:
+                    problem = ("[UnityPlatform] without an issue: UnityPlatformAttribute has no Reason property; "
+                               "cite an open issue as #<number> in a comment on the attribute's line or the line "
+                               "directly above it")
+                sites.append((attr_line, "[UnityPlatform]", issues, problem))
             for key in ("Ignore", "IgnoreReason"):
                 if key in named:
                     add(attribute.token, "{} = in an attribute".format(key), named[key])
@@ -732,6 +1403,9 @@ def skip_sites(rel, text):
                 value = named["Explicit"]
                 if not (len(value) == 1 and value[0].is_("false")):
                     add(attribute.token, "Explicit = in an attribute", named.get("Reason", []))
+            for key in ("ExcludePlatform", "IncludePlatform"):
+                if key in named:
+                    add(attribute.token, "{} = in an attribute".format(key), named.get("Reason", []))
 
     def enclosing(index):
         inside = [m for m in members if m[0] <= index <= m[1]]
@@ -754,6 +1428,8 @@ def skip_sites(rel, text):
             if dotted and receiver is not None and receiver.is_("Assert") and name.text in ("Ignore", "Inconclusive"):
                 add(name, "Assert.{}".format(name.text), arguments,
                     allow_forwarded=in_kit and enclosing(at) in SKIP_HELPERS)
+            elif dotted and receiver is not None and receiver.is_("Assume") and name.text == "That":
+                add(name, "Assume.That", assume_that_reason(arguments))
             elif dotted and name.text in ("Ignore", "Explicit") and id(name) not in names:
                 add(name, ".{}(...)".format(name.text), arguments)
             elif name.text in SKIP_HELPERS and id(name) not in names and not rel.startswith(SKIP_HELPER_SELF_TESTS):
@@ -810,19 +1486,61 @@ def check_skips(root, repo, offline, state=issue_state):
 
 # --- gates 2 to 4: exclusions in the runtime ---------------------------------------------------------------
 
-def exclusion_sites(text, rel=""):
+def read_unity_region_allowed_files(root):
+    """(set of allowlisted relative paths, problems) from BuildRegions.UnityRegionAllowedFiles (#150/#161)."""
+    full = os.path.join(root, BUILD_REGIONS)
+    if not os.path.exists(full):
+        return set(), []
+    try:
+        entries = cs_source.unity_region_allowed_files(read(root, BUILD_REGIONS), BUILD_REGIONS, check_guards=True)
+    except (OSError, ValueError) as e:
+        return set(), [str(e)]
+    return entries, []
+
+
+def is_unity_region_allowed(rel, allowed):
+    normalized = rel.replace("\\", "/")
+    return any(normalized == RUNTIME_CORE_PREFIX + a for a in allowed)
+
+
+def exclusion_sites(text, rel="", unity_region_allowed=()):
     """[(line, what)] of the comments, directives and names that hide code from Stryker or coverlet. Raises
     CsSyntaxError."""
     tokens, lexer = cs_source.lex(text)
     sites = []
     if GENERATED_NAME.search(rel):
         sites.append((1, "a file name that ends in .designer.cs (Stryker skips the file as generated code)"))
+    unity_spans = []
+    if_stack = []  # each frame is None or the start offset of an active UNITY_5_3_OR_NEWER branch
     for start, end in lexer.trivia:
         span = text[start:end]
         if span.startswith("#"):
-            if LINE_DIRECTIVE.match(span):
-                sites.append((lexer.line(start), "a `{}` directive".format(span.strip())))
             comment = span.find("//")  # a directive line may end with a comment
+            head = span[:comment] if comment >= 0 else span
+            if LINE_DIRECTIVE.match(head):
+                sites.append((lexer.line(start), "a `{}` directive".format(span.strip())))
+            is_unity = bool(UNITY_DIRECTIVE.match(head))
+            if IF_DIRECTIVE.match(head):
+                if_stack.append(end if is_unity else None)
+            elif ELIF_DIRECTIVE.match(head):
+                if if_stack:
+                    if if_stack[-1] is not None:
+                        unity_spans.append((if_stack[-1], start))
+                    if_stack[-1] = end if is_unity else None
+            elif ELSE_DIRECTIVE.match(head):
+                if if_stack:
+                    if if_stack[-1] is not None:
+                        unity_spans.append((if_stack[-1], start))
+                    if_stack[-1] = None
+            elif ENDIF_DIRECTIVE.match(head):
+                if if_stack:
+                    opened = if_stack.pop()
+                    if opened is not None:
+                        unity_spans.append((opened, start))
+            if is_unity and not is_unity_region_allowed(rel, unity_region_allowed):
+                sites.append((lexer.line(start),
+                              "a `{}` directive (not allowlisted in BuildRegions.UnityRegionAllowedFiles)".format(
+                                  head.strip())))
             if comment < 0:
                 continue
             span = span[comment:]
@@ -830,7 +1548,12 @@ def exclusion_sites(text, rel=""):
             sites.append((lexer.line(start), "a Stryker comment (`{}`)".format(span.strip().splitlines()[0])))
         if GENERATED_MARK.search(span):
             sites.append((lexer.line(start), "an `<auto-generated>` mark (Stryker skips the file as generated code)"))
+    for opened in if_stack:
+        if opened is not None:
+            unity_spans.append((opened, len(text)))
     for tok in cs_source.all_tokens(tokens):
+        if tok.kind == "ident" and tok.text == "public" and any(s <= tok.start < e for s, e in unity_spans):
+            sites.append((lexer.line(tok.start), "a `public` declaration inside `#if UNITY_5_3_OR_NEWER`"))
         name = tok.text.lstrip("@") if tok.kind == "ident" else ""
         if name.endswith("Attribute"):
             name = name[:-len("Attribute")]
@@ -861,13 +1584,15 @@ def read_exclusions(root):
 
 def check_exclusions(root, repo, offline, state=issue_state):
     listed, problems = read_exclusions(root)
+    unity_allowed, unity_problems = read_unity_region_allowed_files(root)
+    problems.extend(unity_problems)
     sources = [rel for rel in git_files(root, [RUNTIME_DIR]) if rel.endswith(".cs")]
     if not sources:
         return [nothing_to_check([RUNTIME_DIR])], []
     report, found = [], set()
     for rel in sources:
         try:
-            sites = exclusion_sites(read(root, rel), rel)
+            sites = exclusion_sites(read(root, rel), rel, unity_region_allowed=unity_allowed)
         except cs_source.CsSyntaxError as e:
             problems.append(unreadable(rel, e))
             continue
@@ -889,7 +1614,10 @@ def check_exclusions(root, repo, offline, state=issue_state):
             if status != "open":
                 problems.append("{}: {} names #{}, which is {}; an exclusion needs an open issue".format(
                     EXCLUSIONS, rel, number, status))
-    report.append("{} runtime sources checked, {} listed in {}".format(len(sources), len(listed), EXCLUSIONS))
+    summary = "{} runtime sources checked, {} listed in {}".format(len(sources), len(listed), EXCLUSIONS)
+    if unity_allowed:
+        summary += ", {} Unity-only allowlisted in BuildRegions.cs (watched by Ratchet)".format(len(unity_allowed))
+    report.append(summary)
     return problems, report
 
 

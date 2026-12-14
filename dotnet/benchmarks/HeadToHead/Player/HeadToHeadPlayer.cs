@@ -12,6 +12,14 @@
 // the main thread's SynchronizationContext. A player that refuses to report (the regression players' build facts: a
 // development player, another backend than its build says) writes a file of mode "refused" and exits 3.
 //
+// adapters (#224): the size players of the configuration full (tools/headtohead.py stripped-measure) run NOPE's Unity
+// adapters once each (Scenarios/Nope/NopeAdapters.cs, NOPE.HeadToHead.Adapters.Run: NopeJson, NopeWebRequest on
+// UniTask and on Awaitable), frames running until each request has completed. Each check writes one line, its id and
+// what it returned; tools/headtohead.py ADAPTER_CHECKS holds what each must return. A variant without that type (built
+// without H2H_ADAPTERS) fails the run. Then NOPE.HeadToHead.Adapters.Allocation measures what a request allocates in
+// the player, by hand and through each adapter (#164): the array "allocation", which tools/headtohead.py
+// ADAPTER_ALLOCATION reads (advisory).
+//
 // A launch without -headToHeadMode does nothing here; a launch with it has no -regressionMode, so PlayerMain does
 // nothing either.
 using System;
@@ -42,8 +50,9 @@ namespace NOPE.HeadToHead.Player
                 var args = Environment.GetCommandLineArgs();
                 var mode = Arg(args, ModeOption);
                 if (mode == null) return; // not this suite's mode: nothing to do
-                if (mode != "probe") throw new InvalidOperationException(ModeOption + " is probe, not " + mode);
-                Probe(Required(args, RoleOption), Required(args, OutOption));
+                if (mode == "probe") Probe(Required(args, RoleOption), Required(args, OutOption));
+                else if (mode == "adapters") Adapters(Required(args, RoleOption), Required(args, OutOption));
+                else throw new InvalidOperationException(ModeOption + " is probe or adapters, not " + mode);
             }
             catch (Exception e)
             {
@@ -51,7 +60,11 @@ namespace NOPE.HeadToHead.Player
             }
         }
 
-        private static void Probe(string role, string output)
+        /// <summary>
+        /// The variant of this build, or null after writing a file of mode "refused" and quitting with 3: a player that
+        /// refuses to report (the regression players' build facts) or whose variant cannot be loaded.
+        /// </summary>
+        private static Variant Load(string role, string output, out Action<JsonWriter> runtime)
         {
             var build = BuildFacts.Read();
             var refusals = new List<string>(build.Problems());
@@ -70,20 +83,34 @@ namespace NOPE.HeadToHead.Player
 
             var measured = new List<Assembly> { typeof(Variant).Assembly, typeof(BuildFacts).Assembly, typeof(HeadToHeadPlayer).Assembly };
             if (variant != null) measured.Insert(0, variant.Assembly);
-            void Runtime(JsonWriter w) => PlayerEnvironment.Write(w, build, measured);
+            runtime = w => PlayerEnvironment.Write(w, build, measured);
+            if (refusals.Count == 0) return variant;
 
-            if (refusals.Count > 0)
-            {
-                var w = RawResult.Begin("refused", Runtime);
-                w.Value("role", role).Value("variant", build.Get("variant"));
-                w.BeginArray("reasons");
-                foreach (var r in refusals) w.Value(null, r);
-                w.EndArray();
-                Save(output, RawResult.End(w));
-                Debug.LogError("NOPE.HeadToHead.Player refuses to report: " + string.Join("; ", refusals));
-                Application.Quit(ExitRefused);
-                return;
-            }
+            var r = RawResult.Begin("refused", runtime);
+            r.Value("role", role).Value("variant", build.Get("variant"));
+            r.BeginArray("reasons");
+            foreach (var reason in refusals) r.Value(null, reason);
+            r.EndArray();
+            Save(output, RawResult.End(r));
+            Debug.LogError("NOPE.HeadToHead.Player refuses to report: " + string.Join("; ", refusals));
+            Application.Quit(ExitRefused);
+            return null;
+        }
+
+        /// <summary>Runs work one step per frame, with Unity's player loop, then done(frames); quits with 0, or with 1.</summary>
+        private static void Drive(string what, IEnumerator work, Action<long> done)
+        {
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            var host = new GameObject("NOPE.HeadToHead.Player (" + what + ")").AddComponent<Host>();
+            UnityEngine.Object.DontDestroyOnLoad(host.gameObject);
+            host.StartCoroutine(host.Drive(work, done));
+        }
+
+        private static void Probe(string role, string output)
+        {
+            var variant = Load(role, output, out var runtime);
+            if (variant == null) return;
 
             var specs = Method(variant.Assembly, "NOPE.HeadToHead.Probes", "Specs").Invoke(null, null);
             var lines = new List<string>();
@@ -91,13 +118,9 @@ namespace NOPE.HeadToHead.Player
             var context = SynchronizationContext.Current;
             var mainThread = Environment.CurrentManagedThreadId;
 
-            QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = -1;
-            var host = new GameObject("NOPE.HeadToHead.Player (probe)").AddComponent<Host>();
-            UnityEngine.Object.DontDestroyOnLoad(host.gameObject);
-            host.StartCoroutine(host.Drive(work, frames =>
+            Drive("probe", work, frames =>
             {
-                var w = RawResult.Begin("probe", Runtime);
+                var w = RawResult.Begin("probe", runtime);
                 RawResult.Describe(w, role, variant);
                 w.Value("main_thread", "the player's main thread (frames run while a trial waits)")
                     .Value("main_thread_context", context == null ? "none" : context.GetType().FullName)
@@ -121,7 +144,50 @@ namespace NOPE.HeadToHead.Player
                 w.EndArray();
                 variant.RequireAlone();
                 Save(output, RawResult.End(w));
-            }));
+            });
+        }
+
+        private static void Adapters(string role, string output)
+        {
+            var variant = Load(role, output, out var runtime);
+            if (variant == null) return;
+
+            var lines = new List<string>();
+            var allocation = new List<string>();
+            var checks = (IEnumerator)Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Run").Invoke(null, new object[] { lines });
+            var measures = (IEnumerator)Method(variant.Assembly, "NOPE.HeadToHead.Adapters", "Allocation").Invoke(null, new object[] { allocation });
+            Drive("adapters", Then(checks, measures), frames =>
+            {
+                var w = RawResult.Begin("adapters", runtime);
+                RawResult.Describe(w, role, variant);
+                w.Value("frames", frames);
+                Lines(w, "rows", role, lines);
+                Lines(w, "allocation", role, allocation);
+                variant.RequireAlone();
+                Save(output, RawResult.End(w));
+            });
+        }
+
+        /// <summary>Writes "id<TAB>value" lines as an array of {id, value}, and each to the console.</summary>
+        private static void Lines(JsonWriter w, string name, string role, List<string> lines)
+        {
+            w.BeginArray(name);
+            foreach (var line in lines)
+            {
+                var tab = line.IndexOf('\t');
+                if (tab < 0) throw new InvalidOperationException("an adapters line has no tab: " + line);
+                w.BeginObject().Value("id", line.Substring(0, tab)).Value("value", line.Substring(tab + 1)).EndObject();
+                Console.WriteLine(role + "\t" + line);
+            }
+
+            w.EndArray();
+        }
+
+        /// <summary>first, then second, one step per frame as Drive takes it.</summary>
+        private static IEnumerator Then(IEnumerator first, IEnumerator second)
+        {
+            while (first.MoveNext()) yield return first.Current;
+            while (second.MoveNext()) yield return second.Current;
         }
 
         private static MethodInfo Method(Assembly assembly, string type, string name)

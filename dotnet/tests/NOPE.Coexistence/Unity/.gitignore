@@ -1,0 +1,11 @@
+# What the Editor writes when it opens this project (the root .gitignore covers the root project only, and
+# dotnet/.gitignore re-includes project files).
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+*.csproj
+*.sln

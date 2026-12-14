@@ -40,6 +40,8 @@ point of every factory call, so a file that uses R3 and builds results will hit 
 
   Add a compile-only smoke test that imports NOPE with R3, UniTask, VContainer and MessagePipe and exercises the
   public surface, so that a future name does not add a new collision unnoticed (#109).
+  Done in #109: [`dotnet/tests/NOPE.Coexistence`](../../dotnet/tests/NOPE.Coexistence/README.md), on .NET and in
+  Unity, with the collisions of this table and of E-2 pinned as the errors they give.
 - *2.0:* renaming does not remove the problem; a `using NOPE; using R3;` file still has two `Result`s. What can
   change is how often users must *name* the colliding types. Options are in #111: make `Result` a
   `static class` (it has no instances worth having), and add factories that do not require naming `Unit`.
@@ -106,9 +108,9 @@ are natural stream types and working with them through `Select(r => r.Map(...))`
 | Split | `WhereSuccess()`: `Observable<Result<T, E>>` → `Observable<T>` | |
 | | `WhereFailure()`: `Observable<Result<T, E>>` → `Observable<E>` | |
 | | `WhereHasValue()`: `Observable<Maybe<T>>` → `Observable<T>` | `Choose` is the NOPE name for the same operation on `IEnumerable<Maybe<T>>`; offer both names or pick one in review |
-| Lift | `Map`, `Bind`, `Tap`, `MapError`, `Ensure` on `Observable<Result<T, E>>` | Same verbs as the UniTask "async source" shape; none is an R3 name |
+| Lift | `SelectSuccess`, `SelectFailure`, `BindSuccess`, `BindAwait`, `DoSuccess`, `DoFailure`, `EnsureSuccess` on `Observable<Result<T, TError>>` | Shipped with R3-idiomatic `*Success`/`*Failure` verbs (each synchronous operator also has a `TState` overload; `BindAwait` wraps R3's `SelectAwait` with `cancelOnCompleted = false` default). Reusing `ResultExtensions`'s `Map`/`Bind`/`Tap`/`TapError`/`MapError`/`Ensure` names pulls `NOPE.Runtime`'s `UniTask` overloads into overload resolution and triggers `CS0012` in any user `.asmdef` that references `NOPE.Runtime` and `NOPE.R3` without referencing `UniTask` (#88). |
 | Consume | `SubscribeResult(onSuccess, onFailure)` on `Observable<Result<T, E>>` | Plus the `TState` form, following R3's `Subscribe<T, TState>(state, ...)` parameter order. Named `SubscribeResult` (not `Subscribe`) per [E-3](#e-3-extension-method-names): naming it `Subscribe` collides with `R3.ObservableSubscribeExtensions.Subscribe<T>(Observable<T>, Action<T>, Action<R3.Result>)` (`CS0121` on two-lambda calls like `results.Subscribe(x => ..., e => ...)`). |
-| Convert | `R3.Result` → `Result<Unit, Exception>`; `Observable<T>.ToResultObservable(Func<Exception, E>)` | Turns `OnErrorResume` into failure values |
+| Convert | `ToNopeResult`: `R3.Result` → `Result<Unit, Exception>`; `Observable<T>.ToResultObservable(Func<Exception, TError>)` (plus `TState`) | Turns `OnErrorResume` into failure values |
 
 Constraints:
 
@@ -116,7 +118,8 @@ Constraints:
   an R3 operator allocates and each item allocates nothing.
 - R3 awaits with `ValueTask` (`SelectAwait`, `SubscribeAwait`). The integration does not add UniTask-flavored
   variants of those.
-- The assembly references `R3.dll` as a precompiled reference
+- The assembly uses `overrideReferences: false` (auto-referencing `R3.dll` and its transitive DLLs) with
+  `noEngineReferences: true` and `versionDefines` floor `1.0.4`
   ([K-3](03-packaging-and-assemblies.md#k-3-integration-assemblies)).
 
 **Issue:** #88.
@@ -147,11 +150,35 @@ line. Container misconfiguration is a programming error, and exceptions are the 
 **Recommendation.** No integration assembly. Keep VContainer in the sample, where it shows how use cases that
 return `Result` are registered and injected (#108).
 
+### E-8. MemoryPack
+
+MemoryPack (`com.cysharp.memorypack` + `MemoryPack` NuGet) cannot read `Result<T, E>` or `Maybe<T>` directly
+when either type argument holds a reference, because `NOPE.Runtime` cannot carry `[MemoryPackable]` without
+taking a dependency. An optional assembly `NOPE.MemoryPack` (`Integrations/MemoryPack/NOPE.MemoryPack.asmdef`,
+gated by `versionDefines` on `com.cysharp.memorypack >= 1.21.0` and `defineConstraints`) ships internal
+formatters behind a 2-method public API: `NopeMemoryPack.RegisterResult<T, TError>()` and `RegisterMaybe<T>()`.
+
+- **Registration.** Explicit static registration only (element formatter + `ArrayFormatter` + `ListFormatter`),
+  with zero reflection, `MakeGenericType`, `[Preserve]`, or `[RuntimeInitializeOnLoadMethod]`. No JIT-only
+  `RegisterGenericType` helper is shipped so missing registrations fail consistently in Editor and IL2CPP.
+- **Wire format.** Reference-containing instantiations use a 1-byte tag (`0` = failure/`None`, `1` =
+  success/`Some`) plus payload (1 B for `Maybe<T>.None`; `default(Result<T, TError>)` is a failure; invalid tag
+  bytes and `Maybe` tag `1` with `null` throw `MemoryPackSerializationException`). Unmanaged instantiations
+  follow MemoryPack's `NullableFormatter<T>` (`DangerousWriteUnmanaged`/`DangerousReadUnmanaged`), because
+  MemoryPack's top-level serializer, array writers, and source generator bypass formatters for every unmanaged
+  struct. Direct reference-containing `[MemoryPackable]` fields require `[MemoryPackAllowSerialize]`.
+- **StructLayout & floor.** `Result<T, E>` and `Maybe<T>` keep their existing sequential layout (no `StructLayout`
+  change); `MemoryPackLayoutProbeTests` and committed .NET golden `.bytes` files verify identical sizes and
+  offsets on 64-bit .NET, Unity Mono, and Unity IL2CPP. The version floor is `1.21.0`: `1.21.0` is the oldest
+  version NOPE tests (`NOPE.MemoryPack.Floor`); versions before `1.20.0` are the source package with asmdef
+  `MemoryPack`.
+
 ## 4.3 Summary
 
 | Library | Collisions | Integration | Target |
 |---|---|---|---|
 | UniTask | none | In the core. Add cancellation opt-in and `SuppressCancellationThrow` bridge. | 1.5 / 1.6 |
 | R3 | `Unit`, `Result` (alias; smoke test) | `NOPE.R3` assembly: split, lift, consume, convert | 1.6 |
+| MemoryPack | none | `NOPE.MemoryPack` assembly: explicit IL2CPP-safe formatters (`RegisterResult`, `RegisterMaybe`) | 1.8 |
 | MessagePipe | none | Sample only; assembly when a concrete helper is requested | 1.6 (sample) |
 | VContainer | none | Sample only | 1.6 (sample) |

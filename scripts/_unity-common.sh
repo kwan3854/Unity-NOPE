@@ -381,9 +381,10 @@ remove_package_for_this_run() {
 }
 
 # A run that compiles C# without optimizations on purpose (--debug-code) says so to the tests with the define
-# NOPE_DEBUG_CODE, as the debug job of CI does: the allocation cases then report themselves as skipped. Without
-# the define they fail on unoptimized code (docs/testing/README.md, "The allocation suite"). The define goes
-# into the additional compiler arguments of the Standalone target for this run; the cleanup restores the file.
+# NOPE_DEBUG_CODE, as the debug job of CI does: on Unity Mono the allocation cases check their debug C#
+# expectations (On.MonoDebug, #162). Without the define they fail on unoptimized code (docs/testing/README.md,
+# "The allocation suite"). The define goes into the additional compiler arguments of the Standalone target for
+# this run; the cleanup restores the file.
 declare_debug_code() {
     _project_dir="$1"
     _ps_file="$_project_dir/ProjectSettings/ProjectSettings.asset"

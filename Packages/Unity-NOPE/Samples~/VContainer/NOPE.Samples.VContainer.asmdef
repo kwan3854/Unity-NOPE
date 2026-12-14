@@ -1,0 +1,32 @@
+{
+    "name": "NOPE.Samples.VContainer",
+    "rootNamespace": "NOPE.Samples.VContainer",
+    "references": [
+        "NOPE.Runtime",
+        "UniTask",
+        "VContainer"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "NOPE_1_7_OR_NEWER",
+        "NOPE_SAMPLES_VCONTAINER"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.kwanjoong.nope",
+            "expression": "1.7.0",
+            "define": "NOPE_1_7_OR_NEWER"
+        },
+        {
+            "name": "jp.hadashikick.vcontainer",
+            "expression": "1.7.0",
+            "define": "NOPE_SAMPLES_VCONTAINER"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -1,20 +1,31 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.MapError.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block MapError
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.
         /// </summary>
-        public static async $Task<Result<T, E2>> MapError<T, E1, E2>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Result<T, E2>> MapError<T, E1, E2>(
             this Result<T, E1> result,
-            Func<E1, $Task<E2>> errorSelector$Async)
+            Func<E1, UniTask<E2>> errorSelectorAsync)
+        {
+            return ResultExtensions.MapError<T, E1, E2>(new UniTask<Result<T, E1>>(result), errorSelectorAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Result<T, E2>> MapError<T, E1, E2>(
+            this Result<T, E1> result,
+            Func<E1, Awaitable<E2>> errorSelectorAwaitable)
         {
             if (!result.IsSuccess)
             {
-                var newErr = await errorSelector$Async(result._error);
+                var newErr = await errorSelectorAwaitable(result._error);
                 return new Result<T, E2>(default, false, newErr);
             }
             return new Result<T, E2>(result._value, true, default);
         }
+@end
 
         /// <summary>
         /// If failure => transform the error E1->E2. If success => keep Value same, return Result&lt;T,E2&gt;.Success.

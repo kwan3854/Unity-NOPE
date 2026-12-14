@@ -1,57 +1,93 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.SelectMany.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block SyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
-            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
+            Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
+            Func<T, TIntermediate, TResult> resultSelector)
+        {
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binderAsync, resultSelector);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<Maybe<TIntermediate>>> binderAwaitable,
             Func<T, TIntermediate, TResult> resultSelector)
         {
             if (!maybe._hasValue)
                 return default(Maybe<TResult>);
 
-            var intermediate = await binder$Async(maybe._value);
+            var intermediate = await binderAwaitable(maybe._value);
             return intermediate._hasValue
                 ? Maybe<TResult>.From(resultSelector(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
+@end
 
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
             Func<T, Maybe<TIntermediate>> binder,
-            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+            Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
+        {
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binder, resultSelectorAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Maybe<TIntermediate>> binder,
+            Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
             if (!maybe._hasValue)
                 return default(Maybe<TResult>);
 
             var intermediate = binder(maybe._value);
             return intermediate._hasValue
-                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
+@end
 
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>
-        public static async $Task<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
             this Maybe<T> maybe,
-            Func<T, $Task<Maybe<TIntermediate>>> binder$Async,
-            Func<T, TIntermediate, $Task<TResult>> resultSelector$Async)
+            Func<T, UniTask<Maybe<TIntermediate>>> binderAsync,
+            Func<T, TIntermediate, UniTask<TResult>> resultSelectorAsync)
+        {
+            return MaybeSelectManyExtensions.SelectMany<T, TIntermediate, TResult>(new UniTask<Maybe<T>>(maybe), binderAsync, resultSelectorAsync);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<TResult>> SelectMany<T, TIntermediate, TResult>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable<Maybe<TIntermediate>>> binderAwaitable,
+            Func<T, TIntermediate, Awaitable<TResult>> resultSelectorAwaitable)
         {
             if (!maybe._hasValue)
                 return default(Maybe<TResult>);
 
-            var intermediate = await binder$Async(maybe._value);
+            var intermediate = await binderAwaitable(maybe._value);
             return intermediate._hasValue
-                ? Maybe<TResult>.From(await resultSelector$Async(maybe._value, intermediate._value))
+                ? Maybe<TResult>.From(await resultSelectorAwaitable(maybe._value, intermediate._value))
                 : default(Maybe<TResult>);
         }
-@block
+@end
+@block AsyncSource
         /// <summary>
         /// Projects each element of a sequence to an intermediate sequence and flattens the resulting sequences into one sequence.
         /// </summary>

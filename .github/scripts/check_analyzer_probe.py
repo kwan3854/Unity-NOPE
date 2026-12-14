@@ -11,9 +11,9 @@ Markers (at the end of a line of a probe source, the whole comment):
     // expect NOPE001     the compiler must print a warning NOPE001 for this line
     // silent NOPE001     the analyzer reports this line at a severity the compiler does not print as a
                           warning (Info: a ruleset or a .globalconfig next to the asmdef lowered the
-                          rule, or turned NOPE002 on at its own severity); a warning or an error for it fails
+                          rule, or turned one of NOPE002 to NOPE008 on at its own severity); a warning or an error for it fails
 A line without a marker must get no NOPE warning or error at all: nothing is ignored there, the place is
-silenced with a pragma or an attribute, or the rule is off (NOPE002 is off until a project names it).
+silenced with a pragma or an attribute, or the rule is off (NOPE002 to NOPE008 are off until a project names them).
 The .NET analyzer tests read the same markers (dotnet/tests/NOPE.Analyzers.Tests/ProbeSourceTests.cs), so
 both sides mean the same lines.
 
@@ -21,6 +21,13 @@ A probe assembly is a folder with an .asmdef. Its defineConstraints decide wheth
 compiles it: UNITY_<major>_<minor>_OR_NEWER is evaluated against --unity-version, UNITY_INCLUDE_TESTS is
 true in the Editor, anything else fails (the script cannot know it). Markers of an assembly that is not
 compiled are not expected, and a diagnostic for it fails.
+
+A probe source may leave lines out with `#if SYMBOL` or `#if !SYMBOL`, `#else` and `#endif` (#84: the
+Awaitable overloads exist only with NOPE_AWAITABLE, the UniTask ones only with NOPE_UNITASK). A marker
+in a part the compiler leaves out is not expected. SYMBOL is UNITY_<major>_<minor>_OR_NEWER, evaluated
+against --unity-version, or NOPE_UNITASK or NOPE_AWAITABLE, defined when the scripting define symbols
+of the Standalone target in --project-settings name it (the line the Awaitable jobs rewrite); anything
+else fails.
 
 `check` fails when
   - an expected warning is missing (the analyzer did not load, did not reach the assembly, or did not report);
@@ -48,7 +55,7 @@ the last line of the file, so no marker moves.
 Usage: check_analyzer_probe.py stamp --id <run id> [--probe Assets/Tests/AnalyzerProbe]
        check_analyzer_probe.py check --unity-version 6000.0.85f2 --logs TestResults/ci-mono-6000.0.85f2
                                      [--probe Assets/Tests/AnalyzerProbe] [--summary "$GITHUB_STEP_SUMMARY"]
-                                     [--compiler-probe required]
+                                     [--compiler-probe required] [--project-settings ProjectSettings/ProjectSettings.asset]
 --logs takes folders (every *.log in them) and files. Standard library only.
 """
 import argparse
@@ -69,7 +76,11 @@ DIAGNOSTIC = re.compile(
 LOAD_FAILURE = re.compile(r"\b(CS8032|CS8033|CS8034|CS8040|CS9057|CS9067|AD0001)\b")
 ANALYZER_NAMES = ("NOPE.Analyzers", "IgnoredResultAnalyzer", "SwallowedCancellationAnalyzer")
 COMPILER_PROBE = re.compile(r"\[NOPE compiler probe\] (compiler|compilation|setup) \| (.*?)\s*$")
+NO_RESULTS_LOG = re.compile(r"\.no-results-\d+\.log$")
 VERSION_DEFINE = re.compile(r"^UNITY_(\d+)_(\d+)_OR_NEWER$")
+DIRECTIVE = re.compile(r"^\s*#\s*(if|elif|else|endif)\b(.*)$")
+CONDITION = re.compile(r"^(!?)\s*([A-Za-z_][A-Za-z0-9_]*)$")
+FLAVOR_DEFINES = ("NOPE_UNITASK", "NOPE_AWAITABLE")
 
 
 def unity_version(text):
@@ -104,19 +115,72 @@ class Assembly:
         self.silent = set()       # (unity path, line, id): must not be printed as a warning or an error
 
 
-def read_markers(path):
-    """[(line number, kind, id)] of one source file."""
+def symbol_defined(symbol, version, defines):
+    """True / False for the symbol of an #if in a probe source; ValueError for one this script cannot know."""
+    m = VERSION_DEFINE.match(symbol)
+    if m and version is not None:
+        return (int(m.group(1)), int(m.group(2))) <= version
+    if symbol in FLAVOR_DEFINES:
+        return symbol in defines
+    raise ValueError("#if {} cannot be evaluated here; a probe source may test only UNITY_<major>_<minor>_OR_NEWER, "
+                     "{}".format(symbol, " and ".join(FLAVOR_DEFINES)))
+
+
+def read_markers(path, version=None, defines=frozenset()):
+    """[(line number, kind, id)] of one source file, without the lines an #if leaves out for this Unity (major, minor)
+    and these scripting defines. Raises ValueError for a directive it cannot evaluate."""
     found = []
+    taken = []  # one entry per open #if: whether the part the line is in is compiled
     with open(path, encoding="utf-8-sig") as fh:
         for number, line in enumerate(fh.read().splitlines(), 1):
+            d = DIRECTIVE.match(line)
+            if d:
+                where = "{}({})".format(path, number)
+                kind, rest = d.group(1), d.group(2).split("//")[0].strip()
+                if kind == "if":
+                    c = CONDITION.match(rest)
+                    if not c:
+                        raise ValueError("{}: #if {} is not one symbol or its negation".format(where, rest))
+                    taken.append(symbol_defined(c.group(2), version, defines) != bool(c.group(1)))
+                elif kind == "elif":
+                    raise ValueError("{}: #elif cannot be evaluated here; use #if and #else".format(where))
+                elif not taken:
+                    raise ValueError("{}: #{} without #if".format(where, kind))
+                elif kind == "else":
+                    taken[-1] = not taken[-1]
+                else:
+                    taken.pop()
+                continue
             m = MARKER.search(line)
-            if m:
+            if m and all(taken):
                 found += [(number, m.group(1), rule) for rule in m.group(2).split()]
+    if taken:
+        raise ValueError("{}: #if without #endif".format(path))
     return found
 
 
-def read_probe(probe_dir, version):
-    """The probe assemblies under probe_dir for a Unity (major, minor). Raises ValueError for a probe it cannot read."""
+def project_defines(path):
+    """The scripting define symbols of the Standalone target in a ProjectSettings.asset: what Unity compiles the probe with."""
+    with open(path, encoding="utf-8-sig") as fh:
+        lines = fh.read().splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)scriptingDefineSymbols:\s*(\{\})?\s*$", line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        for inner in lines[i + 1:] if not m.group(2) else []:
+            if len(inner) - len(inner.lstrip()) <= indent:
+                break
+            entry = re.match(r"^\s*Standalone:\s*(.*?)\s*$", inner)
+            if entry:
+                return frozenset(symbol for symbol in entry.group(1).split(";") if symbol)
+        return frozenset()
+    raise ValueError("{}: no scriptingDefineSymbols".format(path))
+
+
+def read_probe(probe_dir, version, defines=frozenset()):
+    """The probe assemblies under probe_dir for a Unity (major, minor) and the scripting defines of the project.
+    Raises ValueError for a probe it cannot read."""
     assemblies = []
     for folder in sorted(os.listdir(probe_dir)):
         full = os.path.join(probe_dir, folder)
@@ -135,7 +199,7 @@ def read_probe(probe_dir, version):
                     continue
                 path = os.path.join(root, file)
                 unity_path = UNITY_ROOT + os.path.relpath(path, probe_dir).replace(os.sep, "/")
-                for number, kind, rule in read_markers(path):
+                for number, kind, rule in read_markers(path, version, defines):
                     (assembly.expect if kind == "expect" else assembly.silent).add((unity_path, number, rule))
         assemblies.append(assembly)
     if not assemblies:
@@ -179,8 +243,13 @@ class CompilerProbe:
 
 
 def read_compiler_probe(files):
+    # CompilerSeverityTests is an EditMode fixture that always runs in the Editor writing editmode.log.
+    # Skip crashed attempts (*.no-results-N.log, which sort after <mode>.log alphabetically) so a crashed
+    # attempt's lines cannot overwrite or mask the final editmode.log's compiler probe (#322 review).
     probe = CompilerProbe()
     for file in files:
+        if NO_RESULTS_LOG.search(os.path.basename(file)):
+            continue
         with open(file, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 m = COMPILER_PROBE.search(line)
@@ -272,10 +341,12 @@ def why_not(assemblies, path, line, rule):
     return ""
 
 
-def summary(version_text, assemblies, printed, problems, observations, files, compiler=None):
+def summary(version_text, assemblies, printed, problems, observations, files, compiler=None, defines=frozenset()):
     warnings = {(path, line, rule) for path, line, rule, severity in printed if severity == "warning" and rule.startswith("NOPE")}
     lines = ["### Analyzer probe: Unity {}".format(version_text), ""]
     lines.append("Logs: {}".format(", ".join(os.path.basename(f) for f in files) or "none"))
+    lines.append("")
+    lines.append("Flavor defines: {}".format(", ".join(sorted(d for d in defines if d in FLAVOR_DEFINES)) or "none"))
     lines.append("")
     lines.append("| Probe assembly | Compiled by this version | Warnings expected | Printed | Silent lines | NOPE warnings outside the markers |")
     lines.append("|---|---|---:|---:|---:|---:|")
@@ -286,7 +357,7 @@ def summary(version_text, assemblies, printed, problems, observations, files, co
         lines.append("| `{}` | {} | {} | {} | {} | {} |".format(
             assembly.name, "yes" if assembly.active else "no", len(expect), len(here & expect), len(assembly.silent), len(here - expect)))
     lines.append("")
-    for rule in ("NOPE001", "NOPE002"):
+    for rule in ("NOPE001", "NOPE002", "NOPE003", "NOPE004", "NOPE005", "NOPE006", "NOPE007", "NOPE008"):
         example = next((w for w in sorted(warnings) if w[2] == rule), None)
         if example:
             lines.append("- `{}({}): warning {}` is in the log".format(example[0], example[1], example[2]))
@@ -333,6 +404,8 @@ def main(argv=None):
     c.add_argument("--unity-version", required=True)
     c.add_argument("--logs", nargs="+", required=True)
     c.add_argument("--summary", help="append a Markdown summary to this file (GITHUB_STEP_SUMMARY)")
+    c.add_argument("--project-settings", default=os.path.join(REPO, "ProjectSettings", "ProjectSettings.asset"),
+                   help="the ProjectSettings.asset whose Standalone define symbols the probe is compiled with")
     c.add_argument("--compiler-probe", choices=["required", "optional"], default="optional",
                    help="required: the logs must hold the lines of CompilerSeverityTests (a job that runs the EditMode tests)")
     args = parser.parse_args(argv)
@@ -341,7 +414,8 @@ def main(argv=None):
         if args.command == "stamp":
             print("stamped {} probe source(s) with {}".format(stamp(args.probe, args.id), args.id))
             return 0
-        assemblies = read_probe(args.probe, unity_version(args.unity_version))
+        defines = project_defines(args.project_settings)
+        assemblies = read_probe(args.probe, unity_version(args.unity_version), defines)
     except (ValueError, OSError) as error:
         print("error: {}".format(error), file=sys.stderr)
         return 1
@@ -354,7 +428,7 @@ def main(argv=None):
         problems += judge_compiler_probe(compiler)
     if not files:
         problems.insert(0, "no log file in {}".format(", ".join(args.logs)))
-    text = summary(args.unity_version, assemblies, printed, problems, observations, files, compiler)
+    text = summary(args.unity_version, assemblies, printed, problems, observations, files, compiler, defines)
     print(text)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as fh:

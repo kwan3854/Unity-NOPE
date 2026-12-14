@@ -1,0 +1,24 @@
+{
+    "name": "NOPE.Editor",
+    "rootNamespace": "NOPE.Editor",
+    "references": [
+        "NOPE.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.0.0",
+            "define": "NOPE_UNITASK_INSTALLED"
+        }
+    ],
+    "noEngineReferences": false
+}

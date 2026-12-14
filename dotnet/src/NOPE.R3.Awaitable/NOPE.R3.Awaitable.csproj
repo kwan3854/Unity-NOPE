@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The optional R3 adapter assembly (Packages/Unity-NOPE/Integrations/R3, #88) compiled against
+    NOPE.Runtime.Awaitable. Referenced by tests/NOPE.Coexistence.Awaitable.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>NOPE.R3</AssemblyName>
+    <RootNamespace>NOPE.R3</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)Packages/Unity-NOPE/Integrations/R3/**/*.cs" Link="R3/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj" />
+    <PackageReference Include="R3" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../api/r3/PublicAPI.*.txt" />
+  </ItemGroup>
+</Project>

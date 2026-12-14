@@ -1,0 +1,220 @@
+name: Unity samples
+
+# The package's samples compiled by Unity (#216, #108, #88, #295): every folder of Packages/Unity-NOPE/Samples~,
+# imported as the Package Manager imports it, compiled from its asmdef, which .NET does not read. Unity must resolve the
+# references each asmdef names (NOPE.Runtime, UniTask, VContainer and MessagePipe by name, the CSharpFunctionalExtensions
+# interop sample's precompiled CSharpFunctionalExtensions.dll), and its version defines and define constraints must
+# build Basics in every configuration and Async with UniTask, NOPE with VContainer, and NOPE with MessagePipe only when
+# their packages, at the samples' minimum versions (and NOPE_UNITASK where required), are present. The project's
+# EditMode checks also run the samples. .NET CI compiles the C# of the interop sample in dotnet/migration as well. The
+# project is dotnet/migration/Unity (its README says how to run it locally).
+#
+# Path filter: only what the samples' compilation depends on (#216: the samples, the runtime's asmdefs, the CFE pin
+# of dotnet/migration), the inputs of the DLL's restore and checks (the lock files of dotnet/migration, the project
+# it restores, catalogue.json's SHA-256) and this job's own files. A pull request that touches none of them starts no
+# run of this workflow, so it uses no Unity license.
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - Packages/Unity-NOPE/Samples~/**
+      - Packages/Unity-NOPE/package.json
+      - Packages/Unity-NOPE/Runtime/**/*.asmdef
+      - dotnet/migration/Directory.Packages.props
+      - dotnet/migration/*/packages.lock.json
+      - dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj
+      - dotnet/benchmarks/HeadToHead/catalogue.json
+      - dotnet/migration/Unity/**
+      - .github/workflows/unity-samples.yml
+      - .github/scripts/prepare_sample_project.py
+  push:
+    branches: [develop, main]
+    paths:
+      - Packages/Unity-NOPE/Samples~/**
+      - Packages/Unity-NOPE/package.json
+      - Packages/Unity-NOPE/Runtime/**/*.asmdef
+      - dotnet/migration/Directory.Packages.props
+      - dotnet/migration/*/packages.lock.json
+      - dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj
+      - dotnet/benchmarks/HeadToHead/catalogue.json
+      - dotnet/migration/Unity/**
+      - .github/workflows/unity-samples.yml
+      - .github/scripts/prepare_sample_project.py
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unity-credentials:
+    # As in unity-tests.yml: without the license secrets (a fork), the Unity job is skipped with a notice.
+    name: Check Unity license secrets
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+      - name: Verify Unity CI license configuration
+        id: check
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [ -n "${UNITY_EMAIL:-}" ] && [ -n "${UNITY_PASSWORD:-}" ] && { [ -n "${UNITY_LICENSE:-}" ] || [ -n "${UNITY_SERIAL:-}" ]; }; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Unity samples skipped (missing license secrets)::See docs/ci-unity.md to enable them."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  samples:
+    # Four configurations of one project (#216, #108, #88, #295; prepare_sample_project.py sets them):
+    #   - unitask: UniTask, NOPE_UNITASK, VContainer and MessagePipe as the project is committed; every sample builds.
+    #   - plain: none of them. Async with UniTask, NOPE with VContainer and NOPE with MessagePipe are not compiled
+    #     (their define constraints) and give no error, the interop sample's Task bridge compiles to nothing, and
+    #     UniTask references are dropped without an error.
+    #   - awaitable: VContainer at the oldest version the sample accepts, NOPE_AWAITABLE, no UniTask: the VContainer
+    #     sample builds without its UniTask reference next to NOPE's Awaitable overloads.
+    #   - floors: MessagePipe at the oldest version its sample accepts, VContainer below the oldest its sample accepts
+    #     (1.6.0), UniTask and NOPE_UNITASK: the MessagePipe sample builds at its floor, the VContainer sample is left
+    #     out without an error. The floors are read from the samples' asmdefs, and the script fails every job when one
+    #     is not a version. MessagePipe below its floor is not a job of its own: its sample is left out by the same
+    #     kind of version define as VContainer's.
+    # One Unity version. Fails on a compiler error in the Editor log, on a warning in a sample's files (users copy
+    # them), when Unity resolved other package versions than the configuration's, when a sample's assembly is built or
+    # not built against its configuration, or when the EditMode checks fail (dotnet/migration/Unity/Assets/SampleChecks).
+    # No Library cache: the project imports in about a minute.
+    name: Package samples (${{ matrix.config }}) — Unity 6000.0.85f2
+    needs: [unity-credentials]
+    if: needs.unity-credentials.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [unitask, plain, awaitable, floors]
+    env:
+      PROJECT: dotnet/migration/Unity
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      DOTNET_CLI_UI_LANGUAGE: en
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Self-test of the preparation script
+        run: python3 -B .github/scripts/test_prepare_sample_project.py
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore CSharpFunctionalExtensions as dotnet/migration pins it
+        # Locked: NuGet fails with NU1403 when the package does not have the content hash of the lock file. Into an
+        # empty folder, so the package is the one nuget.org serves now, not a cached copy.
+        run: NUGET_PACKAGES="$RUNNER_TEMP/nuget" dotnet restore dotnet/migration/Sample.Plain/NOPE.Migration.Sample.Plain.csproj --locked-mode
+
+      - name: Copy the samples and CSharpFunctionalExtensions.dll into the project (${{ matrix.config }})
+        run: python3 -B .github/scripts/prepare_sample_project.py --config ${{ matrix.config }} --packages "$RUNNER_TEMP/nuget"
+
+      - name: Clean per-run sample result directory
+        run: rm -rf TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
+
+      - name: Compile the project and run its EditMode checks
+        id: tests
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.0.85f2
+          containerRegistryImageVersion: '4'
+          projectPath: dotnet/migration/Unity
+          testMode: editmode
+          artifactsPath: TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
+
+      - name: Executed-test gate (floors in dotnet/tests/test-floors.json)
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: >-
+          python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json
+          --unity-job ci-samples-${{ matrix.config }}-6000.0.85f2
+          --results-dir TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
+
+      - name: Unity resolved the configuration's package versions
+        # Unity writes Packages/packages-lock.json as it resolves the manifest: a configuration whose versions Unity
+        # did not install (another lock, a registry that served another version) would check the wrong thing.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: python3 -B .github/scripts/prepare_sample_project.py --resolved
+
+      - name: No compiler error or sample warning in the Editor log, and the samples' assemblies as configured
+        # The test step fails on a compiler error too; this names the errors, and fails even if a future runner or
+        # Unity version stopped doing so.
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ matrix.config }}
+        run: |
+          # Basics and the interop sample build in every configuration; the others as their constraints say.
+          case "$CONFIG" in
+            unitask) built="AsyncUniTask VContainer MessagePipe"; not_built="" ;;
+            plain) built=""; not_built="AsyncUniTask VContainer MessagePipe" ;;
+            awaitable) built="VContainer"; not_built="AsyncUniTask MessagePipe" ;;
+            floors) built="AsyncUniTask MessagePipe"; not_built="VContainer" ;;
+            *) echo "::error title=Sample assembly::no list of the samples that $CONFIG builds"; exit 1 ;;
+          esac
+          log="TestResults/ci-samples-$CONFIG-6000.0.85f2/editmode.log"
+          status=0
+          if [ ! -s "$log" ]; then
+            echo "::error title=Editor log::no Editor log at $log"
+            status=1
+          else
+            errors=$(grep -E 'error CS[0-9]+' "$log" | sort -u || true)
+            if [ -n "$errors" ]; then
+              echo "::error title=Compiler errors::the Editor log has $(printf '%s\n' "$errors" | wc -l) compiler error line(s):"
+              printf '%s\n' "$errors"
+              status=1
+            fi
+            warnings=$(grep -E 'Assets/Samples/.*warning CS[0-9]+' "$log" | sort -u || true)
+            if [ -n "$warnings" ]; then
+              echo "::error title=Sample warnings::users copy the samples; the Editor log has warnings in their files:"
+              printf '%s\n' "$warnings"
+              status=1
+            fi
+          fi
+          for name in Basics CSharpFunctionalExtensionsInterop $built; do
+            dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.$name.dll"
+            if [ -s "$dll" ]; then
+              echo "$dll: $(stat -c %s "$dll") bytes"
+            else
+              echo "::error title=Sample assembly::Unity did not build $dll"
+              status=1
+            fi
+          done
+          for name in $not_built; do
+            dll="$PROJECT/Library/ScriptAssemblies/NOPE.Samples.$name.dll"
+            if [ -e "$dll" ]; then
+              echo "::error title=Sample assembly::Unity built $dll without the sample's dependencies"
+              status=1
+            else
+              echo "NOPE.Samples.$name: not built ($CONFIG), as its define constraints require"
+            fi
+          done
+          if [ "$status" = 0 ]; then
+            echo "Editor log: no compiler error, no warning in a sample's files"
+          fi
+          exit "$status"
+
+      - name: Upload sample results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unity-samples-results-${{ matrix.config }}-6000.0.85f2
+          path: TestResults/ci-samples-${{ matrix.config }}-6000.0.85f2
+          if-no-files-found: warn
+          retention-days: 14

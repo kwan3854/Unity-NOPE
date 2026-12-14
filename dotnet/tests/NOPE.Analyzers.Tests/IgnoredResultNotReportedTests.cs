@@ -129,11 +129,11 @@ namespace NOPE.Analyzers.Tests
             Check.Members(@"
     async UniTask M()
     {
-        _ = Save().TapError(e => Log(e));
+        _ = Save().TapError(e => Log(e)); // expect NOPE004
         Use(Save().Check(x => SaveStatic()));
         _ = await SaveUniTask().EnsureWith(x => x > 0, x => ""negative "" + x);
         Save().GetValueOrDefault();
-        Save().TapError(e => Log(e)).GetValueOrDefault(-1);
+        Save().TapError(e => Log(e)).GetValueOrDefault(-1); // expect NOPE004
         var value = Save().GetValueOrDefault();
         Log(value);
     }");
@@ -312,9 +312,27 @@ namespace NUnit.Framework.Constraints
             Check.Members(@"
     void M()
     {
-        new Result<int, string>();
+        new Result<int, string>(); // expect NOPE007
         new Game();
     }");
+        }
+
+        /// <summary>
+        /// A call through a function pointer that keeps its value, or whose pointer returns no result, is not
+        /// reported; one that drops a result is (IgnoredResult_CallThroughAFunctionPointer_IsReported, #165).
+        /// </summary>
+        [Test]
+        public void IgnoredResult_CallThroughAFunctionPointerThatKeepsItsValue_IsNotReported()
+        {
+            AnalyzerCase.Of(World.With(@"
+    unsafe Result<int, string> M(delegate*<Result<int, string>> save, delegate*<int, Task<Result<int, string>>> saveTask, delegate*<void> run)
+    {
+        var level = save();
+        Log(level.IsSuccess);
+        _ = saveTask(1);
+        run();
+        return save();
+    }")).Options(options => options.WithAllowUnsafe(true)).Verify();
         }
 
         [Test]

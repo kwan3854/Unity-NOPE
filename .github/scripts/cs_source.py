@@ -21,6 +21,9 @@ alignment and format), verbatim interpolated and raw string literals (\"\"\"...\
 literals; identifiers (@verbatim and Unicode; a verbatim one is never a keyword: @event is a name); numbers;
 punctuation. Brackets must balance. A line ends at "\\n" ("\\r\\n" too); a source with another C# line terminator
 (a lone "\\r", U+0085, U+2028, U+2029) is refused, since the compiler would end a comment or a directive there.
+Unicode format characters (category Cf, such as U+200C, U+200D, U+00AD or a mid-file U+FEFF) are also refused
+outside comments and string/char literals (except a leading UTF-8 BOM at offset 0), since C# ignores them inside
+identifiers (#181).
 Declarations: using directives, namespaces (block and file-scoped), types (class, struct, interface, enum,
 record), and members delimited by their body block, ';', '=' or '=>'. Bodies are
 not parsed, only delimited. Attributes that no declaration follows ([assembly: X] before a using, a namespace or
@@ -31,13 +34,16 @@ would be two headers in one.
 Standard library only.
 """
 import bisect
+import json
 import re
+import sys
+import unicodedata
 
 # The line terminators of C# other than "\n" and "\r\n": a lone "\r", U+0085, U+2028 and U+2029. Roslyn ends a line, and so
 # a // comment and a directive, at each of them; this reader ends one only at "\n" (Python's universal newlines turn a lone
 # "\r" of a file into "\n", but leave the other three). A source with one is refused rather than misread:
 # `// note<U+2028>#pragma warning disable RS0030` is a comment here and a pragma to the compiler (#179).
-OTHER_LINE_TERMINATOR = re.compile("\r(?!\n)|[\x85  ]")
+OTHER_LINE_TERMINATOR = re.compile("\r(?!\n)|[\x85\u2028\u2029]")
 MULTI_PUNCT = ("??=", "=>", "::", "??", "?.", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "->", "+=", "-=",
                "*=", "/=", "%=", "&=", "|=", "^=", "..")
 SINGLE_PUNCT = set("{}[]();,.:?<>=+-*/%&|^!~")
@@ -101,7 +107,7 @@ def is_ident_start(ch):
 
 
 def is_ident_part(ch):
-    return ch == "_" or ch.isalnum() or ch == "‌" or ch == "‍"
+    return ch == "_" or ch.isalnum()
 
 
 class Lexer:
@@ -123,7 +129,7 @@ class Lexer:
 
     def at_line_start(self, pos):
         k = pos - 1
-        while k >= 0 and self.text[k] in " \t\r\f\v﻿":
+        while k >= 0 and (self.text[k] in " \t\r\f\v" or (k == 0 and self.text[k] == "\ufeff")):
             k -= 1
         return k < 0 or self.text[k] == "\n"
 
@@ -135,7 +141,7 @@ class Lexer:
         stack = []
         while i < n:
             ch = text[i]
-            if ch in " \t\r\n\f\v﻿":
+            if ch in " \t\r\n\f\v" or (ch == "\ufeff" and i == 0 and not stop_at_hole_end):
                 i += 1
                 continue
             if text.startswith("//", i):
@@ -154,6 +160,10 @@ class Lexer:
             if ch == "#" and not stop_at_hole_end and self.at_line_start(i):
                 j = text.find("\n", i)
                 j = n if j < 0 else j
+                for k in range(i, j):
+                    if unicodedata.category(text[k]) == "Cf":
+                        self.fail("a format character U+{:04X}: C# ignores category Cf characters in identifiers "
+                                  "(#181); remove it".format(ord(text[k])), k)
                 self.trivia.append((i, j))
                 i = j
                 continue
@@ -207,6 +217,9 @@ class Lexer:
                 out.append(Token("punct", ch, i, i + 1))
                 i += 1
                 continue
+            if unicodedata.category(ch) == "Cf":
+                self.fail("a format character U+{:04X}: C# ignores category Cf characters in identifiers (#181); "
+                          "remove it".format(ord(ch)), i)
             self.fail("unexpected character {!r}".format(ch), i)
         if stack:
             self.fail("'{}' is not closed".format(stack[-1][0]), stack[-1][1])
@@ -359,6 +372,25 @@ def all_tokens(tokens):
         yield tok
         for hole in tok.holes:
             yield from all_tokens(hole)
+
+
+# The names that make Unity's linker keep code (#83): attributes, with or without their Attribute suffix, and the
+# interface of a build callback that hands the linker a link.xml of its own. release.py package-check refuses them in
+# NOPE's package; headtohead.py's code-size gate refuses them in a size project's own sources, but for the players'
+# two entry points (#224).
+LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
+                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
+                "RuntimeInitializeOnLoadMethod")
+LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
+LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+
+
+def linker_roots(text):
+    """[(line, name)]: each code token of text that is one of LINKER_ROOT_NAMES (a comment or a string does not count;
+    the code of an interpolation hole does). CsSyntaxError for a source lex() refuses."""
+    tokens, lexer = lex(text)
+    return [(lexer.line(tok.start), tok.text) for tok in all_tokens(tokens)
+            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES]
 
 
 def code_view(text, keep_strings=False):
@@ -718,3 +750,283 @@ def qualified(declarations, types=()):
 def string_text(tokens):
     """The text of the string literals among tokens (holes left out), joined by spaces."""
     return " ".join(t.value for t in tokens if t.kind == "string")
+
+
+def member_spans(text):
+    """(spans, lexer): the (start, end) character spans of every member declaration in text, delimited by
+    its body block, ';', '=' or '=>' (using lex() for balanced brackets across strings, chars, comments and
+    preprocessor directives). Unlike parse(), split headers such as #if ... Core(...) #else Public(...) #endif { ... }
+    are kept as one member so gate 13 can scope mutants to their anchored member."""
+    tokens, lexer = lex(text)
+    match = {}
+    stack = []
+    for k, tok in enumerate(tokens):
+        if tok.kind == "punct" and tok.text in OPEN:
+            stack.append(k)
+        elif tok.kind == "punct" and tok.text in CLOSE:
+            match[stack.pop()] = k
+
+    spans = []
+
+    def fail(message, index):
+        pos = tokens[min(index, len(tokens) - 1)].start if tokens else 0
+        raise CsSyntaxError(message, lexer.line(pos))
+
+    def skip_to_semicolon(k, end):
+        while k < end:
+            t = tokens[k]
+            if t.kind == "punct" and t.text in OPEN:
+                k = match[k] + 1
+                continue
+            if t.is_(";"):
+                return k
+            k += 1
+        fail("a declaration does not end with ';'", k)
+
+    def scan(i, end, in_type):
+        while i < end:
+            t = tokens[i]
+            if t.is_(";"):
+                i += 1
+                continue
+            decl_start = i
+            while i < end and tokens[i].is_("["):
+                i = match[i] + 1
+            if i >= end:
+                break
+            t = tokens[i]
+            if not in_type and (
+                t.is_("using")
+                or (t.is_("global") and i + 1 < end and tokens[i + 1].is_("using"))
+                or (t.is_("extern") and i + 1 < end and tokens[i + 1].is_("alias"))
+            ):
+                i = skip_to_semicolon(i, end) + 1
+                continue
+            if not in_type and t.is_("namespace"):
+                k = i + 1
+                while k < end and not (tokens[k].is_("{") or tokens[k].is_(";")):
+                    k += 1
+                if k >= end:
+                    fail("a namespace without a body", i)
+                if tokens[k].is_("{"):
+                    scan(k + 1, match[k], False)
+                    i = match[k] + 1
+                else:
+                    scan(k + 1, end, False)
+                    i = end
+                continue
+            k = i
+            type_decl = False
+            seen_paren_or_where = False
+            while k < end:
+                tk = tokens[k]
+                if tk.keyword_in(TYPE_KEYWORDS) and not seen_paren_or_where:
+                    type_decl = True
+                if tk.is_("(") or tk.is_("where") or tk.is_(":") or tk.is_("=") or tk.is_("=>"):
+                    seen_paren_or_where = True
+                if tk.kind == "punct" and tk.text in "([":
+                    k = match[k] + 1
+                    continue
+                if tk.is_("{") or tk.is_(";") or tk.is_("=") or tk.is_("=>"):
+                    break
+                if tk.is_("}") or tk.is_(")") or tk.is_("]"):
+                    fail("'{}' where a declaration was expected".format(tk.text), k)
+                k += 1
+            if k >= end:
+                fail("a declaration without '{', ';', '=' or '=>'", i)
+            stop = tokens[k]
+            if stop.is_("{"):
+                close = match[k]
+                is_enum = type_decl and any(tokens[x].is_("enum") for x in range(i, k))
+                if type_decl and not is_enum:
+                    scan(k + 1, close, True)
+                    nxt = close + 1
+                    if nxt < end and tokens[nxt].is_(";"):
+                        nxt += 1
+                    i = nxt
+                else:
+                    nxt = close + 1
+                    span_end = tokens[close].end
+                    if not type_decl and nxt < end and tokens[nxt].is_("="):
+                        semi = skip_to_semicolon(nxt, end)
+                        span_end = tokens[semi].end
+                        nxt = semi + 1
+                    elif nxt < end and tokens[nxt].is_(";"):
+                        nxt += 1
+                    spans.append((tokens[decl_start].start, span_end))
+                    i = nxt
+            elif stop.is_(";"):
+                spans.append((tokens[decl_start].start, stop.end))
+                i = k + 1
+            else:  # '=' or '=>'
+                semi = skip_to_semicolon(k + 1, end)
+                spans.append((tokens[decl_start].start, tokens[semi].end))
+                i = semi + 1
+
+    scan(0, len(tokens), False)
+    return spans, lexer
+
+
+def _cs_string_value(tok):
+    """Unescaped text of a plain (non-interpolated, non-raw) C# string literal token."""
+    raw = tok.text
+    if raw.startswith('@"') and raw.endswith('"'):
+        return raw[2:-1].replace('""', '"')
+    if raw.startswith('"') and raw.endswith('"'):
+        body = raw[1:-1]
+        out, i, n = [], 0, len(body)
+        simple = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "r": "\r", "t": "\t", "0": "\0", "a": "\a", "b": "\b",
+                  "f": "\f", "v": "\v"}
+        while i < n:
+            if body[i] == "\\" and i + 1 < n and body[i + 1] in simple:
+                out.append(simple[body[i + 1]])
+                i += 2
+            else:
+                out.append(body[i])
+                i += 1
+        return "".join(out)
+    return tok.value
+
+
+def unity_region_allowed_files(text, where, check_guards=False):
+    """Set of paths in BuildRegions.UnityRegionAllowedFiles (#150/#161).
+
+    Raises ValueError if BuildRegions.cs cannot be lexed, UnityRegionAllowedFiles is missing or malformed, or
+    (when check_guards=True) the IsUnityRegionAllowed / PublicModifier guards are missing or weakened."""
+    try:
+        tokens, _ = lex(text)
+    except CsSyntaxError as e:
+        raise ValueError("{} cannot be read: {}".format(where, e))
+
+    idx = [k for k, t in enumerate(tokens) if t.kind == "ident" and t.text == "UnityRegionAllowedFiles"]
+    if not idx:
+        raise ValueError("{}: UnityRegionAllowedFiles declaration is missing".format(where))
+    k = idx[0] + 1
+    while k < len(tokens) and not tokens[k].is_("{"):
+        if tokens[k].is_(";"):
+            raise ValueError("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+        k += 1
+    if k >= len(tokens):
+        raise ValueError("{}: UnityRegionAllowedFiles has no array initializer".format(where))
+    depth, k, entries = 1, k + 1, set()
+    while k < len(tokens) and depth > 0:
+        tok = tokens[k]
+        if tok.is_("{"):
+            depth += 1
+        elif tok.is_("}"):
+            depth -= 1
+        elif depth == 1:
+            if tok.kind == "string" and not tok.holes:
+                entries.add(tok.value)
+            elif not tok.is_(","):
+                raise ValueError("{}: unexpected token {!r} in UnityRegionAllowedFiles".format(where, tok.text))
+        k += 1
+    if depth != 0:
+        raise ValueError("{}: UnityRegionAllowedFiles initializer is not closed".format(where))
+
+    if check_guards:
+        _check_build_regions_guards(tokens, where)
+    return entries
+
+
+def _check_build_regions_guards(tokens, where):
+    """Verifies that BuildRegions.cs keeps both the PublicModifier and IsUnityRegionAllowed guards intact (#161)."""
+    # 1. PublicModifier must be initialized with the exact regex pattern \bpublic\b and called via .IsMatch(.
+    pub_decl = [k for k, t in enumerate(tokens)
+                if t.kind == "ident" and t.text == "PublicModifier" and k + 1 < len(tokens) and tokens[k + 1].is_("=")]
+    if not pub_decl:
+        raise ValueError("{}: PublicModifier declaration is missing".format(where))
+    j = pub_decl[0] + 2
+    pub_strings = []
+    while j < len(tokens) and not tokens[j].is_(";"):
+        if tokens[j].kind == "string" and not tokens[j].holes:
+            pub_strings.append(_cs_string_value(tokens[j]))
+        j += 1
+    if pub_strings != [r"\bpublic\b"]:
+        raise ValueError("{}: PublicModifier regex must be exactly \\bpublic\\b (got {!r})".format(where, pub_strings))
+    if not any(tokens[k].kind == "ident" and tokens[k].text == "PublicModifier"
+               and k + 3 < len(tokens) and tokens[k + 1].is_(".")
+               and tokens[k + 2].kind == "ident" and tokens[k + 2].text == "IsMatch"
+               and tokens[k + 3].is_("(") for k in range(len(tokens))):
+        raise ValueError("{}: PublicModifier.IsMatch(...) check is missing".format(where))
+
+    # 2. IsUnityRegionAllowed must be called as !IsUnityRegionAllowed(...) and defined using exact UnityRegionAllowedFiles matching.
+    if not any(tokens[k].is_("!") and k + 2 < len(tokens)
+               and tokens[k + 1].kind == "ident" and tokens[k + 1].text == "IsUnityRegionAllowed"
+               and tokens[k + 2].is_("(") for k in range(len(tokens))):
+        raise ValueError("{}: !IsUnityRegionAllowed(...) check is missing".format(where))
+    def_idx = [k for k, t in enumerate(tokens)
+               if t.kind == "ident" and t.text == "IsUnityRegionAllowed"
+               and k >= 1 and tokens[k - 1].kind == "ident" and tokens[k - 1].text == "bool"
+               and k + 1 < len(tokens) and tokens[k + 1].is_("(")]
+    if not def_idx:
+        raise ValueError("{}: IsUnityRegionAllowed method declaration is missing".format(where))
+    # Advance past parameter list (...) to body ({ ... } or => ... ;).
+    j = def_idx[0] + 1
+    pdepth = 0
+    while j < len(tokens):
+        if tokens[j].is_("("):
+            pdepth += 1
+        elif tokens[j].is_(")"):
+            pdepth -= 1
+            if pdepth == 0:
+                j += 1
+                break
+        j += 1
+    body_tokens = []
+    if j < len(tokens) and tokens[j].is_("{"):
+        bdepth = 1
+        j += 1
+        while j < len(tokens) and bdepth > 0:
+            if tokens[j].is_("{"):
+                bdepth += 1
+            elif tokens[j].is_("}"):
+                bdepth -= 1
+            if bdepth > 0:
+                body_tokens.append(tokens[j])
+            j += 1
+    elif j < len(tokens) and tokens[j].is_("=>"):
+        j += 1
+        while j < len(tokens) and not tokens[j].is_(";"):
+            body_tokens.append(tokens[j])
+            j += 1
+    body_idents = {t.text for t in body_tokens if t.kind == "ident"}
+    if "UnityRegionAllowedFiles" not in body_idents or "Equals" not in body_idents:
+        raise ValueError("{}: IsUnityRegionAllowed must match UnityRegionAllowedFiles with string.Equals".format(where))
+    if "EndsWith" in body_idents:
+        raise ValueError("{}: IsUnityRegionAllowed must not match allowlist entries by suffix (EndsWith)".format(where))
+
+
+def _utf16_pairs(text, pairs):
+    """Converts Python code-point (start, end) spans into UTF-16 code-unit spans for .NET callers."""
+    if not pairs or all(ord(ch) <= 0xFFFF for ch in text):
+        return [[a, b] for a, b in pairs]
+    u16 = [0] * (len(text) + 1)
+    pos = 0
+    for idx, ch in enumerate(text):
+        pos += 2 if ord(ch) > 0xFFFF else 1
+        u16[idx + 1] = pos
+    return [[u16[a], u16[b]] for a, b in pairs]
+
+
+def _main(argv):
+    if argv == ["--member-spans"]:
+        sources = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        out = []
+        for text in sources:
+            try:
+                spans, lexer = member_spans(text)
+                out.append({
+                    "spans": _utf16_pairs(text, spans),
+                    "trivia": _utf16_pairs(text, lexer.trivia),
+                })
+            except CsSyntaxError as e:
+                out.append({"error": str(e)})
+        sys.stdout.buffer.write(json.dumps(out, separators=(",", ":")).encode("utf-8"))
+        return 0
+    sys.stderr.write("usage: cs_source.py --member-spans\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))

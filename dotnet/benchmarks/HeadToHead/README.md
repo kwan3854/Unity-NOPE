@@ -6,13 +6,63 @@ Khorikov, MIT license) on the same flows, each next to the hand-written code of 
 [docs/benchmarks/head-to-head.md](../../../docs/benchmarks/head-to-head.md); it is generated, never edited by hand,
 and the repository's README quotes it, with the runtime, Unity version, OS and CPU of each number (#92).
 
-The page measures CoreCLR (.NET 8 and .NET 9). The Unity 6 players (Mono and IL2CPP Release) and the code sizes run by
-dispatch; since #86 phase 3, `publish` and `sizes-publish` put them on the page as well, once two runs reproduce them
-("Publishing"). Until they are published, the page shows CoreCLR only. The timed players on a macOS arm64 workstation
-(Unity 7 7000.0.0a23, an alpha, CoreCLR and IL2CPP; Unity 6 Mono and IL2CPP) and Unity 7's code sizes come after 1.7.0
-(#221); until then, the page says they are pending.
+The page measures CoreCLR (.NET 8 and .NET 9), the Unity 6 players (Mono and IL2CPP Release) on CI's Linux x64, and
+CI's IL2CPP code sizes on Linux. The players and the code sizes run by dispatch; since #86 phase 3, `publish` and
+`sizes-publish` put them on the page once two runs reproduce them ("Publishing"). Unity 7 (7000.0.0a23, an alpha;
+CoreCLR and IL2CPP) runs on a workstation, with Unity 6 on the same machine ("Players on a workstation"), and so do
+its code sizes ("Code size on a workstation"); `publish` and `sizes-publish` put a workstation's runs on the page as
+series of their own, by those sections' rules. Those timed players and Unity 7's code sizes come after 1.7.0 (#221);
+until then, the page says they are pending.
 
 ## Running it
+
+### The whole table in one command
+
+From `dotnet/`, on a quiet machine:
+
+```sh
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py reproduce --unity "$U6"
+```
+
+#### Requirements and duration
+
+| Part | OS | Needs |
+|---|---|---|
+| CoreCLR (`net8.0`, `net9.0`) | macOS, Linux, Windows | Python 3; the .NET SDK of `dotnet/global.json`; the .NET 8 and .NET 9 runtimes, one per framework; network for the first restore |
+| Unity 6 players (`mono`, `il2cpp-release`) | macOS, Linux | Unity 6 (`6000.0.85f2`) with Mono and IL2CPP build support |
+| Unity 7 players (`il2cpp-release`, `unity7-coreclr`) | macOS, Linux | Unity 7 (`7000.0.0a23`) with IL2CPP and CoreCLR build support |
+| Code size (`sizes-local`) | macOS, Linux | IL2CPP build support and the `size` tool |
+
+- **Every Unity part** (`--unity`) also needs:
+  - an activated Unity license and 25 GB free on the disk;
+  - network on the first run (CFE from NuGet, UniTask from UPM);
+  - the Xcode Command Line Tools on macOS;
+  - on Linux, a C++ toolchain, binutils' `size`, an X display (`DISPLAY`) and `--unity-version`;
+  - a quiet machine: no other Unity instance, build or benchmark, and a 1-minute load average of at most 4.0.
+
+  `--unity` does not run on Windows: it has no load average, and `sizes-local` reads only ELF64 and Mach-O 64 binaries.
+- **Duration, as measured.**
+  - CoreCLR: 19–20 min per framework in CI's head-to-head jobs (ubuntu-latest, 3 passes).
+  - With `--quick`, `net9.0` took 471 s and 549 s, in two runs on a loaded macOS machine; isolated mode was 312 s and
+    397 s of that.
+  - The Unity players and the code size: not measured yet. `--quick` does not shorten `sizes-local`, which builds 4
+    configurations at 2 stripping levels.
+- **Upfront checks.** Before creating output or running any step, `reproduce` validates `--passes >= 1`, `dotnet` on `PATH` and matching SDK (`dotnet/global.json`), installed `Microsoft.NETCore.App` runtimes for every requested framework, and with `--unity`: supported OS (macOS/Linux; `DISPLAY` set on Linux), `size` on `PATH`, an existing executable Editor file, Unity 6 or later, and `--unity-version` agreement.
+- **What it runs.**
+  - `run` and `report` for each CoreCLR framework (`--frameworks net9.0` selects a subset; `--frameworks` alone skips CoreCLR).
+  - With `--unity`: a locked restore of the CFE variant, `local` for each player configuration that Editor builds ("Players on a workstation"), then `sizes-local` ("Code size on a workstation").
+- **Where the output goes.** Everything is written into `artifacts/head-to-head/local/reproduce/<UTC start>/`. `reproduce` never publishes to or overwrites `docs/benchmarks/head-to-head.md`.
+- **`reproduce.md` and exit status.** `reproduce.md` states `Status: complete`, `Status: partial` or `Status: refused`, lists any skipped series, unmeasured or not-built rows and refused problems, flags uncommitted changes, names each series' tables, and compares each clean timed series with run 1 of `docs/benchmarks/head-to-head.md` by `compare`'s test (same commit, .NET patch, passes and settings; published again, on the same side of 1 and within 10%):
+  - **Intentional subsets** (omitting a framework via `--frameworks`, or omitting `--unity`): prints `Status: partial` with the skipped parts listed, and exits `0` when every requested step passes without problems or unmeasured rows.
+  - **Unmeasured rows or refused runs** (a failed `isolated` mode, missing rows, or any CoreCLR/player/size report with problems): lists the skipped/unmeasured rows or refusal reasons in `reproduce.md`, never claims full reproduction, and exits `1`.
+  - **Dirty tree or other commit/.NET patch:** refuses comparison against run 1 and states why (a workstation's players are a series of their own, so the page has no run of theirs to compare with until published). To compare a CoreCLR series, run on a clean checkout of the commit the page names in its header. For a commit older than `reproduce`, use the steps one at a time, below, and `compare`.
+- **When a step fails or load is high.**
+  - A step that fails stops the command. Earlier steps keep their files.
+  - A report that refuses its run (exit 1, below) does not stop later steps, but `reproduce` exits `1`.
+  - `local` does not start a timed run while the 1-minute load average is above 4.0, which a Unity build right before it can push up. Run `reproduce --frameworks --unity "$U6"` again once the machine is quiet: it reuses the players built for the commit.
+
+The steps one at a time:
 
 Requirements: the .NET SDK of the framework you measure (CI installs 8.0 and 9.0) and Python 3 (standard library only).
 From the repository root:
@@ -116,7 +166,7 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
 - A row is marked, and no ratio of it is published, when its median is more than 1.25 times its minimum or half the
   range of its processes' medians is more than 25% of its median ("wide"), or, in mixed mode, when the medians of the
   two scenario orders differ by more than 25% ("orders"). Since #86 phase 2b a row that is both says both (**wide**,
-  **orders**; its tables' `marks`, with `mark` the first as before); the committed tables of the page predate it.
+  **orders**; its tables' `marks`, with `mark` the first as before).
 - How far a ratio is from 1 counts the same both ways: max(r, 1/r) − 1, so 0.80 and 1.25 are both 25% away.
 - **× hand**: a library row's time over the hand-written twin of the same task type in the same process; published
   only when it is further from 1 than the larger spread of its two rows, else "within spread".
@@ -144,7 +194,7 @@ traps (trap 2, frame slicing, among them) belong to phase 2 and #97's players.
   the difference between what each library adds over its own floor) and by ratio (the floors' ratio × the ratio of
   each library's multiple of its own floor). It says from which the published, reproduced leads mostly come in each
   view, and in how many rows each library adds less in ns and takes the smaller multiple of its floor.
-- B/op is exact (verify mode, counted twice). No claim is made about Android, iOS or WebGL (#214).
+- B/op is exact (verify mode, counted twice). No claim is made about Android or iOS, nor about WebGL beyond its own series ("WebGL players", #214).
 - A Unity player series (#86 phase 3; "Players") follows the same rules in mixed mode, its only mode: two runs
   dispatched on one commit, on one CPU model, picked by the same tie-breaker, and a ratio published only when run 2
   reproduces it. Its section on the page is run 1's player tables with each published ratio marked "(reproduced)"
@@ -196,12 +246,13 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   twin in both players (`Scenarios/Common/AsyncAwaitable.cs`) and NOPE's flow on `Awaitable` in both lambda styles
   (`Scenarios/Nope/NopeAwaitable.cs`), compared with CFE on Task, as NOPE on UniTask is; the floors split by the
   `Awaitable` twin. `catalogue.json` marks these rows with `H2H_AWAITABLE`, which no CoreCLR build has: the CoreCLR
-  runs, the page and `Tests/` never have them, and `headtohead.py` reads the CoreCLR runs against the catalogue
-  without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four `AwaitableCompletionSource` objects reset
-  before each wait. In the 6000.0.85f2 players an `Awaitable` from a completion source resumes its continuation inline
-  on the thread that sets its result, and an `async Awaitable` method started on the main thread resumes its caller
-  inline when it completes on the main thread, so every flow completes before the driver reads it, as with the
-  other task types. A player built before this, without `H2H_AWAITABLE`, reports without them and its tables say so.
+  runs and `Tests/` never have them (the page has them only in the players' sections), and `headtohead.py` reads the
+  CoreCLR runs against the catalogue without them (`coreclr_catalogue`). The `Awaitable` gate is a ring of four
+  `AwaitableCompletionSource` objects reset before each wait. In the 6000.0.85f2 players an `Awaitable` from a
+  completion source resumes its continuation inline on the thread that sets its result, and an `async Awaitable`
+  method started on the main thread resumes its caller inline when it completes on the main thread, so every flow
+  completes before the driver reads it, as with the other task types. A player built before this, without
+  `H2H_AWAITABLE`, reports without them and its tables say so.
 - **CFE.** No CFE binary is committed. `players-setup` takes the `netstandard2.0` DLL of the locked package from the
   NuGet cache, where the locked restore above puts it, after checking the lock file, the cache's content hash and the
   DLL's SHA-256 against `catalogue.json`. It becomes a plugin of the project that only the cfe player holds (the
@@ -311,12 +362,154 @@ rm -rf benchmarks/HeadToHead/obj      # the project, its Library/ and the player
   published: `publish` refuses them as run 1 or run 2, and in `--also`, where such a dispatch is given by its 4,096
   tables. A run in `--also` that could not be run 1 or run 2 (problems, probes that did not finish, no heap B/op with
   collection off, another experiment than run 1) is listed with the reason, out of the tie-breaker.
-- **Not measured yet.** The players do not cover:
-  - desktop arm64, or any system but Linux x64;
+- **Not measured yet.** CI's players do not cover:
+  - desktop arm64, or any system but Linux x64 (a workstation's players do: "Players on a workstation");
   - IL2CPP's Master configuration, or code generation for size;
-  - CFE's ValueTask rows.
+  - CFE's ValueTask rows (Unity 7's players build them: "Players on a workstation").
 
-  The page and the players' tables say so. Code size has its own builds ("Code size").
+  The page and the players' tables say so. Code size has its own builds ("Code size"). WebGL has its own players
+  and workflow ("WebGL players").
+
+## Players on a workstation
+
+Unity 7 (7000.0.0a23, an alpha) has no CI image, so its players run on a workstation (#86 phase 3b): CoreCLR
+(`unity7-coreclr`) and IL2CPP Release (`il2cpp-release`). Unity 6's Mono and IL2CPP players run on the same machine
+too, so that Unity 6 and Unity 7 can be compared on one machine. From `dotnet/`, one configuration at a time, with no
+other Unity instance, build or benchmark on the machine:
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+U7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity
+U6=/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config unity7-coreclr
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U7" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config mono
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --unity "$U6" --config il2cpp-release
+python3 -B benchmarks/HeadToHead/tools/headtohead.py local --clean   # every local project and build
+```
+
+- **What `local` does.** It runs `players-setup` into `obj/Local/<Unity version>/Unity`, `players-build`,
+  `players-run` and `players-report`, into `artifacts/head-to-head/local/<Unity version>-<config>/<UTC start>/`.
+  - Each Unity version has its own project, so no Unity 6 Library is upgraded.
+  - A configuration already built for the commit from a clean tree (`local-build.json` next to its players) is run
+    again on that build, so that two runs of it measure one build. `--rebuild` builds again.
+  - "A clean tree" covers everything the players are built from:
+    - NOPE's runtime, this suite and the players' sources and harness;
+    - `players.py` and `Packages/manifest.json`;
+    - `dotnet/Directory.Build.props` and `Directory.Packages.props`.
+
+    A build first removes the configuration's players and their `local-build.json`, and writes the stamp only once
+    both players are built. A build that fails halfway leaves nothing a later run would reuse. `players-build` run
+    alone removes the two players and the stamp as well, so a failed second session of Unity 7 leaves no cfe player
+    of an earlier build next to the new nope player.
+  - `players-build` takes the Editor's version from its bundle, following links, and refuses an Editor that is not
+    the project's. It also checks the version each player's `build.txt` names, which covers an Editor without a
+    bundle (Linux, a wrapper script). For such an Editor, `local` takes `--unity-version`; for an Editor with a
+    bundle, `--unity-version` must agree with it.
+  - A configuration the Unity version does not have (Mono on Unity 7, `unity7-coreclr` on Unity 6) is refused before
+    `players-setup` writes anything.
+  - When the run itself fails, `local` raises the run's error. It still writes the tables when the run got far
+    enough (its probes failed after the timings).
+- **Unity 7's players.**
+  - **CFE's net8.0 asset.** Unity 7 compiles against .NET, not .NET Standard 2.1. `players-setup` evaluates the
+    variants for `net8.0` and copies CFE's net8.0 asset, as round 1 did. With it, the players build CFE's ValueTask
+    rows (`H2H_CFE_VALUETASK`). Unity 6's players load the netstandard2.0 asset and do not.
+  - **One Editor session per player.** Unity 7 checks a plugin's define constraint against the defines the Editor
+    started with, not against the build's (`BuildPlayerOptions.extraScriptingDefines`, as Unity 6 does), nor
+    against defines set during the session. Built in one session, the cfe player would lack CFE (CS0246).
+    `players-build` builds Unity 7's players in a session each:
+    - the nope player's session keeps the constraint, which keeps CFE out;
+    - the cfe player's session builds that player alone, with the constraint lifted, then restores the meta.
+
+    The post-build check still refuses a nope player that holds CFE.
+  - **No GC-off reading on CoreCLR.** The CoreCLR player cannot set `GarbageCollector.GCMode`: it throws "not
+    supported on this platform". `FrameSliced.cs` records the mode as not applied and measures nothing, so the heap
+    B/op column is withheld and heap growth stands in. IL2CPP sets it, and its calibration reads the known sizes.
+  - **No stripping.** The CoreCLR player is not stripped, and holds CFE's DLL byte for byte, as a Mono player does.
+- **The Mac players** are built for both architectures (Unity's default). On Apple silicon they run the arm64 code,
+  and their runtime records `Arm64`.
+- **A quiet machine.** A workstation shares its cores with whatever else runs on it.
+  - `players-run` records when a run started and ended (UTC), and the machine's 1-minute load average every 10 s.
+  - `local` does not start a timed run while the load average is above 4.0. A `--quick` run, for trying the
+    pipeline, starts anyway.
+  - A system without a load average (Windows) records none, and `local` starts only `--quick` runs there.
+- **Publishing a workstation's runs** (#86 phase 3b). `publish` takes a workstation's player runs as a series of
+  their own, `player-<Unity version>-<config>-<target>-workstation`, never paired with CI's.
+  - **The list of runs is the operator's.** Give `publish` every `local` run made of the commit for that
+    configuration: the two to publish, and the others with `--also`, problems included. No CI records them, and
+    the page says that the list is the operator's.
+  - **A run is not publishable** when:
+    - the tree had uncommitted changes;
+    - it has no record of when it started and ended and of the load, or a time that is not one, or an end before
+      its start;
+    - the 1-minute load average went above 4.0 at any sample while it lasted.
+
+    Such a run is listed with its problem. It is never averaged with the others. `publish` and `page --check` check
+    the two published runs' tables for these again, whatever problems the tables list.
+  - **The pair.** Run 1 is the first run without problems, in the order the runs started. Run 2 is the first later
+    run without problems that ran the same build (the same SHA-256 of both players' DLLs) and started at least an
+    hour after run 1 ended. `local` reuses the commit's build, so a second run measures the first one's build.
+  - **Everything else is CI's rule:** one CPU model, one experiment (the Unity runtime, the frame size, CFE, the
+    Unity packages, the rows left out, the build target, and a workstation's runs or CI's), and a ratio published
+    only when run 2 reproduces it.
+  - **On the page**, the series is marked "workstation". Each run is named by the UTC time it started, with its end
+    and its highest load average. An alpha or beta Unity version says so: "Unity 7000.0.0a23 (alpha)".
+
+## WebGL players
+
+The il2cpp-release players built for WebGL and run in headless Chrome (#214), on CI only:
+`.github/workflows/benchmark-web.yml`, by dispatch and weekly, never on pull requests. They are the desktop players'
+suite, variants and refusals (P-13, the pinned CFE, the checksums, the manifest), with these differences:
+
+- **The build.** `RegressionPlayerBuild.cs` with `-regressionTarget webgl`, in game-ci's WebGL image of the same
+  Editor (`unityci/editor:ubuntu-6000.0.85f2-webgl-4`), with the same four Unity secrets as the desktop players.
+  - The settings: uncompressed (the server needs no encoding headers, and the sizes are the files'), no data caching,
+    no decompression fallback, code optimized for runtime speed. `build.txt` records them (`webgl_*`).
+  - The linker's assemblies are copied next to the build (`<variant>/Managed`) from the build's `ManagedStripped`
+    folder. The post-build check reads the DLLs a WebGL player holds there, as it reads a desktop IL2CPP player's.
+- **The run.** `players-run` reads the WebGL target from the build facts and serves the builds on 127.0.0.1.
+  - Every answer is cross-origin isolated (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`), so
+    `performance.now()`, which the player's `Stopwatch` reads, keeps its fine resolution. Nothing is cached.
+  - Each launch is a fresh headless Chrome (`tools/web/run-page.mjs`: Puppeteer from `tools/web/package-lock.json`,
+    installed with `--ignore-scripts`, and the Chrome for Testing `tools/web/install-chrome.mjs` verifies against its
+    pinned SHA-256 in `tools/web/chrome.json`) on `tools/web/run.html` with the launch's options. No launch inherits another's
+    compiled code, heap or caches, as no desktop process does.
+  - The player reads its options from the page and saves its file there (`Regression/Player/Runtime/WebGLHost.cs` and
+    `.jslib`). `players-run` writes the file where a desktop player writes it, and each launch's console to
+    `logs/<launch>.log`.
+  - The frames run through `setImmediate`, not the screen's 60 Hz `requestAnimationFrame`: uncapped, as the desktop
+    players' frames are. The player asks for it on its first frame: Unity starts the page's loop at the screen's rate
+    after the player's start-up code, which would undo an earlier call (the first CI run, 49074070974, ran at 60 Hz
+    and took 7 minutes a launch).
+- **No threads, no probes.** A browser gives a player no threads, so the thread-affinity probes are skipped
+  (`probe: skipped`), and the tables say why. A desktop run that skipped them is refused.
+- **No collector off.** Setting `GarbageCollector.GCMode` throws in a WebGL player, so "Heap B/op, GC off" is withheld,
+  as for Unity 7's CoreCLR player, and the report says why. "Heap growth", with the collector running, is measured.
+- **What the run records.**
+  - The browser: version, headless, Puppeteer's version, the flags, and what the page saw (user agent, logical
+    processors, WebGL renderer, cross-origin isolation).
+  - Per launch: the main loop's timing when the player saved its file (the end of the measured work) and the clock's
+    resolution.
+  - The report refuses a run in another Chrome (`--chrome`, for trying the pipeline), a page that was not
+    cross-origin isolated, a launch whose frames waited for the screen, and a record without the browser or the sizes.
+- **Sizes, exact to the byte.** Each player's `Build/web.wasm` is read section by section: its preamble and every
+  section's header and payload must add up to the file. Every file of the build is recorded too. The page shows both
+  players and run 2's agreement. Their difference is the two libraries with their rows, not what a library adds to a
+  game: that needs WebGL builds without a library, as "Code size" builds on desktop, which are not made.
+- **On the page.** A WebGL series (`player-6000.0.85f2-il2cpp-release-webgl`) is a series of its own, published by the
+  same rules from two dispatched runs on one CPU model, which must also share the browser (version, headless,
+  Puppeteer, flags). Its heading and the header name the browser, the runner's CPU and what the page saw. Its ratios
+  are never set against a desktop series', and the README's charts leave it out.
+
+A build from CI can be run again on any machine with Node, for trying the pipeline (another Chrome: not for numbers):
+
+```sh
+gh run download <run id> -n head-to-head-webgl-builds-attempt1 -D benchmarks/HeadToHead/obj/Builds/WebGL
+(cd benchmarks/HeadToHead/tools/web && PUPPETEER_SKIP_DOWNLOAD=true npm ci --ignore-scripts && node install-chrome.mjs)
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-setup
+python3 -B benchmarks/HeadToHead/tools/headtohead.py players-run --config il2cpp-release \
+  --builds benchmarks/HeadToHead/obj/Builds/WebGL --out artifacts/head-to-head/players-webgl --passes 1
+```
 
 ## Code size
 
@@ -331,7 +524,7 @@ stripping level and reads it back. The configuration's project defines come from
 |---|---|---|---|
 | `base` | `H2HHand` | the hand-written twins, the harness, the player and UniTask; no library | `NOPE_UNITASK` |
 | `nope` | `H2HNope` | base, NOPE's rows and NOPE as a game installs it | `NOPE_UNITASK` |
-| `cfe` | `H2HCfe` | base, CFE's rows and CFE's `netstandard2.0` DLL as a plugin | `NOPE_UNITASK` |
+| `cfe` | `H2HCfe` | base, CFE's rows and CFE's `netstandard2.0` DLL (Unity 7: `net8.0`) as a plugin | `NOPE_UNITASK` |
 | `both` | `H2HNope` | `nope`, with both of NOPE's backends compiled and the same call sites | `NOPE_UNITASK`, `NOPE_AWAITABLE` |
 
 - **NOPE as a game installs it.**
@@ -390,15 +583,52 @@ stripping level and reads it back. The configuration's project defines come from
   `link.xml` in its `Assets` or `Packages` or in NOPE's package. In `nope` and `both`, `NOPE.Runtime.dll` must be
   smaller at High than at Minimal: the evidence that the linker stripped it as a game's (run 48875565940: 160,768 B at
   Minimal, 14,336 B at High).
-- **Stripped Mono players (#83).** `headtohead.py stripped-measure` reads `nope`'s project built as three Mono players by
-  the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and `mono-stripping-high`, and runs each once
-  as a size build's smoke run (every row, frame-sliced, checksums, no crash line). It writes `stripped-nope.json`, and
-  refuses the same project problems, a build of another backend, level or defines, a player without `NOPE.Runtime`, a
-  High player whose `NOPE.Runtime.dll` is not smaller than the Disabled and the Minimal one's, and a Minimal player whose
-  `UniTask.dll` is not smaller than the Disabled one's: the evidence that the linker ran at each level (run 48882065072:
-  `NOPE.Runtime.dll` 159,744 B at Disabled, 160,768 B at Minimal, 14,336 B at High; `UniTask.dll` 476,672 B at
-  Disabled, 472,064 B at Minimal; Minimal leaves `NOPE.Runtime` whole, hence the UniTask witness). CSharpFunctionalExtensions 3.7.0 fails
-  in these players at Minimal and High (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
+  - The sources the project compiles are read too (#224): its own (the harness, the rows, the players and their build
+    script) and NOPE's package. Read with the source gates' lexer (`.github/scripts/cs_source.py`), they may name no
+    linker root, such as `[DynamicDependency(..., "NOPE.Runtime")]`, `[Preserve]` or an `IUnityLinkerProcessor`. The
+    exceptions are the two `[RuntimeInitializeOnLoadMethod]` entry points of the players (`SIZE_LINKER_ROOTS`).
+  - The only response files allowed are the `csc.rsp` files `players.py` writes beside an assembly definition, holding
+    `-define:` and `-langversion:` lines. A root or a response file could keep NOPE code that no row calls. The High
+    check above sees only a whole assembly kept.
+- **Stripped players (#83, #224).** `headtohead.py stripped-measure` reads the project of `full` (`sizes-setup --config
+  full`) built as three Mono players by the configurations `mono-stripping-disabled`, `mono-stripping-minimal` and
+  `mono-stripping-high`, and as an IL2CPP player by `il2cpp-size-high`. It runs each once as a size build's smoke run
+  (every row, frame-sliced, checksums, no crash line), then once in the players' `adapters` mode (below). `full` is no
+  size configuration: nothing measures it against `base`, so the budget and the published sizes stay those of the four
+  configurations. It is `both`'s project with what the size builds leave out: the rows on Awaitable (`H2HPlayer`, as the
+  Unity players have them; 37 rows where `both` runs 31) and NOPE's Unity adapters (`H2HAdapters`). It writes
+  `stripped-full.json`, and refuses the same project problems, a build of another backend, level or defines, a player
+  without `NOPE.Runtime`, a Mono High player whose `NOPE.Runtime.dll` is not smaller than the Disabled and the Minimal
+  one's, an IL2CPP High player whose `NOPE.Runtime.dll` is not smaller than the Mono Disabled one's, and a Minimal
+  player whose `UniTask.dll` is not smaller than the Disabled one's: the evidence that the linker ran at each level (run
+  48882065072, of `nope`'s project: `NOPE.Runtime.dll` 159,744 B at Disabled, 160,768 B at Minimal, 14,336 B at High;
+  `UniTask.dll` 476,672 B at Disabled, 472,064 B at Minimal; Minimal leaves `NOPE.Runtime` whole, hence the UniTask
+  witness). CSharpFunctionalExtensions 3.7.0 fails in such Mono players at Minimal and High
+  (`docs/design/experiments/positioning/results/mono-stripping-6000.0.85f2.txt`).
+- **NOPE's Unity adapters in stripped players (#224).** No row of the catalogue calls `NopeJson` or `NopeWebRequest`:
+  they have no CFE counterpart, and a request completes over frames, not within one call of the driver. Each player of
+  `full` runs them once with `-headToHeadMode adapters -headToHeadRole full` (`Player/HeadToHeadPlayer.cs`;
+  `Scenarios/Nope/NopeAdapters.cs`, compiled only with `H2H_ADAPTERS`): `NopeJson.FromJson` and `FromJsonOverwrite` on
+  a `[Serializable]` class, white space (`EmptyJson`) and a syntax error (`InvalidJson`), then `GetText`, `GetBytes`
+  and a refused request on UniTask and on Awaitable. The requests read a file of 44 bytes over `file://` and a loopback
+  port that nothing listens on (`ConnectionError`), so no network is needed, and each text is chained into `NopeJson`
+  with `Bind` and `Map`. `stripped-measure` compares each value with `ADAPTER_CHECKS` (an error by its kind: its
+  message is Unity's), in order, and refuses a run in no frame, of another player, or with a crash line.
+  - **What they allocate (#164).** The allocation suite measures calls that complete within one frame, so it measures
+    the requests on .NET only. After the checks, the same run measures them over frames
+    (`NopeAdapters.Allocation`): after a full collection `GarbageCollector.GCMode` is `Manual`, as the players measure
+    heap B/op (`FrameSliced`, GcOff), and the growth of `GC.GetTotalMemory(false)` over a second phase is divided by its
+    requests (the first phase refills what the collection freed). A phase ends after 4,096 requests (1,048,576 reads
+    of a finished request, 4,096 frames) or 16 MB of growth, which no request row reaches, 32 requests at a time, the
+    player loop running until each has completed. The heap grows in 4 KB blocks, a byte per request over 4,096
+    requests. The rows run after a warm-up that is not recorded (`hand.error` and `hand.text`, the most bytes and the
+    most requests): the heap starts small in the player, and the row that first grew it, and the collector's tables
+    with it, read 49 to 71 B per request too much (#281 review). Each adapter (`GetText`,
+    `GetBytes`, `Send` and a refused `GetText`, on UniTask and on Awaitable; `ToResult` of a finished request) has a
+    row by hand that makes the same request (`hand.*`), and the row `frames` is a frame alone. `ADAPTER_ALLOCATION`
+    holds the rows; the gate's job summary (and `gate.md`) shows each player's B per request and the difference with the row by hand.
+    Advisory (B-6): no number is gated, and a row that fails in the player says why there. A file without every row,
+    in order and well formed, is a problem of the player.
 - **The numbers to quote come from CI's Linux x64**, from a dispatch with `sizes` ("CI"), once `sizes-publish` has
   put them on the page ("Publishing").
   - `sizes-report` puts the four size files side by side. For each level it gives what `nope`, `cfe` and `both` add
@@ -406,7 +636,8 @@ stripping level and reads it back. The configuration's project defines come from
   - It refuses files of different commits, Unity versions, targets, binary formats or architectures, Unity packages
     (but NOPE's own) or build toolchains, a configuration given twice, and a file without both levels or without the
     packages its project resolved. Its output does not depend on the order of the files.
-  - A local macOS build gives other numbers (another compiler and format): it is for trying the pipeline.
+  - A macOS build gives other numbers (another compiler and format). A workstation's builds are a series of their
+    own ("Code size on a workstation"); other local builds are for trying the pipeline.
 - **The code-size gate (#83)** uses these builds, projects and files for what `nope` and `both` add over `base`
   ("The code-size gate").
 
@@ -426,11 +657,61 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-measure --config nope
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head-to-head/sizes/*/sizes-*.json
 ```
 
+### Code size on a workstation
+
+Unity 7's IL2CPP players for macOS, which CI does not build (#86 phase 3b). From `dotnet/`, with no other Unity
+instance on the machine:
+
+```sh
+dotnet restore benchmarks/HeadToHead/Variants/H2HCfe/NOPE.Regression.H2HCfe.csproj --locked-mode
+U7=/Applications/Unity/Hub/Editor/7000.0.0a23/Unity.app/Contents/MacOS/Unity
+python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-local --unity "$U7"
+```
+
+- **What `sizes-local` does.** For each configuration in turn:
+  - `sizes-setup` into `obj/Local/<Unity version>/Sizes/<config>`;
+  - a build at each level, each in an Editor session of its own, with the arguments of the CI jobs;
+  - `sizes-measure`;
+  - then it removes the project and its builds. Unity 7 also writes a solution, `global.json` and `NuGet.config`
+    there, so every run starts from the project `sizes-setup` writes, with an empty Library.
+
+  A build does not start with less than 25 GB free. Then `sizes-report` writes the run, with each build's log and
+  facts and one `run.log` of all four configurations, into
+  `artifacts/head-to-head/local/sizes-<Unity version>/<UTC start>/`. The Editor's bundle names the Unity version;
+  `--unity-version` is for an Editor outside a bundle, and one the bundle contradicts is refused.
+- **The same rows as Unity 6.** Unity 7 compiles against .NET, so `sizes-setup` evaluates the variants for `net8.0`
+  and copies CFE's net8.0 asset, as `players-setup` does. It leaves out every row define, including
+  `H2H_CFE_VALUETASK`, which the net8.0 evaluation sets. So each configuration builds the rows it builds on Unity 6.
+- **CFE's define constraint.** Unity 7 checks a plugin's define constraint against the defines the Editor started
+  with ("Players on a workstation"). A size project holds one variant, so on Unity 7 `sizes-setup` lifts the
+  constraint of the `cfe` project's plugin; no other player is built there. `sizes-measure` still refuses a player
+  that lacks its library or holds another.
+- **The machine's load does not matter.** A size is not a timing. The size files record when the run started and the
+  machine, not the load average.
+- **Publishing a workstation's size runs.** `sizes-publish` takes them as a series per Unity version and target,
+  `sizes-<Unity version>-<target>-workstation`, never paired with CI's `sizes`.
+  - **The list of runs is the operator's.** Give `sizes-publish` every `sizes-local` run made of the commit with
+    that Editor: the two to publish, and the others with `--also`, problems included.
+  - **The pair.** Run 1 and run 2 are the first two runs without problems, in the order they started. Every run
+    without problems must have built the same bytes, as in CI.
+  - **Not publishable:** a run from a tree with uncommitted changes, or whose files do not say (`sizes-local` fails
+    such a run, and `--also` lists it with that problem); a run without the time it started as a UTC time (a
+    `sizes-measure` and `sizes-report` by hand), or without its machine's CPU model; a run whose builds name no Unity
+    version, target or binary format. Run 1 and run 2 ran on one CPU model. A run's four size files are of one start
+    and one machine, as a CI run's are of one event and one GitHub run.
+  - **One machine's runs.** `--also` refuses a run of another CPU model than run 1's, or without the time it started
+    as a UTC time, problems or not: the series is one machine's runs in the order they started. Its list names each
+    run's CPU model and start, and `page --check` holds the committed list to the same.
+  - **On the page**, the header and the section name the Unity version, the platform and format, and "workstation",
+    and the header's machines name the workstation's CPU model. Each run is named by the UTC time it started. A
+    Mach-O file has no section for the dynamic linker's tables, so the Dynamic column is 0, and its sections are not
+    comparable with CI's ELF series.
+
 ### The code-size gate (#83)
 
 `.github/workflows/code-size.yml` ("Code size and stripped players") builds `base`, `nope` and `both` as above, and
-`nope`'s project as the three Mono players of `stripped-measure`. `headtohead.py sizes-gate` reads the run's four files
-(`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-nope.json`).
+`full`'s project as the three Mono players and the IL2CPP High player of `stripped-measure`. `headtohead.py sizes-gate`
+reads the run's four files (`sizes-base.json`, `sizes-nope.json`, `sizes-both.json`, `stripped-full.json`).
 
 - **The budget.** `docs/testing/code-size-budget.json` holds 8 references: what `nope` and `both` add over `base`, in
   sections and in code, at Minimal and High. It also records the run that measured them, its commit, and what makes
@@ -454,14 +735,16 @@ python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-report artifacts/head
   wider measurement and a changed version (of Unity, UniTask or the toolchain) need no label; the gate itself compares a
   run only with a budget of the same versions. `--write` refuses a run with problems, files that no
   run of CI wrote, and a working tree with changes, and keeps the budget's percentages.
-- **The players.** Nine smoke runs: Mono at Disabled, Minimal and High (`stripped-measure`), and IL2CPP at Minimal and
-  High for `nope`, `both` and `base`. Every one must pass, and each family's checksum must be the same in all of them
-  and in `base`'s hand-written twin. Any problem of the four files fails the gate too, so a linker file that names
-  NOPE, a player whose assemblies show no stripping (above), or a smoke run of fewer rows than the budget's, fails it.
+- **The players.** Ten smoke runs: `full` as Mono at Disabled, Minimal and High and as IL2CPP at High
+  (`stripped-measure`), and IL2CPP at Minimal and High for `nope`, `both` and `base`. Every one must pass, and each
+  family's checksum must be the same in all of them and in `base`'s hand-written twin. Each of `full`'s four players
+  must also have run NOPE's Unity adapters, each as it should. Any problem of the four files fails the gate too, so a
+  linker file that names NOPE, a player whose assemblies show no stripping (above), or a smoke run of fewer rows than
+  this commit's catalogue builds for its configuration, fails it.
 
 ```sh
 python3 -B benchmarks/HeadToHead/tools/headtohead.py sizes-gate <run>/*/sizes-base.json <run>/*/sizes-nope.json \
-  <run>/*/sizes-both.json <run>/*/stripped-nope.json          # --write records the run's deltas
+  <run>/*/sizes-both.json <run>/*/stripped-full.json          # --write records the run's deltas
 ```
 
 ## CI
@@ -503,25 +786,44 @@ pull request into `develop`, on every push to `develop` and on dispatch:
 - **What changed.** The job `changes` runs `headtohead.py gate-changes`: a pull request's own changes (from the merge
   base) or a push's, against `GATE_INPUTS` (NOPE's package, the Unity manifest, the budget, this suite's tools,
   scenarios, variants and player, the regression suite's harness, player, catalogue, variants, `players.py` and
-  `regression.py`, the MSBuild files and SDK pin, the workflow; never a Markdown file). The MSBuild files are those
+  `regression.py`, the MSBuild files and SDK pin, the workflow and the scripts it runs, `cs_source.py` and
+  `attempt_artifacts.py`; never a Markdown file). The MSBuild files are those
   MSBuild reads on its own: `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` and
   `Directory.Build.rsp` (whose switches `dotnet msbuild` takes as its own) in every folder above a project that
   `sizes-setup` evaluates, up to the repository's root, whether the file exists today or not. Paths are read as git stores them (`-z`, no quoting), so a file named in any script counts. A pull request's run
   that does not compare from the merge base fails. A dispatch always builds. With an input changed, the job also runs
   this script's self-tests.
 - **The builds.** With an input changed, the jobs `sizes` (`base`, `nope`, `both`, as the size jobs above) and
-  `mono-players` (`nope`'s project as three Mono players, then `stripped-measure`) build and run the players, about 15
-  minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
+  `mono-players` (`full`'s project as three Mono players and an IL2CPP player at High, then `stripped-measure`) build
+  and run the players, about 15 minutes each. Each pulls the Editor image first, up to three times (Docker Hub sometimes answers 5xx). Their
   artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
 - **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. It
   fails closed: it passes at once only when `changes` succeeded and said that no input changed (`run` is `false`), and
   judges only when `changes` said `run` and `unity` are both `true`; any other value fails it. With an input changed but
   no Unity secrets (a pull request from a fork), it fails and says how a maintainer runs it: push the change to a branch
   of this repository and open the pull request from there (a dispatch builds the branch's head, not its merge into
-  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on this attempt's four files (with
-  files missing, it names what it lacks), writes the job summary and
-  `code-size-verdict-attempt<N>` (`gate.json`, `gate.md`), and also fails when a build job did not succeed. Re-run all
-  jobs, not only the failed ones.
+  `develop`, so it does not judge the pull request). Otherwise it runs `sizes-gate` on the four files (with files
+  missing, it names what it lacks), writes the job summary and `code-size-verdict-attempt<N>` (`gate.json`,
+  `gate.md`), and also fails when a build job did not succeed.
+- **Re-runs.** *Re-run failed jobs* is enough after a flaky build (a Docker Hub 5xx, a crashed Editor): it runs the
+  failed jobs and the verdict again, and the verdict reads each build job's artifact from the newest attempt of the
+  run that has it (`.github/scripts/attempt_artifacts.py`, #224). A job that passed keeps the artifact of the attempt
+  that ran it; every attempt of a run builds the same commit, and the script refuses an artifact that names another
+  run, another head commit or a later attempt, or two of one name, and then downloads nothing (#249).
+  `sizes-gate --write` also takes the files of one run's attempts, and records the newest attempt in the budget.
+- **Develop (#224).** Strict up-to-date checks are off on `develop`, so two pull requests that each pass can together
+  put it over the budget, and the push run of the second merge fails.
+  - The job "Tracking issue" of a push run that judged (or whose `changes` failed) runs
+    `headtohead.py gate-tracking-issue`. A failure opens the issue "The code-size gate fails on develop (#224)", with
+    what the gate named (`gate.json` of the verdict's newest attempt), or comments on the open one. A pass comments on
+    the open one, and a person closes it. The issue is the bot's, found by its title or by the mark in its body, as
+    the nightly player benchmarks' issue is. It is the only job of the workflow with `issues: write`. The job runs
+    one at a time across push runs (job `concurrency` group `code-size-tracking-issue`, #249), so two push runs that
+    fail together open one issue; a run cancelled by hand says nothing. A dispatch runs "Tracking issue (dry run)",
+    which says what a push run would do and writes nothing.
+  - When a pull request's verdict fails, the step "Where develop stands" (`headtohead.py gate-develop`) adds develop's
+    last push run that built the players, and the open tracking issue, to the failure and the job summary. If that
+    run failed, a delta of the pull request may hold growth that is not its own. The step never changes the verdict.
 
 ### Publishing
 
@@ -536,16 +838,16 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    agrees best, nor the model with the most runs. The two frameworks may use different pairs.
 2. Download every run's artifacts (before any re-run: a re-run hides the earlier attempt's artifacts).
 3. For each framework: `headtohead.py publish RUN1/tables-coreclr-<fw>.json RUN2/tables-coreclr-<fw>.json --also
-   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run, a pull
-   request's run, the same run twice (two attempts of one run included), run 1 dispatched after run 2, two runs of
-   different commits, runtimes, passes or mixed-mode settings, two runs on different CPU models, a run in `--also`
-   of another framework or commit, and a pair other than the one the tie-breaker of step 1 picks among all the runs
-   given. A run in `--also` with problems, or of another experiment than run 1 (another runtime, number of passes or
-   mixed-mode settings), is listed with the reason: the tie-breaker skips it, and the page quotes none of its
-   comparisons. It copies the two runs' tables to `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json`
-   (every
-   run given: its id, date, CPU model, commit, role, problems, and for the runs not used their comparisons), and
-   regenerates the page and `samples.csv`.
+   <the tables of every other run dispatched on the commit>`. It refuses a run with problems, a local run (but a
+   workstation's player runs, "Players on a workstation"), a pull request's run, the same run twice (two attempts of
+   one run included), run 1 dispatched after run 2, two runs of different commits, runtimes, passes or mixed-mode
+   settings, two runs on different CPU models, a run in `--also` of another framework or commit, and a pair other
+   than the one the tie-breaker of step 1 picks among all the runs given. A run in `--also` with problems, or of
+   another experiment than run 1 (another runtime, number of passes or mixed-mode settings), is listed with the
+   reason: the tie-breaker skips it, and the page quotes none of its comparisons. It copies the two runs' tables to
+   `docs/benchmarks/head-to-head/`, writes `coreclr-<fw>-runs.json` (every run given: its id, date, CPU model,
+   commit, role, problems, and for the runs not used their comparisons), and regenerates the page and `samples.csv`.
+   It writes nothing unless it can write all of these.
 4. For each player configuration (#86 phase 3): the same, with `-f players=true` on the dispatches of step 1 and the
    tables of step 2's `head-to-head-player-<config>-attempt<N>` artifacts: `headtohead.py publish
    RUN1/tables-player-<config>.json RUN2/tables-player-<config>.json --also <every other run's>`. A player job draws
@@ -562,22 +864,36 @@ pull request into `develop`, on every push to `develop` and on dispatch:
    without problems in dispatch order, and every size run without problems must have built the same bytes (each
    configuration's sections, dynamic tables, code, file and metadata, the generated C++ and the libraries' IL, at
    both levels), or nothing is published: a build that is not reproducible has no size to quote. It also refuses a
-   local build, one from a tree with uncommitted changes, the same run twice, run 1 dispatched after run 2, two
-   runs of different commits, Unity versions, targets, formats, Unity packages, toolchains, configurations or CFE
-   DLLs, CFE other than catalogue.json's pin, and a run in `--also` of another Unity version, target or format, or one
-   without problems built with other packages, toolchain, configurations or CFE. A run in `--also` built from a tree
-   with uncommitted changes is listed as not publishable. It writes `sizes-run1.json`, `sizes-run2.json` and
-   `sizes-runs.json` (every size run given, with a digest of its numbers).
+   local build (but a workstation's size runs, "Code size on a workstation"), one from a tree with uncommitted
+   changes, the same run twice, run 1 dispatched after run 2, two runs of different series, commits, Unity versions,
+   targets, formats, Unity packages, toolchains, configurations or CFE DLLs, CFE other than catalogue.json's pin (its
+   netstandard2.0 asset; on Unity 7 its net8.0 asset), and a run in `--also` of another series, Unity version, target
+   or format, or one without problems built with other packages, toolchain, configurations or CFE. A run in `--also`
+   built from a tree with uncommitted changes is listed as not publishable. It writes `sizes-run1.json`,
+   `sizes-run2.json` and `sizes-runs.json` (every size run given, with a digest of its numbers); a workstation's
+   series, `sizes-<Unity version>-<target>-workstation-run1.json`, `run2` and `runs`.
 6. Commit. `test_headtohead.py` checks that the committed page is what the committed tables give
    (`headtohead.py page --check`, which applies the refusals of steps 3 to 5 to the committed tables and run lists as
-   well). The list of runs is what `publish` was given; GitHub's list of the workflow's runs on the commit audits
+   well, and checks that what a list says of runs 1 and 2 is what their tables say). The list of runs is what
+   `publish` was given; GitHub's list of the workflow's runs on the commit audits
    it. A dispatch with `coreclr=false` (the players only) is on GitHub's list but is not a CoreCLR run: it has no
    `tables-coreclr-<fw>.json`, and is neither given to `publish` for a framework nor missing from its list; likewise
    a dispatch without `players` for a player series and without `sizes` for the sizes.
+7. Regenerate the README's charts (#232) in the same commit: `python3 dotnet/benchmarks/HeadToHead/tools/charts.py`
+   writes `docs/benchmarks/charts/` from the committed tables, by the page's rules (a ratio only when it is
+   reproduced). A WebGL series is left out: the charts are of the desktop runs the READMEs describe, and the WebGL
+   series has its own section on the page. The *Docs* workflow runs `charts.py --check` on every PR and fails while a
+   chart differs from the tables. The numbers the four READMEs and the performance guides quote in their text are not generated: check them
+   against the new page (CONTRIBUTING.md, *The README's charts and numbers*).
 
 ### A new CFE version
 
-`headtohead.py cfe-latest` compares the pin with NuGet (exit 1 when a newer stable version exists). To move the pin:
+`headtohead.py cfe-latest` compares the pin with NuGet's newest stable version: exit 0 when they are the same, 1 when
+they are not, 2 when NuGet cannot be read (unknown, never a pass). It runs at every release (#213): *Prepare release*
+writes its result into the release PR's body and run summary (`release.py cfe-check`), and the release PR's *Release
+rules* check repeats it on every run, as a notice when the pin is current and as a warning when it is not or is unknown,
+also in its job summary. A newer CFE warns, it does not block the release (the maintainer's decision on #213): moving
+the pin needs new published runs, which is too heavy to force at release time, so it is a release of its own. To move the pin:
 set `CfeVersion` in `Directory.Packages.props`; from `dotnet/`, `dotnet restore --force-evaluate` of
 `benchmarks/HeadToHead/Host/NOPE.HeadToHead.csproj` and `benchmarks/HeadToHead/Tests/NOPE.HeadToHead.Tests.csproj`
 (updates the lock files); `headtohead.py cfe-pin` (writes the package's
@@ -585,6 +901,13 @@ content hash and its DLLs' SHA-256 into `catalogue.json`, after checking the NuG
 self-tests; publish new runs. The page always names the version it measured. The migration guide pins CFE on its own
 (`dotnet/migration/Directory.Packages.props`, #87): move it in the same release, and its tests list the families that
 came or went.
+
+`.github/workflows/benchmark-web.yml` runs the WebGL players ("WebGL players") by dispatch
+(`gh workflow run benchmark-web.yml --ref <branch>`, `-f passes=<n>`) and on Sundays at 04:17 UTC, which checks that
+the pipeline still works (a scheduled run measures the default branch and is not published). It never runs on pull
+requests and is not a required check. One job builds both players, runs them and reports them. The artifact
+`head-to-head-player-webgl-attempt<N>` holds the raw files, `tables-player-webgl.json` and `.md` and the build facts;
+`head-to-head-webgl-builds-attempt<N>` holds the two players, for 14 days.
 
 ## Files
 
@@ -601,5 +924,8 @@ came or went.
 | `Host/` | the host: the regression host's sources, linked, and `HeadToHeadProgram.cs` |
 | `Tests/` | C# self-tests (catalogue, checksums, outcomes, error folding, twins, drivers, probes and their deadline, refusal of unoptimized code) |
 | `tools/headtohead.py`, `tools/test_headtohead.py` | the runner, the report, the page, the players (setup, run, report); their tests |
+| `tools/web/` | the WebGL players' launcher (`run-page.mjs`, `run.html`), verified Chrome installer (`install-chrome.mjs`, `chrome.json`), and pinned Puppeteer (`package.json`, `package-lock.json`) |
+| `tools/charts.py`, `tools/test_charts.py` | the README's charts (`docs/benchmarks/charts/`, #232), generated from the page's tables; their tests |
 | `obj/Unity`, `obj/Builds` | the players' Unity project and builds (generated, git-ignored) |
 | `obj/Sizes` | the code-size projects and their builds (generated, git-ignored) |
+| `obj/Local/<Unity version>` | a workstation's projects and builds per Unity version: the players' project (`Unity`) and builds (`Builds/<config>`, with `local-build.json`) of `local`, and the code sizes' (`Sizes/<config>`) of `sizes-local` (generated, git-ignored) |

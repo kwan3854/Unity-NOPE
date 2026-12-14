@@ -383,9 +383,9 @@ namespace NOPE.Tests.Suite.Allocation
                 StringAssert.StartsWith("Reserved for #105: ", message, member.DeclaringType + "." + member.Name);
             }
 #if NOPE_UNITASK && NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(20));
+            Assert.That(left, Has.Count.EqualTo(14));
 #elif NOPE_UNITASK || NOPE_AWAITABLE
-            Assert.That(left, Has.Count.EqualTo(10));
+            Assert.That(left, Has.Count.EqualTo(7));
 #else
             Assert.That(left, Is.Empty);
 #endif
@@ -551,6 +551,33 @@ namespace NOPE.Tests.Suite.Allocation
             Assert.Fail(BaselineFile + " is not what the allocation cases generate: " + FirstDifference(committed, generated) + ". " + HowToWrite);
         }
 
+        [Test]
+        public void DebugCodeExpectationHelpers_SetMonoDebugBit_AndFlagStaleBaselineCells()
+        {
+            Assert.That(BaselineDocument.RuntimeOf("Unity 6000.0 Mono (debug C#)"), Is.EqualTo(On.MonoDebug));
+            Assert.That(BaselineDocument.RuntimeOf("Unity 6000.0 Mono"), Is.EqualTo(On.Mono));
+
+            Action noOp = () => { };
+            var debugCase = new MemberCases("M").Zero("p", noOp).AllocatesOnDebug().Cases[0];
+            Assert.That(debugCase.AllocatesOn(On.Mono, false), Is.False);
+            Assert.That(debugCase.AllocatesOn(On.MonoDebug, false), Is.True);
+            Assert.That(debugCase.AllocatesOn(On.MonoDebug, true), Is.True);
+            Assert.That(debugCase.NoteFor(false), Is.EqualTo(string.Empty));
+
+            var awaitableOnlyDebug = new MemberCases("M").Zero("p", noOp).AllocatesOnDebugWithPooling().Cases[0];
+            Assert.That(awaitableOnlyDebug.AllocatesOn(On.MonoDebug, false), Is.False);
+            Assert.That(awaitableOnlyDebug.AllocatesOn(On.MonoDebug, true), Is.True);
+
+            var unityZero = new MemberCases("M").Bytes(24, "p", noOp).Differs(On.Unity, "r").Cases[0];
+            Assert.That(unityZero.AllocatesOn(On.MonoDebug, false), Is.False);
+
+            Assert.Throws<InvalidOperationException>(() => new MemberCases("M").Bytes(24, "p", noOp).AllocatesOnDebug());
+            Assert.Throws<InvalidOperationException>(() => new MemberCases("M").Bytes(24, "p", noOp).AllocatesOnDebugWithPooling());
+
+            Assert.That(BaselineDocument.IsStale("0", debugCase.AllocatesOn(On.MonoDebug, false)), Is.True);
+            Assert.That(BaselineDocument.IsStale("120", debugCase.AllocatesOn(On.MonoDebug, false)), Is.False);
+        }
+
         private const string HowToWrite =
             "Write it with NOPE_ALLOCATION_BASELINE=<path of the file> (the section \"Regenerating\" of the file has the commands).";
 
@@ -660,24 +687,27 @@ namespace NOPE.Tests.Suite.Allocation
             }
         }
 
-        private static List<KeyValuePair<string, AllocCase>> Collect()
+        /// <summary>Invokes every <see cref="TestAttribute"/> method on every <see cref="AllocationFixture"/> in this build.</summary>
+        internal static void InvokeAllFixtures()
         {
             var fixtures = typeof(AllocationFixture).Assembly.GetTypes()
                 .Where(t => !t.IsAbstract && typeof(AllocationFixture).IsAssignableFrom(t))
                 .OrderBy(t => t.FullName, StringComparer.Ordinal)
                 .ToList();
 
-            return AllocationRun.Collect(() =>
+            foreach (var fixture in fixtures)
             {
-                foreach (var fixture in fixtures)
-                {
-                    var instance = Activator.CreateInstance(fixture);
-                    var tests = fixture.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                        .Where(m => m.GetCustomAttributes(typeof(TestAttribute), true).Length > 0)
-                        .OrderBy(m => m.Name, StringComparer.Ordinal);
-                    foreach (var test in tests) test.Invoke(instance, null);
-                }
-            });
+                var instance = Activator.CreateInstance(fixture);
+                var tests = fixture.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Where(m => m.GetCustomAttributes(typeof(TestAttribute), true).Length > 0)
+                    .OrderBy(m => m.Name, StringComparer.Ordinal);
+                foreach (var test in tests) test.Invoke(instance, null);
+            }
+        }
+
+        private static List<KeyValuePair<string, AllocCase>> Collect()
+        {
+            return AllocationRun.Collect(InvokeAllFixtures);
         }
 
         private static string Number(long bytes)

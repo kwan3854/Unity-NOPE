@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The ratchet of the suite gates (#73; docs/testing/README.md, "Lowering a gate"): a change that loosens a gate
-fails, unless a maintainer allowed it with the label ratchet-loosening on the pull request.
+fails, unless a maintainer approves it for the current head commit with both the label ratchet-loosening and a
+non-dismissed pull request review whose commit_id equals that head commit and whose first line is
+`Approve ratchet-loosening for <40-hex head sha>` (#161).
 
   check_ratchet.py --base-ref REF [--root DIR] [--allow-loosening WHY]
                    [--allow-if-merged-pr-labelled SHA --repo OWNER/REPO] [--summary FILE]
@@ -10,18 +12,33 @@ fails, unless a maintainer allowed it with the label ratchet-loosening on the pu
       The open pull requests into develop whose head is HEAD_SHA, with their labels as they are now: FILE holds the
       pull requests as the REST API lists them (`gh api --paginate .../pulls?state=open`; several JSON values are
       read one after the other, a later copy of a PR replacing an earlier one). Writes prs=<JSON> and count=<n>.
+      An empty FILE, text that is not JSON, or an entry that is not a pull request (missing number, state, labels,
+      head.sha or base.ref) fails closed (exit 2, #237, #161).
 
-  check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--summary FILE]
-      A pull_request run. Merges HEAD_SHA afresh into the current tip of develop (git fetch origin develop; the
-      working tree of --root is changed) and compares the merge with that tip. A loosening is allowed when every PR
-      of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now. So the event, its PR, its
-      labels and its merge commit do not matter: a re-run judges with today's labels and today's develop, and an
-      event on a closed PR judges the open ones that share its head (.github/workflows/ratchet.yml).
+  check_ratchet.py --judge-head HEAD_SHA --prs JSON [--root DIR] [--repo OWNER/REPO] [--summary FILE]
+      A pull_request or pull_request_review run. Merges HEAD_SHA afresh into the current tip of develop (git fetch
+      origin develop; the working tree of --root is changed) and compares the merge with that tip. A loosening is
+      allowed only when every PR of JSON (the prs that --list-prs wrote) carries the label ratchet-loosening now AND
+      has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain, or admin permission on the
+      repository whose `commit_id` equals HEAD_SHA and whose first line (split on LF only, stripping one trailing CR
+      and spaces, not indented 4+ spaces) is `Approve ratchet-loosening for <40-hex HEAD_SHA>` (#161). So any push
+      changes HEAD_SHA and fails again while the merge still loosens a gate, until a
+      maintainer reviews the new head and submits a review with that first line for the new head. No extra API
+      calls are made when nothing is loosened or when the label is absent. The event, its PR, its labels and its merge
+      commit do not matter: a re-run judges with today's labels, reviews and develop, and an event on a closed PR
+      judges the open ones that share its head (.github/workflows/ratchet.yml).
 
 A loosening is:
   - docs/testing/baseline.json (gates 2 to 4): an entry removed, a metric whose lowest allowed ratio is lower
     (a lower count, a range that reaches lower, a larger denominator), a denominator that fell to 0, the file
-    deleted;
+    deleted. An entry whose code moved to another file is not removed when the move is declared and checked (#206,
+    baseline_moves): an entry that is new at the head names the old file in "movedFrom", the old file is gone at the
+    head and was a file of the base, the new entry's file is there at the head, both files are runtime files or both
+    are analyzer files (NOPE.Analyzers/), the base has the old file's entry in the same region, the head no longer
+    has it, no other entry claims it, and every number of the new entry is at least the old one's (unreferenced at
+    most), each end of a range too, with no lower ratio. Anything else about a "movedFrom" is a loosening of its own,
+    and the old entry still counts as removed. Every number of both files' entries must be a whole number of at
+    least 0 or a [lowest, highest] range of two (check_baseline.read_entries), or the check cannot read them;
   - docs/testing/not-yet-referenced.*.txt (gate 5), dotnet/tests/flavor-parity-exceptions.txt (gate 6),
     docs/testing/measurement-exclusions.txt (gates 2 to 4), docs/testing/thread-hops.txt (gate 7, the statements that
     may hop threads): a line added, or the file new with lines;
@@ -45,8 +62,10 @@ A loosening is:
   - dotnet/benchmarks/Regression/results/players/noise-floor.json (the players' time gates, #97 phase 2): a player
     configuration's entry removed, its recorded time gate moved down (blocking to advisory or informational, advisory
     to informational), its floor widened (a lower low or a higher high of `mixed_range`, a higher
-    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). Read strictly, as above; an
-    entry without those three fields, or with a range that is not two finite numbers, the lower first, cannot be read;
+    `mixed_p90_deviation`); the file deleted (a new file is compared with an empty one). The floor of the statistic the
+    gate compares (`gate`, #188) likewise: removed, of another statistic, no longer confirmed by a second run, its
+    `range` widened or its `p90_deviation` higher. Read strictly, as above; an entry without those three fields, or with
+    a range that is not two finite numbers, the lower first, cannot be read;
   - docs/testing/code-size-budget.json (the code-size gate, #83; dotnet/benchmarks/HeadToHead/README.md, "The code-size
     gate"): a reference raised or removed (what nope or both adds over base, per level and measure), threshold_percent
     or stale_percent raised or removed, the file deleted (a new file is compared with none). A higher reference is the
@@ -56,38 +75,78 @@ A loosening is:
     one: a re-measured budget's references are judged as numbers. Read strictly, as above; an empty object, a
     percentage that is not a whole number 0 or more, a reference that is not a whole number above 0, or a `measured`
     whose defines, rows or packages are not of the budget's shape, cannot be read;
-  - the switches of the banned-API analyzer (gate 7), in any tracked .editorconfig or *.globalconfig (the root one
-    and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
-    dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in any
-    *.props, *.targets or *.csproj (XML comments left out): a line removed that names BannedApi, BannedSymbols or
-    TreatWarningsAsErrors (the analyzer, its list, warnings as errors), or a line added that names RS0030,
-    RunAnalyzers, TreatWarningsAsErrors, WarningsNotAsErrors or the analyzer config files (a <NoWarn>RS0030</NoWarn>,
-    say).
+  - the switches of the banned-API analyzer (gate 7, #161), in any tracked .editorconfig or *.globalconfig (the root
+    one and any other, which check_suite_sources.py shape fails anyway): any change to the lines that name RS0030 or
+    dotnet_analyzer_diagnostic, or set root, is_global or generated_code, or to the sections that hold them; in the
+    watched build-file set derived dynamically from the tree (every *.csproj that transitively imports a file
+    referencing BannedApiAnalyzers or BannedSymbols.txt, every file they import regardless of extension, and every
+    ancestor Directory.Build.{props,targets} and Directory.Packages.props; failing closed if BannedSymbols.txt exists
+    and no analyzed *.csproj is found), with XML comments stripped left-to-right outside <![CDATA[...]]> / <?...?> and
+    non-CDATA XML character entities decoded: a line removed that names BannedApi, BannedSymbols,
+    NOPE.BannedApis.targets, NOPE.Suite.targets, NOPE.SuiteTests.props, TreatWarningsAsErrors, EnableNETAnalyzers,
+    RunAnalyzers, RestoreLockedMode or RestorePackagesWithLockFile; a line added that names RS0030, BannedApi,
+    BannedSymbols, RunAnalyzers, RunAnalyzersDuringBuild, EnableNETAnalyzers, TreatWarningsAsErrors,
+    WarningsNotAsErrors, NoWarn, WarningLevel, AnalysisLevel, AnalysisMode, CodeAnalysisRuleSet, CompilerResponseFile,
+    AdditionalFiles, <Analyzer, AnalyzerConfigFiles, EditorConfigFiles, NOPE.BannedApis.targets, NOPE.Suite.targets,
+    NuGetLockFilePath, Condition=, <Import or <![CDATA[; a Target, Choose/When/Otherwise, UsingTask, Task,
+    ProjectExtensions or ItemDefinitionGroup element added or changed; a package item (PackageReference,
+    PackageVersion, GlobalPackageReference, PackageDownload) added or changed with Remove=, or with an Include/Update
+    that holds a wildcard or an @(), %(), $() or -> expression, and one that names the analyzer changed or removed
+    (#279); a RestoreLockedMode or RestorePackagesWithLockFile added with anything but a plain `true`, a
+    RestoreForceEvaluate added with anything but a plain `false`, and a RestorePackagesPath, RestoreFallbackFolders,
+    RestoreAdditionalProjectFallbackFolders, RestoreConfigFile or RestoreRootConfigDirectory added or changed (review
+    of PR #304); a <Compile Include=...>, <UnityTestSource Include=...> or <UnityTestFolder Include=...> added whose
+    path is outside the suite suppression scope (Assets/Tests/{Suite,TestKit,Regression}/, dotnet/tests/); an added,
+    changed or removed definition of RepoRoot, NopeTestsDir or NopeRuntimeDir (taken as known), or of another
+    property a watched compile item is built from that takes one outside that scope, a property no shared build file
+    gives a default counting as possibly empty (#279, review of PR #304); a new auto-imported Directory.Build.{props,targets} or
+    Directory.Packages.props on an analyzed project's path; and any line added to a watched *.ruleset or *.rsp file
+    (every *.ruleset / *.rsp outside Assets/Tests/AnalyzerProbe/ and docs/, plus any on an analyzed project's path or
+    imported by a watched build file). For each analyzed project (#279): a file under its obj/ or its .user file
+    added, changed or deleted (MSBuild imports them without an <Import>), and so for Directory.Solution.* and
+    before./after.<solution>.targets of every solution; its packages.lock.json deleted, or in it or in a
+    packages.<name>.lock.json next to it (NuGet takes that one in its place) the analyzer's entry removed from a
+    framework that stays (or from all) or changed, or a framework added without it; and a globalPackagesFolder or
+    fallbackPackageFolders added or changed in a NuGet.config in its directory or above (review of PR #304). A lock
+    file that is not JSON fails closed. Not covered: properties a workflow sets through the environment or `-p:`
+    (the workflows are reviewed as code);
+  - dotnet/tools/ApiCoverage/BuildRegions.cs (gates 2 to 4, #150/#161): a file added to UnityRegionAllowedFiles (code
+    inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4), the file deleted, or its allowlist, exact-path
+    IsUnityRegionAllowed guard, or PublicModifier (\bpublic\b) guard removed, weakened or unreadable.
 
 What it cannot read fails closed (exit 2): a REF that does not resolve to a commit (a missing or empty
 --base-ref, a shallow checkout without the base), a gate file that is not valid JSON or has the wrong shape, a git
-error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes.
+error, a head that does not merge cleanly into develop, a --prs that is not the list --list-prs writes, a --pulls
+that is empty or is not a list of pull requests.
 
 Each loosening is an error (exit 1), unless:
-  --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts).
+  --judge-head: every open PR on the head carries the label ratchet-loosening (as the API has it when the run starts)
+      AND has a non-dismissed review (APPROVED or COMMENTED) by a user with write, maintain or admin permission on the
+      repository with commit_id == HEAD_SHA and an approval line naming ratchet-loosening (GitHub REST API through
+      `gh api`, GH_TOKEN in CI; #161). Any API error or unreadable response fails closed (exit 2).
   --allow-loosening WHY: by hand; the loosenings are listed as warnings and in the job summary, for the review.
   --allow-if-merged-pr-labelled SHA: a push. The pushed commit must be the merge (or squash) commit of a merged
-      pull request that carries the label (GitHub REST API through `gh api`, GH_TOKEN in CI). A push that no such
-      pull request explains fails, and so does an API error.
+      pull request that carries the label AND has a commit-bound approval review for that merged PR's head commit
+      (GitHub REST API through `gh api`, GH_TOKEN in CI; #161). A push that no such pull request explains fails, and
+      an API error fails closed (exit 2).
 
 Exit code 0 when nothing is loosened or the loosening is allowed, 1 when a loosening is not allowed, 2 when an
 input cannot be read. Standard library only.
 """
 import argparse
+import html
 import json
 import math
 import os
+import posixpath
 import re
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_baseline import METRICS, high, lowest_ratio, read_entries, text  # noqa: E402
+from check_baseline import METRICS, high, is_analyzer, lowest_ratio, number_ends, read_entries, text  # noqa: E402
+import cs_source  # noqa: E402
 
 LABEL = "ratchet-loosening"
 BASELINE = "docs/testing/baseline.json"
@@ -97,6 +156,7 @@ LISTS = ("docs/testing/not-yet-referenced.unitask.txt", "docs/testing/not-yet-re
 SMOKE = "dotnet/tests/unity-smoke-tests.json"
 FLOORS = "dotnet/tests/test-floors.json"
 BANNED = "dotnet/build/BannedSymbols.txt"
+BUILD_REGIONS = "dotnet/tools/ApiCoverage/BuildRegions.cs"
 REGRESSION = "dotnet/benchmarks/Regression/baseline.json"
 REGRESSION_NAME = "Regression/baseline.json"
 PLAYER_FLOOR = "dotnet/benchmarks/Regression/results/players/noise-floor.json"
@@ -113,12 +173,124 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 EDITORCONFIG = ".editorconfig"
 ISSUE_SUFFIX = re.compile(r"\s+#\d+\b.*$")
 BASE_BRANCH = "develop"
-# The switches of the banned-API analyzer (RS0030), by kind of file.
+# The switches of the banned-API analyzer (RS0030), by kind of file (#133, #161).
 CONFIG_SWITCH = re.compile(r"RS0030|dotnet_analyzer_diagnostic|^\s*(?:root|is_global|generated_code)\s*=", re.IGNORECASE)
-MSBUILD_REMOVED = re.compile(r"BannedApi|BannedSymbols|TreatWarningsAsErrors", re.IGNORECASE)
-MSBUILD_ADDED = re.compile(r"RS0030|RunAnalyzers|TreatWarningsAsErrors|WarningsNotAsErrors|AnalyzerConfigFiles|"
-                           r"EditorConfigFiles", re.IGNORECASE)
-XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+MSBUILD_REMOVED = re.compile(
+    r"BannedApi|BannedSymbols|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|NOPE\.SuiteTests\.props|"
+    r"TreatWarningsAsErrors|EnableNETAnalyzers|RunAnalyzers|RestoreLockedMode|RestorePackagesWithLockFile",
+    re.IGNORECASE,
+)
+# MSBuild properties that load extra files without an <Import> element, redirect implicit imports
+# (Directory.Build.*, project extensions, wildcards), or skip them altogether (#161 / #255 delta B2).
+# Any added or changed occurrence in a watched build file is flagged as a loosening, and path-valued
+# elements are also followed as import edges in watched_build_files(). Entries ending in "*" match prefixes.
+IMPORT_REDIRECT_PROPERTIES = (
+    "CustomBeforeMicrosoftCommonTargets",
+    "CustomAfterMicrosoftCommonTargets",
+    "CustomBeforeMicrosoftCSharpTargets",
+    "CustomAfterMicrosoftCSharpTargets",
+    "CustomBeforeMicrosoftCommonProps",
+    "CustomAfterMicrosoftCommonProps",
+    "CustomBeforeMicrosoftCSharpProps",
+    "CustomAfterMicrosoftCSharpProps",
+    "CustomBeforeMicrosoft*",
+    "CustomAfterMicrosoft*",
+    "ImportDirectoryBuildProps",
+    "ImportDirectoryBuildTargets",
+    "DirectoryBuildPropsPath",
+    "DirectoryBuildTargetsPath",
+    "DirectoryBuildPropsFile",
+    "DirectoryBuildTargetsFile",
+    "ImportDirectoryPackagesProps",
+    "DirectoryPackagesPropsPath",
+    "ImportProjectExtensionProps",
+    "ImportProjectExtensionTargets",
+    "MSBuildProjectExtensionsPath",
+    "BaseIntermediateOutputPath",
+    "ImportByWildcard*",
+    "ImportUserLocationsByWildcard*",
+    "UsingMicrosoftNETSdk",
+    "AlternateCommonProps",
+)
+
+
+def _property_name_pattern(name):
+    if name.endswith("*"):
+        return r"\b" + re.escape(name[:-1]) + r"[A-Za-z0-9_]*"
+    return r"\b" + re.escape(name) + r"\b"
+
+
+IMPORT_REDIRECT_RE = re.compile(
+    "|".join(_property_name_pattern(name) for name in IMPORT_REDIRECT_PROPERTIES),
+    re.IGNORECASE,
+)
+XML_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+# MSBuild elements that defer, skip, conditionally gate, or execute custom logic around child elements without
+# naming any analyzer keyword (#161 / #255 delta 2 B1). Adding or changing any of these in a watched build file
+# is flagged as a loosening, in addition to flagging any keyword element whose XML ancestor chain changed.
+MSBUILD_STRUCTURAL_ELEMENTS = (
+    "Target",
+    "ProjectExtensions",
+    "Choose",
+    "When",
+    "Otherwise",
+    "UsingTask",
+    "Task",
+    # Sets metadata (ExcludeAssets="analyzers", PrivateAssets) on every item of a type without naming one (#279).
+    "ItemDefinitionGroup",
+)
+MSBUILD_STRUCTURAL_RE = re.compile(
+    r"<\s*/?\s*(?:" + "|".join(MSBUILD_STRUCTURAL_ELEMENTS) + r")\b",
+    re.IGNORECASE,
+)
+MSBUILD_STRUCTURAL_SET = {name.lower() for name in MSBUILD_STRUCTURAL_ELEMENTS}
+MSBUILD_ADDED = re.compile(
+    r"RS0030|BannedApi|BannedSymbols|RunAnalyzers|RunAnalyzersDuringBuild|EnableNETAnalyzers|"
+    r"TreatWarningsAsErrors|WarningsNotAsErrors|NoWarn|WarningLevel|AnalysisLevel|AnalysisMode|"
+    r"CodeAnalysisRuleSet|CompilerResponseFile|AdditionalFiles|<\s*Analyzer\b|AnalyzerConfigFiles|"
+    r"EditorConfigFiles|NOPE\.BannedApis\.targets|NOPE\.Suite\.targets|\bCondition\s*=|"
+    r"<\s*Import\b|<!\[CDATA\[|\bItemName\s*=\s*['\"]Compile\b|NuGetLockFilePath",
+    re.IGNORECASE,
+)
+SUITE_COMPILE_SCOPE = ("Assets/Tests/Suite/", "Assets/Tests/TestKit/", "Assets/Tests/Regression/", "dotnet/tests/")
+# Package items (#279): one that removes, or that selects by a wildcard or an item, property or metadata expression,
+# can drop or re-shape Microsoft.CodeAnalysis.BannedApiAnalyzers without naming it.
+PACKAGE_ITEMS = ("packagereference", "packageversion", "globalpackagereference", "packagedownload")
+ITEM_EXPRESSION_RE = re.compile(r"[*?]|[@%$]\(|->")
+BANNED_PACKAGE = "microsoft.codeanalysis.bannedapianalyzers"
+# Lock-file properties (#279): CI restores in locked mode, so packages.lock.json pins the analyzer. Adding one is
+# allowed only as a plain `true` (a tightening); anything else is flagged, and so is removing one (MSBUILD_REMOVED).
+LOCK_PROPERTIES_RE = re.compile(r"RestoreLockedMode|RestorePackagesWithLockFile", re.IGNORECASE)
+# Restore properties that defeat the lock file (#279, review of PR #304): RestoreForceEvaluate re-resolves in place of
+# the locked restore (allowed only as a plain `false`); the others take packages from, or read the NuGet settings of,
+# another folder, where a package with the analyzer's hash marker but without its DLLs passes the locked restore.
+RESTORE_REDIRECT_RE = re.compile(
+    r"RestoreForceEvaluate|RestorePackagesPath|RestoreFallbackFolders(?:Excludes)?|"
+    r"RestoreAdditionalProjectFallbackFolders(?:Excludes)?|RestoreConfigFile|RestoreRootConfigDirectory",
+    re.IGNORECASE,
+)
+LOCK_FILE = "packages.lock.json"
+# NuGet's project-specific lock file, which it takes in place of packages.lock.json (#279, review of PR #304). Any
+# packages.<name>.lock.json next to an analyzed project counts: which name NuGet uses depends on the project's name.
+PROJECT_LOCK_FILE = re.compile(r"packages\.(.+)\.lock\.json")
+# NuGet settings (#279, review of PR #304): the package folders a NuGet.config next to or above an analyzed project
+# sets. Its package sources are not watched: the lock file's contentHash already rejects another package.
+NUGET_CONFIG = "nuget.config"
+# The path properties resolve_msbuild_path() takes as known (#279): their definitions are not evaluated, so any added
+# or changed one is flagged. Every other $(Property) of a watched compile item is expanded from its definitions.
+ASSUMED_PATH_PROPERTIES = ("RepoRoot", "NopeTestsDir", "NopeRuntimeDir")
+BUILTIN_PATH_PROPERTIES = ("MSBuildThisFileDirectory", "MSBuildProjectDirectory")
+PROPERTY_REF = re.compile(r"\$\(\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\)")
+EXPANSION_DEPTH = 6
+EXPANSION_LIMIT = 256
+RULESET_RSP_EXEMPT_PREFIXES = ("Assets/Tests/AnalyzerProbe/", "docs/")
+AUTO_IMPORT_BUILD_FILES = ("directory.build.props", "directory.build.targets", "directory.packages.props")
+AUTO_IMPORT_RSP_FILES = ("directory.build.rsp", "csc.rsp", "mcs.rsp")
+GET_PATH_OF_FILE_ABOVE = re.compile(
+    r"\$\(\[MSBuild\]::GetPathOfFileAbove\(\s*['\"]([^'\"]+)['\"](?:\s*,\s*['\"]([^'\"]*)['\"])?\s*\)\)",
+    re.IGNORECASE,
+)
+XML_ATTR = re.compile(r"([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 IDENTITY = ["-c", "user.name=ratchet", "-c", "user.email=ratchet@invalid"]
 
 
@@ -153,6 +325,42 @@ def at_base(root, sha, path):
     if shown.returncode != 0:
         raise CannotRead("git show {}:{}: {}".format(sha, path, shown.stderr.strip()))
     return shown.stdout
+
+
+def at_base_many(root, sha, paths):
+    """Reads multiple paths at commit sha in one `git cat-file --batch` call; missing paths map to None."""
+    out = {}
+    batch = [p for p in paths if "\n" not in p]
+    for p in paths:
+        if "\n" in p:
+            out[p] = at_base(root, sha, p)
+    if not batch:
+        return out
+    payload = "".join("{}:{}\n".format(sha, p) for p in batch).encode("utf-8")
+    r = subprocess.run(["git", "-C", root, "cat-file", "--batch"], input=payload, capture_output=True)
+    if r.returncode != 0:
+        raise CannotRead("git cat-file --batch {}: {}".format(sha, r.stderr.decode("utf-8", errors="replace").strip()))
+    data = r.stdout
+    pos = 0
+    for p in batch:
+        nl = data.find(b"\n", pos)
+        if nl < 0:
+            raise CannotRead("git cat-file --batch {}: truncated header for {}".format(sha, p))
+        header = data[pos:nl].decode("utf-8", errors="replace")
+        pos = nl + 1
+        parts = header.split()
+        if len(parts) >= 2 and parts[-1] == "missing":
+            out[p] = None
+            continue
+        if len(parts) < 3 or parts[1] != "blob":
+            raise CannotRead("git cat-file --batch {}: unexpected header {!r} for {}".format(sha, header, p))
+        size = int(parts[2])
+        try:
+            out[p] = data[pos:pos + size].decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise CannotRead("the base's {}: {}".format(p, e))
+        pos += size + 1  # trailing LF after object payload
+    return out
 
 
 def in_tree(root, path):
@@ -212,12 +420,16 @@ def banned_keys(text_):
 
 
 def is_config(path):
-    name = os.path.basename(path)
+    name = os.path.basename(path).lower()
     return name == ".editorconfig" or name.endswith(".globalconfig")
 
 
 def is_msbuild(path):
-    return path.endswith((".props", ".targets", ".csproj"))
+    return path.lower().endswith((".props", ".targets", ".csproj"))
+
+
+def is_ruleset_or_rsp(path):
+    return path.lower().endswith((".ruleset", ".rsp"))
 
 
 def config_switches(text_):
@@ -232,9 +444,879 @@ def config_switches(text_):
     return sorted(found)
 
 
-def msbuild_lines(text_):
-    code = XML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text_)
-    return {re.sub(r"\s+", " ", line.strip()) for line in code.splitlines() if line.strip()}
+def _skip_xml_doctype(text_, start, where):
+    """Returns the index right after a <!DOCTYPE ...> declaration (including any [...] internal subset).
+
+    Preserves quotes and comments inside the internal subset so an entity value such as `"<!--"` cannot
+    start a fake XML comment (#161 / #255 delta B1). Unclosed DOCTYPE declarations fail closed."""
+    n = len(text_)
+    j = start + 9
+    in_subset = False
+    quote = None
+    while j < n:
+        ch = text_[j]
+        if quote:
+            if ch == quote:
+                quote = None
+            j += 1
+        elif text_.startswith("<!--", j):
+            end = text_.find("-->", j + 4)
+            if end < 0:
+                raise CannotRead("{}: unclosed XML comment inside <!DOCTYPE".format(where))
+            j = end + 3
+        elif ch in "\"'":
+            quote = ch
+            j += 1
+        elif not in_subset and ch == "[":
+            in_subset = True
+            j += 1
+        elif in_subset and ch == "]":
+            in_subset = False
+            j += 1
+        elif not in_subset and ch == ">":
+            return j + 1
+        else:
+            j += 1
+    raise CannotRead("{}: unclosed <!DOCTYPE declaration".format(where))
+
+
+def _skip_xml_entity(text_, start, where):
+    """Returns the index right after a standalone <!ENTITY ...> declaration; fails closed if unclosed."""
+    n = len(text_)
+    j = start + 8
+    quote = None
+    while j < n:
+        ch = text_[j]
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == ">":
+            return j + 1
+        j += 1
+    raise CannotRead("{}: unclosed <!ENTITY declaration".format(where))
+
+
+def strip_xml_comments(text_, where):
+    """Strips XML comments left-to-right outside <![CDATA[...]]>, <?...?>, and <!DOCTYPE>/<!ENTITY>.
+
+    Does NOT decode XML entities: structural XML parsers must run on raw markup so escaped tags such as
+    `&lt;/PropertyGroup&gt;` stay character data and cannot desync the parser from MSBuild (#161 / #255 delta 3 B1).
+    Scanning left-to-right prevents `<!--` inside CDATA, PIs, or DTD entity values from opening a fake comment.
+    Unclosed constructs fail closed."""
+    out = []
+    i, n = 0, len(text_)
+    while i < n:
+        if text_.startswith("<![CDATA[", i):
+            end = text_.find("]]>", i + 9)
+            if end < 0:
+                raise CannotRead("{}: unclosed <![CDATA[ section".format(where))
+            out.append(text_[i:end + 3])
+            i = end + 3
+        elif text_.startswith("<!--", i):
+            end = text_.find("-->", i + 4)
+            if end < 0:
+                raise CannotRead("{}: unclosed XML comment".format(where))
+            out.append("\n" * text_[i:end + 3].count("\n"))
+            i = end + 3
+        elif text_.startswith("<?", i):
+            end = text_.find("?>", i + 2)
+            if end < 0:
+                raise CannotRead("{}: unclosed XML processing instruction".format(where))
+            out.append(text_[i:end + 2])
+            i = end + 2
+        elif text_[i:i + 9].upper() == "<!DOCTYPE" and (i + 9 == n or text_[i + 9] in " \t\r\n[>"):
+            end = _skip_xml_doctype(text_, i, where)
+            out.append(text_[i:end])
+            i = end
+        elif text_[i:i + 8].upper() == "<!ENTITY" and (i + 8 == n or text_[i + 8] in " \t\r\n>"):
+            end = _skip_xml_entity(text_, i, where)
+            out.append(text_[i:end])
+            i = end
+        else:
+            out.append(text_[i])
+            i += 1
+    return "".join(out)
+
+
+def _unescape_tag_attr_values(tag_text):
+    """Unescapes XML entities only inside quoted attribute values of a single start/empty tag."""
+    out = []
+    i, n = 0, len(tag_text)
+    while i < n:
+        ch = tag_text[i]
+        if ch in "\"'":
+            end = tag_text.find(ch, i + 1)
+            if end < 0:
+                out.append(tag_text[i:])
+                break
+            out.append(ch + html.unescape(tag_text[i + 1:end]) + ch)
+            i = end + 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def unescape_xml_data(raw_code):
+    """Unescapes XML entities only in text-node character data and quoted attribute values of comment-stripped XML.
+
+    Used solely for keyword matching inside text/attributes; structural parsers always read raw_code directly
+    (#161 / #255 delta 3 B1)."""
+    out = []
+    i, n = 0, len(raw_code)
+    while i < n:
+        lt = raw_code.find("<", i)
+        if lt < 0:
+            out.append(html.unescape(raw_code[i:]))
+            break
+        if lt > i:
+            out.append(html.unescape(raw_code[i:lt]))
+        if raw_code.startswith("<![CDATA[", lt):
+            end = raw_code.find("]]>", lt + 9)
+            nxt = n if end < 0 else end + 3
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code.startswith("<?", lt):
+            end = raw_code.find("?>", lt + 2)
+            nxt = n if end < 0 else end + 2
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or raw_code[lt + 9] in " \t\r\n[>"):
+            nxt = _skip_xml_doctype(raw_code, lt, "xml")
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif raw_code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or raw_code[lt + 8] in " \t\r\n>"):
+            nxt = _skip_xml_entity(raw_code, lt, "xml")
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif lt + 1 < n and raw_code[lt + 1] == "/":
+            gt = raw_code.find(">", lt + 2)
+            nxt = n if gt < 0 else gt + 1
+            out.append(raw_code[lt:nxt])
+            i = nxt
+        elif lt + 1 < n and (raw_code[lt + 1].isalpha() or raw_code[lt + 1] == "_"):
+            k = lt + 1
+            quote = None
+            while k < n:
+                ch = raw_code[k]
+                if quote:
+                    if ch == quote:
+                        quote = None
+                elif ch in "\"'":
+                    quote = ch
+                elif ch == ">":
+                    break
+                k += 1
+            nxt = n if k >= n else k + 1
+            out.append(_unescape_tag_attr_values(raw_code[lt:nxt]))
+            i = nxt
+        else:
+            out.append("<")
+            i = lt + 1
+    return "".join(out)
+
+
+def xml_start_tags(code):
+    """Yields (tag_name_lower, attrs_dict) for every XML start/empty tag in raw comment-stripped XML.
+
+    Attribute values are XML-unescaped; tag boundaries come strictly from raw markup."""
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            return
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n or not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j].lower()
+        # Scan to the closing '>' while respecting quoted attribute values.
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        attrs = {}
+        for m in XML_ATTR.finditer(code[j:k]):
+            raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+            attrs[m.group(1).lower()] = html.unescape(raw_val)
+        yield tag, attrs
+        i = k + 1
+
+
+def xml_property_elements(code, name_re):
+    """Yields (tag_lower, attrs_tuple, normalized_inner) for XML elements in raw comment-stripped XML whose tag
+    matches name_re; attribute values and inner character data are XML-unescaped."""
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            return
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n or not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j]
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        if k >= n:
+            return
+        self_closing = k > j and code[k - 1] == "/"
+        if name_re.fullmatch(tag):
+            attrs = {}
+            for m in XML_ATTR.finditer(code[j:k]):
+                raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+                attrs[m.group(1).lower()] = html.unescape(raw_val)
+            attrs_key = tuple(sorted(attrs.items()))
+            if self_closing:
+                yield tag.lower(), attrs_key, ""
+                i = k + 1
+            else:
+                close_m = re.search(r"</" + re.escape(tag) + r"\s*>", code[k + 1:], re.IGNORECASE)
+                if close_m:
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:k + 1 + close_m.start()]).strip())
+                    yield tag.lower(), attrs_key, inner
+                    i = k + 1 + close_m.end()
+                else:
+                    inner = re.sub(r"\s+", " ", html.unescape(code[k + 1:]).strip())
+                    yield tag.lower(), attrs_key, inner
+                    return
+        else:
+            i = k + 1
+
+
+def _ancestor_dirs(path):
+    """Directory of path and every ancestor up to repo root ''."""
+    d = posixpath.dirname(path)
+    out = []
+    while True:
+        out.append(d)
+        if not d:
+            return out
+        d = posixpath.dirname(d)
+
+
+def resolve_msbuild_path(owner_path, raw_expr, paths=None):
+    """Resolves a repo-relative MSBuild path expression from owner_path, or None if unresolved / outside repo."""
+    expr = raw_expr.strip().replace("\\", "/")
+    if not expr:
+        return None
+    owner_dir = posixpath.dirname(owner_path)
+    m = GET_PATH_OF_FILE_ABOVE.fullmatch(expr)
+    if m and paths is not None:
+        target_name = m.group(1).strip().replace("\\", "/")
+        start_expr = (m.group(2) or "").strip()
+        if start_expr:
+            start_dir = resolve_msbuild_path(owner_path, start_expr)
+            if start_dir is None:
+                return None
+            start_dir = start_dir.rstrip("/")
+        else:
+            start_dir = owner_dir
+        path_map = {p.lower(): p for p in paths}
+        d = start_dir
+        while True:
+            cand = posixpath.normpath(posixpath.join(d, target_name) if d else target_name)
+            hit = path_map.get(cand.lower())
+            if hit:
+                return hit
+            if not d:
+                return None
+            d = posixpath.dirname(d)
+
+    owner_prefix = owner_dir + "/" if owner_dir else ""
+    macros = [
+        ("$(MSBuildThisFileDirectory)", owner_prefix),
+        ("$(RepoRoot)", ""),
+        ("$(NopeTestsDir)", "Assets/Tests/"),
+        ("$(NopeRuntimeDir)", "Packages/Unity-NOPE/Runtime/"),
+    ]
+    # $(MSBuildProjectDirectory) expands to the importing .csproj's directory, NOT an imported .props/.targets file's
+    # directory (#255 delta 4). Expand it only inside .csproj files so imported build files fail closed (None).
+    if owner_path.lower().endswith(".csproj"):
+        macros.append(("$(MSBuildProjectDirectory)", owner_prefix))
+    repo_rooted = any(expr.lower().startswith(k.lower()) for k, _ in macros)
+    resolved = expr
+    for macro, value in macros:
+        resolved = re.sub(re.escape(macro), lambda _, v=value: v, resolved, flags=re.IGNORECASE)
+    if any(ch in resolved for ch in "$@%"):
+        return None
+    if resolved.startswith("/"):
+        return None
+    joined = resolved if repo_rooted else (posixpath.join(owner_dir, resolved) if owner_dir else resolved)
+    norm = posixpath.normpath(joined)
+    if norm == ".":
+        return ""
+    if norm == ".." or norm.startswith("../") or norm.startswith("/"):
+        return None
+    return norm
+
+
+def compile_includes(code):
+    """Set of individual Include paths from all <Compile Include=...> elements in comment-stripped XML, and of the
+    sources a <UnityTestFolder Include=...> or <UnityTestSource Include=...> adds (build/UnityTestSources.targets
+    compiles copies of $(NopeTestsDir)<folder>/**/*.cs and of each UnityTestSource, #279)."""
+    out = set()
+    for tag, attrs in xml_start_tags(code):
+        if tag in ("compile", "unitytestsource", "unitytestfolder") and "include" in attrs:
+            for item in attrs["include"].split(";"):
+                s = item.strip()
+                if s:
+                    out.add(s if tag != "unitytestfolder" else "$(NopeTestsDir)" + s.rstrip("/\\") + "/**/*.cs")
+    return out
+
+
+def is_in_suite_compile_scope(owner_path, raw_entry):
+    resolved = resolve_msbuild_path(owner_path, raw_entry)
+    return resolved is not None and any(resolved.startswith(prefix) for prefix in SUITE_COMPILE_SCOPE)
+
+
+def _property_names(text_):
+    return {m.group(1).lower() for m in PROPERTY_REF.finditer(text_)}
+
+
+def compile_items_of(files, reader, where):
+    """({file: comment-stripped code}, {file: compile_includes}) of the files reader can read. Every watched build file
+    is MSBuild XML whatever its extension: an imported .xml holds path properties as well (review of PR #304)."""
+    codes, includes = {}, {}
+    for f in sorted(files):
+        txt = reader(f)
+        if txt is None:
+            continue
+        codes[f] = strip_xml_comments(txt, "{}:{}".format(where, f))
+        includes[f] = compile_includes(codes[f])
+    return codes, includes
+
+
+def path_property_definitions(sides, names):
+    """For each side (a {file: code}), ({file: {(name_lower, attrs, value)}}, {name_lower: {values}}) of the definitions
+    of names, and of every property a definition of one is built from on either side, transitively (#279):
+    `<NopeSuiteDir>Suite/</NopeSuiteDir>` for `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs`. Also returns the names. Both
+    sides look for the same names, so a definition one side no longer has shows as removed."""
+    builtin = {name.lower() for name in BUILTIN_PATH_PROPERTIES}
+    names = set(names) - builtin
+    while True:
+        out, found = [], set()
+        name_re = re.compile("|".join(re.escape(n) for n in sorted(names)), re.IGNORECASE) if names else None
+        for codes in sides:
+            definitions, values = {}, {}
+            for f, code in (codes.items() if name_re else ()):
+                for tag, attrs, inner in xml_property_elements(code, name_re):
+                    definitions.setdefault(f, set()).add((tag, attrs, inner))
+                    values.setdefault(tag, set()).add(inner)
+                    found |= _property_names(inner)
+            out.append((definitions, values))
+        grown = names | (found - builtin)
+        if grown == names:
+            return out, names
+        names = grown
+
+
+def _is_default_definition(name, attrs):
+    """An unconditional definition, or one guarded by `'$(name)' == ''`: after it, the property has its value."""
+    if not attrs:
+        return True
+    if len(attrs) != 1 or attrs[0][0] != "condition":
+        return False
+    condition = re.sub(r"\s+", "", attrs[0][1]).replace('"', "'").lower()
+    return condition in ("'$({})'==''".format(name), "''=='$({})'".format(name))
+
+
+def possibly_empty(definitions, names):
+    """The names a project can evaluate as empty (review of PR #304): those with no default definition of a value in
+    a shared build file (not a project file). A project's own definition does not reach the other projects."""
+    defaults = {tag for f, defs in definitions.items() if not f.lower().endswith(".csproj")
+                for tag, attrs, inner in defs if inner and _is_default_definition(tag, attrs)}
+    return set(names) - defaults
+
+
+def expand_path_properties(entry, values, depth=0):
+    """Every expansion of entry with the defined values of its properties (the assumed and built-in ones stay for
+    resolve_msbuild_path). A property with no definition, or one that refers to itself, stays unexpanded, so the
+    result does not resolve (fail closed)."""
+    assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES + BUILTIN_PATH_PROPERTIES}
+    for m in PROPERTY_REF.finditer(entry):
+        name = m.group(1).lower()
+        if name in assumed or name not in values or depth >= EXPANSION_DEPTH:
+            continue
+        out = set()
+        for value in sorted(values[name]):
+            replaced = re.sub(r"\$\(\s*" + re.escape(name) + r"\s*\)", lambda _, v=value: v, entry, flags=re.IGNORECASE)
+            out |= expand_path_properties(replaced, values, depth + 1)
+            if len(out) > EXPANSION_LIMIT:
+                return {entry}
+        return out
+    return {entry}
+
+
+def compile_scope_problems(includes, values):
+    """{(owner, entry): {parts}} of the compile items whose expansion has a part outside the suite scope, or a part
+    that does not resolve."""
+    problems = {}
+    for owner, entries in includes.items():
+        for entry in entries:
+            for expanded in expand_path_properties(entry, values):
+                for part in expanded.split(";"):
+                    part = part.strip()
+                    if part and not is_in_suite_compile_scope(owner, part):
+                        problems.setdefault((owner, entry), set()).add(part)
+    return problems
+
+
+def path_properties_loosened(files, read_base, read_tree):
+    """The path properties of the watched compile items (#279): an added, changed or removed definition of an assumed
+    one (RepoRoot, NopeTestsDir, NopeRuntimeDir), and an added, changed or removed definition that makes a compile item
+    the base already had reach outside the suite scope (`<NopeSuiteDir>Suite/;$(RepoRoot)docs/kit/</NopeSuiteDir>`).
+    A property no shared build file gives a default can be empty for a project that does not set it, so its expansion
+    also tries the empty value: without `<NopeSuiteDir Condition="'$(NopeSuiteDir)' == ''">Suite/</NopeSuiteDir>`,
+    `$(NopeTestsDir)$(NopeSuiteDir)**/*.cs` is `Assets/Tests/**/*.cs` (review of PR #304). Both sides read the same
+    files (watched in the base or in the tree), so a file that only becomes watched is compared with itself."""
+    base_codes, base_includes = compile_items_of(files, read_base, "the base")
+    tree_codes, tree_includes = compile_items_of(files, read_tree, "the working tree")
+    names = set()
+    for entries in list(base_includes.values()) + list(tree_includes.values()):
+        for entry in entries:
+            names |= _property_names(entry)
+    ((base_defs, base_values), (tree_defs, tree_values)), names = path_property_definitions(
+        (base_codes, tree_codes), names)
+    flags = []
+    assumed = {name.lower() for name in ASSUMED_PATH_PROPERTIES}
+    changed = []
+    for f in sorted(set(base_defs) | set(tree_defs)):
+        old, new = base_defs.get(f, set()), tree_defs.get(f, set())
+        for tag, attrs, inner in sorted(new - old):
+            changed.append((f, tag))
+            if tag in assumed:
+                flags.append("{}: `<{}>` was added or changed to `{}` (Ratchet takes this path property as known when it "
+                             "checks the suite scope of compile items)".format(f, tag, inner))
+        kept = {(tag, attrs) for tag, attrs, _ in new}
+        for tag, attrs, inner in sorted(old - new):
+            if (tag, attrs) in kept:
+                continue  # changed in place: the new value is above
+            changed.append((f, tag))
+            if tag in assumed:
+                flags.append("{}: `<{}>{}</{}>` was removed (Ratchet takes this path property as known when it checks "
+                             "the suite scope of compile items)".format(f, tag, inner, tag))
+    if not changed:
+        return flags
+    unexpanded = assumed | {name.lower() for name in BUILTIN_PATH_PROPERTIES}
+    for defs, values in ((base_defs, base_values), (tree_defs, tree_values)):
+        for name in possibly_empty(defs, names - unexpanded):
+            values.setdefault(name, set()).add("")
+    base_problems = compile_scope_problems(base_includes, base_values)
+    tree_problems = compile_scope_problems(tree_includes, tree_values)
+    described = ", ".join("{} in {}".format(tag, f) for f, tag in dict.fromkeys(changed))
+    for (owner, entry), parts in sorted(tree_problems.items()):
+        if entry not in base_includes.get(owner, set()):
+            continue  # a new compile item is analyzer_loosened()'s to flag
+        for part in sorted(parts - base_problems.get((owner, entry), set())):
+            flags.append("{}: `{}` now compiles `{}`, outside the suite scope or unresolved, after a path property was "
+                         "added, changed or removed ({}); it can compile code outside Gate 7's suppression scope".format(
+                             owner, entry, part, described))
+    return flags
+
+
+def package_items(code):
+    """(risky, banned): the start tags of package items that remove or select by an expression, and of those that
+    name the banned-API analyzer; each a set of (tag, attrs_tuple) (#279)."""
+    risky, banned = set(), set()
+    for tag, attrs in xml_start_tags(code):
+        if tag not in PACKAGE_ITEMS:
+            continue
+        key = (tag, tuple(sorted(attrs.items())))
+        if "remove" in attrs or any(ITEM_EXPRESSION_RE.search(attrs.get(a) or "") for a in ("include", "update")):
+            risky.add(key)
+        if any(BANNED_PACKAGE in (attrs.get(a) or "").lower() for a in ("include", "update", "remove")):
+            banned.add(key)
+    return risky, banned
+
+
+def lock_entries(text_, where):
+    """({framework: entry_json}, frameworks) of the banned-API analyzer in a packages.lock.json; fails closed."""
+    data = parse_json(text_, where, strict=True)
+    deps = data.get("dependencies") if isinstance(data, dict) else None
+    if not isinstance(deps, dict):
+        raise CannotRead("{} has no \"dependencies\" object (not a NuGet lock file)".format(where))
+    out = {}
+    for framework, packages in deps.items():
+        if not isinstance(packages, dict):
+            raise CannotRead("{}: dependencies.{} is not an object".format(where, framework))
+        for name, entry in packages.items():
+            if name.lower() == BANNED_PACKAGE:
+                out[framework] = json.dumps(entry, sort_keys=True)
+    return out, set(deps)
+
+
+def lock_loosened(path, old, new):
+    """An analyzed project's packages.lock.json (#279): CI restores in locked mode, so a route that drops the banned-API
+    analyzer has to drop it here too. Flags the file deleted, the analyzer's entry removed from a framework that stays
+    (or from every framework) or changed, and a framework added without it (review of PR #304; a runtime-specific
+    section such as net9.0/linux-x64 lists only runtime packages)."""
+    if old is None:
+        return []
+    old_entries, old_frameworks = lock_entries(old, "the base's " + path)
+    if not old_entries:
+        return []
+    if new is None:
+        return ["{}: was deleted (it pins Microsoft.CodeAnalysis.BannedApiAnalyzers for the locked restore)".format(path)]
+    new_entries, new_frameworks = lock_entries(new, path)
+    flags = []
+    for framework, entry in sorted(old_entries.items()):
+        if framework not in new_entries:
+            if framework in new_frameworks or not new_entries:
+                flags.append("{}: Microsoft.CodeAnalysis.BannedApiAnalyzers is no longer locked for {}".format(
+                    path, framework))
+        elif new_entries[framework] != entry:
+            flags.append("{}: the lock entry of Microsoft.CodeAnalysis.BannedApiAnalyzers changed for {}: {} before, {} "
+                         "now".format(path, framework, entry, new_entries[framework]))
+    for framework in sorted(new_frameworks - old_frameworks - set(new_entries)):
+        if "/" not in framework:
+            flags.append("{}: {} was added without Microsoft.CodeAnalysis.BannedApiAnalyzers".format(path, framework))
+    return flags
+
+
+def project_locks_loosened(proj, paths, read_base, read_tree):
+    """The lock files of an analyzed project (#279): packages.lock.json, and any packages.<name>.lock.json next to it,
+    which NuGet takes in its place (review of PR #304). Each lock file of the tree is compared with its base, and one
+    that is new, or that stays when another goes, also with every lock file the base had (NuGet may have used any).
+    packages.lock.json deleted is flagged even when another lock file stays."""
+    d = posixpath.dirname(proj)
+    generic = posixpath.join(d, LOCK_FILE) if d else LOCK_FILE
+    named = sorted(p for p in paths if posixpath.dirname(p) == d
+                   and PROJECT_LOCK_FILE.fullmatch(posixpath.basename(p).lower()))
+    candidates = [generic] + named
+    in_base = [p for p in candidates if read_base(p) is not None]
+    in_tree = [p for p in candidates if read_tree(p) is not None]
+    gone = [p for p in in_base if p not in in_tree]
+    flags = []
+
+    def add(more):
+        flags.extend(flag for flag in more if flag not in flags)
+
+    for p in gone:
+        if p == generic or not in_tree:  # packages.lock.json deleted stays a flag: NuGet may not take another file
+            add(lock_loosened(p, read_base(p), None))
+    for t in in_tree:
+        for b in dict.fromkeys(([t] if t in in_base else in_base) + gone):
+            add(lock_loosened(t, read_base(b), read_tree(t)))
+    return flags
+
+
+def nuget_folders(text_, where):
+    """The package folders a NuGet.config sets (review of PR #304): the globalPackagesFolder key and the
+    fallbackPackageFolders section, each as (kind, value)."""
+    code = strip_xml_comments(text_, where)
+    out = set()
+    for tag, attrs in xml_start_tags(code):
+        if tag == "add" and (attrs.get("key") or "").strip().lower() == "globalpackagesfolder":
+            out.add(("globalPackagesFolder", attrs.get("value") or ""))
+    for _, _, inner in xml_property_elements(code, re.compile("fallbackPackageFolders", re.IGNORECASE)):
+        out.add(("fallbackPackageFolders", inner))
+    return out
+
+
+def nuget_config_files(paths, projects):
+    """The tracked NuGet.config files (any case) in the directory of an analyzed project or above it: NuGet reads every
+    one of them for the project's restore."""
+    lowered = {p.lower(): p for p in paths}
+    out = set()
+    for proj in projects:
+        for anc in _ancestor_dirs(proj):
+            hit = lowered.get((posixpath.join(anc, NUGET_CONFIG) if anc else NUGET_CONFIG).lower())
+            if hit:
+                out.add(hit)
+    return out
+
+
+def implicit_import_files(paths, projects):
+    """Files MSBuild imports without an <Import> that the watched set does not cover (#279), for the analyzed projects:
+    anything under the project's obj/ ($(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).*.props/.targets and
+    NuGet's generated imports), the project's .user file ($(MSBuildProjectFullPath).user), and for every solution
+    (*.sln, *.slnx) its Directory.Solution.{props,targets} up the tree and before./after.<solution>.targets."""
+    lowered = {p.lower(): p for p in paths}
+    out = set()
+    for proj in projects:
+        d = posixpath.dirname(proj)
+        obj = (posixpath.join(d, "obj") + "/").lower() if d else "obj/"
+        out |= {p for low, p in lowered.items() if low.startswith(obj)}
+        user = lowered.get((proj + ".user").lower())
+        if user:
+            out.add(user)
+    for sln in (p for p in paths if p.lower().endswith((".sln", ".slnx"))):
+        d = posixpath.dirname(sln)
+        name = posixpath.basename(sln)
+        for low in ("before.{}.targets".format(name), "after.{}.targets".format(name)):
+            hit = lowered.get(posixpath.join(d, low).lower() if d else low.lower())
+            if hit:
+                out.add(hit)
+        for anc in _ancestor_dirs(sln):
+            for low in ("directory.solution.props", "directory.solution.targets"):
+                hit = lowered.get((posixpath.join(anc, low) if anc else low).lower())
+                if hit:
+                    out.add(hit)
+    return out
+
+
+def watched_build_files(paths, reader, where, require_non_empty, seed_projects=(), extra_roots=()):
+    """Derives the MSBuild and ruleset/rsp files that can affect projects running BannedApiAnalyzers (#161).
+
+    Returns (watched_msbuild, watched_ruleset_rsp, analyzed_projects). Fails closed (CannotRead) when
+    require_non_empty is True and no .csproj references BannedApiAnalyzers or BannedSymbols.txt."""
+    path_map = {p.lower(): p for p in paths}
+
+    def lookup(rel):
+        return path_map.get(rel.lower()) if rel else None
+
+    queue = [p for p in sorted(paths) if is_msbuild(p)] + [p for p in sorted(extra_roots) if p in paths]
+    visited = set()
+    imports = {}
+    reverse_imports = {}
+    seeds = set()
+
+    def add_edge(src, dst):
+        imports.setdefault(src, set()).add(dst)
+        reverse_imports.setdefault(dst, set()).add(src)
+
+    while queue:
+        f = queue.pop(0)
+        if f in visited:
+            continue
+        visited.add(f)
+        txt = reader(f)
+        if txt is None:
+            continue
+        code = strip_xml_comments(txt, "{}:{}".format(where, f))
+        for tag, attrs in xml_start_tags(code):
+            if tag == "packagereference":
+                inc = (attrs.get("include") or attrs.get("update") or "").lower()
+                if "microsoft.codeanalysis.bannedapianalyzers" in inc:
+                    seeds.add(f)
+            elif tag == "additionalfiles":
+                inc = (attrs.get("include") or attrs.get("update") or "").lower()
+                if "bannedsymbols.txt" in inc:
+                    seeds.add(f)
+            elif tag == "import":
+                for raw in (attrs.get("project") or "").split(";"):
+                    target = lookup(resolve_msbuild_path(f, raw, paths))
+                    if target:
+                        add_edge(f, target)
+                        if target not in visited and not is_ruleset_or_rsp(target):
+                            queue.append(target)
+        # Treat path-valued import-redirecting properties (e.g. CustomAfterMicrosoftCommonTargets) as import edges too.
+        for _, _, val in xml_property_elements(code, IMPORT_REDIRECT_RE):
+            for raw in val.split(";"):
+                target = lookup(resolve_msbuild_path(f, raw, paths))
+                if target:
+                    add_edge(f, target)
+                    if target not in visited and not is_ruleset_or_rsp(target):
+                        queue.append(target)
+
+    # Implicit MSBuild auto-imports (first ancestor Directory.Build.{props,targets} for each .csproj).
+    for csproj in sorted(p for p in paths if p.lower().endswith(".csproj")):
+        for implicit in ("directory.build.props", "directory.build.targets"):
+            for d in _ancestor_dirs(csproj):
+                cand = lookup(posixpath.join(d, implicit) if d else implicit)
+                if cand:
+                    add_edge(csproj, cand)
+                    break
+
+    # Reverse-BFS from seed files to find every .csproj that runs the banned-API analyzer.
+    rev_seen = set(seeds)
+    rev_q = list(seeds)
+    while rev_q:
+        cur = rev_q.pop(0)
+        for importer in reverse_imports.get(cur, ()):
+            if importer not in rev_seen:
+                rev_seen.add(importer)
+                rev_q.append(importer)
+    analyzed_projects = {f for f in rev_seen if f.lower().endswith(".csproj")}
+    if require_non_empty and not analyzed_projects:
+        raise CannotRead("{}: {} exists but no .csproj imports BannedApiAnalyzers or BannedSymbols.txt; "
+                         "refusing to watch zero build files".format(where, BANNED))
+
+    # Forward-BFS from analyzed projects, seeds and ancestor Directory.Build.* / Directory.Packages.props files.
+    watched_msbuild = set()
+    watched_ruleset_rsp = set()
+    fwd_q = list(analyzed_projects | seeds | {p for p in seed_projects if p in paths}
+                 | {p for p in extra_roots if p in paths})
+    for csproj in analyzed_projects | set(seed_projects):
+        for d in _ancestor_dirs(csproj):
+            for name in AUTO_IMPORT_BUILD_FILES:
+                cand = lookup(posixpath.join(d, name) if d else name)
+                if cand:
+                    fwd_q.append(cand)
+            for name in AUTO_IMPORT_RSP_FILES:
+                cand = lookup(posixpath.join(d, name) if d else name)
+                if cand:
+                    watched_ruleset_rsp.add(cand)
+    while fwd_q:
+        cur = fwd_q.pop(0)
+        if cur in watched_msbuild:
+            continue
+        watched_msbuild.add(cur)
+        for dst in imports.get(cur, ()):
+            if is_ruleset_or_rsp(dst):
+                watched_ruleset_rsp.add(dst)
+            elif dst not in watched_msbuild:
+                fwd_q.append(dst)
+
+    # Watch every .ruleset / .rsp outside AnalyzerProbe and docs (matching Gate 7's scope).
+    for p in paths:
+        if is_ruleset_or_rsp(p) and not p.startswith(RULESET_RSP_EXEMPT_PREFIXES):
+            watched_ruleset_rsp.add(p)
+
+    return watched_msbuild, watched_ruleset_rsp, analyzed_projects
+
+
+def xml_element_structure(code):
+    """Returns (structural_tags, keyword_chains) for comment-stripped MSBuild XML (#161 / #255 delta 2 B1).
+
+    structural_tags: set of (tag_lower, attrs_tuple) for every MSBUILD_STRUCTURAL_SET element.
+    keyword_chains: {normalized_open_tag: set of 'a/b/c' ancestor chains} for elements matching MSBUILD_REMOVED."""
+    structural = set()
+    chains = {}
+    stack = []
+    i, n = 0, len(code)
+    while i < n:
+        lt = code.find("<", i)
+        if lt < 0:
+            break
+        if code.startswith("<![CDATA[", lt):
+            end = code.find("]]>", lt + 9)
+            i = n if end < 0 else end + 3
+            continue
+        if code.startswith("<?", lt):
+            end = code.find("?>", lt + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if code[lt:lt + 9].upper() == "<!DOCTYPE" and (lt + 9 == n or code[lt + 9] in " \t\r\n[>"):
+            i = _skip_xml_doctype(code, lt, "xml")
+            continue
+        if code[lt:lt + 8].upper() == "<!ENTITY" and (lt + 8 == n or code[lt + 8] in " \t\r\n>"):
+            i = _skip_xml_entity(code, lt, "xml")
+            continue
+        if lt + 1 >= n:
+            break
+        if code[lt + 1] == "/":
+            j = lt + 2
+            while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+                j += 1
+            close_tag = code[lt + 2:j].lower()
+            gt = code.find(">", j)
+            i = n if gt < 0 else gt + 1
+            for idx in range(len(stack) - 1, -1, -1):
+                if stack[idx] == close_tag:
+                    del stack[idx:]
+                    break
+            continue
+        if not (code[lt + 1].isalpha() or code[lt + 1] == "_"):
+            i = lt + 1
+            continue
+        j = lt + 1
+        while j < n and (code[j].isalnum() or code[j] in "_.:-"):
+            j += 1
+        tag = code[lt + 1:j].lower()
+        k = j
+        quote = None
+        while k < n:
+            ch = code[k]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            k += 1
+        if k >= n:
+            break
+        self_closing = k > j and code[k - 1] == "/"
+        snippet = re.sub(r"\s+", " ", _unescape_tag_attr_values(code[lt:k + 1]).strip())
+        if tag in MSBUILD_STRUCTURAL_SET:
+            attrs = {}
+            for m in XML_ATTR.finditer(code[j:k]):
+                raw_val = m.group(2) if m.group(2) is not None else m.group(3)
+                attrs[m.group(1).lower()] = html.unescape(raw_val)
+            structural.add((tag, tuple(sorted(attrs.items()))))
+        if MSBUILD_REMOVED.search(snippet):
+            chains.setdefault(snippet, set()).add("/".join(stack + [tag]))
+        if not self_closing:
+            stack.append(tag)
+        i = k + 1
+    return structural, chains
+
+
+def msbuild_lines(text_, where="build file"):
+    """Returns (raw_lines, decoded_lines, raw_code) for an MSBuild/ruleset XML file.
+
+    raw_code has only XML comments stripped (never html-unescaped) so XML structure parsers see the exact same
+    elements as MSBuild; decoded_lines unescapes only text-node character data and quoted attribute values for
+    keyword matching (#161 / #255 delta 3 B1)."""
+    raw_code = strip_xml_comments(text_, where)
+    decoded_code = unescape_xml_data(raw_code)
+    raw_lines = {re.sub(r"\s+", " ", line.strip()) for line in raw_code.splitlines() if line.strip()}
+    decoded_lines = {re.sub(r"\s+", " ", line.strip()) for line in decoded_code.splitlines() if line.strip()}
+    return raw_lines, decoded_lines, raw_code
+
+
+def rsp_lines(text_):
+    out = set()
+    for line in text_.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#"):
+            out.add(re.sub(r"\s+", " ", s))
+    return out
 
 
 def analyzer_loosened(path, old, new):
@@ -244,12 +1326,106 @@ def analyzer_loosened(path, old, new):
             return []
         return ["{}: the switches of the banned-API analyzer (RS0030) changed: {} before, {} now".format(
             path, [line for _, line in then] or "none", [line for _, line in now] or "none")]
-    then, now = msbuild_lines(old or ""), msbuild_lines(new or "")
-    flags = ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
-             for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
-    flags += ["{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line)
-              for line in sorted(now - then) if MSBUILD_ADDED.search(line)]
+    if is_ruleset_or_rsp(path):
+        if new is None:
+            return []  # deleting a .ruleset or .rsp file cannot turn RS0030 off
+        flags = []
+        if path.lower().endswith(".ruleset"):
+            _, then, _ = msbuild_lines(old or "", "the base's " + path)
+            _, now, new_code = msbuild_lines(new, path)
+            if XML_DTD_RE.search(new_code):
+                flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite "
+                             "ruleset entries)".format(path))
+        else:
+            then, now = rsp_lines(old or ""), rsp_lines(new)
+        added = sorted(now - then)
+        flags += ["{}: `{}` was added (a {} file can switch the banned-API analyzer RS0030 off)".format(
+            path, line, os.path.splitext(path)[1].lower()) for line in added]
+        return flags
+    old_raw, then, old_code = msbuild_lines(old or "", "the base's " + path)
+    new_raw, now, new_code = msbuild_lines(new or "", path)
+    flags = []
+    if new is not None and XML_DTD_RE.search(new_code):
+        flags.append("{}: contains <!DOCTYPE or <!ENTITY (XML DTDs and entities can hide or rewrite MSBuild "
+                     "settings)".format(path))
+    flags += ["{}: `{}` was removed (the banned-API analyzer, its list or warnings as errors)".format(path, line)
+              for line in sorted(then - now) if MSBUILD_REMOVED.search(line)]
+    redirect_flagged_tags = set()
+    structural_flagged_tags = set()
+    for line in sorted(new_raw - old_raw):
+        if MSBUILD_STRUCTURAL_RE.search(line):
+            flags.append("{}: `{}` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
+                         "analyzer evaluation)".format(path, line))
+            for sm in MSBUILD_STRUCTURAL_RE.finditer(line):
+                structural_flagged_tags.add(sm.group(0).lstrip("< /").lower())
+    for line in sorted(now - then):
+        m = IMPORT_REDIRECT_RE.search(line)
+        if m:
+            flags.append("{}: `{}` was added or changed (import-redirecting MSBuild property can load unwatched "
+                         "build files or skip analyzer imports)".format(path, line))
+            redirect_flagged_tags.add(m.group(0).lower())
+        elif MSBUILD_ADDED.search(line):
+            flags.append("{}: `{}` was added (it can switch the banned-API analyzer off)".format(path, line))
+    # Also catch multi-line value/attribute edits to an existing import-redirecting property where only its inner
+    # text changed (so the property name was not on the diffed line).
+    old_redirects = set(xml_property_elements(old_code, IMPORT_REDIRECT_RE))
+    new_redirects = set(xml_property_elements(new_code, IMPORT_REDIRECT_RE))
+    for tag, attrs_key, inner in sorted(new_redirects - old_redirects):
+        if tag not in redirect_flagged_tags:
+            flags.append("{}: `<{}>` was added or changed to `{}` (import-redirecting MSBuild property can load "
+                         "unwatched build files or skip analyzer imports)".format(path, tag, inner))
+    # Also catch multi-line edits to structural wrapper elements and any keyword element whose ancestor chain changed.
+    old_structural, old_chains = xml_element_structure(old_code)
+    new_structural, new_chains = xml_element_structure(new_code)
+    for tag, attrs_key in sorted(new_structural - old_structural):
+        if tag not in structural_flagged_tags:
+            attrs_desc = " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)
+            flags.append("{}: `<{}{}>` was added or changed (structural MSBuild wrapper can defer, skip, or gate "
+                         "analyzer evaluation)".format(path, tag, (" " + attrs_desc) if attrs_desc else ""))
+    for elem in sorted(set(old_chains) & set(new_chains)):
+        moved_from = sorted(old_chains[elem] - new_chains[elem])
+        if moved_from:
+            flags.append("{}: `{}` moved from `{}` to `{}` (XML ancestor chain changed, which can prevent MSBuild "
+                         "from evaluating it)".format(path, elem, ", ".join(moved_from), ", ".join(sorted(new_chains[elem]))))
+    for entry in sorted(compile_includes(new_code) - compile_includes(old_code)):
+        if not is_in_suite_compile_scope(path, entry):
+            flags.append("{}: `<Compile Include=\"{}\">` was added outside the suite scope "
+                         "(it can compile code outside Gate 7's suppression scope)".format(path, entry))
+    old_risky, old_banned = package_items(old_code)
+    new_risky, new_banned = package_items(new_code)
+    for tag, attrs_key in sorted(new_risky - old_risky):
+        flags.append("{}: `<{} {}>` was added or changed (a package item that removes, or selects by a wildcard or an "
+                     "item, property or metadata expression, can drop the banned-API analyzer without naming it)".format(
+                         path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+    # A changed attribute on a line of its own (IncludeAssets, ExcludeAssets, PrivateAssets) leaves the line that names
+    # the analyzer as it was; a removed or rewritten line that names it is flagged above already.
+    if not any(BANNED_PACKAGE in line.lower() for line in then - now):
+        for tag, attrs_key in sorted(old_banned - new_banned):
+            flags.append("{}: `<{} {}>` was changed or removed (the banned-API analyzer's package item)".format(
+                path, tag, " ".join('{}="{}"'.format(k, v) for k, v in attrs_key)))
+    old_lock = set(xml_property_elements(old_code, LOCK_PROPERTIES_RE))
+    for tag, attrs_key, inner in sorted(set(xml_property_elements(new_code, LOCK_PROPERTIES_RE)) - old_lock):
+        if attrs_key or inner.strip().lower() != "true":
+            flags.append("{}: `<{}>` was added or changed to `{}`{} (the locked restore pins the banned-API analyzer)"
+                         .format(path, tag, inner, " with a condition" if attrs_key else ""))
+    old_restore = set(xml_property_elements(old_code, RESTORE_REDIRECT_RE))
+    for tag, attrs_key, inner in sorted(set(xml_property_elements(new_code, RESTORE_REDIRECT_RE)) - old_restore):
+        if attrs_key or tag != "restoreforceevaluate" or inner.strip().lower() != "false":
+            flags.append("{}: `<{}>` was added or changed to `{}`{} (it re-resolves in place of the locked restore, or "
+                         "takes packages or NuGet settings from another folder, which can drop the banned-API "
+                         "analyzer)".format(path, tag, inner, " with a condition" if attrs_key else ""))
+    if not flags and old is None and new is not None and os.path.basename(path).lower() in AUTO_IMPORT_BUILD_FILES:
+        flags.append("{}: new auto-imported build file on an analyzed project's path can shadow parent "
+                     "analyzer settings".format(path))
     return flags
+
+
+def unity_region_allowed_files(text_, where, check_guards=True):
+    """Set of paths in BuildRegions.UnityRegionAllowedFiles (#150/#161); fails closed if missing or weakened."""
+    try:
+        return cs_source.unity_region_allowed_files(text_, where, check_guards=check_guards)
+    except ValueError as e:
+        raise CannotRead(str(e))
 
 
 def tracked(root, sha=None):
@@ -273,11 +1449,89 @@ def floors_of(spec):
     return [(f, value) for f in (spec.get("frameworks") or [])]
 
 
-def baseline_loosened(before, after, where):
+# The roots of baseline.json's files (its "root", and check_baseline.ANALYZER_PREFIX's files under dotnet/src/).
+RUNTIME_ROOT = "Packages/Unity-NOPE/Runtime/Core/"
+ANALYZER_ROOT = "dotnet/src/"
+# The numbers of an entry that a move must keep or raise, and the one it must keep or lower.
+MOVE_AT_LEAST = ("mutants", "killed", "lines", "linesCovered", "branches", "branchesCovered", "members")
+MOVE_AT_MOST = ("unreferenced",)
+
+
+def entry_path(file):
+    """The repository path of a file of baseline.json."""
+    return (ANALYZER_ROOT if is_analyzer(file) else RUNTIME_ROOT) + file
+
+
+def baseline_moves(old, new, files):
+    """(moved, flags): the base's entries that moved to an entry new at the head (#206), and what is wrong with the
+    head's "movedFrom" claims. files(file) gives (in the base's tree, in the head's tree) for a file of baseline.json.
+    Only an entry that is new at the head may claim: an entry the base has keeps its own key, and its movedFrom (left
+    over from the PR that moved it) is not read. A claim keeps its region (it is part of the claimed key) and its
+    side: runtime to runtime, or analyzers to analyzers, as check_baseline.BUILDS splits the entries; the region none
+    is in both."""
+    moved, flags, claims = set(), [], {}
+    for key in sorted(set(new) - set(old)):
+        entry = new[key]
+        if "movedFrom" not in entry:
+            continue
+        source = entry["movedFrom"]
+        if not isinstance(source, str) or not source:
+            raise CannotRead("baseline.json: the movedFrom of {} ({}) is not a file name: {!r}".format(key[0], key[1], source))
+        claims.setdefault((source, key[1]), []).append(key)
+    for claimed, by in sorted(claims.items()):
+        file, region = claimed
+        who = ", ".join("{} ({})".format(*k) for k in by)
+        problems = []
+        if len(by) > 1:
+            problems.append("{} entries claim it ({}); one old entry moves to one new entry".format(len(by), who))
+        if claimed not in old:
+            regions = sorted(r for f, r in old if f == file)
+            problems.append("the base has no {} entry of {}{}".format(
+                region, file, " (it has {}; a move keeps its region)".format(", ".join(regions)) if regions else ""))
+        elif claimed in new:
+            problems.append("the head still has that entry")
+        for key in by:
+            if is_analyzer(key[0]) != is_analyzer(file):
+                problems.append("{} ({}) is {} and {} {}: a move stays on its side".format(
+                    key[0], key[1], "an analyzer file" if is_analyzer(key[0]) else "a runtime file", file,
+                    "is not" if is_analyzer(key[0]) else "is one of the analyzers"))
+            if not files(key[0])[1]:
+                problems.append("{}, the file of {} ({}), is not there at the head".format(entry_path(key[0]), *key))
+        in_base, in_head = files(file)
+        if not in_base:
+            problems.append("{} is not a file of the base".format(entry_path(file)))
+        if in_head:
+            problems.append("{} is still there at the head".format(entry_path(file)))
+        if not problems:
+            before, after = old[claimed], new[by[0]]
+            where = "baseline.json: {} ({})".format(*by[0])
+            for field in MOVE_AT_LEAST + MOVE_AT_MOST:
+                then = number_ends(before, field, "the base's baseline.json: {} ({})".format(*claimed))
+                now = number_ends(after, field, where)
+                lower = now[0] < then[0] or now[1] < then[1]
+                if lower if field in MOVE_AT_LEAST else (now[0] > then[0] or now[1] > then[1]):
+                    problems.append("its {} is {} {} the old entry's {}".format(
+                        field, list(now) if now[0] != now[1] else now[0], "below" if field in MOVE_AT_LEAST else "above",
+                        list(then) if then[0] != then[1] else then[0]))
+            for label, num, den in METRICS:
+                if lowest_ratio(after, num, den) < lowest_ratio(before, num, den):
+                    problems.append("its {} is lower: {} against {}".format(label, text(after, num, den), text(before, num, den)))
+        if problems:
+            flags.append("baseline.json: {} claims to be the moved entry {} ({}), but {}".format(
+                who, file, region, "; ".join(problems)))
+        else:
+            moved.add(claimed)
+    return moved, flags
+
+
+def baseline_loosened(before, after, where, files=None):
+    """files: as baseline_moves; without it, no move is accepted (every removed entry is a loosening)."""
     flags = []
     old = read_entries(before, where)
     new = read_entries(after, BASELINE)
-    for key in sorted(set(old) - set(new)):
+    moved, move_flags = baseline_moves(old, new, files) if files else (set(), [])
+    flags += move_flags
+    for key in sorted(set(old) - set(new) - moved):
         flags.append("baseline.json: the entry {} ({}) was removed".format(*key))
     for key in sorted(set(old) & set(new)):
         for label, num, den in METRICS:
@@ -307,6 +1561,15 @@ def smoke_loosened(before, after):
         for name in sorted(set(names) - set(now)):
             flags.append("unity-smoke-tests.json: the {} smoke test {} was removed".format(flavor, name))
     return flags
+
+
+# Optimized twin of each Unity job/platform whose pinned skipped count may rise without a label when new
+# allocation tests are added (#163): raising unitySkipped[job][platform] by skip_rise is allowed only when
+# the same diff does not lower unity[job][platform] and raises unity[twin_job][twin_platform] by at least
+# skip_rise + debug_rise (so the extra skips are newly added tests executing in the optimized twin).
+UNITY_SKIPPED_TWINS = {
+    ("ci-mono-debug-6000.0.85f2", "playmode"): ("ci-mono-6000.0.85f2", "playmode"),
+}
 
 
 def floors_loosened(before, after):
@@ -346,6 +1609,43 @@ def floors_loosened(before, after):
                 flags.append("test-floors.json: the floor of {} {} is not a number any more: {!r}".format(job, platform, now))
             elif isinstance(floor, int) and now < floor:
                 flags.append("test-floors.json: the floor of {} {} was lowered from {} to {}".format(job, platform, floor, now))
+    old_skipped, new_skipped = before.get("unitySkipped") or {}, after.get("unitySkipped") or {}
+    if not isinstance(old_skipped, dict) or not isinstance(new_skipped, dict):
+        raise TypeError("unitySkipped must be an object")
+    for job, platforms in sorted(old_skipped.items()):
+        if not isinstance(platforms, dict):
+            continue
+        if job not in new_skipped:
+            flags.append("test-floors.json: the pinned skip count of Unity job {} was removed".format(job))
+            continue
+        new_platforms = new_skipped.get(job)
+        if not isinstance(new_platforms, dict):
+            raise TypeError("unitySkipped.{} must be an object".format(job))
+        for platform, count in sorted(platforms.items()):
+            now = new_platforms.get(platform)
+            if now is None:
+                flags.append("test-floors.json: the pinned skip count of {} {} was removed".format(job, platform))
+            elif not isinstance(now, int) or isinstance(now, bool):
+                flags.append("test-floors.json: the pinned skip count of {} {} is not a number any more: {!r}".format(
+                    job, platform, now))
+            elif isinstance(count, int) and not isinstance(count, bool) and now > count:
+                skip_rise = now - count
+                twin = UNITY_SKIPPED_TWINS.get((job, platform))
+                covered = False
+                if twin is not None:
+                    twin_job, twin_platform = twin
+                    old_debug = (old_unity.get(job) or {}).get(platform)
+                    new_debug = (new_unity.get(job) or {}).get(platform)
+                    old_twin = (old_unity.get(twin_job) or {}).get(twin_platform)
+                    new_twin = (new_unity.get(twin_job) or {}).get(twin_platform)
+                    if all(isinstance(v, int) and not isinstance(v, bool)
+                           for v in (old_debug, new_debug, old_twin, new_twin)):
+                        debug_rise = new_debug - old_debug
+                        twin_rise = new_twin - old_twin
+                        covered = debug_rise >= 0 and twin_rise >= skip_rise + debug_rise
+                if not covered:
+                    flags.append("test-floors.json: the pinned skip count of {} {} was raised from {} to {}".format(
+                        job, platform, count, now))
     return flags
 
 
@@ -600,6 +1900,28 @@ def regression_loosened(before, after):
     return flags
 
 
+def player_gate_floor(e, config, where):
+    """The `gate` of a floor entry (#188: the floor of the statistic the time gate compares, players.py gate_floor) as
+    {statistic, confirmed, range, p90}; None when the entry has none (a floor from before #188)."""
+    g = e.get("gate")
+    if g is None:
+        return None
+    what = "{}: the gate floor of {}".format(where, config)
+    if not isinstance(g, dict):
+        raise CannotRead("{} is not an object: {!r}".format(what, g))
+    rng, p90 = g.get("range"), g.get("p90_deviation")
+    if not (isinstance(g.get("statistic"), str) and g["statistic"].strip() and isinstance(g.get("confirmed"), bool)):
+        raise CannotRead("{} has no statistic (words) or confirmed (true or false)".format(what))
+    if rng is not None and not (isinstance(rng, list) and len(rng) == 2 and all(finite(v) for v in rng)
+                                and rng[0] <= rng[1]):
+        raise CannotRead("{}: range is not two finite numbers, the lower first: {!r}".format(what, rng))
+    if p90 is not None and not (finite(p90) and p90 >= 0):
+        raise CannotRead("{}: p90_deviation is not a finite number, 0 or more: {!r}".format(what, p90))
+    if (rng is None) != (p90 is None):
+        raise CannotRead("{}: range and p90_deviation are both numbers or both null".format(what))
+    return {"statistic": g["statistic"], "confirmed": g["confirmed"], "range": rng, "p90": p90}
+
+
 def player_floor(floor, config, where):
     """(low, high, p90, gate) of a configuration's entry in the players' noise floor; CannotRead for another shape."""
     e = floor[config]
@@ -628,6 +1950,7 @@ def player_floor_loosened(before, after):
             raise CannotRead("{} is not a JSON object".format(where))
     for config in after:
         player_floor(after, config, new_where)
+        player_gate_floor(after[config], config, new_where)
     flags = []
     for config in sorted(before):
         low, high, p90, gate = player_floor(before, config, old_where)
@@ -642,6 +1965,33 @@ def player_floor_loosened(before, after):
                 PLAYER_FLOOR_NAME, config, new_low, new_high, low, high))
         if new_p90 > p90:
             flags.append("{}: the 90% deviation of {} rose to {:g} from {:g}".format(PLAYER_FLOOR_NAME, config, new_p90, p90))
+        flags += gate_floor_loosened(config, player_gate_floor(before[config], config, old_where),
+                                     player_gate_floor(after[config], config, new_where))
+    return flags
+
+
+def gate_floor_loosened(config, old, new):
+    """The floor of the statistic the players' time gate compares (#188): removed, its statistic changed (another
+    statistic is the maintainer's call), no longer confirmed by a second run, widened, or a higher 90% deviation."""
+    if old is None:
+        return []
+    name = "{}: the gate floor of {}".format(PLAYER_FLOOR_NAME, config)
+    if new is None:
+        return [name + " was removed"]
+    flags = []
+    if new["statistic"] != old["statistic"]:
+        flags.append("{} is of another statistic: {!r}, was {!r}".format(name, new["statistic"], old["statistic"]))
+    if old["confirmed"] and not new["confirmed"]:
+        flags.append(name + " is no longer of runs confirmed by a second run")
+    if old["range"] is not None:
+        if new["range"] is None:
+            flags.append(name + " lost its figures")
+            return flags
+        if new["range"][0] < old["range"][0] or new["range"][1] > old["range"][1]:
+            flags.append("{} widened: {:g} to {:g}, was {:g} to {:g}".format(name, new["range"][0], new["range"][1],
+                                                                             old["range"][0], old["range"][1]))
+        if new["p90"] > old["p90"]:
+            flags.append("{}: its 90% deviation rose to {:g} from {:g}".format(name, new["p90"], old["p90"]))
     return flags
 
 
@@ -751,10 +2101,17 @@ def loosened(root, sha):
     if old is not None and new is None:
         flags.append("{} was deleted".format(BASELINE))
     elif old is not None:
+        base_files = tracked(root, sha)
+
+        def files(file):
+            path = entry_path(file)
+            # lexists: a symbolic link left at the old path, even a broken one, is still there.
+            return path in base_files, os.path.lexists(os.path.join(root, path))
+
         try:
             flags += baseline_loosened(parse_json(old, "the base's " + BASELINE), parse_json(new, BASELINE),
-                                       "the base's " + BASELINE)
-        except (ValueError, KeyError, TypeError) as e:
+                                       "the base's " + BASELINE, files)
+        except (ValueError, KeyError, TypeError, IndexError) as e:
             raise CannotRead("{}: {!r}".format(BASELINE, e))
 
     for path in LISTS:
@@ -821,15 +2178,76 @@ def loosened(root, sha):
         except (AttributeError, TypeError, ValueError) as e:
             raise CannotRead("{} does not have the shape of the code-size budget: {!r}".format(CODE_SIZE, e))
 
-    for path in sorted(p for p in tracked(root, sha) | tracked(root) if is_config(p) or is_msbuild(p)):
-        flags += analyzer_loosened(path, *pair(path))
+    old, new = pair(BUILD_REGIONS)
+    if old is not None and new is None:
+        flags.append("{} was deleted".format(BUILD_REGIONS))
+    elif old is not None:
+        old_allowed = unity_region_allowed_files(old, "the base's " + BUILD_REGIONS, check_guards=False)
+        new_allowed = unity_region_allowed_files(new, BUILD_REGIONS, check_guards=True)
+        for item in sorted(new_allowed - old_allowed):
+            flags.append("BuildRegions.cs: {} was added to UnityRegionAllowedFiles "
+                         "(code inside #if UNITY_5_3_OR_NEWER is not compiled by .NET gates 2 to 4)".format(item))
+
+    base_paths = tracked(root, sha)
+    tree_paths = tracked(root)
+    base_cache = at_base_many(root, sha, sorted(p for p in base_paths
+                                                if is_config(p) or is_msbuild(p) or is_ruleset_or_rsp(p)))
+    tree_cache = {}
+
+    def read_base(p):
+        if p not in base_cache:
+            base_cache[p] = at_base(root, sha, p) if p in base_paths else None
+        return base_cache[p]
+
+    def read_tree(p):
+        if p not in tree_cache:
+            tree_cache[p] = in_tree(root, p) if p in tree_paths else None
+        return tree_cache[p]
+
+    base_msbuild, base_ruleset_rsp, base_projects = watched_build_files(
+        base_paths, read_base, "the base", require_non_empty=(BANNED in base_paths))
+    tree_msbuild, tree_ruleset_rsp, tree_projects = watched_build_files(
+        tree_paths, read_tree, "the working tree",
+        require_non_empty=(BANNED in tree_paths and BANNED not in base_paths),
+        seed_projects=base_projects, extra_roots=base_msbuild)
+
+    watched_analyzer_paths = ({p for p in base_paths | tree_paths if is_config(p)}
+                              | base_msbuild | tree_msbuild | base_ruleset_rsp | tree_ruleset_rsp)
+    for path in sorted(watched_analyzer_paths):
+        flags += analyzer_loosened(path, read_base(path), read_tree(path))
+
+    projects = base_projects | tree_projects
+    for path in sorted(implicit_import_files(base_paths | tree_paths, projects)):
+        if read_base(path) != read_tree(path):
+            flags.append("{}: was {} (MSBuild imports it into an analyzed project without an <Import>, outside the "
+                         "watched build files)".format(path, "added" if read_base(path) is None else
+                                                       "deleted" if read_tree(path) is None else "changed"))
+    all_paths = base_paths | tree_paths
+    for proj in sorted(projects):
+        flags += project_locks_loosened(proj, all_paths, read_base, read_tree)
+    for path in sorted(nuget_config_files(all_paths, projects)):
+        old, new = read_base(path), read_tree(path)
+        then = nuget_folders(old, "the base's " + path) if old is not None else set()
+        now = nuget_folders(new, path) if new is not None else set()
+        for kind, value in sorted(now - then):
+            flags.append("{}: {} `{}` was added or changed (the restore can take the banned-API analyzer from a package "
+                         "folder of the repository, where its hash marker passes the locked restore without its "
+                         "DLLs)".format(path, kind, value))
+    flags += path_properties_loosened(base_msbuild | tree_msbuild, read_base, read_tree)
     return flags
 
 
 # --- The open PRs on a commit, and a fresh merge -----------------------------------------------------------------
 
-def json_values(text_):
-    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page)."""
+def json_values(text_, what="the pull request list"):
+    """Every JSON value of text_, one after the other (gh api --paginate writes one array per page).
+
+    Fails closed on a text with no value at all (#237): the API prints [] when no PR is open, so an empty file means
+    the listing printed nothing, and reading it as "no open PR" would skip the required check."""
+    if not text_.strip():
+        if what == "the pull request list":
+            raise CannotRead("the pull request list is empty: the API printed nothing, not even [] (no open PR)")
+        raise CannotRead("{} is empty".format(what))
     decoder, k, values = json.JSONDecoder(), 0, []
     while True:
         while k < len(text_) and text_[k].isspace():
@@ -839,30 +2257,58 @@ def json_values(text_):
         try:
             value, k = decoder.raw_decode(text_, k)
         except ValueError as e:
-            raise CannotRead("the pull request list is not JSON: {}".format(e))
+            raise CannotRead("{} is not JSON: {}".format(what, e))
         values.append(value)
 
 
+def is_pr_number(value):
+    """A whole number that is not a JSON true or false (bool is an int in Python, #237)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def open_prs(pulls_text, head_sha):
-    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning."""
+    """[{number, labels}] of the open PRs into develop whose head is head_sha, a later copy of a PR winning.
+
+    Fails closed on an entry that is not a pull request as the API lists it (#237, #161): missing or invalid number,
+    state, labels, head.sha, or base.ref. And on a text without a list (the review of #240): the listing prints a
+    list, [] when no PR is open, so a listing that printed nothing plus the event's PR, which the workflow appends,
+    is not the list of open PRs."""
+    if not isinstance(head_sha, str) or not head_sha:
+        raise CannotRead("head_sha is empty")
     latest = {}
-    for value in json_values(pulls_text):
+    values = json_values(pulls_text)
+    for value in values:
         for pr in value if isinstance(value, list) else [value]:
-            if not isinstance(pr, dict) or not isinstance(pr.get("number"), int):
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
                 raise CannotRead("the pull request list has an entry without a number: {!r}".format(pr)[:300])
-            latest[pr["number"]] = pr
-    out = []
-    for number, pr in sorted(latest.items()):
-        if (pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha
-                and (pr.get("base") or {}).get("ref") == BASE_BRANCH):
-            out.append({"number": number, "labels": sorted(lab.get("name", "") for lab in pr.get("labels") or [])})
-    return out
+            number = pr["number"]
+            if not isinstance(pr.get("state"), str) or not pr["state"]:
+                raise CannotRead("PR #{} has no valid state: {!r}".format(number, pr.get("state"))[:300])
+            head = pr.get("head")
+            if not isinstance(head, dict) or not isinstance(head.get("sha"), str) or not head["sha"]:
+                raise CannotRead("PR #{} has no valid head.sha: {!r}".format(number, head)[:300])
+            base = pr.get("base")
+            if not isinstance(base, dict) or not isinstance(base.get("ref"), str) or not base["ref"]:
+                raise CannotRead("PR #{} has no valid base.ref: {!r}".format(number, base)[:300])
+            labels = pr.get("labels", [])
+            if not isinstance(labels, list) or not all(
+                    isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                raise CannotRead("the labels of #{} cannot be read: {!r}".format(number, labels)[:300])
+            latest[number] = pr
+    if not any(isinstance(value, list) for value in values):
+        raise CannotRead("the pull request list has no list of the open pull requests, only {} pull request(s) "
+                         "fetched on their own: the listing prints a list ([] when none is open), so its answer is "
+                         "missing".format(len(values)))
+    return [{"number": number, "labels": sorted(lab["name"] for lab in pr.get("labels", []))}
+            for number, pr in sorted(latest.items())
+            if pr["state"] == "open" and pr["head"]["sha"] == head_sha and pr["base"]["ref"] == BASE_BRANCH]
 
 
 def read_prs(text_):
     prs = parse_json(text_ or "", "--prs")
     if not isinstance(prs, list) or not prs or not all(
-            isinstance(pr, dict) and isinstance(pr.get("number"), int) and isinstance(pr.get("labels"), list) for pr in prs):
+            isinstance(pr, dict) and is_pr_number(pr.get("number")) and isinstance(pr.get("labels"), list)
+            and all(isinstance(lab, str) for lab in pr["labels"]) for pr in prs):
         raise CannotRead("--prs is not a non-empty list that --list-prs writes: {!r}".format(text_)[:300])
     return prs
 
@@ -889,14 +2335,167 @@ def merge_into_base(root, head_sha):
 
 # --- Who allowed it ----------------------------------------------------------------------------------------------
 
-def labelled_pr(repo, sha, label=LABEL):
-    """(number, labelled) of the merged pull request whose merge commit is sha, or None. Raises RuntimeError."""
-    r = subprocess.run(["gh", "api", "repos/{}/commits/{}/pulls".format(repo, sha)], capture_output=True, text=True)
+REVIEW_APPROVAL_STATES = ("APPROVED", "COMMENTED")
+WRITER_PERMISSIONS = ("write", "maintain", "admin")
+
+
+def gh_api(endpoint, paginate=False):
+    """Calls `gh api [--paginate] <endpoint>` and returns stdout; raises CannotRead on failure."""
+    cmd = ["gh", "api"] + (["--paginate"] if paginate else []) + [endpoint]
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError("gh api repos/{}/commits/{}/pulls failed: {}".format(repo, sha, (r.stderr or r.stdout).strip()))
-    for pr in json.loads(r.stdout):
-        if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
-            return pr["number"], label in [lab.get("name") for lab in pr.get("labels") or []]
+        raise CannotRead("gh api{} {} failed: {}".format(" --paginate" if paginate else "", endpoint,
+                                                         (r.stderr or r.stdout).strip()))
+    return r.stdout
+
+
+def approval_line_for(head_sha, label=LABEL):
+    return "Approve {} for {}".format(label, head_sha)
+
+
+def review_body_approves(body, head_sha, label=LABEL):
+    """Whether the first line of a review body is the exact case-sensitive approval line
+    `Approve <label> for <40-hex head_sha>` after splitting on LF only, stripping one trailing CR,
+    rejecting 4+ leading spaces (Markdown indented code block), and trimming spaces (#161)."""
+    if not isinstance(body, str) or not body:
+        return False
+    if not isinstance(head_sha, str) or not COMMIT.fullmatch(head_sha):
+        return False
+    first = body.split("\n", 1)[0]
+    if first.endswith("\r"):
+        first = first[:-1]
+    if first.startswith("    "):
+        return False
+    return first.strip(" ") == approval_line_for(head_sha, label)
+
+
+def user_permission(repo, login):
+    """Repository permission string ('admin', 'maintain', 'write', 'read', 'none') for `login`.
+
+    An unknown login (HTTP 404) counts as 'none' (unauthorized); any other API error fails closed (CannotRead)."""
+    quoted = urllib.parse.quote(login, safe="")
+    endpoint = "repos/{}/collaborators/{}/permission".format(repo, quoted)
+    try:
+        raw = gh_api(endpoint)
+    except CannotRead as e:
+        msg = str(e)
+        if "HTTP 404" in msg or ("404" in msg and "Not Found" in msg):
+            return "none"
+        raise
+    data = parse_json(raw, "collaborator permission for {}".format(login))
+    if not isinstance(data, dict) or not isinstance(data.get("permission"), str):
+        raise CannotRead("collaborator permission response for {} has no 'permission' string: {!r}".format(
+            login, data)[:300])
+    return data["permission"]
+
+
+def check_review_approval(reviews_text, pr_number, head_sha, permission_of, label=LABEL):
+    """Decides whether PR #pr_number has a commit-bound approval review for `head_sha` (#161).
+
+    Approval holds only when a non-dismissed review (state APPROVED or COMMENTED) has `commit_id == head_sha`,
+    its first line is `Approve <label> for <40-hex head_sha>`,
+    and its author has write, maintain, or admin permission on the repository.
+
+    Returns (approved: bool, detail: str). Raises CannotRead on unreadable JSON or permission lookup errors.
+    """
+    if not isinstance(head_sha, str) or not COMMIT.fullmatch(head_sha):
+        raise CannotRead("PR #{} head_sha is not a 40-hex commit SHA: {!r}".format(pr_number, head_sha))
+    pages = json_values(reviews_text, what="PR #{} reviews response".format(pr_number))
+    reviews = []
+    for page in pages:
+        if not isinstance(page, list):
+            raise CannotRead("PR #{} reviews page is not a JSON list".format(pr_number))
+        for review in page:
+            if not isinstance(review, dict) or not isinstance(review.get("state"), str):
+                raise CannotRead("PR #{} reviews response contains an invalid entry: {!r}".format(pr_number, review)[:300])
+            reviews.append(review)
+
+    permissions = {}
+    stale_commits = []
+    dismissed_on_head = 0
+    changes_requested_on_head = 0
+    unauthorized = []
+
+    for review in reviews:
+        state = review["state"]
+        commit_id = review.get("commit_id")
+        body = review.get("body")
+        body_ok = review_body_approves(body, head_sha, label)
+        if state == "DISMISSED":
+            if commit_id == head_sha and body_ok:
+                dismissed_on_head += 1
+            continue
+        if state == "CHANGES_REQUESTED":
+            if commit_id == head_sha and body_ok:
+                changes_requested_on_head += 1
+            continue
+        if state not in REVIEW_APPROVAL_STATES:
+            continue
+        if commit_id != head_sha:
+            if isinstance(commit_id, str) and COMMIT.fullmatch(commit_id) and (
+                    body_ok or review_body_approves(body, commit_id, label)):
+                stale_commits.append(commit_id[:12])
+            continue
+        if not body_ok:
+            continue
+        user = review.get("user")
+        login = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(login, str) or not login:
+            unauthorized.append(("ghost", "none"))
+            continue
+        if login not in permissions:
+            permissions[login] = permission_of(login)
+        perm = permissions[login]
+        if perm in WRITER_PERMISSIONS:
+            return True, "review {} by @{} ({}) on commit {}".format(review.get("id", "?"), login, perm, head_sha[:12])
+        unauthorized.append((login, perm))
+
+    reasons = []
+    if unauthorized:
+        who = ", ".join("@{} ({})".format(u, p) for u, p in unauthorized)
+        reasons.append("review(s) on head {} by user(s) without write/maintain/admin access: {}".format(head_sha[:12], who))
+    if dismissed_on_head:
+        reasons.append("{} matching review(s) on head {} were dismissed".format(dismissed_on_head, head_sha[:12]))
+    if changes_requested_on_head:
+        reasons.append("{} review(s) on head {} requested changes".format(changes_requested_on_head, head_sha[:12]))
+    if stale_commits:
+        reasons.append("only earlier commit(s) {} had an approval review (head is now {})".format(
+            ", ".join(sorted(set(stale_commits))), head_sha[:12]))
+    suffix = " ({})".format("; ".join(reasons)) if reasons else ""
+    line_to_paste = approval_line_for(head_sha, label)
+    return False, (
+        "PR #{} has no non-dismissed review by a maintainer (write/maintain/admin) on head {} whose first line is "
+        "`{}`{}; review Ratchet's summary for head {} and submit a COMMENT or APPROVE review with `{}` as its "
+        "first line"
+    ).format(pr_number, head_sha[:12], line_to_paste, suffix, head_sha[:12], line_to_paste)
+
+
+def review_approval(repo, pr_number, head_sha, label=LABEL):
+    """Fetches PR #pr_number's paginated reviews and checks commit-bound approval for `head_sha` (#161)."""
+    reviews_text = gh_api("repos/{}/pulls/{}/reviews?per_page=100".format(repo, pr_number), paginate=True)
+    return check_review_approval(reviews_text, pr_number, head_sha,
+                                 lambda login: user_permission(repo, login), label=label)
+
+
+def labelled_pr(repo, sha, label=LABEL):
+    """(number, labelled, head_sha) of the merged PR whose merge commit is sha, or None. Raises CannotRead."""
+    raw = gh_api("repos/{}/commits/{}/pulls?per_page=100".format(repo, sha), paginate=True)
+    for page in json_values(raw, what="merged pull requests for {}".format(sha[:12])):
+        if not isinstance(page, list):
+            raise CannotRead("commits/{}/pulls response is not a JSON list".format(sha[:12]))
+        for pr in page:
+            if not isinstance(pr, dict) or not is_pr_number(pr.get("number")):
+                raise CannotRead("commits/{}/pulls contains an invalid entry: {!r}".format(sha[:12], pr)[:300])
+            if pr.get("merged_at") and pr.get("merge_commit_sha") == sha:
+                labels = pr.get("labels")
+                if not isinstance(labels, list) or not all(
+                        isinstance(lab, dict) and isinstance(lab.get("name"), str) for lab in labels):
+                    raise CannotRead("PR #{} labels cannot be read".format(pr["number"]))
+                head = pr.get("head")
+                head_sha = head.get("sha") if isinstance(head, dict) else None
+                if not isinstance(head_sha, str) or not head_sha:
+                    raise CannotRead("merged PR #{} has no valid head.sha".format(pr["number"]))
+                return pr["number"], label in [lab["name"] for lab in labels], head_sha
     return None
 
 
@@ -916,7 +2515,7 @@ def list_prs(args):
     return 0
 
 
-def main(argv=None, lookup=labelled_pr):
+def main(argv=None, lookup=labelled_pr, approval=review_approval):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base-ref")
@@ -937,6 +2536,7 @@ def main(argv=None, lookup=labelled_pr):
         return list_prs(args)
     root = os.path.abspath(args.root)
     out = ["## Ratchet", ""]
+    prs = []
     unlabelled = []
     try:
         if args.judge_head is not None:
@@ -963,20 +2563,55 @@ def main(argv=None, lookup=labelled_pr):
         write(args.summary, out + ["", "No gate is loosened."])
         return 0
     allowed = args.allow_loosening
+    unapproved_reasons = []
     if args.judge_head is not None:
-        if unlabelled:
-            for number in unlabelled:
-                print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
-        else:
-            allowed = "{} carr{} the label {}".format(names, "ies" if len(prs) == 1 else "y", LABEL)
+        for number in unlabelled:
+            print("::error title=Ratchet::the pull request #{} does not carry the label {}".format(number, LABEL))
+        if not unlabelled:
+            details = []
+            try:
+                for pr in prs:
+                    ok, detail = approval(args.repo, pr["number"], args.judge_head, LABEL)
+                    if ok:
+                        details.append("#{} ({})".format(pr["number"], detail))
+                    else:
+                        unapproved_reasons.append(detail)
+                        print("::error title=Ratchet::{}".format(detail))
+            except CannotRead as e:
+                print("::error title=Ratchet::cannot verify {} approval for head {}: {}".format(
+                    LABEL, args.judge_head[:12], e))
+                write(args.summary, out + ["", "The ratchet failed closed while checking {} approval: {}".format(LABEL, e)])
+                return 2
+            if not unapproved_reasons:
+                allowed = "{} carr{} the label {} and commit-bound review for head {} ({})".format(
+                    names, "ies" if len(prs) == 1 else "y", LABEL, args.judge_head[:12], "; ".join(details))
     elif not allowed and args.allow_if_merged_pr_labelled:
         try:
             found = lookup(args.repo, args.allow_if_merged_pr_labelled)
-        except (RuntimeError, ValueError) as e:
+        except (CannotRead, RuntimeError, ValueError) as e:
             print("::error title=Ratchet::cannot find the pull request of {}: {}".format(args.allow_if_merged_pr_labelled, e))
-            found = None
+            write(args.summary, out + ["", "The ratchet failed closed while looking up {}: {}".format(
+                args.allow_if_merged_pr_labelled[:12], e)])
+            return 2
         if found and found[1]:
-            allowed = "the merged pull request #{} carries the label {}".format(found[0], LABEL)
+            if len(found) < 3 or not isinstance(found[2], str) or not found[2]:
+                msg = "merged pull request #{} has no head SHA to verify commit-bound review".format(found[0])
+                print("::error title=Ratchet::{}".format(msg))
+                write(args.summary, out + ["", "The ratchet failed closed: {}".format(msg)])
+                return 2
+            pr_number, _, pr_head = found[0], found[1], found[2]
+            try:
+                ok, detail = approval(args.repo, pr_number, pr_head, LABEL)
+            except CannotRead as e:
+                print("::error title=Ratchet::cannot verify {} review on merged PR #{}: {}".format(LABEL, pr_number, e))
+                write(args.summary, out + ["", "The ratchet failed closed while checking {} review on #{}: {}".format(
+                    LABEL, pr_number, e)])
+                return 2
+            if ok:
+                allowed = "the merged pull request #{} carries the label {} and {}".format(pr_number, LABEL, detail)
+            else:
+                unapproved_reasons.append(detail)
+                print("::error title=Ratchet::{}".format(detail))
         elif found:
             print("::error title=Ratchet::the merged pull request #{} does not carry the label {}".format(found[0], LABEL))
         else:
@@ -987,13 +2622,28 @@ def main(argv=None, lookup=labelled_pr):
         print("::{} title=Ratchet ({})::{}".format(kind, "allowed" if allowed else "loosened", line))
     if allowed:
         verdict = "{} change(s) loosen a gate, allowed: {}.".format(len(flags), allowed)
+    elif unapproved_reasons and args.judge_head is not None:
+        line_to_paste = approval_line_for(args.judge_head, LABEL)
+        verdict = ("{} change(s) loosen a gate, and head {} has no commit-bound approval review ({}). "
+                   "Read the list below, submit a COMMENT or APPROVE review with `{}` as its first line on head {}, "
+                   "and keep {} on the PR (CONTRIBUTING.md).".format(
+                       len(flags), args.judge_head[:12], "; ".join(unapproved_reasons), line_to_paste,
+                       args.judge_head[:12], LABEL))
+    elif unapproved_reasons and args.allow_if_merged_pr_labelled:
+        verdict = ("{} change(s) loosen a gate, and the merged pull request has no commit-bound approval review ({}). "
+                   "Submit a review with the exact approval line as its first line on the merged PR and re-run this "
+                   "job, or revert the change (CONTRIBUTING.md).".format(len(flags), "; ".join(unapproved_reasons)))
     elif args.allow_if_merged_pr_labelled:
-        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} brought them (CONTRIBUTING.md). "
-                   "A label added to a merged pull request does not run this check again: add it, then re-run this "
-                   "job, or revert the change.".format(len(flags), LABEL))
+        verdict = ("{} change(s) loosen a gate, and no merged pull request with the label {} and a commit-bound review "
+                   "brought them (CONTRIBUTING.md). Approval added to a merged pull request does not run this check "
+                   "again: add it, then re-run this job, or revert the change.".format(len(flags), LABEL))
     else:
-        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: the label {} on the pull request "
-                   "(CONTRIBUTING.md); adding it runs this check again.".format(len(flags), LABEL))
+        exact_hint = ("`{}`".format(approval_line_for(args.judge_head, LABEL))
+                      if args.judge_head is not None else "`Approve {} for <40-hex head sha>`".format(LABEL))
+        verdict = ("{} change(s) loosen a gate. Each needs a maintainer's approval: read Ratchet's summary on the head "
+                   "commit, submit a COMMENT or APPROVE review with {} as its first line, and add the label {} on the "
+                   "pull request (CONTRIBUTING.md); either event runs this check again.".format(
+                       len(flags), exact_hint, LABEL))
     print("ratchet: " + verdict)
     write(args.summary, out + ["", verdict, ""] + ["- " + line for line in flags])
     return 0 if allowed else 1

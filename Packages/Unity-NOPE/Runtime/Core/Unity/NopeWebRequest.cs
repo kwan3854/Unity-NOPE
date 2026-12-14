@@ -1,11 +1,21 @@
+#nullable enable
+
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template
+using Cysharp.Threading.Tasks;
+#endif
+
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template
+using UnityEngine;
+#endif
+
 #if NOPE_WEBREQUEST_SUPPORT
 using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using NOPE.Runtime.Core.Result;
-using UnityEngine;
 using UnityEngine.Networking;
 
+// The UniTask and Awaitable methods (GetText, GetBytes, Send) are generated at the end of the file (#206).
 namespace NOPE.Runtime.UnityKit
 {
     /// <summary>
@@ -129,17 +139,17 @@ namespace NOPE.Runtime.UnityKit
     /// </summary>
     internal sealed class RequestBridge
     {
-        private static readonly Action<object> OnCanceledCallback = OnCanceled;
+        private static readonly Action<object?> OnCanceledCallback = OnCanceled;
         private static readonly SendOrPostCallback OnPostedAbortCallback = OnPostedAbort;
 
         [ThreadStatic]
-        private static RequestBridge s_pool;
+        private static RequestBridge? s_pool;
 
-        private readonly Action<AsyncOperation> _onCompleted;
-        private RequestBridge _next;
-        private Action _continuation;
-        private UnityWebRequest _request;
-        private SynchronizationContext _context;
+        private readonly Action<UnityEngine.AsyncOperation> _onCompleted;
+        private RequestBridge? _next;
+        private Action? _continuation;
+        private UnityWebRequest? _request;
+        private SynchronizationContext? _context;
         private CancellationTokenRegistration _registration;
 
         // Changes each time the bridge is returned, so that an abort posted for an earlier request does nothing.
@@ -150,7 +160,7 @@ namespace NOPE.Runtime.UnityKit
             _onCompleted = OnCompleted;
         }
 
-        public static void Wait(UnityWebRequest request, AsyncOperation operation, Action continuation, CancellationToken cancellationToken)
+        public static void Wait(UnityWebRequest request, UnityEngine.AsyncOperation operation, Action continuation, CancellationToken cancellationToken)
         {
             var bridge = s_pool;
             if (bridge == null)
@@ -176,7 +186,7 @@ namespace NOPE.Runtime.UnityKit
             operation.completed += bridge._onCompleted;
         }
 
-        private void OnCompleted(AsyncOperation operation)
+        private void OnCompleted(UnityEngine.AsyncOperation operation)
         {
             // Waits for a cancellation callback running on another thread; afterwards none runs for this request.
             _registration.Dispose();
@@ -192,18 +202,18 @@ namespace NOPE.Runtime.UnityKit
 
             _next = s_pool;
             s_pool = this;
-            continuation();
+            continuation!();
         }
 
-        private static void OnCanceled(object state)
+        private static void OnCanceled(object? state)
         {
-            var bridge = (RequestBridge)state;
+            var bridge = (RequestBridge)state!;
             var context = bridge._context;
             if (context == null || context == SynchronizationContext.Current)
             {
                 // Read before the abort: Unity may complete the operation inside Abort, which returns the bridge.
                 var request = bridge._request;
-                request.Abort();
+                request!.Abort();
             }
             else
             {
@@ -212,13 +222,13 @@ namespace NOPE.Runtime.UnityKit
             }
         }
 
-        private static void OnPostedAbort(object state)
+        private static void OnPostedAbort(object? state)
         {
-            var posted = (PostedAbort)state;
+            var posted = (PostedAbort)state!;
             var bridge = posted.Bridge;
             if (bridge._version != posted.Version) return; // that request completed before the post arrived
             var request = bridge._request;
-            request.Abort();
+            request!.Abort();
         }
 
         private sealed class PostedAbort
@@ -232,6 +242,126 @@ namespace NOPE.Runtime.UnityKit
             public RequestBridge Bridge { get; }
 
             public int Version { get; }
+        }
+    }
+}
+#endif
+
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template#Requests
+namespace NOPE.Runtime.UnityKit
+{
+    public static partial class NopeWebRequest
+    {
+        /// <summary>
+        /// GETs <paramref name="url"/> and returns the body as text, or the request's error. Creates the request and
+        /// disposes it on every path. A cancelled token aborts the request and throws <see cref="OperationCanceledException"/>.
+        /// Unity's own exceptions pass through: <see cref="UriFormatException"/> for a URL it cannot parse, and
+        /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
+        /// allow HTTP.
+        /// </summary>
+        public static async UniTask<Result<string, NopeError>> GetTextUniTask(string url, CancellationToken cancellationToken = default)
+        {
+            if (url == null) throw new ArgumentNullException(nameof(url));
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var request = UnityWebRequest.Get(url))
+            {
+                await Send(request, cancellationToken);
+                return TextOf(request, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// GETs <paramref name="url"/> and returns the body as bytes (an empty array for an empty body, never <c>null</c>),
+        /// or the request's error. Creates the request and disposes it on every path. A cancelled token aborts the request
+        /// and throws <see cref="OperationCanceledException"/>.
+        /// Unity's own exceptions pass through: <see cref="UriFormatException"/> for a URL it cannot parse, and
+        /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
+        /// allow HTTP.
+        /// </summary>
+        public static async UniTask<Result<byte[], NopeError>> GetBytesUniTask(string url, CancellationToken cancellationToken = default)
+        {
+            if (url == null) throw new ArgumentNullException(nameof(url));
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var request = UnityWebRequest.Get(url))
+            {
+                await Send(request, cancellationToken);
+                return BytesOf(request, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Sends a request the caller created and owns, and returns the same request on success (to read its
+        /// handler), or its error. Never disposes the request. A cancelled token aborts the request and throws
+        /// <see cref="OperationCanceledException"/>. Do not dispose the request while this is pending. Unity's own
+        /// <see cref="InvalidOperationException"/> passes through, for example for plain <c>http://</c> to another host when
+        /// the player settings do not allow HTTP.
+        /// </summary>
+        public static async UniTask<Result<UnityWebRequest, NopeError>> SendUniTask(UnityWebRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            cancellationToken.ThrowIfCancellationRequested();
+            await Send(request, cancellationToken);
+            return RequestOf(request, cancellationToken);
+        }
+    }
+}
+#endif
+
+#if NOPE_WEBREQUEST_SUPPORT && NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Unity/NopeWebRequest.template#Requests
+namespace NOPE.Runtime.UnityKit
+{
+    public static partial class NopeWebRequest
+    {
+        /// <summary>
+        /// GETs <paramref name="url"/> and returns the body as text, or the request's error. Creates the request and
+        /// disposes it on every path. A cancelled token aborts the request and throws <see cref="OperationCanceledException"/>.
+        /// Unity's own exceptions pass through: <see cref="UriFormatException"/> for a URL it cannot parse, and
+        /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
+        /// allow HTTP.
+        /// </summary>
+        public static async Awaitable<Result<string, NopeError>> GetTextAwaitable(string url, CancellationToken cancellationToken = default)
+        {
+            if (url == null) throw new ArgumentNullException(nameof(url));
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var request = UnityWebRequest.Get(url))
+            {
+                await Send(request, cancellationToken);
+                return TextOf(request, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// GETs <paramref name="url"/> and returns the body as bytes (an empty array for an empty body, never <c>null</c>),
+        /// or the request's error. Creates the request and disposes it on every path. A cancelled token aborts the request
+        /// and throws <see cref="OperationCanceledException"/>.
+        /// Unity's own exceptions pass through: <see cref="UriFormatException"/> for a URL it cannot parse, and
+        /// <see cref="InvalidOperationException"/> for plain <c>http://</c> to another host when the player settings do not
+        /// allow HTTP.
+        /// </summary>
+        public static async Awaitable<Result<byte[], NopeError>> GetBytesAwaitable(string url, CancellationToken cancellationToken = default)
+        {
+            if (url == null) throw new ArgumentNullException(nameof(url));
+            cancellationToken.ThrowIfCancellationRequested();
+            using (var request = UnityWebRequest.Get(url))
+            {
+                await Send(request, cancellationToken);
+                return BytesOf(request, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Sends a request the caller created and owns, and returns the same request on success (to read its
+        /// handler), or its error. Never disposes the request. A cancelled token aborts the request and throws
+        /// <see cref="OperationCanceledException"/>. Do not dispose the request while this is pending. Unity's own
+        /// <see cref="InvalidOperationException"/> passes through, for example for plain <c>http://</c> to another host when
+        /// the player settings do not allow HTTP.
+        /// </summary>
+        public static async Awaitable<Result<UnityWebRequest, NopeError>> SendAwaitable(UnityWebRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            cancellationToken.ThrowIfCancellationRequested();
+            await Send(request, cancellationToken);
+            return RequestOf(request, cancellationToken);
         }
     }
 }

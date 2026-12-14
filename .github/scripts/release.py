@@ -15,6 +15,8 @@ Subcommands (all read-only unless --write is given):
   version         Print the package.json version.
   gate-prs        Package gate: the open PRs into develop/main whose head is a given commit (from the API).
   gate            Package gate: run one check for that commit and for each of those PRs, merged afresh.
+  cfe-check       Whether the head-to-head suite's CSharpFunctionalExtensions pin is NuGet's newest stable version
+                  (headtohead.py cfe-latest): current, not current or unknown. Warns, never fails (#213).
 
 Standard library only (Python 3.8+), so it runs on any GitHub runner and locally.
 """
@@ -41,6 +43,8 @@ REPO_URL = "https://github.com/kwan3854/Unity-NOPE"
 # The player benchmarks (#97): `players.py release-check --against REF` says whether they allow a release whose head is
 # REF (CONTRIBUTING.md, release step 0). The Release rules check of a release PR into main runs it, and so does prepare.
 PLAYERS_TOOL = "dotnet/benchmarks/Regression/tools/players.py"
+# The head-to-head suite's tool: `cfe-latest` compares its CFE pin with NuGet (#213, cfe-check below).
+CFE_TOOL = "dotnet/benchmarks/HeadToHead/tools/headtohead.py"
 RELEASE_BRANCH_RE = re.compile(r"^release/v")
 
 # SemVer 2.0.0 (https://semver.org), no build metadata (OpenUPM / UPM do not use it).
@@ -317,6 +321,116 @@ def link_definitions_start(text):
     return start
 
 
+LINK_LINE_RE = re.compile(r"^\[(?P<label>[^\]]+)\]: (?P<target>\S.*?)\s*$")
+
+
+def version_link(version, previous):
+    """The link definition of a release: the compare view from the release before it, or the tag of the first one."""
+    if previous:
+        return "[{}]: {}/compare/v{}...v{}".format(version, REPO_URL, previous, version)
+    return "[{}]: {}/releases/tag/v{}".format(version, REPO_URL, version)
+
+
+def unreleased_link(newest):
+    return "[Unreleased]: {}/compare/v{}...HEAD".format(REPO_URL, newest)
+
+
+def link_block_problems(text):
+    """Problems of the link definitions at the end of the CHANGELOG, compared with its versions (#158 item 5).
+
+    The block starts at the first definition of '[Unreleased]' or of a version after the last '## [...]' heading,
+    and must run to the end of the file: nothing but definitions and blank lines in it or after it. A line after
+    it is part of the oldest section (link_definitions_start), so the block would become part of that released
+    section, and every later release PR, which adds its link to the block, would change released text. Another
+    definition right above it (blank lines between at most) is refused too: link_definitions_start counts it as
+    part of the block, not of the section above, so no check of released text would see a change to it.
+
+    The block must hold what the versions give, in this order, as prepare writes it: '[Unreleased]' comparing the
+    newest version with HEAD, then one line per version, newest first, comparing it with the release before it
+    (previous_release among the versions of the CHANGELOG), or naming the tag of the first release. Newest first
+    by version, not in the order of the sections, which a PR labelled released-changelog-edit may change. prepare
+    takes the release before from the tags, so a line may instead compare with a lower version that has no
+    section here, as long as it skips no version that has one (a CHANGELOG that starts after the first release, or
+    a tag it does not list), and is not a preview when the version is stable (previous_release skips previews). Not relaxed by --allow-released-edits: prepare writes the block, so a difference is a
+    mistake, not an edit of released notes.
+    """
+    sections = changelog_sections(text or "")
+    versions = [n for n, *_ in sections if n != "Unreleased"]
+    if not versions:
+        return []
+    try:
+        ordered = sorted(set(versions), key=semver_key)  # previous_release takes them oldest first, as tags
+        previous = {v: previous_release(v, ordered) for v in ordered}
+    except GateError as e:
+        return ["cannot check the link definitions at the end of the CHANGELOG: {}".format(e)]
+    expected = [unreleased_link(ordered[-1])] + [version_link(v, previous[v]) for v in reversed(ordered)]
+
+    def as_expected(line):
+        """The expected line for a version's line that compares with an unlisted version between the two."""
+        m = re.match(r"^\[(?P<v>[^\]]+)\]: " + re.escape(REPO_URL) + r"/compare/v(?P<p>\S+?)\.\.\.v(?P=v)$", line)
+        if not m or m.group("v") not in previous or m.group("p") in previous:
+            return line
+        try:
+            p, v = semver_key(m.group("p")), semver_key(m.group("v"))
+        except GateError:
+            return line
+        low = previous[m.group("v")]
+        # previous_release skips previews for a stable version, so prepare never compares one with a preview.
+        kind = parse_semver(m.group("v"))[3] is not None or parse_semver(m.group("p"))[3] is None
+        return version_link(m.group("v"), low) if kind and p < v and (low is None or p > semver_key(low)) else line
+
+    want = ("as prepare writes them: '[Unreleased]: {}/compare/v<newest>...HEAD', then one per version, newest "
+            "first, '[X.Y.Z]: {}/compare/v<the release before it>...vX.Y.Z', or '.../releases/tag/vX.Y.Z' for the "
+            "first release".format(REPO_URL, REPO_URL))
+    labels = {"Unreleased"} | set(versions)
+    lines = text[sections[-1][3]:].splitlines()[1:]  # after the last heading
+    # The line where link_definitions_start puts the end of the last section (None: no definitions at the end).
+    tail, offset, tail_index = link_definitions_start(text), sections[-1][3], None
+    for i, line in enumerate(text[offset:].splitlines(keepends=True)):
+        if i and offset >= tail:
+            tail_index = i - 1
+            break
+        offset += len(line)
+    start = next((i for i, line in enumerate(lines)
+                  if LINK_LINE_RE.match(line) and LINK_LINE_RE.match(line).group("label") in labels), None)
+    if start is None:
+        return ["CHANGELOG has no link definitions at its end ({})".format(want)]
+    if tail_index is not None and tail_index < start:
+        # Definitions right above the block, with nothing but blank lines between: link_definitions_start counts
+        # them as part of the block, so they are not part of the section above, and no check would see a change to
+        # them (Neon's item 1 on #236).
+        extra = [line for line in lines[tail_index:start] if line.strip()]
+        return ["CHANGELOG has {} link definition(s) right above the ones at its end that are not '[Unreleased]' or "
+                "a version, such as {!r}. With only blank lines between, they count as part of the definitions at "
+                "the end, not of the section above them, so a later change to them would go unchecked. Put a "
+                "reference link's definition before the last entry of its section, or use an inline link".format(
+                    len(extra), extra[0])]
+    block = [line.rstrip() for line in lines[start:] if line.strip()]
+    stray = [line for line in block if not LINK_LINE_RE.match(line)]
+    if stray:
+        return ["CHANGELOG has {} line(s) among or after the link definitions at its end, such as {!r}. The "
+                "definitions must be the last lines of the file: each release adds its link to them, so a line "
+                "after them makes them part of the oldest section, and every later release PR would then change "
+                "released text. Move the line above the definitions".format(len(stray), stray[0])]
+    if [as_expected(line) for line in block] == expected:
+        return []
+    found = {}
+    for line in block:
+        found.setdefault(LINK_LINE_RE.match(line).group("label"), []).append(line)
+    details = []
+    for line in expected:
+        label = LINK_LINE_RE.match(line).group("label")
+        if label not in found:
+            details.append("[{}] is missing (expected {!r})".format(label, line))
+        elif [as_expected(x) for x in found[label]] != [line]:
+            details.append("[{}] is {} instead of {!r}".format(label, " and ".join(map(repr, found[label])), line))
+    details += ["[{}] has no section".format(label) for label in found if label not in labels]
+    if not details:
+        details.append("they are in another order")
+    return ["the link definitions at the end of the CHANGELOG do not match its versions: {} ({})".format(
+        "; ".join(details[:5]), want)]
+
+
 def changelog_sections(text):
     """Return list of (name, date, body, start, end) for each '## [name]' section."""
     heads = list(SECTION_HEADER_RE.finditer(text))
@@ -366,8 +480,10 @@ def parse_date(text):
 def date_problem(text, name):
     """None if '## [name]' has a plausible release date, else why not.
 
-    The date must be a real date, not after tomorrow (UTC; time zones) and not before the date of the
-    release below it in the CHANGELOG.
+    `name` is the version being released, which is the newest one (main releases only the newest line). Its date
+    must be a real date, not after tomorrow (UTC; time zones) and not before the date of any other dated section,
+    wherever that section sits in the CHANGELOG: a new section placed below older ones is compared with them too
+    (#158 item 3; before, only the sections below it were, #149).
     """
     date = section_date(text, name)
     if not date:
@@ -377,13 +493,42 @@ def date_problem(text, name):
         return "CHANGELOG heading '## [{}]' has the date {}, which is not a real date".format(name, date)
     if d > today() + datetime.timedelta(days=1):
         return "CHANGELOG heading '## [{}]' has the date {}, which is in the future".format(name, date)
-    sections = [(n, dt) for n, dt, *_ in changelog_sections(text) if n != "Unreleased"]
-    names = [n for n, _ in sections]
-    older = [(n, dt) for n, dt in sections[names.index(name) + 1:] if parse_date(dt)]
-    newest = max(older, key=lambda s: parse_date(s[1]), default=None)  # not only the one right below (#149)
+    others = [(n, dt) for n, dt, *_ in changelog_sections(text) if n not in ("Unreleased", name) and parse_date(dt)]
+    newest = max(others, key=lambda s: parse_date(s[1]), default=None)
     if newest and d < parse_date(newest[1]):
         return "CHANGELOG heading '## [{}]' has the date {}, which is before [{}] ({})".format(
             name, date, newest[0], newest[1])
+    return None
+
+
+def repeated_section_problems(text):
+    """One problem per '## [name]' heading that the CHANGELOG has more than once, '[Unreleased]' included.
+
+    Every check, prepare and the release notes read the first section of a name only (section_body, section_date,
+    placement_problem, the link block's set of versions), so a second one is never checked: a release PR with a valid
+    [1.5.0] right below [Unreleased] and a backdated or breaking second [1.5.0] further down passed Release rules
+    (Neon's observation on #236). Every PR, like the link block, and not relaxed by a label: no released text needs two
+    sections of one name. It used to be a back-merge check only.
+    """
+    names = [n for n, *_ in changelog_sections(text or "")]
+    repeated = sorted({n for n in names if names.count(n) > 1}, key=names.index)
+    return ["CHANGELOG has more than one '## [{}]' section ({} of them): the checks, prepare and the release notes "
+            "read only the first, so the others are never checked. Keep one section per version, and one "
+            "'## [Unreleased]'".format(n, names.count(n)) for n in repeated]
+
+
+def placement_problem(text, name):
+    """None if '## [name]', the release, is the newest released section: right below '## [Unreleased]' when the
+    CHANGELOG has one, as prepare writes it. Else why not (#158 items 3 and 4)."""
+    names = [n for n, *_ in changelog_sections(text)]
+    released = [n for n in names if n != "Unreleased"]
+    if name not in released:
+        return None  # reported elsewhere (no section)
+    if released[0] != name:
+        return ("CHANGELOG section [{}] must be the newest released section, right below '## [Unreleased]', not "
+                "below [{}]".format(name, released[0]))
+    if "Unreleased" in names and names.index("Unreleased") > names.index(name):
+        return "CHANGELOG section [{}] must be below '## [Unreleased]', not above it".format(name)
     return None
 
 
@@ -441,11 +586,13 @@ def released_bullet_changes(log, reference_log, skip=("Unreleased",)):
     return out
 
 
-def released_order_change(log, reference_log, skip=("Unreleased",)):
-    """(now, before) when the released sections that both logs have are in another order in `log`, else None.
+def released_order_change(log, reference_log, skip=()):
+    """(now, before) when the sections that both logs have are in another order in `log`, else None.
 
     Names, bullets and dates are compared per section; without this, swapping two released sections passed
-    (#149, delta reviews of #138).
+    (#149, delta reviews of #138). '[Unreleased]' takes part (#158 item 4): a released section moved above it, or
+    '[Unreleased]' moved below a released one, changes the order too. Otherwise the next release would be written
+    in the wrong place, below sections it is newer than.
     """
     now_names = [n for n, *_ in changelog_sections(log or "") if n not in skip]
     ref_names = [n for n, *_ in changelog_sections(reference_log or "") if n not in skip]
@@ -546,9 +693,13 @@ def unity_ignores(rel):
     return False
 
 
-def check_meta_files(files, dirs):
+def check_meta_files(files, dirs, linked=()):
+    """Every asset has its .meta, every .meta its asset and a GUID of its own. A .meta in `linked` (symbolic_links,
+    reported as a link by package-check) still counts as present, but is not read: the link may point nowhere, or
+    outside the package (#224)."""
     errors = []
     tracked = set(files)
+    linked = set(linked)
     assets = [p for p in files + dirs if not p.endswith(".meta")]
     for asset in assets:
         rel = asset[len(PACKAGE_DIR) + 1:]
@@ -562,6 +713,8 @@ def check_meta_files(files, dirs):
         target = meta[:-5]
         if target not in asset_set:
             errors.append("orphan .meta '{}' (no file or folder '{}')".format(meta, target))
+        if meta in linked:
+            continue
         m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace"))
         if not m:
             errors.append("'{}' has no valid 32-hex guid".format(meta))
@@ -610,11 +763,21 @@ ASMDEF_REFERENCES_ALLOWED = ("UniTask", "GUID:" + UNITASK_ASMDEF_GUID)
 # PreserveAttribute), a type implementing IUnityLinkerProcessor (it hands the linker more link.xml files at build
 # time), and a link.xml (FORBIDDEN_PATTERNS). NOPE is to run in a stripped player without them (#83). Samples~ is
 # read too: an imported sample is the game's own code, and a root there would keep NOPE's code in the game's player.
-LINKER_ROOTS = ("Preserve", "RequireDerived", "RequireImplementors", "RequiredMember", "RequiredInterface",
-                "RequireAttributeUsages", "AlwaysLinkAssembly", "DynamicDependency", "DynamicallyAccessedMembers",
-                "RuntimeInitializeOnLoadMethod")
-LINKER_ROOT_TYPES = ("IUnityLinkerProcessor",)
-LINKER_ROOT_NAMES = frozenset(LINKER_ROOTS + tuple(n + "Attribute" for n in LINKER_ROOTS) + LINKER_ROOT_TYPES)
+# cs_source.py holds them: the code-size gate refuses them in a size project's sources too (#224).
+# The package's assemblies, by name, and where Unity compiles each one (#104). NOPE.Runtime goes into players.
+# NOPE.Editor (the setup warning of K-1, and the drawer of SerializableMaybe<T> of #85) must stay Editor only:
+# includePlatforms exactly ["Editor"]. Unity then never builds it into a player, and the code-size gate, which measures
+# what NOPE adds to a player, does not have to see it.
+# A player assembly may not reference an Editor-only one. NOPE.R3 and NOPE.MemoryPack, the optional R3 and MemoryPack
+# adapters (#88), are player assemblies too, but Unity compiles each one only in a game that has its library: R3 1.0.4
+# or later, MemoryPack 1.21.0 or later (their defineConstraints come from versionDefines). The code-size gate's
+# projects have neither library, so it measures neither NOPE.R3 nor NOPE.MemoryPack. A new assembly is added here on
+# purpose, with its rule.
+PLAYER, EDITOR_ONLY = "player", "editor"
+PACKAGE_ASSEMBLIES = {"NOPE.Runtime": PLAYER, "NOPE.Editor": EDITOR_ONLY, "NOPE.R3": PLAYER, "NOPE.MemoryPack": PLAYER}
+LINKER_ROOTS = cs_source.LINKER_ROOTS
+LINKER_ROOT_TYPES = cs_source.LINKER_ROOT_TYPES
+LINKER_ROOT_NAMES = cs_source.LINKER_ROOT_NAMES
 
 
 def has_extension(path, extension):
@@ -633,11 +796,15 @@ def check_dependencies(data):
     return []
 
 
-def check_assembly_definitions(files):
+def check_assembly_definitions(files, linked=()):
     """Every assembly definition Unity compiles from the package: no precompiled reference, and no reference but
     UniTask's or another of the package's own assemblies. Every assembly definition reference: it adds its folder's
-    sources to one of the package's own assemblies (#83)."""
+    sources to one of the package's own assemblies (#83). A .meta in `linked` (symbolic_links), or one that is a link
+    or not a file where it is checked out, is not read, as in check_meta_files: its GUID is not the package's (#249).
+    Each assembly is one of PACKAGE_ASSEMBLIES, and an Editor-only one compiles for the Editor alone, with no player
+    assembly referencing it (#104)."""
     errors = []
+    linked = set(linked)
     compiled = [f for f in files if not unity_ignores(f[len(PACKAGE_DIR) + 1:])]
     asmdefs = [f for f in compiled if has_extension(f, ".asmdef")]
     asmrefs = [f for f in compiled if has_extension(f, ".asmref")]
@@ -653,12 +820,32 @@ def check_assembly_definitions(files):
             errors.append("'{}' is not an assembly definition with a name".format(f))
             continue
         own.add(data["name"])
-        meta = Path(f + ".meta")
-        m = GUID_RE.search(meta.read_text(encoding="utf-8", errors="replace")) if meta.exists() else None
+        meta = f + ".meta"
+        regular = meta not in linked and os.path.isfile(meta) and not os.path.islink(meta)
+        m = GUID_RE.search(Path(meta).read_text(encoding="utf-8", errors="replace")) if regular else None
         if m:
             own.add("GUID:" + m.group(1))
-        parsed.append((f, data))
-    for f, data in parsed:
+        parsed.append((f, data, "GUID:" + m.group(1) if m else None))
+    editor_only = {key for f, data, guid in parsed if PACKAGE_ASSEMBLIES.get(data["name"]) == EDITOR_ONLY
+                   for key in (data["name"], guid) if key}
+    for f, data, _ in parsed:
+        kind = PACKAGE_ASSEMBLIES.get(data["name"])
+        if kind is None:
+            errors.append("'{}' defines the assembly {}, which is not one of the package's assemblies ({}): add it to "
+                          "PACKAGE_ASSEMBLIES in .github/scripts/release.py, with where it compiles (#104)".format(
+                              f, json.dumps(data["name"]), ", ".join(sorted(PACKAGE_ASSEMBLIES))))
+        elif kind == EDITOR_ONLY and (data.get("includePlatforms") != ["Editor"]
+                                      or data.get("excludePlatforms") not in (None, [])):
+            errors.append("'{}' must compile for the Editor only (includePlatforms [\"Editor\"], no excludePlatforms), "
+                          "has includePlatforms {} and excludePlatforms {}: it would reach players, which the code-size "
+                          "gate does not measure (#104)".format(f, json.dumps(data.get("includePlatforms")),
+                                                                 json.dumps(data.get("excludePlatforms"))))
+        elif kind == PLAYER and isinstance(data.get("references"), list):
+            into_editor = [ref for ref in data["references"] if isinstance(ref, str) and ref in editor_only]
+            if into_editor:
+                errors.append("'{}' references the Editor-only {}: a player assembly cannot (#104)".format(
+                    f, json.dumps(into_editor)))
+    for f, data, _ in parsed:
         precompiled = data.get("precompiledReferences", [])
         if not isinstance(precompiled, list) or precompiled:
             errors.append("'{}' has precompiledReferences {}: the package references no DLL (#83)".format(
@@ -694,17 +881,16 @@ def check_linker_roots(files):
         if not has_extension(f, ".cs"):
             continue
         try:
-            tokens, lexer = cs_source.lex(Path(f).read_text(encoding="utf-8-sig"))
+            found = cs_source.linker_roots(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError) as e:
             errors.append("cannot read '{}': {}".format(f, e))
             continue
         except cs_source.CsSyntaxError as e:
             errors.append("cannot read '{}' for linker attributes: {}".format(f, e))
             continue
-        for tok in cs_source.all_tokens(tokens):
-            if tok.kind == "ident" and tok.text in LINKER_ROOT_NAMES:
-                errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
-                    f, lexer.line(tok.start), tok.text))
+        for line, name in found:
+            errors.append("'{}' line {} names {}: NOPE needs no linker root in a stripped player (#83)".format(
+                f, line, name))
     return errors
 
 
@@ -750,6 +936,52 @@ def check_package_json(base_ref, allow_unity_change):
     return errors
 
 
+SAMPLES_DIR = PACKAGE_DIR + "/Samples~"
+
+
+def check_samples(files):
+    """package.json's "samples" and the folders of Samples~ match one to one (#108): the Package Manager offers an
+    entry whose folder is missing and fails to import it, and a folder without an entry cannot be imported at all.
+    Each entry has a displayName (the folder it is imported to, so without a slash), a description and a path, and
+    no two share a path or a displayName."""
+    try:
+        data = read_json_at(None, PACKAGE_JSON)
+    except GateError as e:
+        return [str(e)]
+    samples = data.get("samples", [])
+    if not isinstance(samples, list):
+        return ["package.json 'samples' must be a list, got {}".format(json.dumps(samples))]
+    folders = sorted({f[len(SAMPLES_DIR) + 1:].split("/")[0] for f in files
+                      if f.startswith(SAMPLES_DIR + "/") and "/" in f[len(SAMPLES_DIR) + 1:]})
+    errors = []
+    listed = []
+    names = []
+    for i, entry in enumerate(samples):
+        fields = [entry.get(k) if isinstance(entry, dict) else None for k in ("displayName", "description", "path")]
+        if not all(isinstance(v, str) and v.strip() for v in fields):
+            errors.append("package.json samples[{}] needs a displayName, a description and a path: {}".format(
+                i, json.dumps(entry)))
+            continue
+        name, _, path = fields
+        if "/" in name or "\\" in name or name.startswith("."):
+            errors.append("package.json samples[{}]: the displayName {} names the folder Unity imports the sample "
+                          "to, so it has no slash and does not start with a dot".format(i, json.dumps(name)))
+        folder = path[len("Samples~/"):] if path.startswith("Samples~/") else None
+        if folder not in folders:
+            errors.append("package.json samples[{}]: the path {} is not a folder of {} with tracked files".format(
+                i, json.dumps(path), SAMPLES_DIR))
+        listed.append(folder)
+        names.append(name)
+    for folder in folders:
+        if folder not in listed:
+            errors.append("'{}/{}' is not in package.json's samples: no one can import it (#108)".format(
+                SAMPLES_DIR, folder))
+    for kind, values in (("path", ["Samples~/" + f for f in listed if f]), ("displayName", names)):
+        for value in sorted({v for v in values if values.count(v) > 1}):
+            errors.append("package.json lists two samples with the {} {}".format(kind, json.dumps(value)))
+    return errors
+
+
 def npm_pack_files():
     res = run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], cwd=PACKAGE_DIR)
     data = json.loads(res.stdout)
@@ -775,15 +1007,18 @@ def check_npm_pack(files):
 def cmd_package_check(args):
     files, dirs = tracked_package_paths()
     errors = []
-    errors += check_meta_files(files, dirs)
-    errors += check_forbidden(files)
+    # The links first (#224): the checks that read a file skip them, check_meta_files too (a broken link named *.meta
+    # would otherwise stop the check with FileNotFoundError instead of this annotation).
     linked = symbolic_links(files)
     errors += ["'{}' is a symbolic link: the package holds files and folders only (#83)".format(f) for f in linked]
+    errors += check_meta_files(files, dirs, linked)
+    errors += check_forbidden(files)
     regular = [f for f in files if f not in linked]
     errors += check_binaries(regular)
-    errors += check_assembly_definitions(regular)
+    errors += check_assembly_definitions(regular, linked)
     errors += check_linker_roots(regular)
     errors += check_package_json(merge_base(args.base_ref) if args.base_ref else None, args.allow_unity_change)
+    errors += check_samples(regular)
     if not args.skip_npm:
         npm_errors, packed = check_npm_pack(files)
         errors += npm_errors
@@ -822,14 +1057,13 @@ def released_sections_moved(merged_log, released_log, released_ref):
     problems = []
     released_names = {n for n, *_ in changelog_sections(released_log)}
     merged_names = [n for n, *_ in changelog_sections(merged_log) if n != "Unreleased"]
-    for name in sorted({n for n in merged_names if merged_names.count(n) > 1}):
-        problems.append("after the back-merge, the CHANGELOG has more than one '## [{}]' section".format(name))
+    # A repeated section is refused on every PR (repeated_section_problems), so not here a second time.
     for name in sorted(set(merged_names) - released_names):
         problems.append("after the back-merge, the CHANGELOG has a released section [{}] that {} does not "
                         "have".format(name, released_ref))
     order = released_order_change(merged_log, released_log)
     if order:
-        problems.append("after the back-merge, the released sections are in the order {} instead of {} as on "
+        problems.append("after the back-merge, the sections are in the order {} instead of {} as on "
                         "{}".format(order[0], order[1], released_ref))
     for name, date, body, _s, _e in changelog_sections(released_log):
         if name == "Unreleased":
@@ -899,6 +1133,10 @@ def cmd_pr_check(args):
     head_log = read_text_at(None, CHANGELOG) or ""
     base_log = read_text_at(base, CHANGELOG) or ""
     head_unreleased = section_body(head_log, "Unreleased")
+    # Every PR: the link definitions are the last lines of the file and match the versions (#158 item 5), and no
+    # section is there twice.
+    errors += link_block_problems(head_log)
+    errors += repeated_section_problems(head_log)
 
     if target == "main":
         # Release PR: release/vX.Y.Z (in this repository) -> main.
@@ -938,6 +1176,9 @@ def cmd_pr_check(args):
                     errors += problems
                 except GateError as e:
                     errors.append(str(e))
+        placement = placement_problem(head_log, head_version)
+        if placement:
+            errors.append(placement)
         if has_entries(head_unreleased):
             errors.append("CHANGELOG [Unreleased] must be empty in a release PR (entries belong to [{}])".format(head_version))
         # The sections main already released must reach it unchanged (#115 review): a slide on develop
@@ -1114,16 +1355,15 @@ def update_changelog(text, version, date, previous, body=None, move_unreleased_l
     content = (unreleased if body is None else body).strip("\n")
     text = (text[:start] + "## [Unreleased]\n\n## [{}] - {}\n".format(version, date) + content + "\n\n"
             + text[end:].lstrip("\n"))
-    new_link = ("[{}]: {}/compare/v{}...v{}".format(version, REPO_URL, previous, version)
-                if previous else "[{}]: {}/releases/tag/v{}".format(version, REPO_URL, version))
+    new_link = version_link(version, previous)
     unreleased_re = re.compile(r"^\[Unreleased\]: .*$", re.M)
     if unreleased_re.search(text):
         current = unreleased_re.search(text).group(0)
         if move_unreleased_link:
-            current = "[Unreleased]: {}/compare/v{}...HEAD".format(REPO_URL, version)
+            current = unreleased_link(version)
         text = unreleased_re.sub(lambda _m: current + "\n" + new_link, text, count=1)
     else:
-        text = text.rstrip("\n") + "\n\n[Unreleased]: {}/compare/v{}...HEAD\n{}\n".format(REPO_URL, version, new_link)
+        text = text.rstrip("\n") + "\n\n{}\n{}\n".format(unreleased_link(version), new_link)
     return text
 
 
@@ -1197,12 +1437,99 @@ def player_benchmarks(against="HEAD", repo=None):
     return None
 
 
+# ---------------------------------------------------------------------------- the CFE pin (#213)
+
+CFE_VERSION = r"[0-9]+(?:\.[0-9]+)+"
+CFE_LINE_RE = re.compile(r"^CFE on NuGet: (?P<newest>{0}); pinned: (?P<pinned>{0})(?=\s|$)".format(CFE_VERSION))
+CFE_MOVE = ('moving the pin needs new published runs (dotnet/benchmarks/HeadToHead/README.md, "A new CFE version")')
+
+
+def cfe_latest_run():
+    """(exit code, output) of headtohead.py cfe-latest, which asks NuGet; (None, why) when it cannot run. The tests
+    replace it: they never reach NuGet."""
+    if not os.path.exists(CFE_TOOL):
+        return None, "{} is missing".format(CFE_TOOL)
+    try:
+        # errors="replace": bytes that are not UTF-8 are output to judge (unknown), not a crash (the review of #246).
+        r = subprocess.run([sys.executable, "-B", CFE_TOOL, "cfe-latest"], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    return r.returncode, r.stdout
+
+
+def ascii_line(text, limit=300):
+    """text on one line, at most `limit` characters, non-ASCII escaped: an annotation and GITHUB_OUTPUT print it in
+    any locale."""
+    return " ".join(str(text).split())[:limit].encode("ascii", "backslashreplace").decode("ascii")
+
+
+def cfe_pin_status():
+    """('current' | 'not current' | 'unknown', one line for the release PR), as headtohead.py cfe-latest reports it.
+
+    The maintainer's decision on #213: a newer CFE does not block a release (moving the pin needs new published runs,
+    too heavy for release time), it warns. A result that is not exactly 'current' or 'not current' (NuGet
+    unreachable, a crash, a missing tool, output that does not say both versions) is 'unknown', never a pass.
+    """
+    try:
+        return cfe_judge(*cfe_latest_run())
+    except Exception as e:  # any failure of the run or of reading it is "unknown", never a crash (the review of #246)
+        return "unknown", ("Whether the CFE pin is current is unknown: cfe-check failed ({}: {}). This does not block "
+                           "the release; run `python3 -B {} cfe-latest` again before merging.".format(
+                               type(e).__name__, ascii_line(e), CFE_TOOL))
+
+
+def cfe_judge(code, out):
+    """cfe_pin_status for one result of cfe_latest_run: (exit code or None, output)."""
+    lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
+    found = [m for m in map(CFE_LINE_RE.match, lines) if m]
+    m = found[-1] if len(found) == 1 else None
+    if m and code == 0 and m.group("newest") == m.group("pinned"):
+        return "current", ("The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions {}, NuGet's "
+                           "newest stable version (headtohead.py cfe-latest).".format(m.group("pinned")))
+    if m and code == 1 and m.group("newest") != m.group("pinned"):
+        return "not current", ("The CFE pin is not current: NuGet's newest stable CSharpFunctionalExtensions is {}, the "
+                               "head-to-head suite pins {} (headtohead.py cfe-latest). This does not block the release; "
+                               "{}.".format(m.group("newest"), m.group("pinned"), CFE_MOVE))
+    detail = ascii_line(lines[-1]) if lines else "no output"
+    return "unknown", ("Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell ({}{}). This "
+                       "does not block the release; run `python3 -B {} cfe-latest` again before merging.".format(
+                           "" if code is None else "exit {}: ".format(code), detail, CFE_TOOL))
+
+
+def cmd_cfe_check(args):
+    """Say whether the CFE pin is current: an annotation (a notice when it is, else a warning), the job summary with
+    --summary, and cfe_state= / cfe= with --github-output (the release PR's body). Exits 0: it never blocks (#213)."""
+    state, line = cfe_pin_status()
+    line = ascii_line(line, limit=2000)  # one line, for the annotation and GITHUB_OUTPUT
+    gh_annotation("notice" if state == "current" else "warning", "CFE pin", line)
+    # A file that cannot be written is a warning, never an exit 1 (the review of #246): without cfe= in GITHUB_OUTPUT,
+    # Prepare release writes "unknown" into the release PR's body.
+    writes = []
+    if args.summary and os.environ.get("GITHUB_STEP_SUMMARY"):
+        writes.append(("the job summary", os.environ["GITHUB_STEP_SUMMARY"],
+                       "### CFE pin: {}\n\n{}\n\n".format(state, line)))
+    if args.github_output:
+        writes.append(("--github-output", args.github_output, "cfe_state={}\ncfe={}\n".format(state, line)))
+    for what, path, text in writes:
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            gh_annotation("warning", "CFE pin",
+                          "cannot write {} ({}): {}".format(what, ascii_line(path), ascii_line(e)))
+    return 0
+
+
 def cmd_prepare(args):
     version = args.version.strip().lstrip("v")
     current = read_json_at(None, PACKAGE_JSON)["version"]
     log = read_text_at(None, CHANGELOG)
     if log is None:
         raise GateError("{} not found".format(CHANGELOG))
+    repeated = repeated_section_problems(log)  # update_changelog would move one of them; the release PR would fail
+    if repeated:
+        raise GateError(repeated[0])
     unreleased = section_body(log, "Unreleased")
     if unreleased is None:
         raise GateError("CHANGELOG has no '## [Unreleased]' heading")
@@ -1243,6 +1570,16 @@ def cmd_prepare(args):
     date_error = date_problem(new_log, version)  # same rule as the release-PR gate and publish-plan
     if date_error:
         raise GateError(date_error)
+    placement = placement_problem(new_log, version)  # same rule as Release rules of the release PR
+    if placement:
+        raise GateError("after this release, " + placement)
+    links = link_block_problems(new_log)  # same rule as Release rules on every PR, the release PR included
+    if links:
+        raise GateError("after this release, " + links[0])
+    # A draft '## [<version>]' that the CHANGELOG already had becomes a second one (the review of #247).
+    repeated = repeated_section_problems(new_log)
+    if repeated:
+        raise GateError("after this release, " + repeated[0])
     print("Release {} (previous v{}, changes require at least a {} bump)".format(version, previous, need))
     if args.skip_player_benchmarks:
         # A plain line, not an annotation: the tooling dry run of every PR passes the flag.
@@ -1334,23 +1671,46 @@ GATE_IDENTITY = ["-c", "user.name=Package gate", "-c", "user.email=package-gate@
                  "-c", "commit.gpgsign=false"]
 
 
-def json_stream(text):
-    """Every JSON value in text, one after another (`gh api --paginate` prints one array per page)."""
+def json_pages(text):
+    """Every JSON value in text, one after another, as written: `gh api --paginate` prints one array per page, and the
+    workflow appends the event's PR, an object.
+
+    Fails closed on a text with no value at all (#158 item 7): the API prints `[]` for no open PR, so an empty file
+    means the listing printed nothing, and reading it as "no open PR" would skip the required checks."""
+    if not text.strip():
+        raise GateError("the list of pull requests is empty: the API printed nothing, not even [] (no open PR)")
     out, pos, dec = [], 0, json.JSONDecoder()
     while True:
         while pos < len(text) and text[pos].isspace():
             pos += 1
         if pos >= len(text):
             return out
-        value, pos = dec.raw_decode(text, pos)
-        out.extend(value if isinstance(value, list) else [value])
+        try:
+            value, pos = dec.raw_decode(text, pos)
+        except ValueError as e:
+            raise GateError("the list of pull requests is not JSON: {}".format(e))
+        out.append(value)
+
+
+def json_stream(text):
+    """The values of json_pages, each page's array flattened: the pull requests one after another."""
+    return [item for value in json_pages(text) for item in (value if isinstance(value, list) else [value])]
 
 
 def gate_prs(pulls, head_sha, repo):
     """The open PRs into develop or main whose head is head_sha, as the gate needs them, by number."""
     latest = {}
     for pr in pulls:
-        latest[pr["number"]] = pr  # a PR fetched on its own comes after the list: the newer copy wins
+        number = pr.get("number") if isinstance(pr, dict) else None
+        # An error object, say, or a JSON true or false (bool is an int in Python): fails closed.
+        if not isinstance(number, int) or isinstance(number, bool):
+            raise GateError("the list of pull requests has an entry that is not a pull request: {}".format(
+                json.dumps(pr)[:300]))
+        labels = pr.get("labels", [])
+        if not isinstance(labels, list) or not all(
+                isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels):
+            raise GateError("the labels of pull request #{} cannot be read: {}".format(number, json.dumps(labels)[:300]))
+        latest[number] = pr  # a PR fetched on its own comes after the list: the newer copy wins
     out = []
     for number, pr in sorted(latest.items()):
         head, base = pr.get("head") or {}, pr.get("base") or {}
@@ -1359,12 +1719,23 @@ def gate_prs(pulls, head_sha, repo):
         out.append({"number": number, "base": base["ref"], "head_ref": head.get("ref") or "",
                     # A deleted fork has no repo; it is not this repository either.
                     "fork": ((head.get("repo") or {}).get("full_name") or "") != repo,
-                    "labels": sorted(label["name"] for label in pr.get("labels") or [])})
+                    "labels": sorted(label["name"] for label in pr.get("labels", []))})
     return out
 
 
+NO_LIST = ("the list of pull requests has no list of the open pull requests, only {} pull request(s) fetched on "
+           "their own: `gh api --paginate .../pulls?state=open` prints a list ([] when none is open), so its answer "
+           "is missing and the other open PRs on the commit would not be judged")
+
+
 def cmd_gate_prs(args):
-    prs = gate_prs(json_stream(Path(args.pulls).read_text(encoding="utf-8")), args.head_sha, args.repo)
+    pages = json_pages(Path(args.pulls).read_text(encoding="utf-8"))
+    prs = gate_prs([pr for page in pages for pr in (page if isinstance(page, list) else [page])], args.head_sha,
+                   args.repo)
+    if not any(isinstance(page, list) for page in pages):  # after gate_prs: an error object keeps its own message
+        # The review of #240: a listing that printed nothing (exit 0) plus the PR the workflow appends is not empty,
+        # but it is not the list of open PRs either (fails closed).
+        raise GateError(NO_LIST.format(len(pages)))
     for pr in prs:
         print("PR #{}: {} -> {}{}, labels {}".format(
             pr["number"], pr["head_ref"], pr["base"], " (fork)" if pr["fork"] else "", pr["labels"]))
@@ -1410,8 +1781,9 @@ def gate_commands(check, subject, args):
     py, tool = sys.executable, ".github/scripts/release.py"
     labels = set(subject["labels"]) if subject else set()
     if check == "rules":
+        # One argument with '=': a branch named '-x' or '--skip-changelog' is a value, not an option (#158 item 2).
         cmd = [py, tool, "pr-check", "--base-ref", "origin/" + subject["base"], "--target", subject["base"],
-               "--head-branch", subject["head_ref"]]
+               "--head-branch=" + subject["head_ref"]]
         cmd += ["--from-fork"] if subject["fork"] else []
         cmd += ["--skip-changelog"] if "skip-changelog" in labels else []
         cmd += ["--allow-released-edits"] if "released-changelog-edit" in labels else []
@@ -1419,8 +1791,9 @@ def gate_commands(check, subject, args):
         if subject["base"] == "main" and RELEASE_BRANCH_RE.match(subject["head_ref"]) and not subject["fork"]:
             # A release PR: the player benchmarks must have measured the files it releases (CONTRIBUTING.md, release
             # step 0). HEAD is the PR merged into main's tip, what the merge will put on main. No other PR runs it; a
-            # fork's release/v* PR fails pr-check --from-fork already.
-            return [cmd, [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
+            # fork's release/v* PR fails pr-check --from-fork already. cfe-check says whether the CFE pin of the
+            # head-to-head suite is current (#213): a notice or a warning and the job summary, never a failure.
+            return [cmd, [py, tool, "cfe-check", "--summary"], [py, "-B", PLAYERS_TOOL, "release-check", "--against", "HEAD"]]
         return [cmd]
     if check == "package":
         cmd = [py, tool, "package-check"]
@@ -1438,12 +1811,17 @@ def gate_commands(check, subject, args):
 def gate_dry_run(title):
     """Release tooling: a read-only dry run of every release step on the checked-out tree, for the job summary.
 
-    Fails only when publish-plan or version fails (nothing to prepare is not a failure). Leaves the tree as it was.
+    Returns the steps that failed: publish-plan and version (nothing to prepare is not a failure). A failing
+    publish-plan fails the check on purpose (#158 item 6, CONTRIBUTING.md): Publish release runs the same plan on
+    main after the merge and would refuse to tag, so the PR finds out now. That covers a tag on origin that is not
+    vX.Y.Z, tags that cannot be read, and a new version whose CHANGELOG section is not releasable. Before #152 the
+    shell step ignored it. Leaves the tree as it was.
     """
     py, tool = sys.executable, ".github/scripts/release.py"
-    lines, ok = ["## Release dry run (read-only): " + title, "", "```"], True
+    lines, failed = ["## Release dry run (read-only): " + title, "", "```"], []
     plan = run([py, tool, "publish-plan"], check=False)
-    ok &= plan.returncode == 0
+    if plan.returncode != 0:
+        failed.append("publish-plan (exit {})".format(plan.returncode))
     lines.append((plan.stdout + plan.stderr).rstrip())
     # Not a release: the player benchmarks are the release PR's check (this job has no actions: read either).
     prep = run([py, tool, "prepare", "--version", "auto", "--write", "--skip-player-benchmarks"], check=False)
@@ -1451,17 +1829,33 @@ def gate_dry_run(title):
     lines += ["```", "", "### Diff a release PR would contain", "```diff",
               git("diff", "--", PACKAGE_JSON, CHANGELOG).rstrip(), "```"]
     version = run([py, tool, "version"], check=False)
-    ok &= version.returncode == 0
+    if version.returncode != 0:
+        failed.append("version (exit {})".format(version.returncode))
     notes = run([py, tool, "notes", "--version", version.stdout.strip()], check=False) if version.returncode == 0 else None
     if notes is not None and notes.returncode == 0:
         lines += ["### Release notes for v" + version.stdout.strip(), notes.stdout.rstrip()]
     git("checkout", "-q", "--", PACKAGE_DIR)
+    if failed:
+        lines += ["", "**The dry run failed:** {}. A failing publish plan fails *Release tooling* on purpose: *Publish "
+                  "release* would refuse the same way after the merge (CONTRIBUTING.md, release steps).".format(
+                      ", ".join(failed))]
     text = "\n".join(lines) + "\n"
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
-    return ok
+    return failed
+
+
+def is_gate_prs_output(prs):
+    """Whether prs is what gate-prs writes: a list of {number, base, head_ref, fork, labels} with a whole number (not a
+    JSON true or false), a gate base, a branch name, a fork flag and label names. As check_ratchet.py's read_prs does
+    for Ratchet (the review of #243): the producer's checks are not enough for the consumer."""
+    return isinstance(prs, list) and all(
+        isinstance(p, dict) and {"number", "base", "head_ref", "fork", "labels"} <= set(p)
+        and isinstance(p["number"], int) and not isinstance(p["number"], bool)
+        and p["base"] in GATE_BASES and isinstance(p["head_ref"], str) and isinstance(p["fork"], bool)
+        and isinstance(p["labels"], list) and all(isinstance(label, str) for label in p["labels"]) for p in prs)
 
 
 def cmd_gate(args):
@@ -1471,8 +1865,9 @@ def cmd_gate(args):
     """
     try:
         prs = json.loads(args.prs)
-        assert isinstance(prs, list) and all({"number", "base", "head_ref", "fork", "labels"} <= set(p) for p in prs)
-    except (ValueError, AssertionError):
+    except ValueError:
+        prs = None
+    if not is_gate_prs_output(prs):
         raise GateError("--prs is not the list that gate-prs writes (got {!r}); the job that lists the open PRs "
                         "did not finish".format(args.prs[:200]))
     if git("status", "--porcelain").strip():
@@ -1497,8 +1892,9 @@ def cmd_gate(args):
                     if subprocess.run(cmd).returncode != 0:
                         problems.append("{} failed".format(" ".join([a for a in cmd[1:] if a != "-B"][:2]
                                                                      if cmd[0] == sys.executable else cmd)))
-                if args.check == "tooling" and not args.skip_dry_run and not gate_dry_run(title):
-                    problems.append("the dry run failed")
+                dry_run_failed = gate_dry_run(title) if args.check == "tooling" and not args.skip_dry_run else []
+                if dry_run_failed:
+                    problems.append("the dry run failed: {}".format(", ".join(dry_run_failed)))
             print("::endgroup::")
             if problems:
                 gh_annotation("error", "Package gate", "{}: {}".format(title, "; ".join(problems)))
@@ -1588,6 +1984,11 @@ def main(argv=None):
     s.add_argument("--skip-npm", action="store_true", help="package: no npm pack")
     s.add_argument("--skip-dry-run", action="store_true", help="tooling: tests only")
     s.set_defaults(func=cmd_gate)
+
+    s = sub.add_parser("cfe-check", help="whether the head-to-head suite's CFE pin is current (warns, never fails)")
+    s.add_argument("--summary", action="store_true", help="also write it into $GITHUB_STEP_SUMMARY")
+    s.add_argument("--github-output", help="append cfe_state=<state> and cfe=<line> to this file")
+    s.set_defaults(func=cmd_cfe_check)
 
     args = p.parse_args(argv)
     try:

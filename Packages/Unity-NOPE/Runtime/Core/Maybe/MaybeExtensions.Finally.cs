@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template
 using Cysharp.Threading.Tasks;
@@ -23,19 +25,18 @@ namespace NOPE.Runtime.Core.Maybe
             return maybe;
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template#Finally
         // ------------------- UniTask-based Async Methods (FINALLY) -------------------
 
         /// <summary>
         /// Executes an action regardless of whether the Maybe has a value or not.
         /// Returns the original Maybe.
         /// </summary>
-        public static async UniTask<Maybe<T>> Finally<T>(
+        public static UniTask<Maybe<T>> Finally<T>(
             this Maybe<T> maybe,
             Func<Maybe<T>, UniTask> finalAction)
         {
-            await finalAction(maybe);
-            return maybe;
+            return MaybeExtensions.Finally<T>(new UniTask<Maybe<T>>(maybe), finalAction);
         }
 
         /// <summary>
@@ -63,7 +64,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            if (!completed) return FinallyCore(asyncMaybe, finalAction);
+            if (!completed) return FinallyCore<T>(asyncMaybe, finalAction);
             return new UniTask<Maybe<T>>(outcome);
         }
 
@@ -95,7 +96,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Finally.template#Finally
         // ------------------- Awaitable-based Async Methods (FINALLY) -------------------
 
         /// <summary>

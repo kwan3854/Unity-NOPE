@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using NOPE.Runtime.Core.Result;
 
@@ -35,7 +37,7 @@ namespace NOPE.Runtime.Core.Maybe
                 : fallbackFunc();
         }
 
-#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template
+#if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template#OrElse
         // --- UniTask-based Async Methods (OrElse) ---
 
         /// <summary>
@@ -62,7 +64,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Maybe<T>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore<T>(asyncMaybe, fallbackFunc);
             return new UniTask<Maybe<T>>(outcome);
         }
 
@@ -124,7 +126,7 @@ namespace NOPE.Runtime.Core.Maybe
                 return UniTask.FromException<Result<T, E>>(ex);
             }
 
-            if (!completed) return OrElseCore(asyncMaybe, fallbackFunc);
+            if (!completed) return OrElseCore<T, E>(asyncMaybe, fallbackFunc);
             return new UniTask<Result<T, E>>(outcome);
         }
 
@@ -163,7 +165,7 @@ namespace NOPE.Runtime.Core.Maybe
         }
 #endif
 
-#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template
+#if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.OrElse.template#OrElse
         // --- Awaitable-based Async Methods (OrElse) ---
 
         /// <summary>

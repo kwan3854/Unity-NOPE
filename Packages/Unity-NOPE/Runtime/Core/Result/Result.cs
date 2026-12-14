@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -30,12 +32,27 @@ namespace NOPE.Runtime.Core.Result
         internal readonly E _error;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal Result(T value, bool isSuccess, E error)
+        internal Result(T? value, bool isSuccess, E? error)
         {
-            _value = value;
+            _value = value!;
             IsSuccess = isSuccess;
-            _error = error;
+            _error = error!;
         }
+
+#if ENABLE_MONO || ENABLE_IL2CPP
+        // Mono and IL2CPP have no IsSuccessOf: the synchronous Ensure, Map, Bind and Match read result.IsSuccess (#197).
+#else
+        // How the synchronous Ensure, Map, Bind and Match read the state on CoreCLR (#197). C# cannot name the backing
+        // field of IsSuccess, and reading the property of a by-value parameter takes the parameter's address (ldarga).
+        // When RyuJIT inlines such a method, it then copies the whole argument into a temporary, and a pipeline of the
+        // four over Result<48-byte struct, E> (scenario S3) was no faster than 1.6.0. Passed by value to this accessor,
+        // the parameter's address is never taken, and the JIT drops the accessor's own copy, of which it reads only the
+        // flag: S3's loop compiles to the same machine code as with a field read (.NET 8 and .NET 9, x64 and arm64).
+        // Mono keeps that copy (S3 about 5% slower on Mono 6.12), so Unity's Mono and IL2CPP keep the property read and
+        // do not compile this accessor: their IL is unchanged.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsSuccessOf(Result<T, E> result) => result.IsSuccess;
+#endif
 
         /// <summary>Whether this result represents a failed outcome.</summary>
         public bool IsFailure
@@ -95,7 +112,7 @@ namespace NOPE.Runtime.Core.Result
         public static implicit operator Result<T, E>(E error)
             => new Result<T, E>(default, false, error);
 
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
             return obj is Result<T, E> other && Equals(other);
         }

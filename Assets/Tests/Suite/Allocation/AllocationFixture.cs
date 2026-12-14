@@ -76,14 +76,6 @@ namespace NOPE.Tests.Suite.Allocation
         protected const string Throws = "an exception is thrown: the runtime allocates it and its stack trace";
         protected const string Enumerator = "the enumerator of the sequence, behind IEnumerable<T>";
 
-        /// <summary>
-        /// The difference of the Unity 7 editor (alpha, .NET 10) where the call site knows that the sequence is an
-        /// array and the method takes no callback. Measured in 7000.0.0a23: nothing in the editor, the enumerator
-        /// in the CoreCLR player.
-        /// </summary>
-        protected const string EnumeratorOnTheStack =
-            "the editor of Unity 7 (alpha, .NET 10) allocates nothing here and its player allocates the enumerator: .NET 10 can keep the enumerator of an array on the stack, and of the two only the editor was seen to do it";
-
         /// <summary>What the asynchronous CombineValues over an array allocates, on every path.</summary>
         protected const string ValuesArray = "the array of the values, created before the first input is read";
 
@@ -110,9 +102,12 @@ namespace NOPE.Tests.Suite.Allocation
         protected static readonly Maybe<int> OtherNone = Maybe<int>.None;
         protected static readonly Exception Missing = new InvalidOperationException("missing");
         protected static readonly IDictionary<int, int> Lookup = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
+        protected static readonly Dictionary<int, int> LookupDictionary = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
+        protected static readonly IReadOnlyDictionary<int, int> ReadOnlyLookup = new Dictionary<int, int> { { 1, 10 }, { 2, 20 } };
         protected static readonly int[] Numbers = { 1, 2, 3 };
         protected static readonly int[] NoNumbers = new int[0];
         protected static readonly List<int> NumberList = new List<int> { 1, 2, 3 };
+        protected static readonly HashSet<int> NumberSet = new HashSet<int> { 1, 2, 3 };
         protected static readonly IEnumerable<int> NumberSequence = Numbers;
         protected static readonly Maybe<int>[] Maybes = { Maybe<int>.From(1), Maybe<int>.None, Maybe<int>.From(3) };
         protected static readonly IEnumerable<Maybe<int>> MaybeSequence = Maybes;
@@ -168,23 +163,23 @@ namespace NOPE.Tests.Suite.Allocation
     {
         /// <summary>
         /// The scripting define of a run that compiles C# without optimizations on purpose (the debug job of CI,
-        /// the test scripts with --debug-code). Such a run exists for the behaviour suite; the allocation cases
-        /// report themselves as skipped there. Without the define, unoptimized code fails every allocation test.
+        /// the test scripts with --debug-code). On Unity Mono, the allocation cases run against their debug C#
+        /// expectations (<see cref="On.MonoDebug"/>). Without the define, unoptimized code fails every allocation test.
         /// </summary>
         public const string DebugCodeDefine = "NOPE_DEBUG_CODE";
 
         public const string UnoptimizedCode =
             "The allocation suite needs optimized C#: without it every async method allocates its state machine and no "
-            + "number here describes the library. On .NET run `dotnet test -c Release`. In Unity run scripts/test-mono, "
-            + "scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, the test player "
-            + "-optimize+), or switch the editor to Release mode. A run that compiles without optimizations on purpose "
-            + "defines " + DebugCodeDefine + " (the scripts do with --debug-code) and skips the allocation cases. "
-            + "docs/testing/README.md, \"The allocation suite\".";
+            + "number here describes optimized library code. On .NET run `dotnet test -c Release`. In Unity run "
+            + "scripts/test-mono, scripts/test-il2cpp or scripts/test-coreclr (the editor gets -releaseCodeOptimization, "
+            + "the test player -optimize+), or switch the editor to Release mode. A Unity Mono run that compiles without "
+            + "optimizations on purpose defines " + DebugCodeDefine + " (scripts/test-mono --debug-code) and checks the "
+            + "debug C# expectations (#162). docs/testing/README.md, \"The allocation suite\".";
 
         public const string OptimizedCodeInADebugRun =
             "This run defines " + DebugCodeDefine + ", which says that its C# is compiled without optimizations, but the "
-            + "code is optimized. Remove the define: with it, a run that loses its optimizations would skip the "
-            + "allocation cases instead of failing. docs/testing/README.md, \"The allocation suite\".";
+            + "code is optimized. Remove the define: with it, a run that loses its optimizations would check the debug "
+            + "expectations instead of failing. docs/testing/README.md, \"The allocation suite\".";
 
         /// <summary>True in a run that says it compiles C# without optimizations (<see cref="DebugCodeDefine"/>).</summary>
         public static bool DeclaresDebugCode
@@ -201,6 +196,13 @@ namespace NOPE.Tests.Suite.Allocation
 
         [ThreadStatic]
         private static List<KeyValuePair<string, AllocCase>> _collected;
+#if !UNITY_5_3_OR_NEWER
+        [ThreadStatic]
+        private static List<string> _forcedGcFailures;
+
+        [ThreadStatic]
+        private static int _forcedGcCases;
+#endif
 
         /// <summary>The Unity runtime of this run; <see cref="On.None"/> on .NET.</summary>
         public static On Unity
@@ -215,6 +217,8 @@ namespace NOPE.Tests.Suite.Allocation
                 return On.CoreClrEditor;
 #elif ENABLE_CORECLR
                 return On.CoreClrPlayer;
+#elif NOPE_DEBUG_CODE
+                return On.MonoDebug;
 #else
                 return On.Mono;
 #endif
@@ -241,6 +245,38 @@ namespace NOPE.Tests.Suite.Allocation
 
             return collected;
         }
+#if !UNITY_5_3_OR_NEWER
+
+        /// <summary>
+        /// Runs <paramref name="tests"/> so each fixture's setup and teardown still wrap <see cref="Check"/>,
+        /// verifying that every measured case keeps its exact per-framework baseline byte count across a forced
+        /// Gen 2 collection and a mid-window Gen 0 collection (#170, #163).
+        /// </summary>
+        internal static int CheckWithForcedGc(Action tests, out List<string> failures)
+        {
+            if (_collected != null || _forcedGcFailures != null)
+            {
+                throw new InvalidOperationException("Another AllocationRun mode is already active on this thread.");
+            }
+
+            AllocAssert.EnsureMeasurementWorks();
+            if (!AllocAssert.OptimizedCode) throw new AssertionException(UnoptimizedCode);
+
+            failures = new List<string>();
+            _forcedGcFailures = failures;
+            _forcedGcCases = 0;
+            try
+            {
+                tests();
+                return _forcedGcCases;
+            }
+            finally
+            {
+                _forcedGcFailures = null;
+                _forcedGcCases = 0;
+            }
+        }
+#endif
 
         public static void Check(string section, MemberCases[] members)
         {
@@ -251,21 +287,27 @@ namespace NOPE.Tests.Suite.Allocation
                         _collected.Add(new KeyValuePair<string, AllocCase>(section, allocCase));
                 return;
             }
+#if !UNITY_5_3_OR_NEWER
+            if (_forcedGcFailures != null)
+            {
+                CheckForcedGc(section, members);
+                return;
+            }
+#endif
 
             // A runtime that records nothing fails here, in every test, instead of passing every zero.
             AllocAssert.EnsureMeasurementWorks();
-            if (!AllocAssert.OptimizedCode)
+            if (DeclaresDebugCode)
             {
-                // Skipped, and reported as skipped, only where the run says that its code is not optimized. Gate 8
-                // reads the issue from the literal of this call, so the reason is written out here.
-                if (DeclaresDebugCode)
+                if (AllocAssert.OptimizedCode) throw new AssertionException(OptimizedCodeInADebugRun);
+                if (Unity != On.MonoDebug)
                 {
-                    Assert.Ignore(
-                        "This run compiles C# without optimizations on purpose (NOPE_DEBUG_CODE is defined): every async "
-                        + "method allocates its state machine, so the allocation cases are not checked here (#162). They "
-                        + "are checked in every run on optimized C#. docs/testing/README.md, \"The allocation suite\".");
+                    throw new AssertionException(
+                        DebugCodeDefine + " expectations are only defined for Unity Mono (this runtime is " + Unity + ").");
                 }
-
+            }
+            else if (!AllocAssert.OptimizedCode)
+            {
                 throw new AssertionException(UnoptimizedCode);
             }
 
@@ -296,6 +338,49 @@ namespace NOPE.Tests.Suite.Allocation
             foreach (var failure in failures) text.Append(Environment.NewLine).Append(failure);
             throw new AssertionException(text.ToString());
         }
+
+#if !UNITY_5_3_OR_NEWER
+        private static void CheckForcedGc(string section, MemberCases[] members)
+        {
+            var awaitable = Sections.IsAwaitable(section);
+            var dotnetMajor = Environment.Version.Major;
+            var midpoint = AllocAssert.MeasuredCalls / 2;
+
+            foreach (var member in members)
+            {
+                foreach (var allocCase in member.Cases)
+                {
+                    if (allocCase.Kind == CaseKind.NotMeasured) continue;
+                    _forcedGcCases++;
+
+                    var action = allocCase.Action;
+                    var expected = allocCase.BytesOn(dotnetMajor, awaitable);
+                    var expectedTotal = expected * AllocAssert.MeasuredCalls;
+
+                    for (var i = 0; i < AllocAssert.WarmupCalls; i++) action();
+
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+                    // GC.Collect allocates 0 B on the calling thread, so a mid-window Gen 0 collection keeps the
+                    // 64-call byte count exact while catching any weakly held cache evicted between calls.
+                    var before = GC.GetAllocatedBytesForCurrentThread();
+                    for (var i = 0; i < AllocAssert.MeasuredCalls; i++)
+                    {
+                        if (i == midpoint) GC.Collect(0, GCCollectionMode.Forced, blocking: true, compacting: true);
+                        action();
+                    }
+
+                    var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (allocated != expectedTotal)
+                    {
+                        _forcedGcFailures.Add(section + " | " + allocCase.Name + ": allocated " + allocated + " B in "
+                            + AllocAssert.MeasuredCalls + " calls after forced Gen 2 + mid-window Gen 0 GC, expected "
+                            + expectedTotal + " B (" + expected + " B per call)");
+                    }
+                }
+            }
+        }
+#endif
 
         private static void CheckCase(string section, AllocCase allocCase, bool awaitable)
         {

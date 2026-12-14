@@ -1,20 +1,31 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Maybe/MaybeExtensions.Tap.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
-@block
+@block Tap
         // ------------------- $Task-based Async Methods (TAP) -------------------
 
         /// <summary>
         /// Executes the given action if there is a value; otherwise does nothing.
         /// Returns the original maybe unmodified.
         /// </summary>
-        public static async $Task<Maybe<T>> Tap<T>(
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<T>> Tap<T>(
             this Maybe<T> maybe,
-            Func<T, $Task> asyncAction)
+            Func<T, UniTask> asyncAction)
+        {
+            return MaybeExtensions.Tap<T>(new UniTask<Maybe<T>>(maybe), asyncAction);
+        }
+@end
+@awaitable
+        public static async Awaitable<Maybe<T>> Tap<T>(
+            this Maybe<T> maybe,
+            Func<T, Awaitable> asyncAction)
         {
             if (maybe._hasValue)
                 await asyncAction(maybe._value);
             return maybe;
         }
+@end
 
         /// <summary>
         /// Executes the given action if there is a value; otherwise does nothing.

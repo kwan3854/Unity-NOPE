@@ -201,6 +201,14 @@ class SmokeSourcesTests(unittest.TestCase):
         self.assertIn("does not list it", problems[0])
         self.assertIn("has no such [UnityTest]", problems[1])
 
+    def test_a_format_character_in_a_smoke_source_fails_closed(self):
+        path = Path(self.root, "Assets/Tests/Suite/UnitySmoke/UniTaskSmokeTests.cs")
+        path.write_text("namespace NOPE.Tests.Suite.UnitySmoke\n{\n public sealed class UniTaskSmokeTests\n {\n"
+                        "  [Unity\u200cTest]\n  public IEnumerator Chain_UniTask_Later() { yield return null; }\n }\n}\n",
+                        encoding="utf-8")
+        problems = unity.check_sources(self.root, {"unitask": SMOKE["unitask"], "awaitable": []})[0]
+        self.assertTrue(any("a format character U+200C" in p for p in problems), problems)
+
     def test_the_repository_list_is_well_formed(self):
         # Whether it matches the sources is the gate step of .NET CI, not a self-test.
         smoke, problems = unity.read_smoke(str(ROOT / "dotnet/tests/unity-smoke-tests.json"))

@@ -148,7 +148,7 @@ The catalogue is [`behavior-mutants.json`](behavior-mutants.json), one mutant pe
 
 How they were chosen: by hand. The twelve classes below are the ways an implementation of these methods can be wrong while still returning a plausible value. For each class, mutants were placed in overloads where that defect is possible, spread over the method families: 29 of the 36 runtime files have at least one. There is none in the two `Combine` files (no test references `Combine`, so every mutant there would survive), in `Select`, `TryGetValue` / `TryGetError`, `TryFind` and `Unit`. The sample is neither random nor exhaustive, so 52.8% describes these 72 defects and is not an estimate for all possible ones. The area issues add mutants for the families that have none.
 
-To repeat the run (about 8 minutes), in `dotnet/`: `dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6`. It works on a snapshot of that commit (the last one before #63 changed the legacy tests), prints one line per mutant, and exits with 1 when a result differs from the catalogue.
+To repeat the run (about 8 minutes), use a checkout of `develop` at `936f454` or earlier (before #234 removed `--tests legacy` and the `legacy` catalogue column once all legacy tests were deleted) and run in `dotnet/`: `dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6`. It works on a snapshot of `4f8a5c6` (the last commit before #63 changed the legacy tests), prints one line per mutant, and exits with 1 when a result differs from the catalogue.
 
 | Defect class | Example | Killed / total |
 |---|---|---:|
@@ -334,7 +334,8 @@ cd tests/NOPE.Tests
   --configuration Release --mutation-level Complete
 cd ../..
 
-# behavior mutants: 38 of 72 (works on a snapshot of the commit, about 8 minutes)
+# behavior mutants: 38 of 72 (works on a snapshot of 4f8a5c6, about 8 minutes;
+# requires the tools from a checkout at 936f454 or earlier, before #234 removed --tests legacy)
 dotnet run -c Release --project tools/BehaviorMutants -- --tests legacy --rev 4f8a5c6
 
 # API reference scan: 166 of 202
@@ -348,4 +349,4 @@ Notes on the Stryker command:
 - Coverage analysis `perTest` is the default of Stryker 4.16.0 (the log says "Capture mutant coverage using 'CoverageBasedTest' mode"). The command line has no option for it; to set it explicitly, pass a config file with `-f`: `{"stryker-config":{"coverage-analysis":"perTest"}}`.
 - Expected log: 679 mutants created, 8 compile errors, 197 ignored ("Removed by block already covered filter"), 115 without coverage, 359 tested, final score 72.36%. An independent rerun during the review of this document gave the same numbers for every row of the per-file table in §3.
 
-#63 turned these commands into the tools under `dotnet/tools` (see [README.md](README.md#measuring)). Their `--tests legacy` option runs the legacy tests alone, as above.
+#63 turned these commands into the tools under `dotnet/tools` (see [README.md](README.md#measuring)). Their `--tests legacy` option ran the legacy tests alone, as above; both `--tests legacy` options were removed once all legacy tests were deleted (from `BehaviorMutants` in #234 and from `Measure` in #245), so repeating the legacy runs requires a checkout at `936f454` or earlier.

@@ -405,6 +405,8 @@ class ZeroDependencyTests(unittest.TestCase):
     PACKAGE = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
     RUNTIME_ASMDEF = {"name": "NOPE.Runtime", "references": ["UniTask"], "precompiledReferences": [],
                       "overrideReferences": False, "autoReferenced": True}
+    # A folder of Samples~ needs its entry in package.json (#108, SamplesTests).
+    INTEROP = [{"displayName": "Interop", "description": "conversions", "path": "Samples~/Interop"}]
 
     def package(self, repo, **fields):
         repo.write("Packages/Unity-NOPE/package.json", json.dumps(dict(self.PACKAGE, **fields), indent=2) + "\n")
@@ -443,6 +445,7 @@ class ZeroDependencyTests(unittest.TestCase):
             self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
                 "NOPE.Runtime", "GUID:" + "1" * 32, "UniTask"], "includePlatforms": ["Editor"]}, "3" * 32)
             # A sample is the game's code once imported; Unity compiles nothing under Samples~ before that (#217).
+            self.package(repo, samples=self.INTEROP)
             repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmdef", json.dumps({
                 "name": "Interop", "references": ["NOPE.Runtime"], "overrideReferences": True,
                 "precompiledReferences": ["CSharpFunctionalExtensions.dll"]}))
@@ -482,6 +485,7 @@ class ZeroDependencyTests(unittest.TestCase):
             repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref", json.dumps({"reference": "GUID:" + "1" * 32}))
             repo.write("Packages/Unity-NOPE/Runtime/Extra2/Extra2.asmref.meta", META.format("7" * 32))
             # Under Samples~ it is the game's own once imported, as an asmdef there is.
+            self.package(repo, samples=self.INTEROP)
             repo.write("Packages/Unity-NOPE/Samples~/Interop/Interop.asmref", json.dumps({"reference": "Game"}))
             repo.commit("UniTask by GUID, and references to the package's own assembly")
             code, out = self.check()
@@ -517,6 +521,52 @@ class ZeroDependencyTests(unittest.TestCase):
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/Extra4/Extra4.asmref'", out)
             self.assertNotIn("Samples~", out)
 
+    def test_the_package_assemblies_are_known_and_the_editor_one_stays_in_the_editor(self):
+        # #104: NOPE.Editor (the setup warning) never reaches a player, so the code-size gate need not measure it.
+        editor = {"name": "NOPE.Editor", "references": [], "includePlatforms": ["Editor"], "excludePlatforms": []}
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+            repo.commit("the two assemblies")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+
+            for platforms, said in (({"includePlatforms": []}, 'includePlatforms [] and excludePlatforms []'),
+                                    ({"includePlatforms": ["Editor", "LinuxStandalone64"]},
+                                     'includePlatforms ["Editor", "LinuxStandalone64"]'),
+                                    ({"excludePlatforms": ["Android"]}, 'excludePlatforms ["Android"]'),
+                                    ({"includePlatforms": None}, "includePlatforms null")):
+                with self.subTest(platforms=platforms):
+                    self.asmdef(repo, "Editor/NOPE.Editor.asmdef", dict(editor, **platforms), "3" * 32)
+                    repo.commit("NOPE.Editor on more than the Editor")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Editor/NOPE.Editor.asmdef' must compile for the Editor only", out)
+                    self.assertIn(said, out)
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", editor, "3" * 32)
+
+            for ref in ("NOPE.Editor", "GUID:" + "3" * 32):
+                with self.subTest(ref=ref):
+                    self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", dict(self.RUNTIME_ASMDEF, references=["UniTask", ref]),
+                                "1" * 32)
+                    repo.commit("the runtime references the Editor assembly")
+                    code, out = self.check()
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("Runtime/NOPE.Runtime.asmdef' references the Editor-only [{}]: a player assembly "
+                                  "cannot".format(json.dumps(ref)), out)
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+
+            repo.write("Packages/Unity-NOPE/Integrations.meta", META.format("4" * 32))
+            self.asmdef(repo, "Integrations/NOPE.Extra.asmdef", {"name": "NOPE.Extra", "references": ["NOPE.Runtime"]},
+                        "5" * 32)
+            repo.commit("an assembly the gate does not know")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("Integrations/NOPE.Extra.asmdef' defines the assembly \"NOPE.Extra\", which is not one of the "
+                          "package's assemblies (NOPE.Editor, NOPE.MemoryPack, NOPE.R3, NOPE.Runtime): add it to "
+                          "PACKAGE_ASSEMBLIES", out)
+
     def test_references_and_precompiled_references_that_are_not_lists(self):
         with TempRepo() as repo:
             for precompiled in ("", None, {}, 0, "Newtonsoft.Json.dll"):
@@ -550,6 +600,80 @@ class ZeroDependencyTests(unittest.TestCase):
             for rel in ("Runtime/Linked.cs", "Samples~/Linked"):
                 self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
             self.assertEqual(out.count("is a symbolic link"), 2, out)
+
+    def test_a_linked_meta_file_is_reported_as_a_link_and_never_read(self):
+        # #224 (Neon delta review of #222): check_meta_files read every .meta before the links were filtered, so a
+        # tracked broken link named *.meta stopped package-check with FileNotFoundError instead of this annotation.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").symlink_to("../../../nowhere.meta")
+            # A link to a readable .meta outside the package is not read either: its GUID (the same as A.cs.meta's)
+            # would otherwise be reported as a duplicate.
+            repo.write("outside.meta", META.format("d" * 32))
+            repo.write("Packages/Unity-NOPE/Runtime/C.cs", "class C {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/C.cs.meta").symlink_to("../../../outside.meta")
+            repo.commit("links named *.meta")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/B.cs.meta", "Runtime/C.cs.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            self.assertEqual(out.count("::error"), 2, out)
+            self.assertNotIn("duplicate guid", out)
+            self.assertNotIn("missing .meta", out)
+
+    def test_a_linked_asmdef_meta_is_never_read(self):
+        # #249 (the review of #233): check_assembly_definitions read an assembly definition's .meta whenever it
+        # existed, so a link to a folder stopped package-check with IsADirectoryError, and a link to a .meta outside
+        # the package made that file's GUID one of the package's own assemblies.
+        with TempRepo() as repo:
+            self.asmdef(repo, "Runtime/NOPE.Runtime.asmdef", self.RUNTIME_ASMDEF, "1" * 32)
+            repo.write("outside.meta", META.format("7" * 32))
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef.meta").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/NOPE.Runtime.asmdef.meta").symlink_to("../../../outside.meta")
+            Path(repo.root, "outside-folder").mkdir()
+            repo.write("outside-folder/keep", "")
+            repo.write("Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef", json.dumps({"name": "NOPE.Extra"}))
+            repo.write("Packages/Unity-NOPE/Runtime/Extra.meta", META.format("8" * 32))
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef.meta").symlink_to("../../../../outside-folder")
+            repo.write("Packages/Unity-NOPE/Editor.meta", META.format("2" * 32))
+            self.asmdef(repo, "Editor/NOPE.Editor.asmdef", {"name": "NOPE.Editor", "references": [
+                "NOPE.Runtime", "GUID:" + "7" * 32], "includePlatforms": ["Editor"]}, "3" * 32)
+            repo.commit("assembly definitions whose .meta is a link")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/NOPE.Runtime.asmdef.meta", "Runtime/Extra/Extra.asmdef.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            # The GUID behind the link is not the package's: a reference to it is a foreign one.
+            self.assertIn('Editor/NOPE.Editor.asmdef\' references ["GUID:{}"]'.format("7" * 32), out)
+            # NOPE.Extra is no assembly of PACKAGE_ASSEMBLIES (#104): reported as such, its link read no more than
+            # NOPE.Runtime's.
+            self.assertIn("'Packages/Unity-NOPE/Runtime/Extra/Extra.asmdef' defines the assembly \"NOPE.Extra\", which "
+                          "is not one of the package's assemblies", out)
+            self.assertEqual(out.count("::error"), 4, out)
+
+    def test_an_uncommitted_link_in_place_of_a_tracked_file_is_reported(self):
+        # The os.path.islink fallback of symbolic_links (#224, mutant N31 of the review of #222): git's index still
+        # records a regular file, but the working tree that the checks read holds a link.
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("e" * 32))
+            repo.commit("a regular file")
+            code, out = self.check()
+            self.assertEqual(code, 0, out)
+            repo.write("outside.cs", "[UnityEngine.Scripting.Preserve] class Outside {}\n")
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs").symlink_to("../../../outside.cs")
+            # The .meta too, with a link that points nowhere: reported, not read.
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").unlink()
+            Path(repo.root, "Packages/Unity-NOPE/Runtime/B.cs.meta").symlink_to("../../../nowhere.meta")
+            self.assertIn("100644 ", r.git("ls-files", "-s", "--", "Packages/Unity-NOPE/Runtime/B.cs"))
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            for rel in ("Runtime/B.cs", "Runtime/B.cs.meta"):
+                self.assertIn("'Packages/Unity-NOPE/{}' is a symbolic link".format(rel), out)
+            # The checks that read files skip the link: what it points at is not the package's.
+            self.assertNotIn("names Preserve", out)
+            self.assertEqual(out.count("::error"), 2, out)
 
     def test_no_linker_file_and_no_linker_attribute(self):
         with TempRepo() as repo:
@@ -609,11 +733,93 @@ class ZeroDependencyTests(unittest.TestCase):
     def test_a_source_the_lexer_cannot_read_is_reported(self):
         with TempRepo() as repo:
             repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { string s = \"unterminated; }\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs", "[Pre\u200cserve] class B {}\n")
+            repo.write("Packages/Unity-NOPE/Runtime/B.cs.meta", META.format("b" * 32))
             repo.commit("unreadable")
             code, out = self.check()
             self.assertEqual(code, 1, out)
             self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/A.cs' for linker attributes", out)
+            self.assertIn("cannot read 'Packages/Unity-NOPE/Runtime/B.cs' for linker attributes", out)
+            self.assertIn("a format character U+200C", out)
 
+
+
+class SamplesTests(unittest.TestCase):
+    """#108: package.json's samples and the folders of Samples~ match one to one."""
+
+    BASICS = {"displayName": "Basics", "description": "Result, Maybe", "path": "Samples~/Basics"}
+    ASYNC = {"displayName": "Async with UniTask", "description": "UniTask", "path": "Samples~/AsyncUniTask"}
+
+    def package(self, repo, samples):
+        data = {"name": "com.kwanjoong.nope", "version": "1.4.1", "unity": "2022.3"}
+        if samples is not None:
+            data["samples"] = samples
+        repo.write("Packages/Unity-NOPE/package.json", json.dumps(data, indent=2) + "\n")
+
+    def check(self, repo):
+        sh("git", "add", "-A", cwd=repo.root)
+        sh("git", "commit", "-q", "--allow-empty", "-m", "change", cwd=repo.root)
+        return quiet(r.main, ["package-check", "--skip-npm"])
+
+    def test_each_folder_has_one_entry_and_each_entry_a_folder(self):
+        with TempRepo() as repo:
+            repo.write("Packages/Unity-NOPE/Samples~/Basics/Basics.cs", "class B {}\n")
+            repo.write("Packages/Unity-NOPE/Samples~/AsyncUniTask/Nested/Async.cs", "class A {}\n")
+            # A file directly in Samples~ is no sample.
+            repo.write("Packages/Unity-NOPE/Samples~/README.md", "the samples\n")
+            self.package(repo, [self.BASICS, self.ASYNC])
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+
+            for samples, message in (
+                    ([self.BASICS], "'Packages/Unity-NOPE/Samples~/AsyncUniTask' is not in package.json's samples"),
+                    (None, "'Packages/Unity-NOPE/Samples~/Basics' is not in package.json's samples"),
+                    ([self.BASICS, self.ASYNC, dict(self.ASYNC, displayName="Gone", path="Samples~/Gone")],
+                     'samples[2]: the path "Samples~/Gone" is not a folder of Packages/Unity-NOPE/Samples~'),
+                    ([self.BASICS, self.ASYNC, dict(self.ASYNC, displayName="Readme", path="Samples~/README.md")],
+                     'samples[2]: the path "Samples~/README.md" is not a folder'),
+                    ([self.BASICS, dict(self.ASYNC, path="Samples~/AsyncUniTask/Nested")],
+                     'samples[1]: the path "Samples~/AsyncUniTask/Nested" is not a folder'),
+                    ([self.BASICS, dict(self.ASYNC, path="Runtime")], 'samples[1]: the path "Runtime" is not'),
+                    ([self.BASICS, self.ASYNC, dict(self.BASICS, displayName="Basics again")],
+                     'two samples with the path "Samples~/Basics"'),
+                    ([self.BASICS, dict(self.ASYNC, displayName="Basics")], 'two samples with the displayName "Basics"'),
+                    ([self.BASICS, dict(self.ASYNC, displayName="Async/UniTask")], 'the displayName "Async/UniTask" names'),
+                    ([self.BASICS, dict(self.ASYNC, displayName=".hidden")], 'the displayName ".hidden" names'),
+                    ([self.BASICS, dict(self.ASYNC, description="")], "samples[1] needs a displayName, a description"),
+                    ([self.BASICS, {"displayName": "Async", "path": "Samples~/AsyncUniTask"}], "samples[1] needs"),
+                    ([self.BASICS, "Samples~/AsyncUniTask"], "samples[1] needs"),
+                    ({"Basics": self.BASICS}, "package.json 'samples' must be a list")):
+                with self.subTest(samples=samples):
+                    self.package(repo, samples)
+                    code, out = self.check(repo)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(message, out)
+                    self.assertIn("::error title=Package content::", out)
+
+    def test_a_package_without_samples_needs_no_entry(self):
+        with TempRepo() as repo:
+            self.package(repo, None)
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+            self.package(repo, [])
+            code, out = self.check(repo)
+            self.assertEqual(code, 0, out)
+
+    def test_the_repository_package_passes(self):
+        """The package of this repository: five samples, each with its folder (run from the repository root)."""
+        root = Path(__file__).resolve().parents[2]
+        old = os.getcwd()
+        os.chdir(root)
+        try:
+            files, _ = r.tracked_package_paths()
+            self.assertEqual(r.check_samples(files), [])
+            listed = [s["path"] for s in json.loads((root / r.PACKAGE_JSON).read_text(encoding="utf-8"))["samples"]]
+            self.assertEqual(sorted(listed), ["Samples~/AsyncUniTask", "Samples~/Basics",
+                                              "Samples~/CSharpFunctionalExtensionsInterop",
+                                              "Samples~/MessagePipe", "Samples~/VContainer"])
+        finally:
+            os.chdir(old)
 
 
 class MainReleaseRuleTests(unittest.TestCase):
@@ -1895,7 +2101,7 @@ class GateTriggerTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: true", self.text)
 
     def test_triggers_and_required_names(self):
-        self.assertEqual(self.types, ["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"])
+        self.assertEqual(self.types, ["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "closed"])
         self.assertIn("  pull-requests: read", self.text)
         for name in REQUIRED.values():
             self.assertEqual(self.text.count("'{}'".format(name)), 1, name)
@@ -1907,6 +2113,20 @@ class GateTriggerTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIn("needs: prs", jobs[job])
                 self.assertIn("release.py gate --check {} ".format(check), jobs[job])
+
+    def test_closing_one_of_two_prs_judges_the_other_again(self):
+        # #158 item 1 (Fable's finding 1 on #152): sandbox PR 51 into main and PR 42 into develop had one head; #51
+        # failed Release rules, so both were red. Closing #51 started no run, and #42 stayed red until its next
+        # event. Now closing (or merging) a PR runs the gate: with another open PR on the commit, the three required
+        # jobs judge it under their required names; with none left, they are skipped under other names.
+        self.assertIn("closed", self.types)
+        for count, runs in (("1", set(REQUIRED)), ("2", set(REQUIRED)), ("0", set())):
+            ctx = gate_ctx("pull_request", count, "closed", "closed")
+            for job, required in REQUIRED.items():
+                with self.subTest(count=count, job=job):
+                    self.assertEqual(bool(gh_eval(self.values[(job, "if")].strip()[3:-2], ctx)), job in runs)
+                    name = gh_render(self.values[(job, "name")], ctx)
+                    self.assertEqual(name == required, job in runs, name)
 
 
 # ---------------------------------------------------------------------------- gate-prs and gate (#149)
@@ -1946,6 +2166,90 @@ class GatePrsTests(unittest.TestCase):
                                        "--github-output", str(output)])
             self.assertEqual(code, 0, out)
             self.assertEqual(output.read_text(encoding="utf-8"), "prs=[]\ncount=0\n")
+
+    def test_a_closed_pr_that_the_list_still_shows_open_is_left_out(self):
+        # #158 item 1: the run of a `closed` event also fetches the closed PR on its own, after the list. If the list
+        # lags and still shows it open, the newer copy wins: only the PRs still open on the commit are judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+            pulls.write_text(json.dumps([api_pr(42), api_pr(51, base="main")]) + "\n"
+                             + json.dumps(api_pr(51, base="main", state="closed")), encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls),
+                                       "--github-output", str(output)])
+            self.assertEqual(code, 0, out)
+            lines = output.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[1], "count=1")
+        self.assertEqual([pr["number"] for pr in json.loads(lines[0][len("prs="):])], [42])
+
+    def test_an_empty_or_unreadable_list_fails_closed(self):
+        # #158 item 7 (Neon's nit on #152): the API prints [] when no PR is open, so an empty file means the listing
+        # printed nothing. It read as "no open PR" (count=0), which skips the required checks. Now it fails the job,
+        # and so does anything that is not a list of PRs: the required checks then wait (fails closed).
+        cases = {"": "is empty", "\n": "is empty", " \t\n": "is empty", "[] trailing": "is not JSON",
+                 '{"message": "Bad credentials", "status": "401"}': "is not a pull request",
+                 '[{"number": "7"}]': "is not a pull request", "[1]": "is not a pull request",
+                 "null": "is not a pull request"}
+        for text, why in cases.items():
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertFalse(output.exists(), "no count=0 for the jobs")
+        self.assertEqual(r.json_stream("[]\n"), [])
+        self.assertEqual(r.json_stream("[]\n[]"), [])
+
+    def test_the_event_pr_alone_is_not_the_list(self):
+        # The review of #240 (non-blocking 2): a listing that printed nothing with exit 0, then the PR the workflow
+        # appends, is not empty, but it is not the list of open PRs: the other PRs on the commit would not be judged.
+        listed = [api_pr(42), api_pr(43)]
+        for text, count in ((json.dumps(api_pr(42)), 1), (json.dumps(api_pr(42)) + "\n" + json.dumps(api_pr(43)), 2)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn("the list of pull requests has no list of the open pull requests, only {} pull request(s) "
+                              "fetched on their own".format(count), out)
+                self.assertFalse(output.exists(), "no count for the jobs")
+        for text in ("[]\n" + json.dumps(api_pr(42)), json.dumps(listed) + "\n" + json.dumps(api_pr(42))):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:  # with the listing's array: as before
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 0, out)
+        # An error object alone keeps its own message (gate_prs judges the entries first).
+        with tempfile.TemporaryDirectory() as tmp:
+            pulls = Path(tmp) / "pulls.json"
+            pulls.write_text('{"message": "Bad credentials", "status": "401"}', encoding="utf-8")
+            code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls", str(pulls)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a pull request", out)
+        self.assertNotIn("has no list", out)
+
+    def test_gate_refuses_prs_that_gate_prs_would_not_write(self):
+        # The review of #243: cmd_gate checked the keys only. It now checks --prs as check_ratchet.py's read_prs does:
+        # a whole number (not a JSON true or false), a gate base, a branch name, a fork flag and label names.
+        good = gate_pr(1, "develop", "feature", labels=("skip-changelog",))
+        cases = {"number true": dict(good, number=True), "number false": dict(good, number=False),
+                 "number as text": dict(good, number="1"), "labels not names": dict(good, labels=[1]),
+                 "labels a string": dict(good, labels="skip-changelog"), "fork as text": dict(good, fork="false"),
+                 "another base": dict(good, base="feature-x"), "head_ref a number": dict(good, head_ref=7),
+                 "an entry that is no object": 7, "a key missing": {k: v for k, v in good.items() if k != "fork"}}
+        for name, entry in cases.items():
+            with self.subTest(name), TempRepo() as repo:
+                head = rev(repo)
+                code, out = quiet(r.main, ["gate", "--check", "rules", "--event", "pull_request", "--head-sha", head,
+                                           "--prs", json.dumps([entry]), "--no-remote"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("--prs is not the list that gate-prs writes", out)
+                self.assertNotIn("judging", out)
+        self.assertTrue(r.is_gate_prs_output([good, gate_pr(2, "main", "release/v1.7.0", fork=True)]))
+        self.assertTrue(r.is_gate_prs_output([]))  # cmd_gate then says there is nothing to judge
 
 
 RELEASE_PY = Path(__file__).resolve().parent / "release.py"
@@ -2145,7 +2449,7 @@ class GateTests(unittest.TestCase):
             res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", "rules", "--event",
                                   "pull_request", "--head-sha", prs[0][1], "--prs", json.dumps([prs[0][0]]), "--no-remote"],
                                  cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                 env=dict(os.environ, STUB_EXIT=str(exit_code)))
+                                 env=dict(os.environ, STUB_EXIT=str(exit_code), GITHUB_STEP_SUMMARY=""))
             return res.returncode, res.stdout
         code, out = gate([(gate_pr(1, "main", "release/v1.4.2"), head)], 1)
         self.assertEqual(code, 1, out)
@@ -2159,6 +2463,47 @@ class GateTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("stub players.py", out)
 
+    def test_the_release_rules_of_a_release_pr_state_the_cfe_pin(self):
+        # #213: Release rules of a release PR run cfe-check on the merge: a notice when the pin is current, a warning
+        # when it is not or when NuGet cannot be read, in the annotations and the job summary. It never fails the check.
+        def release(repo):
+            log = r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n"), "1.4.2", "2026-12-09",
+                                     "1.4.1", move_unreleased_link=True)
+            repo.write(r.CHANGELOG, log)
+            repo.write(r.PACKAGE_JSON, r.update_package_json((repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"),
+                                                             "1.4.2"))
+            repo.write(r.PLAYERS_TOOL, "print('stub players.py')\n")
+            # A stub of headtohead.py: prints what the test asks, as cfe-latest would after asking NuGet.
+            repo.write(r.CFE_TOOL, "import os, sys\nassert sys.argv[1:] == ['cfe-latest'], sys.argv\n"
+                                   "print(os.environ['STUB_OUT'])\nsys.exit(int(os.environ['STUB_EXIT']))\n")
+        head = self.branch("release/v1.4.2", release)
+        feature = self.branch("feature", self.docs)
+        cases = ((0, "CFE on NuGet: 3.7.0; pinned: 3.7.0", "notice", "current",
+                  "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0"),
+                 (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then cfe-pin)",
+                  "warning", "not current", "The CFE pin is not current: NuGet's newest stable CSharpFunctionalExtensions "
+                                            "is 3.8.0, the head-to-head suite pins 3.7.0"),
+                 (2, "CFE on NuGet: unknown (https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/index.json "
+                     "could not be read: URLError: <urlopen error timed out>); pinned: 3.7.0", "warning", "unknown",
+                  "Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell (exit 2: "))
+        for code_, line, level, state, says in cases:
+            with self.subTest(state), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                res = subprocess.run([sys.executable, ".github/scripts/release.py", "gate", "--check", "rules", "--event",
+                                      "pull_request", "--head-sha", head, "--prs",
+                                      json.dumps([gate_pr(1, "main", "release/v1.4.2")]), "--no-remote"],
+                                     cwd=self.repo.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env=dict(os.environ, STUB_EXIT=str(code_), STUB_OUT=line,
+                                              GITHUB_STEP_SUMMARY=str(summary)))
+                self.assertEqual(res.returncode, 0, res.stdout)
+                self.assertIn("::{} title=CFE pin::{}".format(level, says), res.stdout)
+                self.assertIn("### CFE pin: {}\n\n{}".format(state, says), summary.read_text(encoding="utf-8"))
+                self.assertIn("PR #1 (release/v1.4.2 -> main): OK", res.stdout)
+        # Any other PR: no CFE line.
+        code, out = self.gate("rules", feature, [gate_pr(2, "develop", "feature")])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("CFE pin", out)
+
     def test_a_pr_from_a_fork_is_judged_as_one(self):
         # Item 5: the sandbox is private and cannot be forked, so the fork flag is tested here. A fork's branch
         # named release/v1.5.0 is not this repository's release branch.
@@ -2166,6 +2511,54 @@ class GateTests(unittest.TestCase):
         code, out = self.gate("rules", head, [gate_pr(1, "main", "release/v1.5.0", fork=True)])
         self.assertEqual(code, 1, out)
         self.assertIn("PRs into main must come from a release/v<version> branch of this repository, not from a fork", out)
+
+    def test_a_head_branch_that_starts_with_a_dash_is_a_value(self):
+        # #158 item 2 (both reviews of #152; sandbox PR 49 from '-neon152-dash'): the branch reached pr-check as two
+        # arguments, so argparse read '-x' as an option and exited 2, and such a PR could never pass. Now it is one
+        # argument, '--head-branch=<name>'.
+        args = argparse.Namespace(no_remote=True, skip_npm=True)
+        cmd = r.gate_commands("rules", gate_pr(1, head_ref="-x"), args)[0]
+        self.assertIn("--head-branch=-x", cmd)
+        self.assertNotIn("--head-branch", cmd)
+        head = self.branch("feature", self.docs)
+        for name in ("-x", "--skip-changelog", "-h", "--"):
+            with self.subTest(name=name):
+                code, out = self.gate("rules", head, [gate_pr(1, head_ref=name)])
+                self.assertEqual(code, 0, out)
+                self.assertIn("PR #1 ({} -> develop): OK".format(name), out)
+                self.assertNotIn("expected one argument", out)
+
+        # A value, never the option it looks like: a Runtime change without an entry still fails from a branch named
+        # --skip-changelog, and '-x' into main is not a release branch.
+        def runtime(repo):
+            repo.write("Packages/Unity-NOPE/Runtime/A.cs", "class A { int x; }\n")
+        head = self.branch("runtime", runtime)
+        code, out = self.gate("rules", head, [gate_pr(1, head_ref="--skip-changelog")])
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not add an entry under '## [Unreleased]'", out)
+        code, out = self.gate("rules", head, [gate_pr(1, "main", "-x")])
+        self.assertEqual(code, 1, out)
+        self.assertIn("PRs into main must come from a release/v<version> branch (got '-x')", out)
+
+    def test_a_failing_publish_plan_fails_release_tooling(self):
+        # #158 item 6 (Fable's finding 4 on #152): the old step ran the dry run in a shell group whose failure it
+        # ignored; since #152 a failing publish plan fails Release tooling. That is intended (CONTRIBUTING.md,
+        # release steps): Publish release runs the same plan on main after the merge and would refuse to tag, so the
+        # PR finds out first. One cause: a tag that is not vX.Y.Z, while which no release check decides anything.
+        sh("git", "tag", "nightly", cwd=self.repo.root)
+        sh("git", "push", "-q", "origin", "nightly", cwd=self.repo.root)
+        head = rev(self.repo)
+        code, out = self.gate("tooling", head, [], "push", extra=())
+        self.assertEqual(code, 1, out)
+        self.assertIn("tag(s) nightly are not vX.Y.Z or vX.Y.Z-preview.N", out)
+        self.assertIn("::error title=Package gate::commit {}: the dry run failed: publish-plan (exit 1)".format(head[:7]),
+                      out)
+        self.assertIn("**The dry run failed:** publish-plan (exit 1).", out)  # in the job summary too
+        sh("git", "push", "-q", "--delete", "origin", "nightly", cwd=self.repo.root)
+        sh("git", "tag", "-d", "nightly", cwd=self.repo.root)
+        code, out = self.gate("tooling", head, [], "push", extra=())
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("dry run failed", out)
 
 
 class PlayerBenchmarkTests(unittest.TestCase):
@@ -2263,7 +2656,8 @@ class ReleasedTextTests(unittest.TestCase):
             repo.commit("swap two released sections")
             code, out = quiet(r.main, FEATURE_CHECK)
             self.assertEqual(code, 1, out)
-            self.assertIn("the order of the sections is ['1.4.0', '1.4.1'] instead of ['1.4.1', '1.4.0']", out)
+            self.assertIn("the order of the sections is ['Unreleased', '1.4.0', '1.4.1'] instead of "
+                          "['Unreleased', '1.4.1', '1.4.0']", out)
             code, out = quiet(r.main, FEATURE_CHECK + ["--allow-released-edits"])
             self.assertEqual(code, 0, out)
             self.assertIn("::warning title=CHANGELOG::released sections differ from develop (allowed)", out)
@@ -2271,8 +2665,9 @@ class ReleasedTextTests(unittest.TestCase):
                                        "--main-ref", "origin/main"])
             self.assertEqual(code, 1, out)
             self.assertIn("released CHANGELOG sections differ from origin/main: the order of the sections", out)
-            self.assertIn("after the back-merge, the released sections are in the order ['1.4.0', '1.4.1'] instead of "
-                          "['1.4.1', '1.4.0'] as on origin/main", " ".join(r.released_sections_moved(swapped, log, "origin/main")))
+            self.assertIn("after the back-merge, the sections are in the order ['Unreleased', '1.4.0', '1.4.1'] instead "
+                          "of ['Unreleased', '1.4.1', '1.4.0'] as on origin/main",
+                          " ".join(r.released_sections_moved(swapped, log, "origin/main")))
 
     def test_a_bullet_after_a_link_definition_is_part_of_its_section(self):
         log = CHANGELOG_TMPL.format(unreleased="")
@@ -2301,6 +2696,90 @@ class ReleasedTextTests(unittest.TestCase):
         self.assertEqual(r.date_problem(log, "1.4.2"),
                          "CHANGELOG heading '## [1.4.2]' has the date 2025-07-01, which is before [1.4.0] (2025-08-01)")
         self.assertIsNone(r.date_problem(log.replace("2025-07-01", "2025-08-01"), "1.4.2"))
+
+
+class RepeatedSectionTests(unittest.TestCase):
+    """A '## [x.y.z]' heading that is there twice (Neon's observation on #236, Refs #158): every check reads the first
+    section of a name only, so the second one was never checked. Refused on every PR and by prepare."""
+
+    SECOND = "## [1.5.0] - 2020-01-01\n### Removed\n- **Breaking:** the whole API.\n\n"
+
+    def released(self):
+        """What prepare writes for 1.5.0: its section right below [Unreleased], its links added."""
+        return r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Added\n- API one.\n"), "1.5.0", "2026-12-24",
+                                  "1.4.1")
+
+    def test_a_release_pr_with_two_sections_of_its_version_fails(self):
+        # The valid [1.5.0] right below [Unreleased], and a backdated, breaking second [1.5.0] at the bottom: the date,
+        # placement, bump and link checks all read the first, and the release PR passed Release rules.
+        top = self.released()
+        twice = top[:r.link_definitions_start(top)] + self.SECOND + top[r.link_definitions_start(top):]
+        self.assertEqual([n for n, *_ in r.changelog_sections(twice)], ["Unreleased", "1.5.0", "1.4.1", "1.4.0", "1.5.0"])
+        problem = ("CHANGELOG has more than one '## [1.5.0]' section (2 of them): the checks, prepare and the release "
+                   "notes read only the first, so the others are never checked")
+        self.assertEqual(len(r.repeated_section_problems(twice)), 1)
+        self.assertIn(problem, r.repeated_section_problems(twice)[0])
+        self.assertEqual(r.repeated_section_problems(top), [])
+        for extra in ([], ["--allow-released-edits"]):  # no label relaxes it
+            with self.subTest(extra=extra), TempRepo() as repo:
+                sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+                write_version(repo, "1.5.0", twice)
+                repo.commit("Release 1.5.0")
+                code, out = quiet(r.main, RELEASE_CHECK + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("::error title=Release rules::" + problem, out)
+        with TempRepo() as repo:  # the same release with one [1.5.0] passes
+            sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+            write_version(repo, "1.5.0", top)
+            repo.commit("Release 1.5.0")
+            code, out = quiet(r.main, RELEASE_CHECK)
+            self.assertEqual(code, 0, out)
+
+    def test_a_feature_pr_with_a_repeated_section_fails(self):
+        # Every PR, as the link block: a second [Unreleased] (whose entries prepare would never release) or a second
+        # copy of a released section.
+        unreleased = "\n### Fixed\n- A fix.\n"
+        base = CHANGELOG_TMPL.format(unreleased=unreleased)
+        cases = {"[Unreleased]": base.replace("## [1.4.0]", "## [Unreleased]\n### Added\n- Forgotten.\n\n## [1.4.0]", 1),
+                 "[1.4.1]": base.replace("## [1.4.0]", "## [1.4.1] - 2025-08-06\n### Fixed\n- Combine fix.\n\n## [1.4.0]",
+                                         1)}
+        for name, log in cases.items():
+            with self.subTest(name), TempRepo(unreleased=unreleased) as repo:
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log)
+                repo.commit("a second " + name)
+                for extra in ([], ["--allow-released-edits", "--skip-changelog"]):
+                    code, out = quiet(r.main, FEATURE_CHECK + extra)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("::error title=Release rules::CHANGELOG has more than one '## {}' section (2 of "
+                                  "them)".format(name), out)
+
+    def test_prepare_refuses_to_repeat_a_draft_section(self):
+        # The review of #247: a draft '## [1.4.2]' (no link, not on main) passed the check of the CHANGELOG as it is,
+        # and prepare --version 1.4.2 wrote a second [1.4.2] above it. prepare now checks what it would write too.
+        log = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n").replace(
+            "## [1.4.1]", "## [1.4.2] - 2026-12-20\n### Fixed\n- A draft.\n\n## [1.4.1]", 1)
+        self.assertEqual(r.repeated_section_problems(log), [])
+        with TempRepo() as repo:
+            repo.write(r.CHANGELOG, log)
+            repo.commit("a draft [1.4.2]")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("after this release, CHANGELOG has more than one '## [1.4.2]' section (2 of them)", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
+
+    def test_prepare_refuses_a_changelog_with_a_repeated_section(self):
+        log = CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n").replace(
+            "## [1.4.0]", "## [Unreleased]\n### Added\n- Forgotten.\n\n## [1.4.0]", 1)
+        with TempRepo() as repo:
+            repo.write(r.CHANGELOG, log)
+            repo.commit("a second [Unreleased]")
+            code, out = quiet(r.main, ["prepare", "--version", "auto", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("CHANGELOG has more than one '## [Unreleased]' section (2 of them)", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
 
 
 class NoticeAndMergeBaseTests(unittest.TestCase):
@@ -2372,6 +2851,466 @@ class NoticeAndMergeBaseTests(unittest.TestCase):
             self.assertEqual(r.merge_base("develop"), d1)
             code, out = quiet(r.main, FEATURE_CHECK)
             self.assertEqual(code, 0, out)
+
+
+# ---------------------------------------------------------------------------- fail-safe nits of the #152 reviews (#158)
+
+def move_section(log, name, before=None):
+    """The CHANGELOG with section `name` moved above section `before`, or to the end of the sections (above the link
+    definitions)."""
+    spans = {n: (s, e) for n, _d, _b, s, e in r.changelog_sections(log)}
+    s, e = spans[name]
+    piece, rest = log[s:e].rstrip("\n") + "\n\n", log[:s] + log[e:]
+    at = (r.link_definitions_start(rest) if before is None
+          else {n: s for n, _d, _b, s, _e in r.changelog_sections(rest)}[before])
+    return rest[:at] + piece + rest[at:]
+
+
+RELEASE_CHECK = ["pr-check", "--base-ref", "origin/main", "--target", "main", "--head-branch=release/v1.5.0",
+                 "--no-remote"]
+
+
+class ReleaseChecksFailSafeTests(unittest.TestCase):
+    """#158 items 3 to 5: dates, the place of '[Unreleased]' and of a new release, and the link definitions."""
+
+    BASE = CHANGELOG_TMPL.format(unreleased="")
+
+    def released(self, date="2026-12-24"):
+        """BASE after prepare released 1.5.0 on `date`: the section right below [Unreleased], its links added."""
+        return r.update_changelog(CHANGELOG_TMPL.format(unreleased="\n### Added\n- API one.\n"), "1.5.0", date, "1.4.1")
+
+    @staticmethod
+    def release_pr(repo, log):
+        """A hand-made release/v1.5.0 with this CHANGELOG; Release rules of the release PR and the publish plan."""
+        sh("git", "switch", "-q", "-c", "release/v1.5.0", cwd=repo.root)
+        write_version(repo, "1.5.0", log)
+        repo.commit("Release 1.5.0")
+        return quiet(r.main, RELEASE_CHECK), quiet(r.main, ["publish-plan", "--no-remote"])
+
+    def test_a_new_date_is_compared_with_every_dated_section(self):
+        # Item 3 (Neon's finding 2 on #152): [1.5.0] - 2020-01-01 placed below [1.4.0]. date_problem compared only
+        # with the sections below it, found none, and both pr-check --target main and publish-plan passed.
+        for date in ("2020-01-01", "2026-12-24"):
+            top = self.released(date)
+            bottom = move_section(top, "1.5.0")
+            self.assertEqual([n for n, *_ in r.changelog_sections(bottom)], ["Unreleased", "1.4.1", "1.4.0", "1.5.0"])
+            self.assertEqual(r.link_block_problems(bottom), [])
+            for name, log in (("right below [Unreleased]", top), ("at the bottom", bottom)):
+                with self.subTest(date=date, place=name):
+                    want = ("CHANGELOG heading '## [1.5.0]' has the date 2020-01-01, which is before [1.4.1] "
+                            "(2025-08-06)") if date == "2020-01-01" else None
+                    self.assertEqual(r.date_problem(log, "1.5.0"), want)
+        with TempRepo() as repo:
+            (code, out), (plan_code, plan) = self.release_pr(repo, move_section(self.released("2020-01-01"), "1.5.0"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("has the date 2020-01-01, which is before [1.4.1] (2025-08-06)", out)
+            self.assertEqual(plan_code, 1, plan)
+            self.assertIn("release=False", plan)
+            self.assertIn("has the date 2020-01-01, which is before [1.4.1] (2025-08-06)", plan)
+
+    def test_a_release_section_sits_right_below_unreleased(self):
+        # Items 3 and 4: the order rule compares the sections base and head share, so it cannot see where a new one
+        # went. A release PR's section must be the newest released section, right below [Unreleased], as prepare
+        # writes it. (Release notes are read by name, so publish-plan does not check where it sits.)
+        top = self.released()
+        cases = (("at the bottom", move_section(top, "1.5.0"),
+                  "CHANGELOG section [1.5.0] must be the newest released section, right below '## [Unreleased]', "
+                  "not below [1.4.1]"),
+                 ("above [Unreleased]", move_section(top, "1.5.0", before="Unreleased"),
+                  "CHANGELOG section [1.5.0] must be below '## [Unreleased]', not above it"))
+        for name, log, problem in cases:
+            with self.subTest(name), TempRepo() as repo:
+                self.assertEqual(r.placement_problem(log, "1.5.0"), problem)
+                (code, out), (plan_code, plan) = self.release_pr(repo, log)
+                self.assertEqual(code, 1, out)
+                self.assertIn(problem, out)
+                self.assertEqual(plan_code, 0, plan)
+        self.assertIsNone(r.placement_problem(top, "1.5.0"))
+        with TempRepo() as repo:
+            (code, out), _plan = self.release_pr(repo, top)
+            self.assertEqual(code, 0, out)
+
+    def test_unreleased_takes_part_in_the_order(self):
+        # Item 4 (Fable's finding 2 on #152, O2 and O3): a released section above [Unreleased], or [Unreleased] below
+        # every released section, passed without the label, and in the second case the next prepare wrote the new
+        # release at the bottom of the file.
+        before = "['Unreleased', '1.4.1', '1.4.0']"
+        cases = (("[1.4.1] above [Unreleased]", move_section(self.BASE, "1.4.1", before="Unreleased"),
+                  "['1.4.1', 'Unreleased', '1.4.0']"),
+                 ("[Unreleased] at the bottom", move_section(self.BASE, "Unreleased"), "['1.4.1', '1.4.0', 'Unreleased']"))
+        for name, log, now in cases:
+            with self.subTest(name), TempRepo() as repo:
+                self.assertEqual(r.released_bullet_changes(log, self.BASE), {})  # same text, other place
+                self.assertEqual(r.link_block_problems(log), [])
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log)
+                repo.commit("move a section")
+                code, out = quiet(r.main, FEATURE_CHECK)
+                self.assertEqual(code, 1, out)
+                self.assertIn("the order of the sections is {} instead of {}".format(now, before), out)
+                code, out = quiet(r.main, FEATURE_CHECK + ["--allow-released-edits"])
+                self.assertEqual(code, 0, out)  # a deliberate edit, as for released sections
+                code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--no-remote", "--main-ref", "origin/main"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("released CHANGELOG sections differ from origin/main: the order of the sections is {}"
+                              .format(now), out)
+                self.assertIn("after the back-merge, the sections are in the order {}".format(now),
+                              " ".join(r.released_sections_moved(log, self.BASE, "origin/main")))
+
+    def test_a_line_after_the_link_definitions_is_refused_with_a_clear_message(self):
+        # Item 5, first half (Fable's finding 3 on #152, L9): a line after the definitions made them part of the
+        # oldest section, [1.4.0], so the check charged it with every definition as an added line; merged with the
+        # label, every later release PR, which adds its link to them, changed [1.4.0] again and failed. It is now
+        # refused with its own message, also with the label, and prepare refuses it too.
+        comment = "<!-- generated by hand -->"
+        cases = (("an HTML comment after them", self.BASE + comment + "\n"),
+                 ("text among them", self.BASE.replace("\n[1.4.0]: ", "\n{}\n[1.4.0]: ".format(comment), 1)),
+                 ("a bullet after them", self.BASE + "- Slid in.\n"))
+        for name, log in cases:
+            with self.subTest(name), TempRepo(unreleased="\n### Fixed\n- A fix.\n") as repo:
+                problems = r.link_block_problems(log)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("CHANGELOG has 1 line(s) among or after the link definitions at its end", problems[0])
+                self.assertIn("Move the line above the definitions", problems[0])
+                # Why: the next release would change the released section the definitions became part of.
+                after = r.update_changelog(log, "1.4.2", "2026-12-24", "1.4.1")
+                self.assertIn("1.4.0", r.released_bullet_changes(after, log))
+                sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                repo.write(r.CHANGELOG, log.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- A fix.\n", 1))
+                repo.commit(name)
+                for extra in ([], ["--allow-released-edits"]):
+                    code, out = quiet(r.main, FEATURE_CHECK + extra)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("::error title=Release rules::CHANGELOG has 1 line(s) among or after the link "
+                                  "definitions at its end", out)
+                code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--no-remote", "--allow-released-edits"])
+                self.assertEqual(code, 1, out)
+                self.assertIn("after this release, CHANGELOG has 1 line(s) among or after the link definitions", out)
+        # Above the definitions, the same line is part of [1.4.0] (released text, with the label), and a release does
+        # not touch it.
+        above = self.BASE.replace("\n[Unreleased]: ", "\n{}\n\n[Unreleased]: ".format(comment), 1)
+        self.assertEqual(r.link_block_problems(above), [])
+        self.assertIn(comment, r.section_body(above, "1.4.0"))
+        self.assertEqual(r.released_bullet_changes(r.update_changelog(above, "1.4.2", "2026-12-24", "1.4.1"), above), {})
+
+    def test_the_link_definitions_are_compared_with_the_versions(self):
+        # Item 5, second half (Fable's finding 3 on #152, L6 to L8): changing or deleting a released definition passed,
+        # and so did a line that only looks like one. The block now holds what the versions give, as prepare writes it.
+        url, base = r.REPO_URL, self.BASE
+        self.assertEqual(r.link_block_problems(base), [])  # [1.4.0] compares with 1.3.5, which has no section here
+        self.assertEqual(r.link_block_problems(PREVIEW_LOG.format(unreleased="")), [])
+        self.assertEqual(r.link_block_problems("# Changelog\n\n## [Unreleased]\n"), [])  # nothing released yet
+        # A tag the CHANGELOG has no section for may be compared with, as prepare (which reads the tags) does.
+        preview = PREVIEW_LOG.format(unreleased="")
+        spans = {n: (s, e) for n, _d, _b, s, e in r.changelog_sections(preview)}
+        unlisted = (preview[:spans["2.0.0-preview.1"][0]] + preview[spans["2.0.0-preview.1"][1]:]).replace(
+            "[2.0.0-preview.1]: {}/compare/v1.4.1...v2.0.0-preview.1\n".format(url), "")
+        self.assertIn("compare/v2.0.0-preview.1...v2.0.0-preview.2", unlisted)
+        self.assertEqual(r.link_block_problems(unlisted), [])
+        defs = base[r.link_definitions_start(base):]
+        cases = {
+            "a released definition changed (L7)": (base.replace("v1.4.0...v1.4.1", "v1.3.5...v1.4.1"),
+                                                   "[1.4.1] is '[1.4.1]: {}/compare/v1.3.5...v1.4.1' instead of "
+                                                   "'[1.4.1]: {}/compare/v1.4.0...v1.4.1'".format(url, url)),
+            "another target": (base.replace("v1.4.0...v1.4.1", "v1.4.0...v1.4.2"), "[1.4.1] is "),
+            "a released definition removed (L8)": (base.replace("[1.4.1]: {}/compare/v1.4.0...v1.4.1\n".format(url), ""),
+                                                   "[1.4.1] is missing"),
+            "a line that only looks like one (L6)": (base + "[note]: see the README\n", "[note] has no section"),
+            "a version without a section": (base + "[1.3.5]: {}/compare/v1.3.4...v1.3.5\n".format(url),
+                                            "[1.3.5] has no section"),
+            "a repeated definition": (base + "[1.4.1]: {}/compare/v1.4.0...v1.4.1\n".format(url), "[1.4.1] is "),
+            "[Unreleased] behind the newest version": (base.replace("v1.4.1...HEAD", "v1.4.0...HEAD"), "[Unreleased] is"),
+            "another order": (base.replace(defs, defs.splitlines(keepends=True)[1] + defs.splitlines(keepends=True)[0]
+                                           + "".join(defs.splitlines(keepends=True)[2:])), "they are in another order"),
+            "a skipped version the CHANGELOG has": (
+                preview.replace("v2.0.0-preview.1...v2.0.0-preview.2", "v1.4.1...v2.0.0-preview.2"),
+                "[2.0.0-preview.2] is "),
+            "no definitions": (base[:r.link_definitions_start(base)], "CHANGELOG has no link definitions at its end"),
+        }
+        for name, (log, problem) in cases.items():
+            with self.subTest(name):
+                problems = r.link_block_problems(log)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(problem, problems[0])
+        with TempRepo() as repo:  # on a PR, with or without the label: prepare writes the block, nobody edits it
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, cases["a released definition changed (L7)"][0])
+            repo.commit("edit a released link")
+            for extra in ([], ["--allow-released-edits"]):
+                code, out = quiet(r.main, FEATURE_CHECK + extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("::error title=Release rules::the link definitions at the end of the CHANGELOG do not "
+                              "match its versions: [1.4.1] is", out)
+        # What prepare writes always passes: a release, a preview and a graduation.
+        self.assertEqual(r.link_block_problems(self.released()), [])
+        for version, previous in (("2.0.0-preview.3", "2.0.0-preview.2"), ("2.0.0", "1.4.1")):
+            with self.subTest(prepared=version):
+                log = r.update_changelog(PREVIEW_LOG.format(unreleased="\n### Fixed\n- Bug.\n"), version, "2026-12-24",
+                                         previous)
+                self.assertEqual(r.link_block_problems(log), [])
+
+
+class ReleaseChecksReviewNitsTests(unittest.TestCase):
+    """The four non-blocking items of Neon's review of #236 (Refs #158)."""
+
+    BASE = CHANGELOG_TMPL.format(unreleased="")
+
+    def test_a_definition_right_above_the_link_definitions_is_refused(self):
+        # Item 1: link_definitions_start counts a definition right above '[Unreleased]: ...' (blank lines between at
+        # most) as part of the block at the end, so it is not part of [1.4.0] and no released-text check sees it;
+        # link_block_problems started at '[Unreleased]: ...' and skipped it too. Such a line passed pr-check unseen.
+        for line in ("[note]: see the README", "[1.3.5]: https://evil.example/foo"):
+            for gap in ("\n", "\n\n"):
+                log = self.BASE.replace("\n[Unreleased]: ", "\n{}{}[Unreleased]: ".format(line, gap), 1)
+                with self.subTest(line=line, gap=gap):
+                    self.assertNotIn(line, r.section_body(log, "1.4.0"))  # why no other check sees it
+                    problems = r.link_block_problems(log)
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("CHANGELOG has 1 link definition(s) right above the ones at its end that are not "
+                                  "'[Unreleased]' or a version, such as {!r}".format(line), problems[0])
+                    with TempRepo() as repo:
+                        sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+                        repo.write(r.CHANGELOG, log)
+                        repo.commit("a definition above the block")
+                        for extra in ([], ["--allow-released-edits"]):
+                            code, out = quiet(r.main, FEATURE_CHECK + extra)
+                            self.assertEqual(code, 1, out)
+                            self.assertIn("::error title=Release rules::CHANGELOG has 1 link definition(s) right above "
+                                          "the ones at its end", out)
+        # Before the last entry of its section, a reference link's definition is part of the section: released text,
+        # which the label allows, and a release does not touch it.
+        inside = self.BASE.replace("- Or / OrElse.\n", "[note]: see the README\n- Or / OrElse.\n", 1)
+        self.assertIn("[note]: see the README", r.section_body(inside, "1.4.0"))
+        self.assertEqual(r.link_block_problems(inside), [])
+        self.assertEqual(r.link_block_problems(self.BASE), [])
+
+    def test_a_stable_version_never_compares_with_a_preview(self):
+        # Item 2: previous_release skips previews for a stable version, so prepare never writes a preview as the base
+        # of a stable release's compare link. The tolerance for a version the CHANGELOG has no section for accepted
+        # one between the expected base and the version, a preview included.
+        url = r.REPO_URL
+        cases = {"1.4.1": ("v1.4.0...v1.4.1", "v1.4.1-preview.1...v1.4.1", "v1.4.0...v1.4.1"),
+                 "1.4.0 (the oldest)": ("v1.3.5...v1.4.0", "v1.4.0-preview.2...v1.4.0", None)}
+        for name, (now, preview, want) in cases.items():
+            with self.subTest(name):
+                problems = r.link_block_problems(self.BASE.replace(now, preview, 1))
+                self.assertEqual(len(problems), 1, problems)
+                version = name.split()[0]
+                self.assertIn("[{}] is '[{}]: {}/compare/{}'".format(version, version, url, preview), problems[0])
+                if want:
+                    self.assertIn("instead of '[{}]: {}/compare/{}'".format(version, url, want), problems[0])
+        # Still allowed: a stable version comparing with an unlisted stable one (here 1.3.5), and a preview comparing
+        # with an unlisted preview (ReleaseChecksFailSafeTests.test_the_link_definitions_are_compared_with_the_versions).
+        self.assertEqual(r.link_block_problems(self.BASE.replace("v1.3.5...v1.4.0", "v1.3.9...v1.4.0", 1)), [])
+        self.assertEqual(r.link_block_problems(self.BASE), [])
+
+    def test_prepare_refuses_to_write_a_release_below_a_released_section(self):
+        # Item 3: with [Unreleased] moved below [1.4.1] (a released-changelog-edit), prepare wrote [1.4.2] below
+        # [1.4.1], a release PR that Release rules then failed (placement_problem). prepare now runs the same rule.
+        log = move_section(CHANGELOG_TMPL.format(unreleased="\n### Fixed\n- A fix.\n"), "Unreleased", before="1.4.0")
+        self.assertEqual([n for n, *_ in r.changelog_sections(log)], ["1.4.1", "Unreleased", "1.4.0"])
+        with TempRepo() as repo:
+            sh("git", "switch", "-q", "-c", "feature", cwd=repo.root)
+            repo.write(r.CHANGELOG, log)
+            repo.commit("[Unreleased] below [1.4.1]")
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--no-remote",
+                                       "--allow-released-edits", "--write"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("after this release, CHANGELOG section [1.4.2] must be the newest released section, right "
+                          "below '## [Unreleased]', not below [1.4.1]", out)
+            self.assertEqual((repo.root / r.CHANGELOG).read_text(encoding="utf-8"), log)  # nothing written
+            self.assertIn('"version": "1.4.1"', (repo.root / r.PACKAGE_JSON).read_text(encoding="utf-8"))
+        with TempRepo(unreleased="\n### Fixed\n- A fix.\n") as repo:  # in its place, prepare writes the release
+            code, out = quiet(r.main, ["prepare", "--version", "1.4.2", "--date", "2026-12-24", "--no-remote", "--write"])
+            self.assertEqual(code, 0, out)
+            names = [n for n, *_ in r.changelog_sections((repo.root / r.CHANGELOG).read_text(encoding="utf-8"))]
+            self.assertEqual(names, ["Unreleased", "1.4.2", "1.4.1", "1.4.0"])
+
+    def test_a_boolean_number_or_unreadable_labels_fail_closed(self):
+        # Item 4: bool is an int in Python, so a JSON true or false passed as a PR number; labels that are not label
+        # objects with a name failed with a traceback. Both now fail the job with a clear message (fails closed).
+        cases = {json.dumps([dict(api_pr(42), number=True)]): "is not a pull request",
+                 json.dumps([dict(api_pr(42), number=False)]): "is not a pull request",
+                 '[{"number": true}]': "is not a pull request",
+                 json.dumps([dict(api_pr(42), labels="skip-changelog")]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=["skip-changelog"])]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=[{"name": 7}])]): "the labels of pull request #42 cannot be read",
+                 json.dumps([dict(api_pr(42), labels=None)]): "the labels of pull request #42 cannot be read"}
+        for text, why in cases.items():
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                pulls, output = Path(tmp) / "pulls.json", Path(tmp) / "output"
+                pulls.write_text(text, encoding="utf-8")
+                code, out = quiet(r.main, ["gate-prs", "--head-sha", "h" * 40, "--repo", "me/repo", "--pulls",
+                                           str(pulls), "--github-output", str(output)])
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertFalse(output.exists(), "no count for the jobs")
+        no_labels = {k: v for k, v in api_pr(42).items() if k != "labels"}  # no key at all: no labels
+        self.assertEqual(r.gate_prs([no_labels], "h" * 40, "me/repo"),
+                         [{"number": 42, "base": "develop", "head_ref": "feature", "fork": False, "labels": []}])
+
+
+class CfePinTests(unittest.TestCase):
+    """#213: every release PR states whether the head-to-head suite's CSharpFunctionalExtensions pin is current, as
+    headtohead.py cfe-latest reports it. The maintainer's decision: a newer CFE warns, it does not block a release;
+    NuGet out of reach is "unknown", never a pass. NuGet is never reached here: cfe_latest_run is replaced."""
+
+    CURRENT = (0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n")
+    NEWER = (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0 (update Directory.Packages.props, restore, then cfe-pin)\n")
+    UNREACHABLE = (2, "CFE on NuGet: unknown (https://api.nuget.org/v3-flatcontainer/csharpfunctionalextensions/"
+                      "index.json could not be read: URLError: <urlopen error [Errno 8] nodename nor servname provided, "
+                      "or not known>); pinned: 3.7.0\n")
+
+    def status(self, result):
+        with mock.patch.object(r, "cfe_latest_run", return_value=result):
+            return r.cfe_pin_status()
+
+    def test_current_not_current_or_unknown(self):
+        state, line = self.status(self.CURRENT)
+        self.assertEqual(state, "current")
+        self.assertEqual(line, "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0, "
+                               "NuGet's newest stable version (headtohead.py cfe-latest).")
+        state, line = self.status(self.NEWER)
+        self.assertEqual(state, "not current")
+        self.assertIn("NuGet's newest stable CSharpFunctionalExtensions is 3.8.0, the head-to-head suite pins 3.7.0", line)
+        self.assertIn('This does not block the release; moving the pin needs new published runs '
+                      '(dotnet/benchmarks/HeadToHead/README.md, "A new CFE version")', line)
+        state, line = self.status(self.UNREACHABLE)
+        self.assertEqual(state, "unknown")
+        self.assertIn("Whether the CFE pin is current is unknown: headtohead.py cfe-latest could not tell (exit 2: CFE on "
+                      "NuGet: unknown (https://api.nuget.org/", line)
+        self.assertIn("This does not block the release; run `python3 -B {} cfe-latest` again".format(r.CFE_TOOL), line)
+        # Anything but exactly "current" or "not current" is unknown, never a pass. Exit 1 alone is not "not current":
+        # before #213, cfe-latest also exited 1 with a traceback when NuGet could not be reached.
+        for result, detail in (
+                ((1, "Traceback (most recent call last):\nurllib.error.URLError: <urlopen error timed out>\n"),
+                 "exit 1: urllib.error.URLError: <urlopen error timed out>"),
+                ((1, "::error title=Head-to-head::catalogue.json: must be an object with schema 1\n"), "exit 1: ::error"),
+                ((None, "{} is missing".format(r.CFE_TOOL)), "({} is missing)".format(r.CFE_TOOL)),
+                ((0, "CFE on NuGet: 3.8.0; pinned: 3.7.0\n"), "exit 0: CFE on NuGet: 3.8.0"),
+                ((1, "CFE on NuGet: 3.7.0; pinned: 3.7.0\n"), "exit 1: CFE on NuGet: 3.7.0"),
+                ((0, "CFE on NuGet: 3.7.0; pinned: 3.7.0\nCFE on NuGet: 3.8.0; pinned: 3.7.0\n"), "exit 0: "),
+                ((0, ""), "exit 0: no output"),
+                ((None, "timed out after 120 seconds"), "(timed out after 120 seconds)")):
+            with self.subTest(result=result):
+                state, line = self.status(result)
+                self.assertEqual(state, "unknown", line)
+                self.assertIn(detail, line)
+
+    def test_the_versions_in_the_line_are_numbers(self):
+        # Item 3 of the review of #246: any token read as a version, so "unknown" with exit 1 read as "not current".
+        for result in ((1, "CFE on NuGet: unknown; pinned: 3.7.0\n"), (1, "CFE on NuGet: 3.8.0x; pinned: 3.7.0\n"),
+                       (1, "CFE on NuGet: 3.8.0; pinned: 3.7.0x\n"), (1, "CFE on NuGet: 3.8; pinned: v3.7.0\n"),
+                       (0, "CFE on NuGet: latest; pinned: latest\n")):
+            with self.subTest(result=result):
+                self.assertEqual(self.status(result)[0], "unknown")
+        self.assertEqual(self.status((1, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0 (update ...)\n"))[0], "not current")
+        self.assertEqual(self.status((0, "CFE on NuGet: 3.7.0.1; pinned: 3.7.0.1\n"))[0], "current")
+
+    def test_no_path_exits_non_zero(self):
+        # Item 1 of the review of #246: output that is not UTF-8, an exception while running or reading the tool, and a
+        # summary or output file that cannot be written made cfe-check exit 1. Each is now unknown or a warning, exit 0.
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path(r.CFE_TOOL).parent.mkdir(parents=True)
+                Path(r.CFE_TOOL).write_text("import sys\nsys.stdout.buffer.write(b'bad \\xff\\xfe bytes\\n')\nsys.exit(1)\n",
+                                            encoding="utf-8")
+                code, out = r.cfe_latest_run()
+                self.assertEqual((code, out), (1, "bad \ufffd\ufffd bytes\n"))
+                state, line = r.cfe_pin_status()
+                self.assertEqual(state, "unknown")
+                self.assertIn("(exit 1: bad \\ufffd\\ufffd bytes)", line)  # ASCII, for the annotation in any locale
+                code, out = quiet(r.main, ["cfe-check"])
+                self.assertEqual(code, 0, out)
+                self.assertTrue(out.startswith("::warning title=CFE pin::Whether the CFE pin is current is unknown"), out)
+            finally:
+                os.chdir(old)
+        for failure in (RuntimeError("boom"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+                        MemoryError()):
+            with self.subTest(failure=failure), mock.patch.object(r, "cfe_latest_run", side_effect=failure):
+                state, line = r.cfe_pin_status()
+                self.assertEqual(state, "unknown")
+                self.assertIn("cfe-check failed ({}".format(type(failure).__name__), line)
+                code, out = quiet(r.main, ["cfe-check"])
+                self.assertEqual(code, 0, out)
+        with mock.patch.object(r, "cfe_judge", side_effect=IndexError("parse")):
+            self.assertEqual(r.cfe_pin_status()[0], "unknown")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "cfe_latest_run", return_value=self.CURRENT):
+            missing = str(Path(tmp) / "no-such-dir" / "file")
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": missing}):
+                code, out = quiet(r.main, ["cfe-check", "--summary", "--github-output", missing])
+            self.assertEqual(code, 0, out)
+            self.assertIn("::notice title=CFE pin::The CFE pin is current", out)
+            self.assertIn("::warning title=CFE pin::cannot write the job summary (", out)
+            self.assertIn("::warning title=CFE pin::cannot write --github-output (", out)
+            self.assertFalse(Path(missing).parent.exists())
+
+    def test_the_command_warns_and_never_fails(self):
+        for result, level, state in ((self.CURRENT, "notice", "current"), (self.NEWER, "warning", "not current"),
+                                     (self.UNREACHABLE, "warning", "unknown")):
+            with self.subTest(state), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(r, "cfe_latest_run", return_value=result):
+                summary, output = Path(tmp) / "summary.md", Path(tmp) / "output"
+                with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                    code, out = quiet(r.main, ["cfe-check", "--summary", "--github-output", str(output)])
+                self.assertEqual(code, 0, out)
+                _, line = r.cfe_pin_status()
+                self.assertEqual(out, "::{} title=CFE pin::{}\n".format(level, line))
+                self.assertEqual(summary.read_text(encoding="utf-8"), "### CFE pin: {}\n\n{}\n\n".format(state, line))
+                self.assertEqual(output.read_text(encoding="utf-8"), "cfe_state={}\ncfe={}\n".format(state, line))
+                summary.unlink()
+                with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                    self.assertEqual(quiet(r.main, ["cfe-check"])[0], 0)
+                self.assertFalse(summary.exists(), "the summary only with --summary")
+
+    def test_it_runs_the_suite_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                self.assertEqual(r.cfe_latest_run(), (None, "{} is missing".format(r.CFE_TOOL)))
+                Path(r.CFE_TOOL).parent.mkdir(parents=True)
+                Path(r.CFE_TOOL).write_text("import sys\nprint('args', sys.argv[1:])\nsys.exit(1)\n", encoding="utf-8")
+                self.assertEqual(r.cfe_latest_run(), (1, "args ['cfe-latest']\n"))
+            finally:
+                os.chdir(old)
+
+    def test_only_a_release_pr_states_it(self):
+        args = argparse.Namespace(no_remote=True, skip_npm=True)
+        cfe = [sys.executable, ".github/scripts/release.py", "cfe-check", "--summary"]
+        self.assertIn(cfe, r.gate_commands("rules", gate_pr(1, "main", "release/v1.7.0"), args))
+        for pr in (gate_pr(1), gate_pr(2, "develop", "release/v1.7.0"), gate_pr(3, "main", "feature"),
+                   gate_pr(4, "develop", "back-merge/v1.6.0"), gate_pr(5, "main", "release/v1.7.0", fork=True)):
+            with self.subTest(pr=pr):
+                self.assertNotIn(cfe, r.gate_commands("rules", pr, args))
+        for check in ("package", "tooling"):
+            self.assertNotIn(cfe, r.gate_commands(check, gate_pr(1, "main", "release/v1.7.0"), args))
+
+    def test_prepare_release_puts_it_in_the_release_pr(self):
+        # The release PR's body and the run summary of Prepare release say it too (Release rules repeats it on every
+        # run of the release PR). An empty output still says "unknown", never nothing.
+        text = (Path(r.__file__).resolve().parents[1] / "workflows" / "release-prepare.yml").read_text(encoding="utf-8")
+        step = text.index("      - name: CFE pin (headtohead.py cfe-latest)\n        id: cfe\n")
+        self.assertLess(text.index("python3 .github/scripts/release.py prepare"), step)
+        self.assertIn('run: python3 .github/scripts/release.py cfe-check --github-output "$GITHUB_OUTPUT"',
+                      text[step:step + 600])
+        self.assertNotIn("continue-on-error", text)
+        self.assertEqual(text.count("          CFE: ${{ steps.cfe.outputs.cfe }}\n"), 2)
+        line = 'echo "**CFE pin:** ${CFE:-unknown: the CFE pin step wrote nothing.}"'
+        self.assertEqual(text.count(line), 2)
+        body = text[text.index("Release **v$VERSION** of"):text.index("gh pr create --base main")]
+        self.assertIn(line, body)
+        self.assertLess(body.index(line), body.index('echo "## Release notes"'))
+        summary = text[text.index("      - name: Release notes\n"):text.index("      - name: Push release branch")]
+        self.assertIn(line, summary)
+        self.assertIn("GITHUB_STEP_SUMMARY", summary)
+        for cfe in ("", "The CFE pin is current: the head-to-head suite pins CSharpFunctionalExtensions 3.7.0."):
+            with self.subTest(cfe=cfe):
+                out = subprocess.run(["bash", "-c", line], env=dict(os.environ, CFE=cfe), stdout=subprocess.PIPE,
+                                     text=True, check=True).stdout
+                self.assertEqual(out, "**CFE pin:** {}\n".format(cfe or "unknown: the CFE pin step wrote nothing."))
 
 
 if __name__ == "__main__":

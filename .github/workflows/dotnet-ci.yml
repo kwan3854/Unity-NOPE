@@ -140,7 +140,7 @@ jobs:
   both-defines:
     # NOPE_UNITASK and NOPE_AWAITABLE together must keep compiling (#46). The package source has no
     # ambiguous call with both backends visible; user code needs an explicit return type on an async
-    # lambda where both flavours apply (README, "Using both defines"). Since #159 the job also compiles
+    # lambda where both flavours apply (Documentation~/async.md, "Using both defines"). Since #159 the job also compiles
     # what Unity compiles into its test assemblies with both defines, and the user-like call sites of
     # Assets/Tests/BothDefines, whose ambiguous calls must fail with CS0121 and nothing else.
     name: Compile with NOPE_UNITASK + NOPE_AWAITABLE
@@ -160,9 +160,13 @@ jobs:
           dotnet build src/NOPE.Runtime.Awaitable/NOPE.Runtime.Awaitable.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE" -p:RestoreLockedMode=false
       - name: Build the test sources and the user-like call sites with both defines (tests/NOPE.BothDefines)
-        # TestKit and Suite as they are, Suite/UnitySmoke with UNITY_5_3_OR_NEWER, Assets/Tests/BothDefines; against
-        # src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the overload it binds to (#159).
-        run: dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
+        # TestKit and Suite with UNITY_5_3_OR_NEWER (default, #168), then TestKit and Suite outside UnitySmoke
+        # without UNITY_5_3_OR_NEWER so the .NET-only test regions stay checked with both defines too; plus
+        # Assets/Tests/BothDefines, against src/NOPE.Runtime.BothDefines. Every call site that compiles also pins the
+        # overload it binds to (#159).
+        run: |
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -p:NopeUnitySuite=false
       - name: The ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
         # NOPE_AMBIGUITY_PROBE compiles the calls marked "// expect CS0121" and "// expect CS0619" (#81: a task-returning
         # callback with a state binds an overload reserved for #105): the build must fail (its exit code, not
@@ -172,13 +176,15 @@ jobs:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
           python3 -B ../.github/scripts/test_check_expected_errors.py
+          mkdir -p tests/NOPE.BothDefines/obj
+          log=tests/NOPE.BothDefines/obj/ambiguity-probe.log
           status=0
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
-            -p:NopeAmbiguityProbe=true > ambiguity-probe.log 2>&1 || status=$?
-          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe.log \
+            -p:NopeAmbiguityProbe=true > "$log" 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log "$log" \
               --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
-            echo "::group::ambiguity-probe.log (dotnet build exited with $status)"
-            cat ambiguity-probe.log
+            echo "::group::$log (dotnet build exited with $status)"
+            cat "$log"
             echo "::endgroup::"
             exit 1
           fi
@@ -189,19 +195,110 @@ jobs:
         run: |
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH"
+          dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore \
+            "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" -p:NopeUnitySuite=false
       - name: With the fast path too, the ambiguous call sites fail with CS0121, the reserved ones with CS0619, and nothing else does
         # The same check as above, against the fast-path entries.
         env:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
+          mkdir -p tests/NOPE.BothDefines/obj
+          log=tests/NOPE.BothDefines/obj/ambiguity-probe-fast-path.log
           status=0
           dotnet build tests/NOPE.BothDefines/NOPE.BothDefines.csproj -c Release --no-restore -tl:off \
             "-p:NopeDefines=NOPE_UNITASK%3BNOPE_AWAITABLE%3BNOPE_SYNC_FAST_PATH" \
-            -p:NopeAmbiguityProbe=true > ambiguity-probe-fast-path.log 2>&1 || status=$?
-          if ! python3 -B ../.github/scripts/check_expected_errors.py --log ambiguity-probe-fast-path.log \
+            -p:NopeAmbiguityProbe=true > "$log" 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log "$log" \
               --build-exit-code "$status" ../Assets/Tests/BothDefines/BothDefinesCallSites.cs; then
-            echo "::group::ambiguity-probe-fast-path.log (dotnet build exited with $status)"
-            cat ambiguity-probe-fast-path.log
+            echo "::group::$log (dotnet build exited with $status)"
+            cat "$log"
+            echo "::endgroup::"
+            exit 1
+          fi
+
+  coexistence:
+    # NOPE next to UniTask, R3 and MessagePipe (#109, dotnet/tests/NOPE.Coexistence/README.md), against their NuGet
+    # packages, in the UniTask and the Awaitable flavor. build-test compiles both projects already (they are in NOPE.sln),
+    # so an ambiguous foreign call (CS0121) fails that job; this one checks what compiling cannot show. The Unity half
+    # (VContainer, the Unity layers of the libraries, a scenario that runs them together) is the coexistence job of
+    # unity-tests.yml.
+    name: Coexistence (UniTask, R3, MessagePipe; both flavors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          cache: true
+          cache-dependency-path: dotnet/**/packages.lock.json
+      - name: Only the documented aliases, every NOPE namespace, pinned library versions
+        run: |
+          python3 -B -W error::ResourceWarning ../.github/scripts/test_check_coexistence.py
+          python3 -B -W error::ResourceWarning ../.github/scripts/test_prepare_memorypack_unity.py
+          python3 -B ../.github/scripts/check_coexistence.py
+      - name: Build the checker and restore
+        id: checker
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet restore NOPE.sln --locked-mode
+          dotnet build tools/ApiCoverage/ApiCoverage.csproj -c Release --no-restore
+      - name: Build the R3 minimum version floor (src/NOPE.R3.Floor, R3 1.0.4)
+        # Compiles NOPE.R3 against the minimum R3 version declared in NOPE.R3.asmdef (checked by check_coexistence.py),
+        # pinned via locked restore in dotnet/src/NOPE.R3.Floor/Directory.Packages.props + packages.lock.json (#88).
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build src/NOPE.R3.Floor/NOPE.R3.Floor.csproj -c Release --no-restore
+      - name: Build the UniTask flavor (tests/NOPE.Coexistence)
+        id: unitask
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore
+      - name: Build the Awaitable flavor (tests/NOPE.Coexistence.Awaitable)
+        id: awaitable
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        run: dotnet build tests/NOPE.Coexistence.Awaitable/NOPE.Coexistence.Awaitable.csproj -c Release --no-restore
+      - name: UniTask flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        # tools/ApiCoverage --coexistence (Coexistence.cs): NopeSurface must use every public type, extension family and
+        # static method name of the runtime and of the optional R3 and MemoryPack adapters it compiled against (so new
+        # API fails here until AllNamespaces.cs calls it), and each method of ForeignCalls must call the same methods as
+        # its twin in ForeignCallsWithoutNope.
+        if: ${{ !cancelled() && steps.unitask.outcome == 'success' }}
+        run: |
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Runtime.dll \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.R3.dll \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.MemoryPack.dll \
+            tests/NOPE.Coexistence/bin/Release/netstandard2.1/NOPE.Coexistence.dll
+      - name: Awaitable flavor - every public type, extension family and static method used; foreign calls bound alike with and without NOPE
+        if: ${{ !cancelled() && steps.awaitable.outcome == 'success' }}
+        run: |
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Runtime.dll \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.R3.dll \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+          dotnet tools/ApiCoverage/bin/Release/net9.0/ApiCoverage.dll --coexistence \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.MemoryPack.dll \
+            tests/NOPE.Coexistence.Awaitable/bin/Release/netstandard2.1/NOPE.Coexistence.Awaitable.dll
+      - name: The known collisions fail as pinned (CS0104 without the aliases, CS0234 in a namespace named Result)
+        # NOPE_COEXISTENCE_PROBE compiles KnownCollisions*.cs, whose lines marked "// expect CSxxxx" must fail with exactly
+        # those errors and no other line may fail: R3's Unit and Result against NOPE's (docs/design/04-ecosystem-coexistence.md,
+        # E-1 and E-2). When R3 or NOPE renames a type, an error disappears and the pin fails until the files are updated.
+        if: ${{ !cancelled() && steps.checker.outcome == 'success' }}
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          status=0
+          dotnet build tests/NOPE.Coexistence/NOPE.Coexistence.csproj -c Release --no-restore -tl:off \
+            -p:NopeCoexistenceProbe=true > coexistence-probe.log 2>&1 || status=$?
+          if ! python3 -B ../.github/scripts/check_expected_errors.py --log coexistence-probe.log --build-exit-code "$status" \
+              tests/NOPE.Coexistence/KnownCollisions.cs tests/NOPE.Coexistence/KnownCollisionsWithAliases.cs; then
+            echo "::group::coexistence-probe.log (dotnet build exited with $status)"
+            cat coexistence-probe.log
             echo "::endgroup::"
             exit 1
           fi
@@ -217,11 +314,15 @@ jobs:
     # check leaves every open PR waiting for a context that never reports.
     name: Suite gates
     runs-on: ubuntu-latest
-    # 40 minutes: 2.5 times the p90 of the job, 16.1 minutes (median 13.1) over the 16 jobs of 2026-12-09 that measured all
-    # three targets, and over all 27 that measured since the job exists (#171). The same work took from 10.0 minutes to more
-    # than 20 (#167, cancelled at the old limit of 20), depending on the runner. Test execution makes the time (five coverlet
-    # runs and one Stryker run per target; the analyzers, about half of it), not the builds.
-    timeout-minutes: 40
+    # 75 minutes. Until batch 8b (#324) the limit was 40: 2.5 times the p90 of the job, 16.1 minutes (median 13.1) over the
+    # 16 jobs of 2026-12-09 that measured all three targets, and over all 27 that measured since the job exists (#171). The
+    # same work took from 10.0 minutes to more than 20 (#167, cancelled at the old limit of 20), depending on the runner.
+    # Test execution makes the time (five coverlet runs and one Stryker run per target), not the builds. Batch 8b's rules
+    # (NOPE003 to NOPE008) took the analyzers' Stryker run from 208 mutants and 294 tests (3.2 minutes of a 12.4-minute job
+    # on develop a4b6d8d) to 974 mutants and 526 tests. The batch's first job was cancelled at 40 minutes: the analyzers'
+    # Stryker run started testing after 18 minutes and was not done 22 minutes later. Since then Measure gives Stryker every
+    # core of the runner (--concurrency below; Stryker's default is half of them).
+    timeout-minutes: 75
     permissions:
       contents: read
       issues: read # gate 8 asks whether the issue a skipped test names is open
@@ -246,6 +347,8 @@ jobs:
           python3 -B ../.github/scripts/test_check_suite_sources.py
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
+          python3 -B ../.github/scripts/test_attempt_artifacts.py
+          python3 -B ../.github/scripts/test_prepare_sample_project.py
       - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
         if: ${{ !cancelled() }}
         run: python3 -B ../.github/scripts/check_suite_sources.py shape --root ..
@@ -305,11 +408,12 @@ jobs:
         # Branch coverage of asynchronous code can vary between runs (#139; Maybe Select / SelectMany did until #70): the gate
         # takes the best single run of five against the lowest single run of the baseline's twenty, never the union of the runs.
         # coverage-differences.json lists the entries on which the five runs differed, for the warnings of the next step.
+        # --concurrency: one Stryker test session per core (Stryker's default is half the cores); the same mutants, sooner.
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outputs.measure == 'true' }}
         run: |
           rm -rf artifacts/suite-gates
           dotnet run -c Release --no-restore --project tools/Measure -- baseline --runs 5 --mutation-runs 1 --output artifacts/suite-gates/measured.json \
-            --coverage-differences artifacts/suite-gates/coverage-differences.json
+            --coverage-differences artifacts/suite-gates/coverage-differences.json --concurrency "$(nproc)"
       - name: Gates 2 to 4, no runtime file and region below docs/testing/baseline.json; job summary
         if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.changes.outcome == 'success' }}
         run: |
