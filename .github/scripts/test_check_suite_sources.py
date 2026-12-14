@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -2058,6 +2059,31 @@ class ThreadHopTests(Repo):
             ("", "private static class Inner { public static SynchronizationContext Make() => null; }",
              "_ = new Lazy<SynchronizationContext>(Make).Value;", "new Lazy<SynchronizationContext>("),
             ("", "", "_ = new Lazy<SynchronizationContext>((Func<SynchronizationContext>)(() => null)).Value;", "new Lazy<"),
+            # Named-argument labels other than `valueFactory:` and modifiers before a lone ident fail closed.
+            ("", "private static SynchronizationContext Make() => null;",
+             "_ = new Lazy<SynchronizationContext>(isThreadSafe: Make).Value;", "new Lazy<SynchronizationContext>("),
+            ("", "private static SynchronizationContext Make() => null;",
+             "_ = new Lazy<SynchronizationContext>(static Make).Value;", "new Lazy<SynchronizationContext>("),
+            # Conditional directives splitting a Lazy or EnsureInitialized call fail closed (otherwise a Unity branch
+            # can drop the factory or switch it to `true` while .NET compiles the allowed overload).
+            ("", "", "_ = new Lazy<SynchronizationContext>(\n#if !UNITY_5_3_OR_NEWER\n() => null\n#else\ntrue\n#endif\n).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>(\n#if !UNITY_5_3_OR_NEWER\n() => null\n#endif\n).Value;",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy<SynchronizationContext>\n#if !UNITY_5_3_OR_NEWER\n(() => null).Value;\n#else\n().Value;\n#endif\n",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "_ = new Lazy\n#if !UNITY_5_3_OR_NEWER\n<SynchronizationContext>(() => null).Value;\n#else\n<SynchronizationContext>().Value;\n#endif\n",
+             "new Lazy<SynchronizationContext>("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized(ref ctx\n"
+                     "#if !UNITY_5_3_OR_NEWER\n, () => null\n#endif\n);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; bool done = false; object gate = null; "
+                     "LazyInitializer.EnsureInitialized(ref ctx,\n#if UNITY_5_3_OR_NEWER\nref done, ref gate\n"
+                     "#else\nref gate, () => null\n#endif\n);", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized\n"
+                     "#if !UNITY_5_3_OR_NEWER\n(ref ctx, () => null);\n#else\n(ref ctx);\n#endif\n", "EnsureInitialized("),
+            ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized<\n"
+                     "#if !UNITY_5_3_OR_NEWER\nSynchronizationContext>(ref ctx, () => null);\n"
+                     "#else\nSynchronizationContext>(ref ctx);\n#endif\n", "EnsureInitialized<"),
             ("", "", "SynchronizationContext ctx = null; LazyInitializer.EnsureInitialized(ref ctx);", "EnsureInitialized("),
             ("", "", "SynchronizationContext ctx = null; System.Threading.LazyInitializer.EnsureInitialized"
                      "<SynchronizationContext>(ref ctx);", "EnsureInitialized<SynchronizationContext>("),
@@ -2084,6 +2110,53 @@ class ThreadHopTests(Repo):
                 problems = self.shape("[Test] public void X() { " + statements + " }")
                 self.assertTrue(any(needle in p and c.OUTSIDE_DERIVED_REF in p for p in problems), problems)
 
+        # A method group counts only when declared in a conditional branch covering the call and not via explicit
+        # interface implementation (otherwise a base/using-static/other-partial-part bool field wins in C#).
+        for desc, extra_files, src in (
+            ("#if-guarded method in enclosing type",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase {\n"
+             "#if !UNITY_5_3_OR_NEWER\n    private static SynchronizationContext Make() => null;\n#endif\n"
+             "    [Test] public void X() { _ = new Lazy<SynchronizationContext>(Make).Value; }\n"
+             "  }\n}"),
+            ("#if-guarded method in sibling branch",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase {\n"
+             "#if !UNITY_5_3_OR_NEWER\n    private static SynchronizationContext Make() => null;\n"
+             "#else\n    [Test] public void X() { _ = new Lazy<SynchronizationContext>(Make).Value; }\n#endif\n"
+             "  }\n}"),
+            ("explicit interface implementation with base bool field",
+             {"Assets/Tests/Suite/FlagBase.cs": "namespace NOPE.Tests.Suite { public interface IFlag { void Make(); } "
+                                                "public class FlagBase { protected const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public class P : FlagBase, IFlag {\n"
+             "    void IFlag.Make() { }\n"
+             "    [Test] public void X() {\n#if UNITY_5_3_OR_NEWER\n      _ = new Lazy<SynchronizationContext>(Make).Value;\n#endif\n    }\n"
+             "  }\n}"),
+            ("explicit interface implementation with partial-part bool field",
+             {"Assets/Tests/Suite/P.Part.cs": "namespace NOPE.Tests.Suite { public interface IFlag { void Make(); } "
+                                              "public partial class P { private const bool Make = true; } }"},
+             "using System; using System.Threading; using NUnit.Framework;\n"
+             "namespace NOPE.Tests.Suite {\n"
+             "  public partial class P : IFlag {\n"
+             "    void IFlag.Make() { }\n"
+             "    [Test] public void X() {\n#if UNITY_5_3_OR_NEWER\n      _ = new Lazy<SynchronizationContext>(Make).Value;\n#endif\n    }\n"
+             "  }\n}"),
+        ):
+            with self.subTest(desc=desc):
+                self.tearDown()
+                self.setUp()
+                for rel, body in extra_files.items():
+                    self.add(rel, body)
+                self.add("Assets/Tests/Suite/A.cs", src)
+                problems = c.check_shape(self.root)
+                self.assertTrue(any("new Lazy<SynchronizationContext>(" in p and c.LAZY_CREATE in p for p in problems), problems)
+
         # Green: the overloads that take a factory, as a lambda, an anonymous method or a method of the type (the form
         # of AllocationCatalogueTests), the name Lazy that is no creation, and EnsureInitialized with a factory last.
         self.tearDown()
@@ -2092,6 +2165,17 @@ class ThreadHopTests(Repo):
             "private static readonly Lazy<List<int>> Cases = new Lazy<List<int>>(Collect);\n"
             "private static List<int> Collect() => Kit.Collect(Collect<int>);\n"
             "private static List<int> Collect<TItem>() => null;\n"
+            "#if NOPE_UNITASK\n"
+            "private static List<int> BranchCollect() => null;\n"
+            "[Test] public void SameBranch() {\n"
+            "  _ = new Lazy<List<int>>(BranchCollect).Value;\n"
+            "#if UNITY_5_3_OR_NEWER\n"
+            "  _ = new Lazy<List<int>>(BranchCollect).Value;\n"
+            "  _ = new Lazy<List<int>>(Collect).Value;\n"
+            "  _ = new Lazy<int>(() => 1).Value;\n"
+            "#endif\n"
+            "}\n"
+            "#endif\n"
             "private static class Names { public const string Lazy = \"the second input is not awaited\"; }\n"
             "[Test] public void X() {\n"
             "  _ = new Lazy<int>(() => 1).Value;\n"
@@ -2236,11 +2320,27 @@ class SuiteReferenceScopeTests(unittest.TestCase):
         out = subprocess.run(["git", "-C", REPOSITORY_ROOT, "ls-files", "-z", "--", "dotnet/"],
                              check=True, capture_output=True).stdout.decode("utf-8")
         self.build_files = set(p for p in out.split("\0") if p.endswith((".csproj", ".props", ".targets")))
+        self.trees = {}
 
     @staticmethod
-    def text(rel):
-        with open(os.path.join(REPOSITORY_ROOT, rel), encoding="utf-8-sig") as fh:
-            return fh.read()
+    def local_tag(elem):
+        return elem.tag.split("}", 1)[-1]
+
+    def tree(self, rel):
+        if rel not in self.trees:
+            with open(os.path.join(REPOSITORY_ROOT, rel), encoding="utf-8-sig") as fh:
+                self.trees[rel] = ET.fromstring(fh.read())
+        return self.trees[rel]
+
+    def property_values(self, files, name):
+        out = []
+        for f in files:
+            for elem in self.tree(f).iter():
+                if self.local_tag(elem) == "PropertyGroup":
+                    for child in elem:
+                        if self.local_tag(child) == name:
+                            out.append((f, (child.text or "").strip()))
+        return out
 
     def expand(self, value, defining, files, project, seen=()):
         """Every text that value (written in the file defining) can stand for: each $(Name) replaced by each definition
@@ -2256,22 +2356,32 @@ class SuiteReferenceScopeTests(unittest.TestCase):
             subs = [REPOSITORY_ROOT + "/"]
         else:
             self.assertNotIn(name, seen, "{}: $({}) is defined through itself".format(defining, name))
-            pattern = re.compile(r"<{0}(?:\s[^>]*)?>([^<]*)</{0}>".format(name))
-            subs = [x for f in files for d in pattern.finditer(self.text(f))
-                    for x in self.expand(d.group(1), f, files, project, seen + (name,))]
+            subs = [x for f, raw in self.property_values(files, name)
+                    for x in self.expand(raw, f, files, project, seen + (name,))]
             self.assertTrue(subs, "{}: $({}) has no definition in {}".format(defining, name, files))
         return [x for sub in subs for x in self.expand(value[:m.start()] + sub + value[m.end():], defining, files, project, seen)]
 
-    def paths(self, value, defining, files, project, base):
-        """The repository paths that a path written in defining can be, a relative one read from base; the folder part of
-        a wildcard."""
+    def paths(self, value, defining, files, project, base, allow_item_ref=False):
+        """The repository paths that a semicolon-separated path list written in defining can be, relative ones read from
+        base; the folder part of a wildcard."""
         out = []
-        for x in self.expand(value, defining, files, project):
-            self.assertNotIn("$(", x, "{}: `{}` holds a property function the test cannot read".format(defining, value))
-            x = re.split(r"[*?]", x)[0]
-            out.append(os.path.relpath(os.path.normpath(os.path.join(REPOSITORY_ROOT, base, x)), REPOSITORY_ROOT)
-                       .replace(os.sep, "/"))
+        for expanded in self.expand(value, defining, files, project):
+            self.assertNotIn("$(", expanded, "{}: `{}` holds a property function the test cannot read".format(defining, value))
+            for part in expanded.split(";"):
+                part = part.strip()
+                if not part:
+                    continue
+                if "@(" in part:
+                    self.assertTrue(allow_item_ref, "{}: unexpected item expression `{}`".format(defining, part))
+                    continue  # an item the build made: the rewritten copies of compiled sources (UnityTestSources)
+                part = re.split(r"[*?]", part)[0]
+                out.append(os.path.relpath(os.path.normpath(os.path.join(REPOSITORY_ROOT, base, part)), REPOSITORY_ROOT)
+                           .replace(os.sep, "/"))
         return out
+
+    @staticmethod
+    def under_prefixes(path, prefixes):
+        return (path + "/").startswith(prefixes)
 
     def files_of(self, project):
         """The project, the Directory.Build files above it, and the build files they import, at any depth."""
@@ -2285,38 +2395,81 @@ class SuiteReferenceScopeTests(unittest.TestCase):
             if f in files:
                 continue
             files.append(f)
-            for m in re.finditer(r'<Import\s+Project="([^"]+)"', self.text(f)):
-                todo += [p for p in self.paths(m.group(1), f, files, project, os.path.dirname(f)) if p in self.build_files]
+            for elem in self.tree(f).iter():
+                if self.local_tag(elem) == "Import" and elem.attrib.get("Project"):
+                    todo += [p for p in self.paths(elem.attrib["Project"], f, files, project, os.path.dirname(f))
+                             if p in self.build_files]
         return files
 
-    def test_the_projects_that_run_the_suite_see_only_the_scoped_folders(self):
-        suite = sorted(p for p in self.build_files
-                       if p.endswith(".csproj") and "dotnet/build/NOPE.BannedApis.targets" in self.files_of(p))
-        self.assertGreaterEqual(len(suite), 6, suite)
-        todo, seen = list(suite), set()
+    def check_projects(self, roots):
+        todo, seen = list(roots), set()
         while todo:
             project = todo.pop()
             if project in seen:
                 continue
             seen.add(project)
-            self.assertTrue(project.startswith(c.SUITE_REFERENCE_PREFIXES), project)
+            self.assertTrue(self.under_prefixes(project, c.SUITE_REFERENCE_PREFIXES), project)
             files = self.files_of(project)
             for f in files:
-                text = self.text(f)
-                for m in re.finditer(r'<ProjectReference\s+Include="([^"]+)"', text):
-                    for ref in self.paths(m.group(1), f, files, project, os.path.dirname(project)):
-                        self.assertTrue(ref.startswith(("dotnet/src/", "dotnet/tests/")), (project, f, ref))
-                        self.assertIn(ref, self.build_files, (project, f, ref))
-                        todo.append(ref)
-                for m in re.finditer(r'<Compile\s+Include="([^"]+)"', text):
-                    if "@(" in m.group(1):
-                        continue  # an item the build made: the rewritten copies of compiled sources (UnityTestSources)
-                    for path in self.paths(m.group(1), f, files, project, os.path.dirname(project)):
-                        self.assertTrue(path.startswith(c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+                for elem in self.tree(f).iter():
+                    tag = self.local_tag(elem)
+                    include = elem.attrib.get("Include")
+                    if not include:
+                        continue
+                    if tag == "ProjectReference":
+                        for ref in self.paths(include, f, files, project, os.path.dirname(project)):
+                            self.assertTrue(self.under_prefixes(ref, ("dotnet/src/", "dotnet/tests/")), (project, f, ref))
+                            self.assertIn(ref, self.build_files, (project, f, ref))
+                            todo.append(ref)
+                    elif tag == "Compile":
+                        for path in self.paths(include, f, files, project, os.path.dirname(project), allow_item_ref=True):
+                            self.assertTrue(self.under_prefixes(path, c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+                    elif tag == "UnityTestFolder":
+                        for folder in include.split(";"):
+                            folder = folder.strip()
+                            if not folder:
+                                continue
+                            for path in self.paths("$(NopeTestsDir)" + folder, f, files, project, os.path.dirname(project)):
+                                self.assertTrue(self.under_prefixes(path, c.SUITE_REFERENCE_PREFIXES), (project, f, path))
+        return seen
+
+    def test_the_projects_that_run_the_suite_see_only_the_scoped_folders(self):
+        suite = sorted(p for p in self.build_files
+                       if p.endswith(".csproj") and "dotnet/build/NOPE.BannedApis.targets" in self.files_of(p))
+        self.assertGreaterEqual(len(suite), 6, suite)
+        seen = self.check_projects(suite)
         self.assertTrue(any(p.startswith("dotnet/src/") for p in seen), seen)
         with open(os.path.join(REPOSITORY_ROOT, "Packages/manifest.json"), encoding="utf-8") as fh:
             dependencies = json.load(fh)["dependencies"]
         self.assertEqual([name for name, version in dependencies.items() if version.startswith("file:")], [])
+
+    def test_scope_guard_reads_attribute_order_semicolon_lists_and_unity_test_folders(self):
+        # Proves the XML guard catches Condition-before-Include/Project, semicolon-separated Include lists and
+        # UnityTestFolder escapes (regexes matching `<Compile Include="...">` or unsplit lists would miss these).
+        base_proj = "dotnet/tests/NOPE.Tests/NOPE.Tests.csproj"
+        for desc, snippet in (
+            ("Compile with Condition before Include",
+             '<Project><ItemGroup><Compile Condition="true" Include="$(RepoRoot)dotnet/tools/X.cs" /></ItemGroup></Project>'),
+            ("Compile with semicolon-separated outside path",
+             '<Project><ItemGroup><Compile Include="$(NopeTestsDir)Suite/A.cs;$(RepoRoot)dotnet/tools/X.cs" /></ItemGroup></Project>'),
+            ("ProjectReference with Condition before Include",
+             '<Project><ItemGroup><ProjectReference Condition="true" Include="../../tools/Measure/Measure.csproj" /></ItemGroup></Project>'),
+            ("UnityTestFolder escaping Assets/Tests",
+             '<Project><ItemGroup><UnityTestFolder Include="Regression;../../dotnet/tools" /></ItemGroup></Project>'),
+        ):
+            with self.subTest(desc=desc):
+                self.trees[base_proj] = ET.fromstring(snippet)
+                try:
+                    with self.assertRaises(AssertionError):
+                        self.check_projects([base_proj])
+                finally:
+                    self.trees.pop(base_proj, None)
+        self.trees[base_proj] = ET.fromstring(
+            '<Project><Import Condition="true" Project="../../build/NOPE.BannedApis.targets" /></Project>')
+        try:
+            self.assertIn("dotnet/build/NOPE.BannedApis.targets", self.files_of(base_proj))
+        finally:
+            self.trees.pop(base_proj, None)
 
 
 # THREAD_HOPS, the allowlist (#179). The source of A.cs: a test whose one statement starts a thread between its pragma pair.

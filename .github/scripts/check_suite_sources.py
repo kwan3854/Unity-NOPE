@@ -28,8 +28,9 @@
           Activator.CreateInstance / Activator.CreateInstanceFrom (1-arg Activator.CreateInstance(Type) is allowed
           only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), the BCL factories that build T
           through Activator.CreateInstance<T>() (#334: `new Lazy<T>(...)` passes only with one type argument and a
-          factory as its first argument, `EnsureInitialized(...)` only with a factory as its last; a factory is a
-          lambda, an anonymous method or the name of a method of the enclosing type that the file uses only as a
+          factory as its first argument, `EnsureInitialized(...)` only with a factory as its last, with no conditional
+          directive splitting the call; a factory is a lambda, an anonymous method or the name of a non-explicit-interface
+          method of the enclosing type active in the call's #if branch that the file uses only as a
           method), GetUninitializedObject / GetSafeUninitializedObject, the name BlockingCollection (#334: the text
           cannot tell `queue.Add(x)` from `list.Add(x)`), Thread.CurrentThread,
           Type.GetType / Assembly.GetType (.GetType(...) and .GetType method groups), typeof(...) mentioning banned
@@ -245,8 +246,9 @@ OUTSIDE_DERIVED_REF = ("types declared outside the checked Suite and TestKit fil
 # is a base context. The overloads that take a Func<T> construct nothing themselves.
 LAZY_CREATE = ("Lazy<T> and LazyInitializer.EnsureInitialized without a factory construct T through "
                "Activator.CreateInstance<T>(), a base SynchronizationContext say (#334); pass the factory as a lambda, an "
-               "anonymous method or the name of a method of the enclosing type: the first argument of new Lazy<T>(...) "
-               "(one type argument), the last of EnsureInitialized(...)")
+               "anonymous method or the name of a non-explicit-interface method of the enclosing type active in the call's "
+               "#if branch: the first argument of new Lazy<T>(...) (one type argument), the last of "
+               "EnsureInitialized(...), with no conditional directive splitting the call")
 UNINITIALIZED_OBJECT = ("GetUninitializedObject and GetSafeUninitializedObject create an object without running its "
                         "constructor, a base SynchronizationContext say (#334); construct test types directly instead")
 BLOCKING_COLLECTION = ("BlockingCollection<T> blocks in Take, Add, TakeFromAny, AddToAny and GetConsumingEnumerable and "
@@ -679,12 +681,14 @@ LAMBDA_MODIFIERS = ("async", "static")
 def written_factory(arg):
     """What an argument is, read as the Func<T> of a Lazy<T> or LazyInitializer overload that constructs nothing itself
     (#334): "lambda" for a lambda (`() => ...`, `x => ...`, after `async` or `static`), "delegate" for an anonymous
-    method, the token of a lone simple name (a method group, if the caller can show it), else None. The name of a named
-    argument (`valueFactory: ...`) is read past."""
-    if len(arg) >= 2 and arg[0].kind == "ident" and arg[1].is_(":"):
+    method, the token of a lone simple name (a method group, if the caller can show it), else None. Only the
+    `valueFactory:` named-argument label is read past."""
+    if len(arg) >= 2 and arg[0].kind == "ident" and arg[0].text == "valueFactory" and arg[1].is_(":"):
         arg = arg[2:]
+    has_modifier = False
     while len(arg) > 1 and arg[0].keyword_in(LAMBDA_MODIFIERS):
         arg = arg[1:]
+        has_modifier = True
     if not arg:
         return None
     if arg[0].is_("delegate"):
@@ -701,7 +705,8 @@ def written_factory(arg):
                 if depth == 0:  # the ')' of the first '(': a parameter list when '=>' follows it
                     return "lambda" if i + 1 < len(arg) and arg[i + 1].is_("=>") else None
         return None
-    if len(arg) == 1 and arg[0].kind == "ident" and (arg[0].verbatim or arg[0].text not in cs_source.KEYWORDS):
+    if (not has_modifier and len(arg) == 1 and arg[0].kind == "ident"
+            and (arg[0].verbatim or arg[0].text not in cs_source.KEYWORDS)):
         return arg[0]
     return None
 
@@ -716,16 +721,22 @@ def innermost_type(declarations, tokens, offset):
     return inner
 
 
-def lazy_sites(tokens, code, declarations=None):
+def lazy_sites(tokens, code, declarations=None, branch_regions=None, cond_dirs=()):
     """[(offset, construct, why)] for the BCL factories that construct T with its parameterless constructor (#334):
     `new Lazy<T>(...)` passes only with one type argument and a factory as its first argument, and
     `EnsureInitialized(...)` (any receiver) only with a factory as its last argument of at least two; a method group of
-    EnsureInitialized fails. A factory is a lambda, an anonymous method, or the simple name X of a method that the
-    innermost type around the call declares (declarations, this file's), when every other X of the file is followed by
-    '(' or '<': no local, parameter, field or property X of the file can then stand for a bool or a
-    LazyThreadSafetyMode, and a method of the type hides any X its base types declare. Every other form fails: `new
-    Lazy<T>()`, `new Lazy<T> { }`, (true), (mode), a value, Lazy<T, TMetadata> (whose `(TMetadata, bool)` the text cannot
-    tell from `(Func<T>, TMetadata)`), and a type of the suite's own named Lazy."""
+    EnsureInitialized fails. Any conditional directive (#if/#elif/#else/#endif) splitting the call (between `new` or
+    `EnsureInitialized` and its closing ')' or '{') fails closed: otherwise a Unity-only branch can drop the factory
+    or switch it to `true`. A factory is a lambda, an anonymous method, or the simple name X of a non-explicit-interface
+    method that the innermost type around the call declares (declarations, this file's) in a conditional branch that
+    covers the call, when every other X of the file is followed by '(' or '<': no local, parameter, field or property X
+    of the file can then stand for a bool or a LazyThreadSafetyMode, and a method of the type compiled in the call's
+    branch hides any X its base types or `using static` declare. Every other form fails: `new Lazy<T>()`, `new Lazy<T>
+    { }`, (true), (mode), a value, Lazy<T, TMetadata> (whose `(TMetadata, bool)` the text cannot tell from
+    `(Func<T>, TMetadata)`), and a type of the suite's own named Lazy."""
+    def split_by_cond(start, end):
+        return any(start <= d < end for d in cond_dirs)
+
     candidates = []  # (offset, construct, the factory argument or None)
     lists = token_lists(tokens)
     for tl in lists:
@@ -735,25 +746,47 @@ def lazy_sites(tokens, code, declarations=None):
                 if last is None or last.text != "Lazy" or not (j < len(tl) and creation_follows(tl[j])):
                     continue
                 at = next(i for i in range(k + 1, j) if tl[i] is last)
-                args = top_level_arguments(tl, j) if tl[j].is_("(") else []
-                factory = args[0] if args and type_argument_count(tl, at + 1) == 1 else None
+                if tl[j].is_("("):
+                    end_end = tl[closing(tl, j)].end
+                    args = top_level_arguments(tl, j)
+                else:
+                    end_end = tl[j].end
+                    args = []
+                factory = (args[0] if args and type_argument_count(tl, at + 1) == 1
+                           and not split_by_cond(tok.start, end_end) else None)
                 candidates.append((tok.start, construct(code[tok.start:tl[j].end]), factory))
             elif tok.kind == "ident" and tok.text == "EnsureInitialized":
                 j = skip_type_arguments(tl, k + 1)
                 if j < len(tl) and tl[j].is_("("):
+                    end_end = tl[closing(tl, j)].end
                     args = top_level_arguments(tl, j)
-                    candidates.append((tok.start, construct(code[tok.start:tl[j].end]),
-                                       args[-1] if len(args) >= 2 else None))
+                    factory = args[-1] if len(args) >= 2 and not split_by_cond(tok.start, end_end) else None
+                    candidates.append((tok.start, construct(code[tok.start:tl[j].end]), factory))
                 else:
                     candidates.append((tok.start, "EnsureInitialized", None))
     shapes = [(pos, what, None if arg is None else written_factory(arg)) for pos, what, arg in candidates]
     lone = {id(shape) for _, _, shape in shapes if isinstance(shape, cs_source.Token)}
 
+    def method_covers_call(member, call_branch):
+        if not (member.kind == "member" and member.is_method and member.return_type):
+            return False
+        # Explicit interface implementations (`void IFoo.Make()`) do not enter the type's member lookup scope (so they
+        # do not hide a base, outer or `using static` bool field of the same name), and destructors (`~T()`) are not
+        # factory methods.
+        if member.return_type[-1].is_(".") or member.return_type[0].is_("~"):
+            return False
+        if branch_regions is None:
+            return True
+        member_branch = header_branch(branch_regions, tokens, member.header)
+        return (member_branch is not None and len(member_branch) <= len(call_branch)
+                and call_branch[:len(member_branch)] == member_branch)
+
     def method_group(name):
         if declarations is None:
             return False
         inner = innermost_type(declarations, tokens, name.start)
-        if inner is None or not any(m.kind == "member" and m.is_method and m.name == name.text for m in inner.children):
+        call_branch = None if branch_regions is None else branch_at(branch_regions, name.start)
+        if inner is None or not any(m.name == name.text and method_covers_call(m, call_branch) for m in inner.children):
             return False
         return all(id(t) in lone or (i + 1 < len(tl) and (tl[i + 1].is_("(") or tl[i + 1].is_("<")))
                    for tl in lists for i, t in enumerate(tl) if t.kind == "ident" and t.text == name.text)
@@ -814,10 +847,11 @@ def declared_name_sites(tokens, smoke_declared_names, outside_derived_names=()):
 
 
 def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), smoke_declared_names=(), rel="",
-                 declarations=None):
+                 declarations=None, branch_regions=None, cond_dirs=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
     Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, Lazy<T> and EnsureInitialized without a
-    factory (lazy_sites; declarations, the file's, show a method group), instantiations of SynchronizationContext
+    factory (lazy_sites; declarations, branch_regions and cond_dirs guard method groups and #if-split calls),
+    instantiations of SynchronizationContext
     or banned-base subclasses declared outside non-smoke Suite/TestKit (`new X(...)` or `new X { ... }`, also through a
     file-local alias) and every other use of their names, the names that reach Suite/UnitySmoke code (its type names,
     attribute short names and extension methods), `where T : new()` constraints, and every target-typed new(."""
@@ -826,7 +860,7 @@ def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), 
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
     sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
     sites += activator_sites(tokens, code, rel=rel)
-    sites += lazy_sites(tokens, code, declarations)
+    sites += lazy_sites(tokens, code, declarations, branch_regions=branch_regions, cond_dirs=cond_dirs)
     sites += outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names, aliases)
     sites += declared_name_sites(tokens, smoke_declared_names, outside_derived_names)
     sites += [(pos, "new()", NEW_CONSTRAINT) for pos in new_constraint_sites(tokens)]
@@ -1300,9 +1334,14 @@ def sync_context_post_sites(declarations, tokens, known_sync_context_names=None)
     return sites
 
 
+def conditional_directive_offsets(text, lexer):
+    """Sorted start offsets of #if/#elif/#else/#endif directive lines in text."""
+    return sorted(a for a, b in lexer.trivia if text[a] == "#" and CONDITIONAL_DIRECTIVE.match(text, a, b))
+
+
 def split_access_sites(text, parser):
     """[(offset, what)] for #if/#elif/#else/#endif splitting a member access (., ?., ::), `new` or `typeof(...)` (#181)."""
-    cond_dirs = sorted(a for a, b in parser.lexer.trivia if text[a] == "#" and CONDITIONAL_DIRECTIVE.match(text, a, b))
+    cond_dirs = conditional_directive_offsets(text, parser.lexer)
     if not cond_dirs:
         return []
     sites = {}
@@ -1492,9 +1531,11 @@ def check_shape(root):
                                     rel, line(decl.name_token.start), decl.name, decl.name))
         if smoke:
             continue
+        branch_regions = conditional_branch_map(text, parser.lexer)
+        cond_dirs = conditional_directive_offsets(text, parser.lexer)
         for pos, what, why in banned_sites(
                 code, parser.tokens, extra_typeof_types, outside_derived, smoke_declared, rel=rel,
-                declarations=declarations):
+                declarations=declarations, branch_regions=branch_regions, cond_dirs=cond_dirs):
             problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
         spans = []
         for hop in [h for h in hops if h.rel == rel]:
@@ -1528,7 +1569,6 @@ def check_shape(root):
             problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, tok.text, via))
-        branch_regions = conditional_branch_map(text, parser.lexer)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and header_branch(branch_regions, parser.tokens, decl.header) is None:
                 tok = decl.name_token or parser.tokens[decl.header[0]]
