@@ -8,6 +8,8 @@ Section headings: Breaking, Added, Changed, Deprecated, Removed, Fixed, Performa
 Entries up to 1.4.1 were reconstructed from GitHub release notes and commit history.
 
 ## [Unreleased]
+
+## [1.8.0] - 2026-12-14
 ### Added
 - Optional R3 adapter assembly (`NOPE.R3`, under `Integrations/R3/NOPE.R3.asmdef`, in opt-in namespace `NOPE.R3`), automatically compiled via `versionDefines` + `defineConstraints` when `com.cysharp.r3` (1.0.4+) is installed and skipped completely otherwise; `NOPE.Runtime` does not reference it and `package.json` `dependencies` stays empty (0 B impact on players without R3). Adds 21 public methods across 3 static classes: split operators (`WhereSuccess`, `WhereFailure`, `WhereHasValue`), R3-idiomatic result stream operators (`SelectSuccess`, `SelectFailure`, `BindSuccess`, `DoSuccess`, `DoFailure`, `EnsureSuccess`, each with `TState` state-passing overloads, and `BindAwait` defaulting to `AwaitOperation.Sequential` and `cancelOnCompleted = false` matching R3 1.2.0+; distinct names avoid both R3 operator overlap and `ResultExtensions` async overload-resolution dependencies on `UniTask`/`Awaitable`), `SubscribeResult` (with `TState` overload; avoids CS0121 with R3's two-lambda `Subscribe`), `ToResultObservable` (with `TState` overload; turns `OnErrorResume` into failure values while preserving terminal `OnCompleted`), and `ToNopeResult` (`R3.Result` → `Result<Unit, Exception>`). All stream operators (`BindAwait` on failures or a synchronously completed `ValueTask`) and `ToNopeResult` allocate 0 B per element after subscription with `static` lambdas, verified on .NET 8, .NET 9 and Unity Mono; documented in `Documentation~/r3.md` (English, Korean, Japanese and Chinese) (#88).
 - Optional `NOPE.MemoryPack` adapter assembly (`Integrations/MemoryPack/NOPE.MemoryPack.asmdef`), enabled automatically via `versionDefines` when `com.cysharp.memorypack` (`>= 1.21.0`) is installed, with no `NOPE.Runtime` changes and no `package.json` dependency. Exposes `NopeMemoryPack.RegisterResult<T, TError>()` and `RegisterMaybe<T>()` for explicit IL2CPP-safe registration (no reflection, `MakeGenericType`, or `[Preserve]`): reference-containing types serialize as a 1-byte tag plus payload (1 B for `Maybe<T>.None`; `default(Result<T, TError>)` is a failure), unmanaged types follow MemoryPack's `NullableFormatter<T>` raw-layout path, and direct reference-containing `[MemoryPackable]` fields take `[MemoryPackAllowSerialize]` (`Documentation~/memorypack.md`, 4 languages) (#88).
@@ -215,7 +217,8 @@ Entries up to 1.4.1 were reconstructed from GitHub release notes and commit hist
 ### Added
 - Initial release: `Result<T, E>`, `Maybe<T>`, core extension methods (`Map`, `Bind`, `Tap`, `Ensure`, `Match`, ...) and UniTask / Awaitable async support (#13, #14, #15).
 
-[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/kwan3854/Unity-NOPE/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/kwan3854/Unity-NOPE/compare/v1.4.1...v1.5.0

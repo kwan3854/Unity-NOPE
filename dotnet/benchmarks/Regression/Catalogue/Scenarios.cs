@@ -9,8 +9,8 @@
 //   optimization it measures (B-1).
 // - It compiles against the last release: it may only use API that release has. A scenario for new API arrives
 //   with a define that only the variants that have the API set, and the report says which variants ran it: its
-//   entry in baseline.json has "since": "v1.8.0" (the release that brings the API, newer than baseline.json's
-//   release), and its registration sits inside `#if NOPE_SINCE_1_8_0`. tools/regression.py run defines that symbol
+//   entry in baseline.json has "since": "v1.9.0" (the release that brings the API, newer than baseline.json's
+//   release), and its registration sits inside `#if NOPE_SINCE_1_9_0`. tools/regression.py run defines that symbol
 //   for the Candidate variant only, so the Baseline variant (the release) leaves the scenario out and the report
 //   judges it in the candidate alone. When the release that has the API becomes the baseline, the `since` and the
 //   `#if` go (CONTRIBUTING.md, release step 5) and the scenario counts for both variants.

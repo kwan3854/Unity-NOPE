@@ -4,9 +4,7 @@
 // From docs/design/experiments/NopeAudit/src/Scenarios/Scenarios.cs.
 using System;
 using System.Collections.Generic;
-#if NOPE_SINCE_1_8_0
 using System.Threading;
-#endif
 using Cysharp.Threading.Tasks;
 using NOPE.Regression.Harness;
 using NOPE.Runtime.Core.Result;
@@ -25,9 +23,7 @@ namespace NOPE.Regression.Catalogue
             list.Add(new ScenarioCase("A2", "Async pipeline, source pending", Async, N, true, AsyncPendingSource));
             list.Add(new ScenarioCase("A3", "Async pipeline, one real await mid-chain", Async, N, true, AsyncPendingMid));
             list.Add(new ScenarioCase("A4", "Async MapSafe, source completed", Async, N, true, AsyncMapSafe));
-#if NOPE_SINCE_1_8_0
             list.Add(new ScenarioCase("A5", "A1 with a CancellationToken through three steps, state-passing, source completed", Async, N, true, AsyncCancellationToken));
-#endif
         }
 
         private static UniTask<Result<int, ErrorCode>> LoadCached(int i)
@@ -126,7 +122,6 @@ namespace NOPE.Regression.Catalogue
 
             return sum;
         }
-#if NOPE_SINCE_1_8_0
 
         // ---- A5: A1's pipeline with a CancellationToken that three steps take as their state (#105, #212)
 
@@ -166,7 +161,6 @@ namespace NOPE.Regression.Catalogue
 
             return WithSink(sum);
         }
-#endif
     }
 }
 #endif
