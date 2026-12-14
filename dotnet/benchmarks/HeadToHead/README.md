@@ -803,7 +803,10 @@ pull request into `develop`, on every push to `develop` and on dispatch:
   errors, real build errors, non-139 linker/il2cpp errors, size over budget, a crash after a table exists, or a second
   segfault on retry) stays red immediately. When a retry runs, the crashed build's log is kept in the artifact as
   `builds/<build>.segfault-1.log`, and the build verdict prints a `::warning::` annotation and records the build, crash
-  reason, and retry outcome in the job summary. Their
+  reason, and retry outcome in the job summary. Every crash seen so far ended Unity with exit code 1, so `build.log`
+  is all the check can tell a segfault by. The build verdict therefore also fails a build that passed without
+  leaving it, or without its `[Log] RegressionPlayerBuild: … Succeeded in` entry. The artifact keeps each build's
+  last log as `builds/<build>.log`. Their
   artifacts are `code-size-sizes-<config>-attempt<N>` and `code-size-mono-players-attempt<N>`.
 - **The verdict.** The job "Code size and stripped players" always runs; it is the check to require on `develop`. It
   fails closed: it passes at once only when `changes` succeeded and said that no input changed (`run` is `false`), and

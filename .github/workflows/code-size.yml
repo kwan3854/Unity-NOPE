@@ -217,6 +217,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build "$CONFIG-minimal"
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/minimal/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Build at Managed Stripping Level High
         id: build-high
@@ -283,6 +284,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build "$CONFIG-high"
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/high/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: A virtual X display for the smoke runs
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
@@ -299,6 +301,9 @@ jobs:
             for f in benchmarks/HeadToHead/obj/Sizes/Builds/$level/StandaloneLinux64/*/build.txt; do
               [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/$CONFIG-$level.txt"
             done
+            # What code_size_retry.py read (#328): the last attempt's log (a crashed one's is <build>.segfault-1.log).
+            f=benchmarks/HeadToHead/obj/Sizes/Builds/$level/StandaloneLinux64/build.log
+            [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/$CONFIG-$level.log"
           done
           true
       - name: Upload the size file
@@ -422,6 +427,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-disabled
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-disabled/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Build a Mono player at Managed Stripping Level Minimal
         id: build-mono-minimal
@@ -488,6 +494,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-minimal
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-minimal/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Build a Mono player at Managed Stripping Level High
         id: build-mono-high
@@ -554,6 +561,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build full-mono-high
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/mono-high/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: Build an IL2CPP player at Managed Stripping Level High
         id: build-il2cpp-high
@@ -620,6 +628,7 @@ jobs:
         run: >-
           python3 -B ../.github/scripts/code_size_retry.py verdict --build full-il2cpp-high
           --first "$FIRST" --retry-requested "$RETRY_REQUESTED" --reason "$REASON" --retry "$RETRY"
+          --log benchmarks/HeadToHead/obj/Sizes/Builds/il2cpp-high/StandaloneLinux64/build.log
           --summary "$GITHUB_STEP_SUMMARY"
       - name: A virtual X display for the smoke runs
         run: command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
@@ -636,6 +645,9 @@ jobs:
             for f in benchmarks/HeadToHead/obj/Sizes/Builds/$build/StandaloneLinux64/*/build.txt; do
               [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/full-$build.txt"
             done
+            # What code_size_retry.py read (#328): the last attempt's log (a crashed one's is <build>.segfault-1.log).
+            f=benchmarks/HeadToHead/obj/Sizes/Builds/$build/StandaloneLinux64/build.log
+            [ -f "$f" ] && cp "$f" "artifacts/code-size/builds/full-$build.log"
           done
           true
       - name: Upload the players' file

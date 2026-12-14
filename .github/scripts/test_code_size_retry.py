@@ -3,13 +3,16 @@
 
 Pins:
   - il2cpp --convert-to-cpp and UnityLinker segfaults (exit 139 or "Segmentation fault" from that tool) retry once
-    when no size table exists — verified against excerpts of the real failing logs from run 49125523800 (both jobs),
-    run 49170361674, and run 49058665189, in both Bee stdout and RegressionPlayerBuild -regressionBuildLog form;
+    when no size table exists — verified against excerpts of the real failing logs (Bee stdout) of run 49125523800
+    (both jobs), run 49170361674, and run 49058665189, and against the -regressionBuildLog form rebuilt from the
+    Debug.LogError messages in those logs (no crash has yet been captured by -regressionBuildLog itself);
   - every other failure stays red at once (C# compile error, real UnityLinker/il2cpp error, Unity build error, clang
     segfault, missing log with non-139 exit, crash after a size table exists, second segfault on retry);
+  - a build that passed must have left the log `check` reads, recording the build: every real crash ended Unity with
+    exit code 1, so a capture that stopped writing it would switch the retry off unseen (#330 review);
   - the workflow wires every code-size build with one matching retry and a fail-closed verdict step, creates the build
-    folders as the runner user, and only permits continue-on-error on unity-builder steps (plus the existing advisory
-    gate-develop and tracking-issue download steps).
+    folders as the runner user, has no unity-builder step outside those pairs, and only permits continue-on-error on
+    unity-builder steps (plus the existing advisory gate-develop and tracking-issue download steps).
 
 Run: python3 -B .github/scripts/test_code_size_retry.py"""
 import contextlib
@@ -104,6 +107,11 @@ Segmentation fault (core dumped)
 \ufffd\ufffd(\ufffdb
 UnityEngine.Debug:LogError (object)
 UnityEditor.Modules.BeeBuildPostprocessor:PrintStdoutOnErrorProcessor (Bee.BinLog.NodeFinishedMessage)
+"""
+
+# What BuildLogCapture writes for RegressionPlayerBuild's Debug.Log after a variant that built (a passing build's log).
+SUCCEEDED_BUILDLOG = """\
+[Log] RegressionPlayerBuild: il2cpp-size-high H2HNope: Succeeded in 61 s -> /github/workspace/dotnet/benchmarks/HeadToHead/obj/Sizes/Builds/high/StandaloneLinux64/H2HNope
 """
 
 CS_COMPILE_ERROR_LOG = """\
@@ -239,6 +247,23 @@ def code_size_continue_on_error_problems(text):
                 if len(verdicts) != 1:
                     problems.append("code-size.yml:{}: continue-on-error builder {} needs one verdict step after it"
                                     .format(job_id, sid))
+    return problems
+
+
+def unity_builder_problems(text, job_builds):
+    """Every game-ci/unity-builder step of code-size.yml is build-<slug> or retry-<slug> of a job's builds, each slug
+    built once and retried once, and no other job builds (#330 review)."""
+    problems = []
+    for job in TWN.workflow_jobs(text):
+        ids = [s.get("id") for s in TWN.job_steps(text, job) if s.get("uses", "").startswith("game-ci/unity-builder@")]
+        if job not in job_builds:
+            if ids:
+                problems.append("code-size.yml:{}: unity-builder steps outside the build jobs: {}".format(job, ids))
+            continue
+        expected = sorted(prefix + slug for slug in job_builds[job] for prefix in ("build-", "retry-"))
+        if sorted(i or "" for i in ids) != expected:
+            problems.append("code-size.yml:{}: unity-builder steps {} (want each build and its one retry: {})".format(
+                job, ids, expected))
     return problems
 
 
@@ -406,6 +431,44 @@ class CodeSizeRetryScriptTests(unittest.TestCase):
         self.assertIn("il2cpp --convert-to-cpp ended with Segmentation fault", text)
         self.assertIn("retry: success", text)
 
+        # #330 review: with --log, a build that passed must have left the log `check` reads, recording the build.
+        good, other, empty = self.dir / "good.log", self.dir / "other.log", self.dir / "empty.log"
+        good.write_text(REAL_49125523800_UNITYLINKER_BUILDLOG + SUCCEEDED_BUILDLOG, encoding="utf-8")
+        other.write_text("[Log] RegressionPlayerBuild: il2cpp-size-high H2HNope: Failed in 3 s -> /out/H2HNope\n"
+                         "RegressionPlayerBuild: il2cpp-size-high H2HNope: Succeeded in 61 s -> /out/H2HNope\n",
+                         encoding="utf-8")
+        empty.write_text("", encoding="utf-8")
+        missing = self.dir / "missing.log"
+        crashed_then_passed = dict(first="failure", retry_requested="true",
+                                   reason="UnityLinker ended with Segmentation fault", retry="success")
+        log_cases = (
+            (dict(first="success"), good, True),
+            (dict(first="success"), missing, False),
+            (dict(first="success"), empty, False),
+            # A Failed entry, and a Succeeded line without BuildLogCapture's "[Log] " prefix, do not count.
+            (dict(first="success"), other, False),
+            (crashed_then_passed, good, True),
+            (crashed_then_passed, missing, False),
+            # A build that failed is judged by its outcome alone; its log may be missing (a compile error).
+            (dict(first="failure", retry_requested="false", retry="skipped"), missing, False),
+            (dict(first="failure", retry_requested="true", reason="UnityLinker ended with Segmentation fault",
+                  retry="failure"), missing, False),
+        )
+        for kwargs, log, passes in log_cases:
+            with self.subTest(kwargs=kwargs, log=log.name):
+                problems, _ = code_size_retry.verdict("nope-high", log=str(log), **kwargs)
+                self.assertEqual(not problems, passes, problems)
+                if log is missing and kwargs.get("first") == "success":
+                    self.assertTrue(any("left no build log" in p for p in problems), problems)
+        problems, _ = code_size_retry.verdict("nope-high", log=str(missing), first="failure", retry_requested="false",
+                                              retry="skipped")
+        self.assertFalse(any("build log" in p for p in problems), problems)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            rc = code_size_retry.main(["verdict", "--build", "nope-high", "--first", "success", "--retry", "skipped",
+                                       "--log", str(missing)])
+        self.assertEqual(rc, 1)
+        self.assertIn("::error::build nope-high passed but left no build log", printed.getvalue())
+
         # A normal green build writes nothing to the summary.
         quiet_summary = self.dir / "quiet.md"
         with contextlib.redirect_stdout(io.StringIO()):
@@ -522,6 +585,40 @@ class CodeSizeRetryWorkflowTests(unittest.TestCase):
                     })
                     self.assertIn("code_size_retry.py verdict", steps[v_idx]["run"])
                     self.assertIn('--summary "$GITHUB_STEP_SUMMARY"', steps[v_idx]["run"])
+                    # The verdict proves the log the check reads (#330 review): one path, where
+                    # RegressionPlayerBuild puts -regressionBuildLog build.log (next to <out>/<variant>/), and
+                    # Keep the build facts uploads it.
+                    log = "benchmarks/HeadToHead/obj/Sizes/Builds/{}/StandaloneLinux64/build.log".format(slug)
+                    self.assertEqual(re.findall(r"--log (\S+)", steps[c_idx]["run"]), [log])
+                    self.assertEqual(re.findall(r"--log (\S+)", steps[v_idx]["run"]), [log])
+                facts = next(s for s in steps if s.get("name") == "Keep the build facts")
+                self.assertEqual(facts.get("if"), "always()")
+                level = "level" if job == "sizes" else "build"
+                self.assertIn("f=benchmarks/HeadToHead/obj/Sizes/Builds/${}/StandaloneLinux64/build.log\n".format(level),
+                              facts["run"])
+
+    def test_every_unity_builder_step_is_a_build_or_its_retry(self):
+        # #330 review: a seventh build without a retry (or a builder in another job) fails here, not only the counts.
+        self.assertEqual(unity_builder_problems(self.text, self.JOB_BUILDS), [])
+        lines = self.text.split("\n")
+        at = lines.index("        id: build-il2cpp-high")
+        begin = max(i for i in range(at + 1) if lines[i].startswith("      - "))
+        end = next(i for i in range(at + 1, len(lines)) if lines[i].startswith("      - "))
+        build = "\n".join(lines[begin:end]) + "\n"
+        anchor = "      - name: A virtual X display for the smoke runs\n"
+        smoke = self.text.rindex(anchor)
+        plain = build.replace("id: build-il2cpp-high", "id: build-seventh").replace("        continue-on-error: true\n", "")
+        mutants = {
+            "a seventh build without a retry": self.text[:smoke] + plain + self.text[smoke:],
+            "a builder without an id": self.text[:smoke] + plain.replace("        id: build-seventh\n", "")
+            + self.text[smoke:],
+            "a second retry of one build": self.text[:smoke]
+            + build.replace("id: build-il2cpp-high", "id: retry-il2cpp-high") + self.text[smoke:],
+        }
+        for name, text in mutants.items():
+            with self.subTest(name=name):
+                self.assertNotEqual(text, self.text)
+                self.assertTrue(unity_builder_problems(text, self.JOB_BUILDS), name)
 
     def simulate(self, job, plans, pre_existing_table=None):
         """Run a job's real clean + build/check/retry/verdict steps under bash, replacing unity-builder with plans.
@@ -579,7 +676,7 @@ class CodeSizeRetryWorkflowTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_sizes_job_simulation_retry_and_fail_closed_scenarios(self):
-        ok = ("success", 0, "[Log] ok\n")
+        ok = ("success", 0, SUCCEEDED_BUILDLOG)
         ul_crash = ("failure", 1, REAL_49125523800_UNITYLINKER_BUILDLOG)
         il_crash = ("failure", 1, REAL_49125523800_IL2CPP_BUILDLOG)
         exit139 = ("failure", 139, None)
@@ -614,6 +711,17 @@ class CodeSizeRetryWorkflowTests(unittest.TestCase):
             ("segfault after size table exists does not retry",
              {"minimal": [ul_crash]}, "sizes-nope.json", False,
              ["build-minimal"], "without a retryable"),
+            # #330 review: a build that passed without leaving the log the check reads fails, so a capture that
+            # stopped writing it cannot switch the retry off unseen.
+            ("build that passed without build.log fails",
+             {"minimal": [("success", 0, None)]}, None, False,
+             ["build-minimal"], "left no build log"),
+            ("build that passed with a log that does not record it fails",
+             {"minimal": [("success", 0, "[Log] something else\n")]}, None, False,
+             ["build-minimal"], "Succeeded in"),
+            ("retry that passed without build.log fails (the crashed log was set aside)",
+             {"minimal": [ul_crash, ("success", 0, None)]}, None, False,
+             ["build-minimal", "retry-minimal"], "left no build log"),
         )
         for name, plans, table, expected_pass, expected_ran, summary_fragment in scenarios:
             with self.subTest(scenario=name):
@@ -630,7 +738,7 @@ class CodeSizeRetryWorkflowTests(unittest.TestCase):
                     self.assertIn("UnityLinker", kept.read_text(encoding="utf-8"))
 
     def test_mono_players_job_simulation_retries_il2cpp_high_and_stops_on_real_error(self):
-        ok = ("success", 0, "[Log] ok\n")
+        ok = ("success", 0, SUCCEEDED_BUILDLOG)
         il_crash = ("failure", 1, REAL_49125523800_IL2CPP_BUILDLOG)
         cs_err = ("failure", 1, CS_COMPILE_ERROR_LOG)
 

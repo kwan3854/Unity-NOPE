@@ -19,13 +19,18 @@ the retry.
       retry starts with no stale log and the crashed build's log stays in the uploaded artifact.
 
   code_size_retry.py verdict --build NAME --first OUTCOME [--retry-requested FLAG] [--reason TEXT]
-                             [--retry OUTCOME] [--summary FILE]
+                             [--retry OUTCOME] [--log PATH] [--summary FILE]
       After the build step and its single retry step. Fails closed when:
         - --first is neither 'success' nor 'failure';
         - --first is 'failure' and no retry was requested (a compile error, real build error, or crash after a table);
         - a retry was requested without a recorded crash reason, or did not finish with 'success' (including a second
           segfault, a real error on retry, or a skipped/cancelled retry);
-        - any step outcome or flag is unexpected (e.g. a retry ran when the first build passed).
+        - any step outcome or flag is unexpected (e.g. a retry ran when the first build passed);
+        - the build passed, --log is given, and that file (the log `check` reads) is missing or does not record the
+          build: no "[Log] RegressionPlayerBuild: <config> <variant>: Succeeded in ..." entry, as BuildLogCapture
+          writes it. Every crash seen so far ended Unity with exit code 1, so the log is the only thing `check` can
+          tell a segfault by; a passing build proves on every run that -regressionBuildLog writes it where `check`
+          looks, and in the form `check` parses.
       When a retry happened, prints a ::warning:: annotation and appends the build name, crash reason, and outcome to
       --summary ($GITHUB_STEP_SUMMARY).
 
@@ -50,6 +55,8 @@ EXIT_INT_RE = re.compile(r"^(-?\d+)(?:\s|\(|$)")
 SEGFAULT_RE = re.compile(r"^Segmentation fault\b")
 BEE_NODE_RE = re.compile(r"^\[\s*(?:\d+/\d+|BUSY)\b")
 SIZE_TABLE_RE = re.compile(r"^(?:sizes|stripped)-.+\.json$")
+# RegressionPlayerBuild's Debug.Log after each variant's build, as BuildLogCapture writes it ("[Log] " + condition).
+BUILD_LOG_SUCCESS_RE = re.compile(r"^\[Log\] RegressionPlayerBuild: \S+ \S+: Succeeded in \d+ s -> \S")
 
 
 def _normalize_lines(text):
@@ -206,9 +213,26 @@ def keep_crashed_log(log_path, build, keep_dir=None):
     return kept_name or os.path.basename(aside)
 
 
-def verdict(build, first, retry_requested="", reason="", retry=""):
-    """(problems, notes): problems fail the job; notes record a retry for warnings and the job summary."""
+def build_log_problems(build, log_path):
+    """Why the log of a build that passed cannot be the one `check` reads (empty when it records the build)."""
+    if not os.path.isfile(log_path):
+        return ["build {} passed but left no build log at {}: `check` tells an il2cpp/UnityLinker segfault only by "
+                "that log (-regressionBuildLog), so a segfault would not be retried".format(build, log_path)]
+    with open(log_path, encoding="utf-8", errors="replace") as fh:
+        lines = [TIMESTAMP_RE.sub("", raw.rstrip("\r")) for raw in fh.read().splitlines()]
+    if not any(BUILD_LOG_SUCCESS_RE.match(line) for line in lines):
+        return ["build {} passed but its build log {} has no \"[Log] RegressionPlayerBuild: ... Succeeded in\" entry: "
+                "-regressionBuildLog no longer writes what `check` parses".format(build, log_path)]
+    return []
+
+
+def verdict(build, first, retry_requested="", reason="", retry="", log=None):
+    """(problems, notes): problems fail the job; notes record a retry for warnings and the job summary. With log, a
+    build that passed must have left that log, recording the build (build_log_problems)."""
     problems, notes = [], []
+    passed = first == "success" or (first == "failure" and retry_requested == "true" and retry == "success")
+    if log and passed:
+        problems.extend(build_log_problems(build, log))
     if first not in ("success", "failure"):
         problems.append("unexpected outcome {!r} for build {} (expected 'success' or 'failure')".format(first, build))
     if retry_requested not in ("", "true", "false"):
@@ -270,6 +294,7 @@ def main(argv=None):
     v.add_argument("--retry-requested", default="")
     v.add_argument("--reason", default="")
     v.add_argument("--retry", default="")
+    v.add_argument("--log")
     v.add_argument("--summary")
 
     args = p.parse_args(argv)
@@ -304,7 +329,7 @@ def main(argv=None):
             write_output(args.github_output, "reason", "")
         return 0
 
-    problems, notes = verdict(args.build, args.first, args.retry_requested, args.reason, args.retry)
+    problems, notes = verdict(args.build, args.first, args.retry_requested, args.reason, args.retry, args.log)
     for note in notes:
         print("::warning::" + note)
     for problem in problems:
