@@ -214,10 +214,11 @@ nothing, on six families: `Map`, `MapError` and `MapIf` on the result types, and
 front and make the lambda `static`: the compiler then rejects a lambda that still captures, and the call allocates
 nothing. Passing a method group in its place allocates a delegate on every call at C# 9, the version Unity compiles
 with, so wrap it: `static (x, c) => func(x, c)`. Since 1.8.0, `Map`, `Bind`, `Tap`, `Ensure` and `Match` of a result
-also take a state with a function that returns a task, and on a `UniTask` or `Awaitable` of a result (#105, #212). For
-`MapError` of a result, and `Map`, `Match` and `ToResultWith` of `Maybe`, a function that returns a task does not
-compile with a state (CS0619: their asynchronous shapes are reserved for #105 and planned in #238); capture the state in
-the lambda of the asynchronous overload instead.
+also take a state with a function that returns a task, and on a `UniTask` or `Awaitable` of a result (#105, #212).
+After 1.8.0, `Map`, `Bind` and `Match` of `Maybe` take a state with a function that returns a task as well (#238). For
+`MapError` of a result and `ToResultWith` of `Maybe`, a function that returns a task does not compile with a state
+(CS0619: their asynchronous shapes are reserved for #105 and planned in #238); capture the state in the lambda of the
+asynchronous overload instead.
 Each row runs both libraries side by side in the test it names.
 
 <!-- state-overloads:begin -->

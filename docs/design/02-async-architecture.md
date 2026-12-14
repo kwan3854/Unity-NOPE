@@ -277,16 +277,17 @@ uniTaskOfResult.Map(async x => await LoadAsync(x));   // fine: the receiver pick
 ```
 
 Measured for every callback-taking async operator family in #159. `Assets/Tests/BothDefines/BothDefinesCallSites.cs`
-holds 795 user-like call sites: 721 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
-the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, 46 the
-state-passing overloads of the async shapes (#105, #212) in `AsyncStatePassing`, and 14, in the obsolete method
+holds 835 user-like call sites: 759 that compile, each pinned to the overload it binds to (`Binds<...>`; 80 of them are
+the explicit forms in `ExplicitForms`, 102 the synchronous state-passing overloads of #81 in `StatePassing`, 92 the
+state-passing overloads of the async shapes (#105, #212, #238) in `AsyncStatePassing`, and 6, in the obsolete method
 `Reserved`, the overloads still reserved for #105 that a task-returning callback with a state binds to), the 39 with an
 `async` lambda where both flavours apply, which are CS0121 (#91 added the families `TapError`, `Check` and
-`EnsureWith`: 35 call sites, 2 of them CS0121), and the 35 of `ReservedProbe`: a task-returning callback with a state
-is CS0619 for the 7 shapes still reserved (14), an `async` lambda or a lambda that only throws, with a state, is CS0121
-between the two flavours' reserved or asynchronous state overloads (16), and an untyped `null`, `default` or
-throw-only callback with a state to `Ensure`, or to `Bind` with explicit type arguments, is CS0121 between the
-synchronous and the asynchronous overload with any defines since #105 (5; `behavior-contract.md` section 10).
+`EnsureWith`: 35 call sites, 2 of them CS0121), and the 37 of `ReservedProbe`: a task-returning callback with a state
+is CS0619 for the 3 shapes still reserved (6), an `async` lambda or a lambda that only throws, with a state, is CS0121
+between the two flavours' reserved or asynchronous state overloads (19), and an untyped `null`, `default` or
+throw-only callback with a state to `Ensure` or `OrElse`, or to `Bind`, `Check` or `Maybe`'s `Bind` with explicit
+type arguments, is CS0121 between the synchronous and the asynchronous overload with any defines since #105 and #238
+(12; `behavior-contract.md` section 10).
 Unity 6000.0.85f2's compiler (Roslyn 4.3.1) and the .NET SDK's at C# 9 print the same messages; the Unity 7 alpha's
 (7000.0.0a23, Roslyn 5.6.0) reported the same 37 locations of #159 at C# 9 and at its default C# 14, with fully
 qualified type names (the 2 of #91 have the shape of `Tap` and `Bind` and were not measured on it). Another 140 call sites, with a callback of the other flavour than its task receiver, were measured once and are
@@ -354,6 +355,14 @@ compile-and-run check of 1.5-era call sites modeled on the K-1 probe.
 
 **Breaking?** No, additive (with the rebinding check above).
 **Issue:** #105.
+
+**As built.** 1.8.0 has them for `Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result`, also on a task receiver
+with a synchronous callback (#212). After 1.8.0, #238 adds `OrElse`, `TapError` and `Check` of `Result` and `Map`,
+`Bind`, `Tap` and `Match` of `Maybe` with a callback that returns a task, and moves all of them onto three shared
+`async` methods per backend (`Runtime/Core/AsyncCore.cs`, generated from `AsyncCore.template`): an overload passes its
+receiver, state and callback to one of them and names a fieldless struct, its step, as a type argument. IL2CPP then
+compiles one state machine per shared method for the overloads that nothing calls, instead of one per overload
+(about 2.5 KB per overload instead of 7 to 10 KB; the design note on #238 has the measurements).
 
 ### A-7. Cancellation becomes a failure value
 

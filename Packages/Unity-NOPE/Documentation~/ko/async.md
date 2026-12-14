@@ -66,7 +66,7 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 따라서 동기 단계를 비동기 단계로 원활하게 체이닝할 수 있습니다. 마찬가지로 **asyncResult + sync transform** 오버로드도 있습니다.
 
-`Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 이 형태들에서도 state를 받으므로, 컨텍스트가 필요한 단계도 `CancellationToken`을 포함해 클로저 없이 받을 수 있습니다: [컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인).
+`Result`의 `Map`, `Bind`, `Tap`, `Ensure`, `Match`는 이 형태들에서도 state를 받으므로, 컨텍스트가 필요한 단계도 `CancellationToken`을 포함해 클로저 없이 받을 수 있습니다: [컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인). `Result`의 `OrElse`, `TapError`, `Check`와 `Maybe`의 `Map`, `Bind`, `Tap`, `Match`는 태스크를 반환하는 콜백과 함께 state를 받으며, 일반 수신자와 태스크 수신자 모두에서 쓸 수 있습니다.
 
 ## 메인 스레드 밖의 오류 핸들러 (NOPE_AWAITABLE)
 

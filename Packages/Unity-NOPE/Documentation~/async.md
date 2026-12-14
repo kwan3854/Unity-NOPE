@@ -66,7 +66,7 @@ public static async Awaitable<Result<TNew>> Bind<T,TNew>(
 
 So you can seamlessly chain a synchronous step into an async step. Similarly, we have **asyncResult + sync transform** overloads.
 
-`Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` also take a state in these shapes, so a step that needs context, a `CancellationToken` included, can take it without a closure: [Pipelines that need context](result.md#6-pipelines-that-need-context).
+`Map`, `Bind`, `Tap`, `Ensure` and `Match` of `Result` also take a state in these shapes, so a step that needs context, a `CancellationToken` included, can take it without a closure: [Pipelines that need context](result.md#6-pipelines-that-need-context). `OrElse`, `TapError` and `Check` of `Result`, and `Map`, `Bind`, `Tap` and `Match` of `Maybe`, take a state with a callback that returns a task, on a plain receiver and on a task receiver.
 
 ## Error handlers off the main thread (NOPE_AWAITABLE)
 
