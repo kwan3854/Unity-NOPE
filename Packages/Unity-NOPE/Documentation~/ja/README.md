@@ -9,7 +9,7 @@
 | [はじめに](getting-started.md) | インストール（OpenUPM、Git URL、バージョンタグ）、シンボル `NOPE_UNITASK` と `NOPE_AWAITABLE`、ストリッピングされたプレイヤー、Null許容参照型、サンプル、同じファイルでのR3 |
 | [Result\<T, E\>](result.md) | Resultの作成と結合、`Bind`・`Map`・`Ensure`・`Tap`・`Match`・`Finally` など、表示と分解、状態渡しのオーバーロード |
 | [Maybe\<T\>](maybe.md) | Maybeの作成、主要なメソッド、コレクションヘルパー、LINQ、Unityオブジェクトの生存確認、Inspectorのフィールド（`SerializableMaybe<T>`） |
-| [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
+| [非同期](async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング、キャンセルをキャンセルのまま残す（`CatchPolicy`） |
 | [Unityアダプター](unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を、1つのエラー型 `NopeError` のResultとして |
 | [R3アダプター](r3.md) | `Observable<Result<T, E>>` と `Maybe<T>` ストリーム向けのオプショナルアセンブリ `NOPE.R3`、要素あたり 0 B |
 | [MemoryPackアダプター](memorypack.md) | `Result<T, E>` と `Maybe<T>` 向けのオプション `NOPE.MemoryPack` フォーマッターと IL2CPP 安全な登録 |
@@ -57,7 +57,7 @@
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。 1.8.0から、**Map**、**Bind**、**Tap**、**Ensure**、**Match**は非同期パイプラインでもstateを受け取ります。
-- **BindSafe**, **MapSafe**, **TapSafe**
+- **BindSafe**, **MapSafe**, **TapSafe**。`CatchPolicy.PropagateCancellation` を渡すと、これらと **Of** はキャンセルを失敗に変えず、呼び出しの外へ出します（[キャンセル：失敗かキャンセルか](async.md#キャンセル失敗かキャンセルか)）。
 - 同期→非同期ブリッジング用のオーバーロード。
 
 **Maybe\<T\>**

@@ -9,7 +9,7 @@
 | [시작하기](getting-started.md) | 설치(OpenUPM, Git URL, 버전 태그), 심볼 `NOPE_UNITASK`와 `NOPE_AWAITABLE`, 스트리핑된 플레이어, nullable 참조 형식, 샘플, 같은 파일의 R3 |
 | [Result\<T, E\>](result.md) | Result 생성과 결합; `Bind`, `Map`, `Ensure`, `Tap`, `Match`, `Finally` 등; 출력과 분해; 상태 전달 오버로드 |
 | [Maybe\<T\>](maybe.md) | Maybe 생성, 주요 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인, 인스펙터 필드(`SerializableMaybe<T>`) |
-| [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
+| [비동기](async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징, 취소를 취소로 남기기(`CatchPolicy`) |
 | [Unity 어댑터](unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 하나의 오류 타입 `NopeError`의 Result로 |
 | [R3 어댑터](r3.md) | `Observable<Result<T, E>>`와 `Maybe<T>` 스트림을 위한 선택 어셈블리 `NOPE.R3`, 항목당 0 B |
 | [MemoryPack 어댑터](memorypack.md) | `Result<T, E>`와 `Maybe<T>`용 선택 `NOPE.MemoryPack` 포매터와 IL2CPP 안전 등록 |
@@ -57,7 +57,7 @@
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
 - state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.8.0부터 **Map**, **Bind**, **Tap**, **Ensure**, **Match**는 비동기 파이프라인에서도 state를 받습니다.
-- **BindSafe**, **MapSafe**, **TapSafe**
+- **BindSafe**, **MapSafe**, **TapSafe**. `CatchPolicy.PropagateCancellation`을 넘기면 이 셋과 **Of**는 취소를 실패로 바꾸지 않고 호출 밖으로 내보냅니다([취소: 실패인가 취소인가](async.md#취소-실패인가-취소인가)).
 - 동기→비동기 브리징을 위한 오버로드.
 
 **Maybe\<T\>**
