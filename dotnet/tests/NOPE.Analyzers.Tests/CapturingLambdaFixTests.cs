@@ -680,6 +680,15 @@ namespace NOPE.Analyzers.Tests
             // C# 8 has no static lambda, so no compiler refuses a second lambda that takes the state and still
             // captures: the fix is what leaves the call alone.
             Fixes.None(Id, members, language: LanguageVersion.CSharp8);
+
+            // The same for a second lambda that names no variable and calls a local function of the method, which
+            // may capture for it.
+            Fixes.None(Id, @"
+    int Fold(int bonus)
+    {
+        int Twice(string error) => error.Length * 2;
+        return Save().Match(x => x + bonus, e => Twice(e)); // expect NOPE004
+    }", language: LanguageVersion.CSharp8);
         }
 
         [Test]
