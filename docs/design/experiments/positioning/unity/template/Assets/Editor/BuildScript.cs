@@ -14,7 +14,7 @@ using UnityEngine;
 
 namespace PositioningBench
 {
-    public static class BuildScript
+    public static partial class BuildScript
     {
         public static void Build()
         {
@@ -43,12 +43,17 @@ namespace PositioningBench
             UnityEditor.OSXStandalone.UserBuildSettings.architecture = UnityEditor.Build.OSArchitecture.ARM64;
 #endif
 
+            // A new scene for every build. It holds the probes of #85: a UnityObjectProbe whose Assigned field points
+            // to a live child and whose Unassigned field stays empty (PlayerRunner.FromAliveCheck), and, in the variants
+            // that hold NOPE, the SerializableMaybe round trip (PrepareScene, in unity/template/NopeUnity/Editor).
             const string scenePath = "Assets/Main.unity";
-            if (!File.Exists(scenePath))
-            {
-                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                EditorSceneManager.SaveScene(scene, scenePath);
-            }
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var probes = new GameObject("Probes");
+            var live = new GameObject("live child");
+            live.transform.SetParent(probes.transform, false);
+            probes.AddComponent<UnityObjectProbe>().Assigned = live;
+            PrepareScene(probes);
+            if (!EditorSceneManager.SaveScene(scene, scenePath)) throw new InvalidOperationException("SaveScene failed");
 
             var options = new BuildPlayerOptions
             {
@@ -76,6 +81,8 @@ namespace PositioningBench
             Debug.Log("Build result: " + summary.result + ", errors: " + summary.totalErrors);
             EditorApplication.Exit(summary.result == BuildResult.Succeeded ? 0 : 1);
         }
+
+        static partial void PrepareScene(GameObject sceneRoot);
 
         private static ManagedStrippingLevel ParseStrip(string s)
         {

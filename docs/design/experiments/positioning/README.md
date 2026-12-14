@@ -41,6 +41,8 @@ the directory is outside `Assets/` and `Packages/`.
 | `unity/` | Scripts and templates that generate throwaway Unity projects and build players: IL2CPP and Mono on Unity 6, CoreCLR and IL2CPP on Unity 7 |
 | `unity/burst/` | A small project that asks Burst to compile four methods |
 | `unity/stripping-check.sh` | Builds players with managed stripping (Mono on Unity 6, CoreCLR on Unity 7) and runs every scenario once |
+| `unity/template/NopeUnity/` | Copied into the variants that hold NOPE: the `SerializableMaybe<T>` round trip of #85 (a prefab and two `ScriptableObject` assets that the Editor writes before each build, and the player's check of every field) |
+| `unity/adapters-player-check.sh` | Runs the tests of NOPE's R3 and MemoryPack adapters (#88) from `dotnet/tests/NOPE.Coexistence/Unity` in an IL2CPP player at Managed Stripping Level High, with any Unity version (Unity 7 has no CI: #134) |
 | `unity/upm-bridge-check.sh`, `unity/upm-bridge/` | A throwaway UPM package that depends on `org.nuget.csharpfunctionalextensions` from OpenUPM and uses `UnityEngine`: can Unity resolve, compile and run it? |
 | `OverloadProbe/` | What existing `Ensure(predicate, null / default)` calls do once an `Ensure(predicate, errorFactory)` overload exists (issue #91). `OverloadProbe/run.sh > results/ensure-error-factory-overload.md` |
 | `results/` | Reports written by the runs below. `summary.md` is generated from them by `summarize.py` |
@@ -58,10 +60,10 @@ python3 summarize.py results > results/summary.md   # also done at the end of ru
 
 Other versions: `./run-all.sh <unity-6-version> <unity-7-version>`.
 
-The throwaway Unity projects reference `Packages/Unity-NOPE` by path. Unity 7 (7000.0.0a23) writes a
-`NOPE.Runtime.gen.csproj` next to the assembly definition of such a package, and a Unity 6 editor that opens
-the package afterwards adds a `.meta` for it. `unity/build.sh` deletes both when it ends; if a run is
-interrupted, check `git status` for them before committing anything under `Packages/`.
+The throwaway Unity projects reference `Packages/Unity-NOPE` by path. Unity 7 (7000.0.0a23) writes
+`*.gen.csproj` and `*.Analyzers.gen.props` next to the assembly definitions of such a package, and a Unity 6
+editor that opens the package afterwards adds a `.meta` for each. `unity/build.sh` deletes them when it ends;
+if a run is interrupted, check `git status` for them before committing anything under `Packages/`.
 
 ## Scenarios
 
@@ -80,10 +82,19 @@ column: `ok`).
 6. Thread affinity: which thread runs the continuation after background work, for three kinds of source
    (`Task.Run`, a completion source set on a pool thread, a step that switches to the thread pool); console
    harness only.
+7. Unity objects (players only, `unity/template/Assets/Bench/UnityObjectBenches.cs`, #85): `Maybe<T>.FromAlive`,
+   `SerializableMaybe<T>.ToMaybe()`, `WhereAlive` and `TryGetAlive` on live and on destroyed `GameObject`s, next to
+   `Maybe<T>.From`, Unity's `!=` and Unity's `!=` followed by `From` (what any conversion that checks liveness must
+   do at least). Each row calls its operation directly in its loop, without the delegate per operation of the other
+   rows, so that the ratios to `From` are not understated. `-benchFilter "7. Unity objects"` runs this group alone.
 
 Every report also records whether a callback that throws on an already-completed source faults the
 returned task (the contract of NOPE's async operators) or escapes from the operator call, for NOPE and for
-the two fast-path prototypes.
+the two fast-path prototypes. A player report records what each library's `Maybe` does with a destroyed
+`GameObject` (`Destroyed UnityEngine.Object`) and, in the variants that hold NOPE, what `Maybe<T>.FromAlive` does
+after `DestroyImmediate`, after `Destroy` and the end of the frame, with an unassigned serialised field and with a
+live object read from the scene (`UnityObjectProbe`, which `BuildScript` saves into it), and whether the
+`SerializableMaybe<T>` fields of the prefab and the assets came back as written (#85).
 
 ## Measurement traps found on the way
 
