@@ -162,6 +162,10 @@ public static partial class $Sites
     private static object H34() => M.Match<int, int, Context>(Ctx, static (x, c) => throw new InvalidOperationException(), static c => throw new InvalidOperationException());
     private static object H35() => M.Match(Ctx, static (x, c) => x, static c => Zero(c));
     private static object H36() => M.Match(Ctx, static (x, c) => Next(x, c), static c => 0);
+    private static object H37() => RF.OrElse(Ctx, FallbackMixed); // B3
+    private static object H38() => R.Check(Ctx, HalfMixed);
+    private static object H39() => M.Bind(Ctx, SomeMixed);
+    private static object H40() => RF.TapError(Ctx, ReportMixed);
 
     // ---- T: a task receiver with a state and a synchronous callback (the 17 operators #212 names, five of them in 1.8.0),
     // and from T25 an untyped null there, which only an asynchronous overload of #238 takes.
