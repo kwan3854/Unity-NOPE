@@ -172,7 +172,7 @@ dotnet_diagnostic.NOPE008.severity = warning
 - `NOPE004`：只捕获一个变量时，它就是状态，lambda 的新参数沿用它的名字，所以函数体保持不变。只捕获 `this` 时，把 `this` 作为状态传入，在 lambda 中叫 `self`。捕获多个时变成元组：`Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`。该调用中接收状态的每个 lambda 都会得到这个参数，lambda 内部收到同样捕获内容的调用也会把它作为自己的状态，从 C# 9 起 lambda 会变成 `static`。此修复需要 C# 8。
 - `NOPE005`：被转换的值会变成显式写出的 `FromAlive` 的参数。`Maybe<Transform> anchor = transform;` 变成 `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`。
 - `NOPE004` 和 `NOPE005` 提供文档、项目和解决方案范围的 Fix All。
-- **改写后行为会与原代码不同，或者无法编译的地方，不提供修复。** `NOPE003`：语句不一定会求值的读取（`&&`、`||`、`??` 之后，`?:` 的分支中，lambda 内部），在其他代码中间立即读取的值（`Show(Load(id).Value)`），状态必然不对的读取，修复后会没有返回值就结束的方法。`NOPE004`：给参数命名的调用，同一调用的另一个回调是方法或捕获了之后会被写入的变量，不能作为元组元素名的捕获名（`Item1`、`Rest`）。诊断仍然保留，这些地方请手动改写。
+- **改写后行为会与原代码不同，或者无法编译的地方，不提供修复。** `NOPE003`：语句不一定会求值的读取（`&&`、`||`、`??` 之后，`?:` 的分支中，lambda 内部），在其他代码中间立即读取的值（`Show(Load(id).Value)`），状态必然不对的读取，修复后会没有返回值就结束的方法。`NOPE004`：给参数命名或显式写出类型参数的调用，同一调用的另一个回调是方法或捕获了之后会被写入的变量，不能作为元组元素名的捕获名（`Item1`、`Rest`）。诊断仍然保留，这些地方请手动改写。
 
 Unity 会像对待分析器一样，把这个 DLL 写进它生成的项目文件，所以无需安装。更新包之后如果 IDE 没有提供修复，请重新生成项目文件（Preferences > External Tools > Regenerate project files）。
 

@@ -207,6 +207,8 @@ NOPE は Minimal（Unity のデフォルト）では小さく、High では大�
 | `NOPE007` | Off | `default(Result<T, E>)` または `new Result<T, E>()`: どのコードも選んでいない失敗。 |
 | `NOPE008` | Off | `Success(null)`、`Failure(null)`、または `Result` に変換される定数の `null`。 |
 
+`NOPE003`、`NOPE004`、`NOPE005` にはコード修正が付いています。Rider、Visual Studio、VS Code がコードの書き換えを提案します。たとえば `Map(x => x + bonus)` を `Map(bonus, static (x, bonus) => x + bonus)` に書き換えます。
+
 ```csharp
 Save(data);       // NOPE001: 失敗が消える
 _ = Save(data);   // OK: 明示的に捨てている
@@ -224,7 +226,7 @@ _ = Save(data);   // OK: 明示的に捨てている
 | <a id="maybetの使い方"></a><a id="1-maybeの作成"></a><a id="2-主要なmaybeメソッド"></a><a id="3-コレクションヘルパー"></a><a id="4-linq連携"></a><a id="5-unityオブジェクトの生存確認破棄されたオブジェクト"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ja/maybe.md) | Maybe の作成、メソッド、コレクションヘルパー、LINQ、Unity オブジェクトの生存確認 |
 | <a id="非同期サポート"></a><a id="nope_unitask-または-nope_awaitable"></a><a id="両方を定義する場合"></a><a id="同期--非同期ブリッジング"></a>[非同期](Packages/Unity-NOPE/Documentation~/ja/async.md) | UniTask または `Awaitable`、両方を定義する場合、同期 ↔ 非同期ブリッジング |
 | <a id="unityアダプター-unitywebrequestとjsonutility"></a>[Unity アダプター](Packages/Unity-NOPE/Documentation~/ja/unity-adapters.md) | `UnityWebRequest` と `JsonUtility` を Result として |
-| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001`〜`NOPE008` が報告するものとしないもの、重大度、抑制 |
+| [アナライザー](Packages/Unity-NOPE/Documentation~/ja/analyzers.md) | `NOPE001`〜`NOPE008` が報告するものとしないもの、重大度、抑制、コード修正 |
 | <a id="簡単なビフォーアフター"></a><a id="nopeなし"></a><a id="nopeあり"></a><a id="使用例"></a>[使用例](Packages/Unity-NOPE/Documentation~/ja/examples.md) | ビフォー＆アフターと短いレシピ |
 | [パフォーマンス](Packages/Unity-NOPE/Documentation~/ja/performance.md) | head-to-head の数値の全体、ライブラリより効く設定、そして Burst（型のみ） |
 | [CFE のほうが適している場合](Packages/Unity-NOPE/Documentation~/ja/when-cfe-is-better.md) | 上の各ケースとその数値 |
