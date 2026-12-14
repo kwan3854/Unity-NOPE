@@ -8,11 +8,11 @@ VARIANT="$1"; BACKEND="$2"; STRIP="$3"
 P="$WORK/$VARIANT"
 OUT="$P/Build/$BACKEND-$STRIP"
 
-# The throwaway projects reference the NOPE package by path. Unity 7 writes "<name>.gen.csproj" next to the
-# assembly definition of such a package, and a Unity 6 editor that sees that file later adds a .meta for it.
-# Neither belongs in Packages/Unity-NOPE: remove them whenever this script ends.
+# The throwaway projects reference the NOPE package by path. Unity 7 writes "<name>.gen.csproj" and
+# "<name>.Analyzers.gen.props" next to the assembly definition of such a package, and a Unity 6 editor that sees
+# those files later adds a .meta for each. None belongs in Packages/Unity-NOPE: remove them whenever this script ends.
 REPO="$(cd "$HERE/../../../../.." && pwd)"
-trap 'find "$REPO/Packages/Unity-NOPE" -name "*.gen.csproj*" -delete 2> /dev/null || true' EXIT
+trap 'find "$REPO/Packages/Unity-NOPE" \( -name "*.gen.csproj*" -o -name "*.Analyzers.gen.props*" \) -delete 2> /dev/null || true' EXIT
 
 case "$VARIANT" in
   base) DEFINES="NOPE_UNITASK" ;;
