@@ -19,7 +19,7 @@ using Debug = UnityEngine.Debug;
 
 namespace PositioningBench
 {
-    public sealed class PlayerRunner : MonoBehaviour
+    public sealed partial class PlayerRunner : MonoBehaviour
     {
         private string _outPath, _filter;
         private int _iterations = 15;      // timed iterations per pass
@@ -91,13 +91,32 @@ namespace PositioningBench
                           + " timed iterations of " + FramesPerIteration + " frames per pass; median and minimum over all "
                           + (_passes * _iterations) + " samples of a row.");
             sb.AppendLine("- Base async check: " + BaseAsync.Touch());
+
+            // Destroy takes effect at the end of the frame: destroy one object now, look at it again in the next frame.
+            var destroyedAtEndOfFrame = new GameObject("destroyed at the end of the frame");
+            Destroy(destroyedAtEndOfFrame);
+#if BENCH_NOPE
+            bool aliveInTheSameFrame = NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(destroyedAtEndOfFrame).HasValue;
+#endif
+            yield return null;
+
             sb.AppendLine("- Destroyed UnityEngine.Object: " + DestroyedObjectCheck());
+#if BENCH_NOPE
+            sb.AppendLine("- NOPE `Maybe<GameObject>.FromAlive` on Unity objects (#85): " + FromAliveCheck(destroyedAtEndOfFrame, aliveInTheSameFrame));
+            string roundTrip = "not checked (this variant has no SerializableMaybe probes)";
+            SerializableMaybeCheck(ref roundTrip);
+            sb.AppendLine("- NOPE `SerializableMaybe<T>` through a prefab and a ScriptableObject built into the player (#85): " + roundTrip);
+#endif
 #if BENCH_NOPE && BENCH_PROTO
             sb.AppendLine("- A callback that throws on an already-completed source: " + AsyncNope.ExceptionContractCheck());
 #endif
 
             var benches = new List<Bench>();
-            foreach (var bench in BenchList.Create())
+            List<Bench> all = BenchList.Create();
+#if BENCH_NOPE
+            UnityObjectBenches.Add(all);
+#endif
+            foreach (var bench in all)
                 if (Harness.Matches(bench, _filter)) benches.Add(bench);
 
             // Several passes over the whole list, so that the samples of one row are spread over the run
@@ -196,12 +215,50 @@ namespace PositioningBench
             };
 #if BENCH_NOPE
             parts.Add("NOPE `Maybe<GameObject>.From(go).HasValue` is " + NOPE.Runtime.Core.Maybe.Maybe<GameObject>.From(go).HasValue);
+            parts.Add("NOPE `Maybe<GameObject>.FromAlive(go).HasValue` is " + NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(go).HasValue);
 #endif
 #if BENCH_CFE
             parts.Add("CFE `Maybe<GameObject>.From(go).HasValue` is " + CSharpFunctionalExtensions.Maybe<GameObject>.From(go).HasValue);
 #endif
             return string.Join("; ", parts);
         }
+
+#if BENCH_NOPE
+        // The other cases of #85 for the conversion that sees destroyed objects: Destroy followed by the end of the
+        // frame, an unassigned serialised field and a live object, both read from the scene (UnityObjectProbe, which
+        // BuildScript saves into it). Only the live object has a value.
+        private static string FromAliveCheck(GameObject destroyedAtEndOfFrame, bool aliveInTheSameFrame)
+        {
+            var immediate = new GameObject("destroyed immediately");
+            DestroyImmediate(immediate);
+            bool afterDestroyImmediate = NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(immediate).HasValue;
+            bool afterEndOfFrame = NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(destroyedAtEndOfFrame).HasValue;
+            var parts = new List<string>
+            {
+                "after `DestroyImmediate(go)`: " + afterDestroyImmediate,
+                "after `Destroy(go)`: " + aliveInTheSameFrame + " in the same frame (Destroy is deferred), " + afterEndOfFrame + " after the end of the frame",
+            };
+            UnityObjectProbe probe = UnityObjectProbe.Instance;
+            bool ok = !afterDestroyImmediate && aliveInTheSameFrame && !afterEndOfFrame && probe != null;
+            if (probe == null)
+            {
+                parts.Add("the scene holds no UnityObjectProbe");
+            }
+            else
+            {
+                bool unassigned = NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(probe.Unassigned).HasValue;
+                bool assigned = NOPE.Runtime.Core.Maybe.Maybe<GameObject>.FromAlive(probe.Assigned).HasValue;
+                parts.Add("an unassigned serialised field: " + unassigned + " (`(object)field == null` is " + ((object)probe.Unassigned == null) + ")");
+                parts.Add("a live object from a serialised field: " + assigned);
+                ok &= !unassigned && assigned;
+            }
+            return (ok ? "as expected" : "UNEXPECTED") + " (`HasValue`: " + string.Join("; ", parts) + ")";
+        }
+#endif
+
+        // Implemented in SerializableMaybeRoundTrip's folder (unity/template/NopeUnity), which setup.sh copies into the
+        // variants that hold NOPE.
+        static partial void SerializableMaybeCheck(ref string line);
 
         private static string Variant()
         {

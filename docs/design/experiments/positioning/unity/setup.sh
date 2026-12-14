@@ -27,6 +27,9 @@ for variant in base nope cfe both; do
   if [ "$variant" = nope ] || [ "$variant" = both ]; then
     refs='"UniTask", "NOPE.Runtime"'
     nope_dep="\"com.kwanjoong.nope\": \"file:$REPO/Packages/Unity-NOPE\","
+    # The SerializableMaybe round trip of #85 (types that the Editor must compile to write the prefab and assets).
+    cp "$HERE"/template/NopeUnity/Bench/*.cs "$P/Assets/Bench/"
+    cp "$HERE"/template/NopeUnity/Editor/*.cs "$P/Assets/Editor/"
   fi
   if [ "$variant" = cfe ] || [ "$variant" = both ]; then
     mkdir -p "$P/Assets/Plugins"
