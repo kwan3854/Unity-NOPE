@@ -206,10 +206,11 @@ The entry calls the core with the type parameters of the method as its type argu
 
 An overload on a core is a method that is not `async`: it passes its receiver, its state, its callback and at most one more argument (`AsyncCore$Task.NoExtra` when it has none) to the core, and names a **step** as the last type argument. A step is a `private struct` without fields, declared after the overload, that implements the core's interface (`IThen`, `IThenAwait`, `IThenTap`) with what the overload does around the `await`s: whether the callback runs for this input, the call of the callback, and the outcome. The core calls it as `default(TStep).Start(…)`.
 
-- IL2CPP compiles a generic `async` method that nothing calls into a state machine of its own, about 5 KB in 1.8.0's overloads. The overloads on a core that nothing calls share the core's state machine; one more costs about 2.5 KB (#238's design note has the table).
+- IL2CPP compiles a generic `async` method that nothing calls into a state machine of its own: 7 to 10 KB of sections per overload in 1.8.0 (macOS arm64). The overloads on a core that nothing calls share the core's state machine; one more costs about 2.5 KB there and about 4.6 KB on Linux x64, where the code-size gate measures (#238's design note has the table).
 - Behaviour is that of the `async` method the overload would be: the core awaits the same things in the same order and catches nothing, so write the step's methods as the statements between the `await`s.
 - Write the attribute of a step's methods in full (`[System.Runtime.CompilerServices.MethodImpl(…)]`) in a template whose file has no other use of that namespace with one of the backends: a `using` that only one backend needs is IDE0005 in the other build.
 - A step with fields, or a delegate in its place, was measured and dropped: the first copies the step into the state machine on every call (scenario A5 was 8% slower on IL2CPP), the second is larger.
+- Every method of a step must be reached by a test and must do something its removal would not: Stryker replaces a method's body with `return default`, so a method that only returns `default` cannot be killed, and gate 2 fails. That is why `IThenAwait` has no method for the input that skips the callback: `Finish` takes `ran` instead.
 
 ## What `check` refuses
 

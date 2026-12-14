@@ -362,7 +362,8 @@ with a synchronous callback (#212). After 1.8.0, #238 adds `OrElse`, `TapError` 
 `async` methods per backend (`Runtime/Core/AsyncCore.cs`, generated from `AsyncCore.template`): an overload passes its
 receiver, state and callback to one of them and names a fieldless struct, its step, as a type argument. IL2CPP then
 compiles one state machine per shared method for the overloads that nothing calls, instead of one per overload
-(about 2.5 KB per overload instead of 7 to 10 KB; the design note on #238 has the measurements).
+(about 2.5 KB of sections per overload instead of 7 to 10 KB on macOS arm64; the design note on #238 has the
+measurements).
 
 ### A-7. Cancellation becomes a failure value
 

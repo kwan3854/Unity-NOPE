@@ -92,6 +92,65 @@ namespace NOPE.Analyzers.Tests
     }");
         }
 
+        /// <summary>
+        /// The state overloads of #238: OrElse, TapError and Check of Result and Map, Bind, Tap and Match of Maybe, with
+        /// a callback that returns a task, on a plain receiver and on a task receiver. Four of them were reserved until
+        /// then (TapError; Maybe's Map, Tap and Match on a plain receiver) and were not reported.
+        /// </summary>
+        [Test]
+        public void CapturingLambda_AsyncStateOverloadsOfIssue238_AreReported()
+        {
+            Check.Members(@"
+    UniTask<Maybe<int>> FindUniTask() => throw null;
+    UniTask<int> AddAsync(int x, int bonus) => throw null;
+    UniTask<Maybe<int>> LookAsync(int x, int bonus) => throw null;
+    UniTask<Result<int, string>> LoadAsync(int bonus) => throw null;
+    UniTask TrackAsync(object value, int bonus) => throw null;
+
+    async UniTask M(int bonus)
+    {
+        Use(await Save().OrElse(() => LoadAsync(bonus))); // expect NOPE004
+        Use(await Save().TapError(e => TrackAsync(e, bonus))); // expect NOPE004
+        Use(await Save().Check(x => LoadAsync(x + bonus))); // expect NOPE004
+        Log(await Find().Map(x => AddAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Bind(x => LookAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Tap(x => TrackAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Match(x => AddAsync(x, bonus), () => AddAsync(0, bonus))); // expect NOPE004 NOPE004
+        Use(await SaveUniTask().OrElse(() => LoadAsync(bonus))); // expect NOPE004
+        Use(await SaveUniTask().TapError(e => TrackAsync(e, bonus))); // expect NOPE004
+        Use(await SaveUniTask().Check(x => LoadAsync(x + bonus))); // expect NOPE004
+        Log(await FindUniTask().Map(x => AddAsync(x, bonus))); // expect NOPE004
+        Log(await FindUniTask().Bind(x => LookAsync(x, bonus))); // expect NOPE004
+        Log(await FindUniTask().Tap(x => TrackAsync(x, bonus))); // expect NOPE004
+        Log(await FindUniTask().Match(x => AddAsync(x, bonus), () => AddAsync(0, bonus))); // expect NOPE004 NOPE004
+    }");
+
+            Check.MembersWithAwaitable(@"
+    Awaitable<Maybe<int>> FindAwaitable() => throw null;
+    Awaitable<int> AddAsync(int x, int bonus) => throw null;
+    Awaitable<Maybe<int>> LookAsync(int x, int bonus) => throw null;
+    Awaitable<Result<int, string>> LoadAsync(int bonus) => throw null;
+    Awaitable TrackAsync(object value, int bonus) => throw null;
+
+    async Awaitable M(int bonus)
+    {
+        Use(await Save().OrElse(() => LoadAsync(bonus))); // expect NOPE004
+        Use(await Save().TapError(e => TrackAsync(e, bonus))); // expect NOPE004
+        Use(await Save().Check(x => LoadAsync(x + bonus))); // expect NOPE004
+        Log(await Find().Map(x => AddAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Bind(x => LookAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Tap(x => TrackAsync(x, bonus))); // expect NOPE004
+        Log(await Find().Match(x => AddAsync(x, bonus), () => AddAsync(0, bonus))); // expect NOPE004 NOPE004
+        Use(await SaveAwaitable().OrElse(() => LoadAsync(bonus))); // expect NOPE004
+        Use(await SaveAwaitable().TapError(e => TrackAsync(e, bonus))); // expect NOPE004
+        Use(await SaveAwaitable().Check(x => LoadAsync(x + bonus))); // expect NOPE004
+        Log(await FindAwaitable().Map(x => AddAsync(x, bonus))); // expect NOPE004
+        Log(await FindAwaitable().Bind(x => LookAsync(x, bonus))); // expect NOPE004
+        Log(await FindAwaitable().Tap(x => TrackAsync(x, bonus))); // expect NOPE004
+        Log(await FindAwaitable().Match(x => AddAsync(x, bonus), () => AddAsync(0, bonus))); // expect NOPE004 NOPE004
+    }");
+        }
+
         [Test]
         public void CapturingLambda_AwaitableShapes_AreReported()
         {
