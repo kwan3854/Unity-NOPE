@@ -3139,6 +3139,26 @@ class WorkflowTests(MsBuildRepo):
             ("unpacking an archive into .nuget/packages", STEP,
              STEP + "      - run: unzip -o ../vendor/cache.zip -d ../.nuget/packages\n",
              ".nuget/packages"),
+            # #332 delta: `outputs.artifactsPath` is taken out of a line, not the line left out, and only a game-ci
+            # step's `with:` may name artifactsPath, only an actions/cache step's `with:` a package folder.
+            ("ArtifactsPath env behind a trailing outputs.artifactsPath comment", job_env,
+             job_env + "    env:\n      ArtifactsPath: ../art # outputs.artifactsPath\n",
+             "ArtifactsPath: ../art"),
+            ("ArtifactsPath exported by a github-script input", STEP,
+             STEP + "      - uses: actions/github-script@v7\n        with:\n"
+                    "          script: core.exportVariable('ArtifactsPath', '../art')\n",
+             "exportVariable('ArtifactsPath'"),
+            ("ArtifactsPath in the with: of a step whose uses: comes after it", STEP,
+             STEP + "      - with:\n          ArtifactsPath: ../art\n        uses: game-ci/unity-test-runner@v4\n",
+             "ArtifactsPath: ../art"),
+            ("a package folder in a github-script input", STEP,
+             STEP + "      - uses: actions/github-script@v7\n        with:\n          script: |\n"
+                    "            await exec.exec('unzip', ['-o', 'cache.zip', '-d', '.nuget/packages'])\n",
+             ".nuget/packages"),
+            ("a package folder in a run step after an actions/cache step", STEP,
+             STEP + "      - uses: actions/cache@v4\n        with:\n          path: ~/.nuget/packages\n"
+                    "          key: k\n      - run: unzip -o cache.zip -d ~/.nuget/packages\n",
+             "unzip -o cache.zip -d ~/.nuget/packages"),
         ):
             with self.subTest(vector=name):
                 self.reset()
@@ -3178,6 +3198,17 @@ class WorkflowTests(MsBuildRepo):
                 STEP, STEP + "      - run: |\n          v=`dotnet --version`\n"
                              "          python3 -B other.py --packages \"$RUNNER_TEMP/nuget\"\n")),
             ("pytest -p flag", lambda: self.edit(STEP, STEP + "      - run: pytest -p no:cacheprovider\n")),
+            # #332 delta: the NuGet cache, the way setup-dotnet's `cache: true` keeps it.
+            ("actions/cache for ~/.nuget/packages", lambda: self.edit(
+                STEP, STEP + "      - name: NuGet cache\n        uses: actions/cache@v4 # v4.3.0\n        id: nuget\n"
+                             "        with:\n          path: ~/.nuget/packages\n"
+                             "          key: nuget-${{ hashFiles('**/packages.lock.json') }}\n")),
+            ("actions/cache/restore with a path block", lambda: self.edit(
+                STEP, STEP + "      - uses: 'actions/cache/restore@v4'\n        with:\n          path: |\n"
+                             "            ${{ github.workspace }}/.nuget/packages\n            ~/.cache/pip\n"
+                             "          key: k\n")),
+            ("dotnet test --logger", lambda: self.edit(
+                STEP, STEP + "      - run: dotnet test NOPE.sln --no-build --logger \"trx;LogFileName=x.trx\"\n")),
             ("the workflow deleted", lambda: self.remove(WORKFLOW)),
             ("a YAML file elsewhere", lambda: self.write("docs/example.yml", "env:\n  RunAnalyzers: false\n")),
         ):

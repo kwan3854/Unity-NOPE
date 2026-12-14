@@ -130,12 +130,14 @@ A loosening is:
     IsImplicitlyTriggeredBuild, OptimizeImplicitlyTriggeredBuild, SkipCompilerExecution, CscToolExe, CscToolPath,
     DiscoverEditorConfigFiles, DiscoverGlobalAnalyzerConfigFiles, ResolvePackageDependenciesForBuildDependsOn,
     CoreCompileDependsOn, ProjectAssetsFile), a lock or restore property (NuGetLockFilePath, RestoreLockedMode,
-    RestorePackagesWithLockFile and the restore properties above), an import-redirecting property (or ArtifactsPath
-    outside a `with:` action input), a path property of the watched compile items, an analyzer config or build file
-    (.editorconfig, .globalconfig, Directory.Build.*, Directory.Packages.*, NOPE.BannedApis.targets, NOPE.Suite*),
-    `--force-evaluate`, `--configfile`/`-ConfigFile`, `--lock-file-path`, `--artifacts-path`, NUGET_PACKAGES,
-    NUGET_FALLBACK_PACKAGES, `.nuget/packages`, `.nupkg`, or `--packages`/`-PackagesDirectory` or an `@<file>`
-    response file on a command that runs dotnet, msbuild or nuget: an
+    RestorePackagesWithLockFile and the restore properties above), an import-redirecting property (or ArtifactsPath,
+    except as an input of a game-ci action, whose artifactsPath is its results folder, and `outputs.artifactsPath`),
+    a path property of the watched compile items, an analyzer config or build file (.editorconfig, .globalconfig,
+    Directory.Build.*, Directory.Packages.*, NOPE.BannedApis.targets, NOPE.Suite*), `--force-evaluate`,
+    `--configfile`/`-ConfigFile`, `--lock-file-path`, `--artifacts-path`, NUGET_PACKAGES, NUGET_FALLBACK_PACKAGES,
+    `.nuget/packages` or `.nupkg` (except as an input of actions/cache, which restores what an earlier run saved, as
+    setup-dotnet's own `cache: true` does), or `--packages`/`-PackagesDirectory` or an `@<file>` response file on a
+    command that runs dotnet, msbuild or nuget: an
     environment variable is a property of every project the job builds (`RunAnalyzers: false`), and so is `-p:`.
     Not covered (accepted limits, #311): what the shell builds at run time (a variable, quotes inside a word, a file
     a step writes), the scripts a workflow runs, a line removed; NuGet settings outside the repository (a runner's
@@ -354,16 +356,25 @@ WORKFLOW_SWITCH = re.compile(
     r"WarnNotAsError|NoWarn|WarnAsMessage|WarningLevel|AnalysisLevel|AnalysisMode|CodeAnalysisRuleSet|"
     r"CompilerResponseFile|AdditionalFiles|AnalyzerConfigFiles|EditorConfigFiles|NuGetLockFilePath|"
     r"RestoreLockedMode|RestorePackagesWithLockFile|NUGET_PACKAGES|NUGET_FALLBACK_PACKAGES|"
-    r"(?<![\w-])--?configfile\b|--force-evaluate|--lock-file-path|--artifacts-path|\.nuget[/\\]packages|\.nupkg|"
+    r"(?<![\w-])--?configfile\b|--force-evaluate|--lock-file-path|--artifacts-path|"
     r"\.editorconfig|\.globalconfig|Directory\.Build\.|Directory\.Packages\.|NOPE\.BannedApis|NOPE\.Suite|"
     + EXTRA_ANALYZER_SWITCHES + "|" + RESTORE_REDIRECT_RE.pattern + "|" + IMPORT_REDIRECT_RE.pattern,
     re.IGNORECASE,
 )
-# ArtifactsPath in MSBuild sets UseArtifactsOutput=true and redirects obj/, where implicit *.props/*.targets load;
-# matched in workflows outside action `with:` inputs (`game-ci/unity-test-runner` uses `artifactsPath:` and
-# `outputs.artifactsPath`).
+# ArtifactsPath in MSBuild sets UseArtifactsOutput=true and redirects obj/, where implicit *.props/*.targets load.
+# `game-ci/unity-test-runner` has an `artifactsPath:` input and output of its own: the input is left out only in the
+# `with:` of a game-ci step (an `actions/github-script` input can export ArtifactsPath to the steps after it), and
+# `outputs.artifactsPath` is taken out of a line before the search, not the line left out (a trailing
+# `# outputs.artifactsPath` comment must not hide an `ArtifactsPath: ../art` env key) (#332 delta).
 WORKFLOW_ARTIFACTS_PATH = re.compile(r"\bArtifactsPath\b", re.IGNORECASE)
-WORKFLOW_OUTPUTS_ARTIFACTS_PATH = re.compile(r"\boutputs\.artifactsPath\b")
+WORKFLOW_OUTPUTS_ARTIFACTS_PATH = re.compile(r"\boutputs\.artifactsPath\b", re.IGNORECASE)
+WORKFLOW_ARTIFACTS_PATH_ACTIONS = ("game-ci",)
+# A package folder (#311, #332 review): an archive unpacked into `.nuget/packages`, or a `.nupkg` file or hash marker
+# written there. An actions/cache input (`path: ~/.nuget/packages`) is left out: the cache restores what an earlier
+# run saved, the channel setup-dotnet's `cache: true` opens without naming the folder (#332 delta).
+WORKFLOW_PACKAGE_FOLDER = re.compile(r"\.nuget[/\\]packages|\.nupkg", re.IGNORECASE)
+WORKFLOW_PACKAGE_FOLDER_ACTIONS = ("actions/cache",)
+WORKFLOW_USES = re.compile(r"""^(?:-\s+)?uses\s*:\s*['"]?([^\s'"@#]+)""", re.IGNORECASE)
 # `--packages` is also an option of the repository's own scripts, and `@` appears in `uses: action@sha`: both are
 # checked only on shell command segments whose command word is dotnet, msbuild or nuget (`$RUNNER_TEMP/nuget` is an
 # argument to python3, not a command word).
@@ -1889,7 +1900,8 @@ def _is_shell_continuation(stripped):
 
 
 def _workflow_scan_entries(text_):
-    """Set of (normalized_line, in_with) from a workflow (#311, #332 review).
+    """Set of (normalized_line, in_with) from a workflow (#311, #332 review); in_with is "" outside a `with:` block,
+    else the action of its step (`actions/cache`, "with" when the step names none before its `with:`).
 
     Tracks YAML block scalars (`|`/`>`), multiline quoted scalars, plain multiline `run:` scalars, and `with:` blocks:
     - Unanchored `name:` lines (and unanchored `name: |` / `name: >` blocks) are skipped outside block scalars; an
@@ -1900,7 +1912,7 @@ def _workflow_scan_entries(text_):
       `` ` `` continuations are emitted both per line and joined."""
     out = set()
 
-    def emit(raw, in_with=False):
+    def emit(raw, in_with=""):
         s = re.sub(r"\s+", " ", raw.strip())
         if s:
             out.add((s, in_with))
@@ -1908,7 +1920,7 @@ def _workflow_scan_entries(text_):
     block_indent = None
     block_style = None
     is_name_block = False
-    block_in_with = False
+    block_in_with = ""
     shell_quote = None
     cont_buf = ""
     fold_buf = []
@@ -1916,7 +1928,7 @@ def _workflow_scan_entries(text_):
 
     yaml_quote = None
     yaml_quote_lines = []
-    yaml_quote_in_with = False
+    yaml_quote_in_with = ""
     yaml_quote_is_name = False
 
     plain_run_indent = None
@@ -1924,6 +1936,8 @@ def _workflow_scan_entries(text_):
     plain_run_extended = False
 
     with_indent = None
+    with_action = ""
+    step_uses, uses_col = "", None
 
     def flush_block():
         nonlocal cont_buf, fold_buf, quote_buf, shell_quote
@@ -1941,7 +1955,7 @@ def _workflow_scan_entries(text_):
     def flush_plain_run():
         nonlocal plain_run_indent, plain_run_buf, plain_run_extended
         if plain_run_extended and plain_run_buf:
-            emit(" ".join(plain_run_buf), False)
+            emit(" ".join(plain_run_buf), "")
         plain_run_indent = None
         plain_run_buf = []
         plain_run_extended = False
@@ -2006,7 +2020,7 @@ def _workflow_scan_entries(text_):
                 flush_plain_run()
                 continue
             if indent > plain_run_indent and not stripped.startswith("#") and not re.match(r"^[A-Za-z0-9_.-]+\s*:", stripped):
-                emit(stripped, False)
+                emit(stripped, "")
                 plain_run_extended = True
                 if plain_run_buf and _is_shell_continuation(plain_run_buf[-1]):
                     plain_run_buf[-1] = plain_run_buf[-1][:-1] + stripped
@@ -2025,7 +2039,15 @@ def _workflow_scan_entries(text_):
         if stripped.startswith("#"):
             continue
 
-        in_with = with_indent is not None
+        # The action of the current step (`uses:`), for its `with:` inputs: a new item at that column, or a line left
+        # of it, ends the step.
+        if uses_col is not None and (key_col < uses_col or (key_col == uses_col and re.match(r"-(?:\s|$)", stripped))):
+            step_uses, uses_col = "", None
+        um = WORKFLOW_USES.match(stripped)
+        if um:
+            step_uses, uses_col = um.group(1).lower(), key_col
+
+        in_with = (with_action or "with") if with_indent is not None else ""
 
         # Check for a YAML block scalar header (`run: |`, `run: >-`, `name: >-`, `name: &a |`, etc.).
         bm = WORKFLOW_BLOCK_HEADER.match(raw_line)
@@ -2042,6 +2064,7 @@ def _workflow_scan_entries(text_):
 
         if WORKFLOW_WITH.match(stripped):
             with_indent = key_col
+            with_action = step_uses if uses_col == key_col else ""
             continue
 
         is_skippable_name = bool(WORKFLOW_NAME.match(stripped) and not WORKFLOW_NAME_ANCHOR.match(stripped))
@@ -2120,6 +2143,12 @@ def _workflow_restore_tool_flags(line):
     return False
 
 
+def _input_of(in_with, actions):
+    """Whether a scan entry is a `with:` input of one of actions (an owner such as `game-ci`, or an action such as
+    `actions/cache`, which also covers `actions/cache/restore`)."""
+    return any(in_with == a or in_with.startswith(a + "/") for a in actions)
+
+
 def workflow_loosened(path, old, new, names_re):
     """The lines added to a workflow that hand an analyzer switch, a restore switch or a package folder to MSBuild or
     NuGet (#311, #161). A static scan of the text: what the shell builds at run time is out of its reach."""
@@ -2133,12 +2162,10 @@ def workflow_loosened(path, old, new, names_re):
     for line, in_with in sorted(new_entries):
         if line in old_lines or line in seen:
             continue
-        artifacts_hit = (
-            not in_with
-            and WORKFLOW_ARTIFACTS_PATH.search(line)
-            and not WORKFLOW_OUTPUTS_ARTIFACTS_PATH.search(line)
-        )
-        if (WORKFLOW_SWITCH.search(line) or names_re.search(line) or artifacts_hit
+        artifacts_hit = (not _input_of(in_with, WORKFLOW_ARTIFACTS_PATH_ACTIONS)
+                         and WORKFLOW_ARTIFACTS_PATH.search(WORKFLOW_OUTPUTS_ARTIFACTS_PATH.sub("", line)))
+        package_hit = not _input_of(in_with, WORKFLOW_PACKAGE_FOLDER_ACTIONS) and WORKFLOW_PACKAGE_FOLDER.search(line)
+        if (WORKFLOW_SWITCH.search(line) or names_re.search(line) or artifacts_hit or package_hit
                 or _workflow_restore_tool_flags(line)):
             seen.add(line)
             flags.append("{}: `{}` was added (a workflow hands it to MSBuild or NuGet: an environment variable or a -p: "
