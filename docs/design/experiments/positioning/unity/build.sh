@@ -12,7 +12,7 @@ OUT="$P/Build/$BACKEND-$STRIP"
 # "<name>.Analyzers.gen.props" next to the assembly definition of such a package, and a Unity 6 editor that sees
 # those files later adds a .meta for each. None belongs in Packages/Unity-NOPE: remove them whenever this script ends.
 REPO="$(cd "$HERE/../../../../.." && pwd)"
-trap 'find "$REPO/Packages/Unity-NOPE" \( -name "*.gen.csproj*" -o -name "*.Analyzers.gen.props*" \) -delete 2> /dev/null || true' EXIT
+trap 'find "$REPO/Packages/Unity-NOPE" -type f \( -name "*.gen.csproj*" -o -name "*.Analyzers.gen.props*" \) -delete 2> /dev/null || true' EXIT
 
 case "$VARIANT" in
   base) DEFINES="NOPE_UNITASK" ;;
