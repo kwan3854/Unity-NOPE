@@ -9,6 +9,7 @@
 namespace Game
 {
     using System;
+    using System.Threading;
     $Using
     using NOPE.Runtime.Core.Result;
     using UserLibrary;
@@ -211,5 +212,20 @@ namespace Game
         private static object U23() => R.MapSafe(Inc, Message, 0.5f);
         private static object U24() => R.MapSafe(Inc, Message, default(int)); // D1
         private static object U25() => R.TapSafe(Log, Message, 0f);
+        // Same-level helpers that silently rebind (D1): a supertype of CatchPolicy (object), a trailing optional
+        // parameter, and a `this in` receiver; plus a plain same-level CancellationToken helper (D2 on `default`).
+        private static object U26() => TR().MapSafe(Inc, Message, 0); // D1
+        private static object U27() => TR().MapSafe(Inc, Message, default); // D1
+        private static object U28() => TR().MapSafe(Inc, Message, null);
+        private static object U29() => TR().MapSafe(Inc, Message, (object)0);
+        private static object U30() => TR().MapSafe(Inc, Message, context: 0);
+        private static object U31() => TR().BindSafe(Half, Message, 0); // D1
+        private static object U32() => TR().BindSafe(Half, Message, default); // D1
+        private static object U33() => TR().BindSafe(Half, Message, 0f);
+        private static object U34() => TR().BindSafe(Half, Message, delaySeconds: 0);
+        private static object U35() => R.TapSafe(LogTask, Message, default); // D1
+        private static object U36() => R.TapSafe(LogTask, Message, CancellationToken.None);
+        private static object U37() => R.TapSafe(LogTask0, Message, default); // D2
+        private static object U38() => R.TapSafe(LogTask0, Message, CancellationToken.None);
     }
 }

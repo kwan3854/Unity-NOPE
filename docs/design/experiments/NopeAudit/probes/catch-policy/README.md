@@ -43,11 +43,13 @@ M35).
 
 The sites are in the namespace `Game`, which imports `NOPE.Runtime.Core.Result` inside its block. That gives the three
 distances a user's own extension can have: `BindSafe(…, int retries)` in `Game` itself, which the compiler finds
-before NOPE's; `TapSafe(…, int retries)` and `TapSafe(Action, …, float delaySeconds)` in a namespace imported next to
-NOPE's, at the same level; `MapSafe(…, int retries)` and `MapSafe(…, float delaySeconds)` in the global namespace,
-which the compiler reaches only when nothing of NOPE's takes the call.
+before NOPE's; in `UserLibrary`, imported next to NOPE's at the same level, `TapSafe(…, int retries)`,
+`TapSafe(Action, …, float delaySeconds)`, `TapSafe(…, CancellationToken ct)`, and the three same-level shapes that
+still silently rebind (`MapSafe(…, object context)`, `BindSafe(…, float delaySeconds, string tag = null)`, and
+`TapSafe(this in Result<T, E>, …, CancellationToken ct)`); and `MapSafe(…, int retries)` / `MapSafe(…, float delaySeconds)`
+in the global namespace, which the compiler reaches only when nothing of NOPE's takes the call.
 
-**Result against v1.8.0** (.NET SDK 9.0.202, Microsoft.CodeAnalysis.CSharp 4.12.0, macOS arm64; 183 sites, 4 cells
+**Result against v1.8.0** (.NET SDK 9.0.202, Microsoft.CodeAnalysis.CSharp 4.12.0, macOS arm64; 196 sites, 4 cells
 per site: each backend alone, then each backend's sites with both defines). **The run against `develop` before #106**
 (`99985876`, the merge of #338) **gives the same table**, cell for cell.
 
@@ -236,6 +238,19 @@ per site: each backend alone, then each backend's sites with both defines). **Th
 | U23 | `R.MapSafe(Inc, Message, 0.5f)` | same | same | same | same |
 | U24 | `R.MapSafe(Inc, Message, default(int))` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
 | U25 | `R.TapSafe(Log, Message, 0f)` | CS1503 → compiles (new API) | CS1503 → compiles (new API) | CS1503 → compiles (new API) | CS1503 → compiles (new API) |
+| U26 | `TR().MapSafe(Inc, Message, 0)` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
+| U27 | `TR().MapSafe(Inc, Message, default)` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
+| U28 | `TR().MapSafe(Inc, Message, null)` | same | same | same | same |
+| U29 | `TR().MapSafe(Inc, Message, (object)0)` | same | same | same | same |
+| U30 | `TR().MapSafe(Inc, Message, context: 0)` | same | same | same | same |
+| U31 | `TR().BindSafe(Half, Message, 0)` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
+| U32 | `TR().BindSafe(Half, Message, default)` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
+| U33 | `TR().BindSafe(Half, Message, 0f)` | same | same | same | same |
+| U34 | `TR().BindSafe(Half, Message, delaySeconds: 0)` | same | same | same | same |
+| U35 | `R.TapSafe(LogTask, Message, default)` | rebinds (D1) | rebinds (D1) | rebinds (D1) | rebinds (D1) |
+| U36 | `R.TapSafe(LogTask, Message, CancellationToken.None)` | same | same | same | same |
+| U37 | `R.TapSafe(LogTask0, Message, default)` | compiles → CS0121 (D2) | compiles → CS0121 (D2) | compiles → CS0121 (D2) | compiles → CS0121 (D2) |
+| U38 | `R.TapSafe(LogTask0, Message, CancellationToken.None)` | same | same | same | same |
 
 | Verdict | Cells |
 |---|---:|
@@ -243,15 +258,15 @@ per site: each backend alone, then each backend's sites with both defines). **Th
 | CS0103 → compiles (new API) | 134 |
 | CS1501 → compiles (new API) | 4 |
 | CS1503 → compiles (new API) | 4 |
-| compiles → CS0121 (D2) | 12 |
-| rebinds (D1) | 20 |
-| same | 510 |
+| compiles → CS0121 (D2) | 16 |
+| rebinds (D1) | 40 |
+| same | 538 |
 | same error CS0121 CS8821, other candidates | 2 |
 | same error CS0121, other candidates | 40 |
 | same error CS0411, other candidates | 4 |
 
 **Every call of NOPE's own API that compiles binds the same overload and runs the same way** (`same`: O, M, B and T,
-510 cells with the U sites that keep the user's method). A new overload has one parameter more than every existing
+538 cells with the U sites that keep the user's method). A new overload has one parameter more than every existing
 overload of its name, so a call with two arguments cannot bind it. The calls that did not compile still fail with the
 same error ("other candidates": the candidate list grew): a lambda that only throws and an untyped `null` callback,
 which fit the synchronous and the task overload alike (O09 to O11, M11, M12, M34, B10, B11, T15), and with both
@@ -282,18 +297,20 @@ argument do not reach NOPE's overload.
 | The user's method is | Third argument | Outcome | Sites |
 |---|---|---|---|
 | found before NOPE's (in the caller's namespace) | any | the user's method, as before | U08 to U10 |
-| imported at the same level as NOPE's | a constant zero of the parameter's own type (`0` or `default(int)` for an `int`, `0f` for a `float`), a variable, a non-zero constant, a named argument | the user's method, as before: a conversion that changes nothing is the better one | U11, U13 to U16, U19 to U21 |
-| imported at the same level as NOPE's | `default`, or a constant zero of another type than the parameter's (`0` for a `float`) | **CS0121 (D2)** | U12, U17, U18 |
-| found after NOPE's (NOPE imported inside the caller's `namespace` block, the user's method outside it) | `default`, or a numeric constant zero (`0`, `0f`, `default(int)`, `const int None = 0`) | **binds NOPE's overload without a diagnostic (D1)**: the user's method no longer runs | U01 to U03, U22, U24 |
+| imported at the same level as NOPE's | a constant zero of the parameter's own type (`0` or `default(int)` for an `int`, `0f` for a `float`), `null`, a variable, a non-zero constant, a typed value (`(object)0`, `CancellationToken.None`), a named argument | the user's method, as before: a conversion that changes nothing is the better one, or NOPE does not apply | U11, U13 to U16, U19 to U21, U28 to U30, U33, U34, U36, U38 |
+| imported at the same level as NOPE's (unrelated 3rd parameter type, exact arity, by-value receiver) | `default`, or a constant zero of another type than the parameter's (`0` for a `float`) | **CS0121 (D2)** | U12, U17, U18, U37 |
+| imported at the same level as NOPE's, and (a) its 3rd parameter is a supertype of `CatchPolicy` (`object`, `ValueType`, `Enum`, `IComparable`, `IFormattable`, `IConvertible`), (b) it omits a trailing optional parameter, or (c) its receiver is `this in Result<T, E>` | (a) `default` or any numeric constant zero (`0`, `0f`, …); (b) & (c) `default`, or a numeric constant zero of another type than the 3rd parameter (`0` for a `float`) | **binds NOPE's overload without a diagnostic (D1)**: `CatchPolicy` is a better conversion target than (a), and tie-breaking prefers NOPE over omitted optional parameters (b) or `this in` (c) | U26, U27, U31, U32, U35 |
+| found after NOPE's (NOPE imported inside the caller's `namespace` block, or after a C# 10 file-scoped `namespace`, with the user's method outside it) | `default`, or a numeric constant zero (`0`, `0f`, `default(int)`, `const int None = 0`) | **binds NOPE's overload without a diagnostic (D1)**: the user's method no longer runs | U01 to U03, U22, U24 |
 | found after NOPE's | a variable, a non-zero constant, a named argument, or the static-call form | the user's method, as before | U04 to U07, U23 |
 
 A call that did not compile can compile now for the same reason: `R.TapSafe(Log, Message, 0f)` next to the user's
 `TapSafe(…, int retries)` was CS1503 and now binds NOPE's overload with `IncludeCancellation` (U25).
 
-The remedies: name the argument (`retries: 0`), which picks the user's method because NOPE's parameter is named
-`policy`; call the user's method as a static method; or rename it. In the same-level case a value of the parameter's
-own type is enough (`default(int)`, `0f`). `docs/testing/behavior-contract.md`, section 10, and the CHANGELOG record
-both outcomes.
+The remedies: name the argument (`retries: 0`, `context: 0`), which picks the user's method because NOPE's parameter is
+named `policy`; call the user's method as a static method; or rename it. In the same-level cases a value of the
+parameter's own type is enough (`default(int)`, `0f`, `CancellationToken.None`, `(object)0`, or `null` instead of
+`default` for a reference type). `docs/testing/behavior-contract.md`, section 10, and the CHANGELOG record both
+outcomes.
 
 **Not covered.** Analyzer diagnostics (the analyzer tests pin those); a build without a backend, where only the five
 synchronous overloads exist and the same argument-count rule holds (the suites of `NOPE.Tests.Plain` call them);

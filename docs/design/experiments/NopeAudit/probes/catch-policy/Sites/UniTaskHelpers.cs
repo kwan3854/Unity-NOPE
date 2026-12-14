@@ -47,3 +47,42 @@ namespace Game
         private static async UniTask<int> FaultTask(int x) { P.Hit("FaultTask"); throw new InvalidOperationException("boom"); }
     }
 }
+
+namespace UserLibrary
+{
+    using System;
+    using System.Threading;
+    using Cysharp.Threading.Tasks;
+    using NOPE.Runtime.Core.Result;
+
+    /// <summary>
+    /// Additional same-level user extensions (UniTask shapes) that show the three same-level silent-rebind shapes
+    /// (a supertype of CatchPolicy, a trailing optional parameter, a `this in` receiver) plus CancellationToken.
+    /// </summary>
+    public static class SameLevelUniTaskUserExtensions
+    {
+        public static UniTask<Result<TNew, E>> MapSafe<T, TNew, E>(this UniTask<Result<T, E>> asyncResult, Func<T, TNew> selector, Func<Exception, E> errorHandler, object context)
+        {
+            P.Hit("the user's MapSafe(context " + (context ?? "null") + ")");
+            return asyncResult.MapSafe(selector, errorHandler);
+        }
+
+        public static UniTask<Result<TNew, E>> BindSafe<T, TNew, E>(this UniTask<Result<T, E>> asyncResult, Func<T, Result<TNew, E>> binder, Func<Exception, E> errorHandler, float delaySeconds, string tag = null)
+        {
+            P.Hit("the user's BindSafe(delaySeconds " + delaySeconds + ")");
+            return asyncResult.BindSafe(binder, errorHandler);
+        }
+
+        public static UniTask<Result<T, E>> TapSafe<T, E>(this in Result<T, E> result, Func<T, UniTask> asyncAction, Func<Exception, E> errorHandler, CancellationToken ct)
+        {
+            P.Hit("the user's in TapSafe(ct)");
+            return result.TapSafe(asyncAction, errorHandler);
+        }
+
+        public static UniTask<Result<T, E>> TapSafe<T, E>(this Result<T, E> result, Func<UniTask> asyncAction, Func<Exception, E> errorHandler, CancellationToken ct)
+        {
+            P.Hit("the user's TapSafe(ct)");
+            return result.TapSafe(asyncAction, errorHandler);
+        }
+    }
+}
