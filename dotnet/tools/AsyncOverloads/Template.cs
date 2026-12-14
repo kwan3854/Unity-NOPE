@@ -84,6 +84,27 @@ namespace NOPE.Tools.AsyncOverloads
         }
 
         /// <summary>
+        /// Of <see cref="FastPathCount"/>, the overloads that are entries of a shared core (#238): methods that are not
+        /// <c>async</c>, with the fast path inside their body and no core of their own.
+        /// </summary>
+        public int SharedCoreEntryCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var block in _blocks)
+                {
+                    for (var i = 0; i < block.Count; i++)
+                    {
+                        if (block[i].Kind == NodeKind.FastPath && FastPath.IsSharedCoreEntry(block, i + 1)) count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>
         /// The condition of the generated <c>#if</c>s of <paramref name="backend"/> in the template's file: the backend's
         /// condition, after the template's <see cref="Condition"/> when it has one (<see cref="Backend.Within"/>).
         /// </summary>

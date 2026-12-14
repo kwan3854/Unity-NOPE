@@ -91,17 +91,15 @@
             return ResultExtensions.Map<TOriginal, TNew, E, TState>(new UniTask<Result<TOriginal, E>>(result), state, asyncSelector);
         }
 @end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
-        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
-
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
         }
 @end
 
@@ -110,15 +108,24 @@
         /// second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
 @fastpath
-        public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? new Result<TNew, E>(selector(result._value, state), true, default)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCore$Task.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, new MapStateStep$Task<TOriginal, TNew, E, TState> { State = state, Selector = selector });
+        }
+
+        private struct MapStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, TNew> Selector;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Map(State, Selector);
+            }
         }
 
         /// <summary>
@@ -126,15 +133,36 @@
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static $Task<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, $Task<TNew>> asyncSelector)
         {
-            var result = await asyncResult;
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
+            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new MapStateAsyncStep$Task<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+        }
 
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+        private struct MapStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, $Task<TNew>> AsyncSelector;
+
+            public bool Start(Result<TOriginal, E> result, out $Task<TNew> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncSelector(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            {
+                return new Result<TNew, E>(value, true, default);
+            }
         }

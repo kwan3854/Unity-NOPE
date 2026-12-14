@@ -101,6 +101,57 @@ namespace NOPE.Runtime.Core.Result
             if (result.IsSuccess) return result;
             return await asyncFallbackFunc();
         }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+        public static UniTask<Result<T, E>> OrElse<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<TState, UniTask<Result<T, E>>> asyncFallbackFunc)
+        {
+            return result.IsSuccess ? UniTask.FromResult(result) : asyncFallbackFunc(state);
+        }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+        public static UniTask<Result<T, E>> OrElse<T, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<TState, UniTask<Result<T, E>>> asyncFallbackFunc)
+        {
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepUniTask<T, E, TState>>(
+                asyncResult, true, default, new OrElseStateAsyncStepUniTask<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+        }
+
+        private struct OrElseStateAsyncStepUniTask<T, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, Result<T, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<TState, UniTask<Result<T, E>>> AsyncFallbackFunc;
+
+            public bool Start(Result<T, E> result, out UniTask<Result<T, E>> pending, out Result<T, E> outcome)
+            {
+                outcome = result;
+                if (result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncFallbackFunc(State);
+                return true;
+            }
+
+            public Result<T, E> Finish(Result<T, E> result, Result<T, E> value)
+            {
+                return value;
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.OrElse.template#OrElse
@@ -138,6 +189,58 @@ namespace NOPE.Runtime.Core.Result
             var result = await asyncResult;
             if (result.IsSuccess) return result;
             return await asyncFallbackFunc();
+        }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Result<T, E>> OrElse<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, new OrElseStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+        }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Result<T, E>> OrElse<T, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
+                asyncResult, true, default, new OrElseStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+        }
+
+        private struct OrElseStateAsyncStepAwaitable<T, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, Result<T, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<TState, Awaitable<Result<T, E>>> AsyncFallbackFunc;
+
+            public bool Start(Result<T, E> result, out Awaitable<Result<T, E>> pending, out Result<T, E> outcome)
+            {
+                outcome = result;
+                if (result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncFallbackFunc(State);
+                return true;
+            }
+
+            public Result<T, E> Finish(Result<T, E> result, Result<T, E> value)
+            {
+                return value;
+            }
         }
 #endif
     }

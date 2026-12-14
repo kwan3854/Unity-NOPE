@@ -166,12 +166,12 @@ namespace NOPE.Runtime.Core.Result
         /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
         /// second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
             Result<TNew, E> outcome = default;
@@ -188,25 +188,21 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapCore<TOriginal, TNew, E, TState>(asyncResult, state, selector);
-            return new UniTask<Result<TNew, E>>(outcome);
+            if (completed) return new UniTask<Result<TNew, E>>(outcome);
+#endif
+            return AsyncCoreUniTask.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, new MapStateStepUniTask<TOriginal, TNew, E, TState> { State = state, Selector = selector });
         }
 
-        private static async UniTask<Result<TNew, E>> MapCore<TOriginal, TNew, E, TState>(
-            UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, TNew> selector)
-#else
-        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
-            this UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, TNew> selector)
-#endif
+        private struct MapStateStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThen<Result<TOriginal, E>, Result<TNew, E>>
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? new Result<TNew, E>(selector(result._value, state), true, default)
-                : new Result<TNew, E>(default, false, result._error);
+            internal TState State;
+            internal Func<TOriginal, TState, TNew> Selector;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Map(State, Selector);
+            }
         }
 
         /// <summary>
@@ -214,17 +210,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static UniTask<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            var result = await asyncResult;
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreUniTask.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new MapStateAsyncStepUniTask<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+        }
 
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+        private struct MapStateAsyncStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, UniTask<TNew>> AsyncSelector;
+
+            public bool Start(Result<TOriginal, E> result, out UniTask<TNew> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncSelector(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            {
+                return new Result<TNew, E>(value, true, default);
+            }
         }
 #endif
 
@@ -270,31 +287,37 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
-
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
         }
 
         /// <summary>
         /// Maps the value of a successful Result into a new form. The selector gets <paramref name="state"/> as its
         /// second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, TNew> selector)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? new Result<TNew, E>(selector(result._value, state), true, default)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.Then<Result<TOriginal, E>, Result<TNew, E>, MapStateStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, new MapStateStepAwaitable<TOriginal, TNew, E, TState> { State = state, Selector = selector });
+        }
+
+        private struct MapStateStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, TNew> Selector;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Map(State, Selector);
+            }
         }
 
         /// <summary>
@@ -302,17 +325,38 @@ namespace NOPE.Runtime.Core.Result
         /// <paramref name="state"/> as its second argument: a static lambda can use it, a CancellationToken for example, without
         /// capturing it (#105). A failure is returned as it is, and the selector does not run.
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Map<TOriginal, TNew, E, TState>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            var result = await asyncResult;
-            if (!result.IsSuccess)
-                return new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>, MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncSelector = asyncSelector });
+        }
 
-            var newVal = await asyncSelector(result._value, state);
-            return new Result<TNew, E>(newVal, true, default);
+        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<TOriginal, E>, TNew, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Awaitable<TNew>> AsyncSelector;
+
+            public bool Start(Result<TOriginal, E> result, out Awaitable<TNew> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncSelector(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, TNew value)
+            {
+                return new Result<TNew, E>(value, true, default);
+            }
         }
 #endif
     }

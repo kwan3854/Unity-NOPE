@@ -50,6 +50,10 @@ namespace NOPE.Tests.Suite.Contract
     /// testing measure; CoreCLR compiles the async methods as they were before #82, with 1.6.0's behaviour. Both shapes
     /// pass the tests above (tests/NOPE.Tests and tests/NOPE.Tests.NoFastPath), and SyncFastPath_* checks which shape
     /// the build has.
+    /// The state overloads (#105, #212) are entries of a shared core since #238: a method that is not async builds a step
+    /// and hands it, with the receiver, to one async method of AsyncCoreUniTask or AsyncCoreAwaitable, which awaits the
+    /// receiver once. An entry that has #82's fast path holds it in its own body, in front of that call, and has no core of
+    /// its own; for a synchronous callback InCore looks for the state machine of a shared core as well.
     /// </summary>
     public sealed class ReceiverStateTests
     {
@@ -68,6 +72,11 @@ namespace NOPE.Tests.Suite.Contract
 
         private static Maybe<int> MaybeBinder(int x) => x > 0 ? Maybe<int>.From(x * 2 + 1) : Maybe<int>.None;
 
+        private static Result<string, string> Checker(int x) =>
+            x > 0 ? Result<string, string>.Success("checked " + x) : Result<string, string>.Failure("not positive: " + x);
+
+        private static readonly Result<int, string> Fallback = Result<int, string>.Success(9);
+
         /// <summary>What a Safe handler makes of an exception: the same text for an instance and its X7 replacement.</summary>
         private static string Handled(Exception exception) =>
             exception is OperationCanceledException ? "handled a cancellation" : "handled " + exception.Message;
@@ -78,7 +87,8 @@ namespace NOPE.Tests.Suite.Contract
         /// every static class of NOPE.Runtime: the generator counts @fastpath in every template, whatever class its file
         /// declares (MaybeWhereExtensions, MaybeUtilExtensions...), and a tool test keeps FastPathOverloads equal to that
         /// count. Where the fast path is compiled, each overload that has one is a non-async entry and a core that holds
-        /// the async method as it was before #82; elsewhere the overload is that async method and has no core.
+        /// the async method as it was before #82; elsewhere the overload is that async method and has no core. An entry
+        /// of a shared core (#238) has no core of its own in either build: see SharedCoreEntries.
         /// </summary>
         private static int CoresWithReceiver(Type openTaskType)
         {
@@ -227,8 +237,8 @@ namespace NOPE.Tests.Suite.Contract
         /// <summary>
         /// The state overloads of Map, Bind, Ensure, Tap and Match with a task receiver and an asynchronous callback (#105),
         /// as above. With UniTask, Bind has #82's fast path of Bind(UniTask&lt;Result&gt;, asyncBinder): it returns its
-        /// binder's task while that is pending, and InCore checks that the binder did not run in its core. Map, Ensure, Tap
-        /// and Match are async methods, as their overloads without a state, and have no core.
+        /// binder's task while that is pending, and the reads of the receiver's status show that its entry took it. Map, Ensure, Tap
+        /// and Match have no fast path, as their overloads without a state: their callback runs in the shared core (#238).
         /// </summary>
         [Test]
         public void ReceiverStates_UniTask_StateOverloads_AsyncCallbacks_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue105()
@@ -252,6 +262,29 @@ namespace NOPE.Tests.Suite.Contract
                 (t, c) => t.Match(c, static (x, cb) => cb.Call("onSuccess", x, x * 10), static (e, cb) => cb.Call("onFailure", e, -1)));
 
             failures.AssertNone("task receivers with a state and an asynchronous callback, UniTask");
+        }
+
+        /// <summary>
+        /// The state overloads of OrElse, TapError and Check with a task receiver and an asynchronous callback (#238), as
+        /// above. Each is an entry of the shared core, without a fast path: the receiver and the callback's task are
+        /// awaited once each, and the callback runs only on the path that needs it (a failure for OrElse and TapError).
+        /// </summary>
+        [Test]
+        public void ReceiverStates_UniTask_StateOverloads_AsyncCallbacks_OfOrElseTapErrorAndCheck_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue238()
+        {
+            var failures = new Failures();
+
+            UniTaskAsync<Result<int, string>, Result<int, string>>("Result.OrElse(UniTask<Result>, state, async fallback)", false, failures,
+                (r, c) => r.OrElse(c, static cb => cb.CallSync("fallback", "no argument", Fallback)),
+                (t, c) => t.OrElse(c, static cb => cb.Call("fallback", "no argument", Fallback)));
+            UniTaskAsyncAction<Result<int, string>>("Result.TapError(UniTask<Result>, state, async action)", failures,
+                (r, c) => r.TapError(c, static (e, cb) => cb.CallSync("action", e, 0)),
+                (t, c) => t.TapError(c, static (e, cb) => cb.Call("action", e, 0)));
+            UniTaskAsync<Result<string, string>, Result<int, string>>("Result.Check(UniTask<Result>, state, async binder)", false, failures,
+                (r, c) => r.Check(c, static (x, cb) => cb.CallSync("binder", x, Checker(x))),
+                (t, c) => t.Check(c, static (x, cb) => cb.Call("binder", x, Checker(x))));
+
+            failures.AssertNone("task receivers with a state and an asynchronous callback of OrElse, TapError and Check, UniTask");
         }
 
         [Test]
@@ -290,8 +323,17 @@ namespace NOPE.Tests.Suite.Contract
         private const int FastPathOverloads = 28;
 
         /// <summary>
+        /// How many of the 28 are entries of a shared core (#238): the state overloads of Map, Bind, Ensure, Tap and Match
+        /// with a task receiver and a synchronous callback, and Bind's with an asynchronous binder. Their fast path is
+        /// inside the entry's body, and the shared core takes the place of a core of their own. The @fastpath lines in
+        /// front of a method that is not async are as many (a tool test compares the two).
+        /// </summary>
+        private const int SharedCoreEntries = 6;
+
+        /// <summary>
         /// Which shape of the 28 overloads this build has (#82). ENABLE_MONO or ENABLE_IL2CPP (Unity's Mono and IL2CPP) or
-        /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each. Without them,
+        /// NOPE_SYNC_FAST_PATH (tests/NOPE.Tests) compile the fast path: an entry and a private core each, except the
+        /// entries of a shared core, which the next test covers. Without them,
         /// as on CoreCLR (tests/NOPE.Tests.NoFastPath, Unity 7's ENABLE_CORECLR), each overload is the async method as it
         /// was before #82, and there is no core. Unity before Unity 7 runs NOPE on Mono or IL2CPP only, so there one of those two
         /// defines is required: without it the fast path would be gone with every other test still passing.
@@ -303,11 +345,53 @@ namespace NOPE.Tests.Suite.Contract
             Assert.Fail("Unity before Unity 7 runs NOPE on Mono or IL2CPP, but this build defines neither ENABLE_MONO nor ENABLE_IL2CPP, so the fast path of #82 is not compiled");
 #endif
 #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
-            const int expected = FastPathOverloads;
+            const int expected = FastPathOverloads - SharedCoreEntries;
 #else
             const int expected = 0;
 #endif
             Assert.That(CoresWithReceiver(typeof(UniTask<>)), Is.EqualTo(expected), "private cores of the UniTask task-receiver overloads");
+        }
+
+        /// <summary>
+        /// The same for the entries of a shared core (#238), which have no core of their own to count. A receiver that is
+        /// still pending tells the two shapes apart, in Unity as well: where the fast path is compiled the entry reads the
+        /// status once and the await of the shared core reads it again; elsewhere the await alone reads it. (A completed
+        /// receiver cannot tell: both shapes read its status once and complete within the call.)
+        /// </summary>
+        [Test]
+        public void SyncFastPath_UniTask_OfTheEntriesOfASharedCore_ExistsExactlyInTheBuildsThatSelectIt_Issue238()
+        {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+            const int expected = 2;
+#else
+            const int expected = 1;
+#endif
+            var reads = new[]
+            {
+                PendingStatusReads("Map(UniTask<Result>, state, selector)", t => t.Map(1, static (x, s) => x + s)),
+                PendingStatusReads("Bind(UniTask<Result>, state, binder)", t => t.Bind(1, static (x, s) => Result<int, string>.Success(x + s))),
+                PendingStatusReads("Ensure(UniTask<Result>, state, predicate, error)", t => t.Ensure(1, static (x, s) => x > s, "ensured")),
+                PendingStatusReads("Tap(UniTask<Result>, state, action)", t => t.Tap(1, static (x, s) => { })),
+                PendingStatusReads("Match(UniTask<Result>, state, onSuccess, onFailure)", t => t.Match(1, static (x, s) => x + s, static (e, s) => -s)),
+                PendingStatusReads("Bind(UniTask<Result>, state, async binder)", t => t.Bind(1, static (x, s) => UniTask.FromResult(Result<int, string>.Success(x + s)))),
+            };
+
+            Assert.That(reads.Length, Is.EqualTo(SharedCoreEntries), "one line for each entry of a shared core that has a fast path");
+            foreach (var read in reads)
+            {
+                Assert.That(read.Value, Is.EqualTo(expected), read.Key + ": reads of the status of a pending receiver");
+            }
+        }
+
+        private static KeyValuePair<string, int> PendingStatusReads<TOut>(string overload, Func<UniTask<Result<int, string>>, UniTask<TOut>> call)
+        {
+            var source = new ManualUniTask<Result<int, string>>();
+            var probe = UniTaskProbe.Observe(() => call(source.Task));
+            var reads = source.StatusReads;
+            source.SetResult(Result<int, string>.Success(3));
+
+            Assert.That(probe.IsCompleted, Is.True, overload + ": completes with its receiver");
+            return new KeyValuePair<string, int>(overload, reads);
         }
 
         private static void UniTaskSync<TSrc, TOut>(
@@ -506,6 +590,29 @@ namespace NOPE.Tests.Suite.Contract
             failures.AssertNone("task receivers with a state and an asynchronous callback, Awaitable");
         }
 
+        /// <summary>
+        /// The state overloads of OrElse, TapError and Check with a task receiver and an asynchronous callback (#238), as
+        /// above. Each is an entry of the shared core, without a fast path: the receiver and the callback's task are
+        /// awaited once each, and the callback runs only on the path that needs it (a failure for OrElse and TapError).
+        /// </summary>
+        [Test]
+        public void ReceiverStates_Awaitable_StateOverloads_AsyncCallbacks_OfOrElseTapErrorAndCheck_KeepTheOutcomeTheInstanceTheCallsAndTheAwaits_Issue238()
+        {
+            var failures = new Failures();
+
+            AwaitableAsync<Result<int, string>, Result<int, string>>("Result.OrElse(Awaitable<Result>, state, async fallback)", false, failures,
+                (r, c) => r.OrElse(c, static cb => cb.CallSync("fallback", "no argument", Fallback)),
+                (t, c) => t.OrElse(c, static cb => cb.Call("fallback", "no argument", Fallback)));
+            AwaitableAsyncAction<Result<int, string>>("Result.TapError(Awaitable<Result>, state, async action)", failures,
+                (r, c) => r.TapError(c, static (e, cb) => cb.CallSync("action", e, 0)),
+                (t, c) => t.TapError(c, static (e, cb) => cb.Call("action", e, 0)));
+            AwaitableAsync<Result<string, string>, Result<int, string>>("Result.Check(Awaitable<Result>, state, async binder)", false, failures,
+                (r, c) => r.Check(c, static (x, cb) => cb.CallSync("binder", x, Checker(x))),
+                (t, c) => t.Check(c, static (x, cb) => cb.Call("binder", x, Checker(x))));
+
+            failures.AssertNone("task receivers with a state and an asynchronous callback of OrElse, TapError and Check, Awaitable");
+        }
+
         [Test]
         public void CompletedReceiver_Awaitable_AThrowingCallback_FaultsTheReturnedTask_AndDoesNotThrowAtTheCall_Issue82()
         {
@@ -682,7 +789,7 @@ namespace NOPE.Tests.Suite.Contract
             public Trace Trace { get; } = new Trace();
 #if NOPE_SYNC_FAST_PATH
 
-            /// <summary>Whether a call ran inside the state machine of a private ...Core method (see <see cref="InCore"/>).</summary>
+            /// <summary>Whether a call ran inside the state machine of a private ...Core method or of a shared core (see <see cref="InCore"/>).</summary>
             public bool RanInCore { get; private set; }
 #endif
 
@@ -716,7 +823,7 @@ namespace NOPE.Tests.Suite.Contract
             private void Fail()
             {
 #if NOPE_SYNC_FAST_PATH
-                RanInCore |= InCore();
+                RanInCore |= InCore(true);
 #endif
                 if (_mode == CallbackMode.Throws) throw _fault;
                 if (_mode == CallbackMode.Cancels) throw _cancel;
@@ -782,7 +889,7 @@ namespace NOPE.Tests.Suite.Contract
             {
                 Trace.Add(name, argument);
 #if NOPE_SYNC_FAST_PATH
-                RanInCore |= InCore();
+                RanInCore |= InCore(false);
 #endif
                 if (Mode == AsyncMode.SyncThrow) throw Fault;
                 if (Mode == AsyncMode.SyncCancel) throw Cancel;
@@ -1065,13 +1172,20 @@ namespace NOPE.Tests.Suite.Contract
         /// core's await) and completes within the call, so the other checks cannot tell it from the fast path. The frame
         /// types are read one by one: StackTrace.ToString() prints an async frame under the method's own name. .NET only:
         /// IL2CPP does not keep these frames reliably, so the Unity runs do not compile this check.
+        /// With <paramref name="orShared"/>, the state machine of a shared core of the UniTask flavor counts as well
+        /// (#238: "&lt;Then&gt;d__3", nested in AsyncCoreUniTask). A synchronous callback asks for that: every UniTask
+        /// overload that takes one has a fast path. An asynchronous callback does not: Map, Ensure, Tap and Match with a
+        /// state run it in the shared core by design, and Bind's entry, which has a fast path, is covered by the reads of
+        /// the status (one for a completed receiver, two for a pending one: SyncFastPath_UniTask_OfTheEntriesOfASharedCore).
         /// </summary>
-        private static bool InCore()
+        private static bool InCore(bool orShared)
         {
             foreach (var frame in new System.Diagnostics.StackTrace(false).GetFrames())
             {
                 var type = frame.GetMethod()?.DeclaringType;
-                if (type != null && type.Name.StartsWith("<", StringComparison.Ordinal) && type.Name.Contains("Core>")) return true;
+                if (type == null || !type.Name.StartsWith("<", StringComparison.Ordinal)) continue;
+                if (type.Name.Contains("Core>")) return true;
+                if (orShared && type.DeclaringType != null && type.DeclaringType.Name == "AsyncCoreUniTask") return true;
             }
 
             return false;

@@ -55,3 +55,68 @@
 
             return await asyncBinder(maybe._value);
         }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+@// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
+@uniTask
+        public static UniTask<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder)
+        {
+            return MaybeExtensions.Bind<TOriginal, TNew, TState>(new UniTask<Maybe<TOriginal>>(maybe), state, asyncBinder);
+        }
+@end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
+@awaitable
+        public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, new BindStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+@end
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static $Task<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this $Task<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, $Task<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCore$Task.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStep$Task<TOriginal, TNew, TState>>(
+                asyncMaybe, true, default, new BindStateAsyncStep$Task<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct BindStateAsyncStep$Task<TOriginal, TNew, TState> : AsyncCore$Task.IThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, $Task<Maybe<TNew>>> AsyncBinder;
+
+            public bool Start(Maybe<TOriginal> maybe, out $Task<Maybe<TNew>> pending, out Maybe<TNew> outcome)
+            {
+                outcome = default(Maybe<TNew>);
+                if (!maybe._hasValue)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncBinder(maybe._value, State);
+                return true;
+            }
+
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, Maybe<TNew> bound)
+            {
+                return bound;
+            }
+        }

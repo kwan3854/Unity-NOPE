@@ -215,13 +215,13 @@ namespace NOPE.Runtime.Core.Result
         /// handling failure. Both get <paramref name="state"/> as their second argument, so static lambdas can use it
         /// without capturing it (#212).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<TResult> Match<T, E, TResult, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, TResult> onSuccess,
             Func<E, TState, TResult> onFailure)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
             TResult outcome = default!;
@@ -238,27 +238,22 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<TResult>(ex);
             }
 
-            if (!completed) return MatchCore<T, E, TResult, TState>(asyncResult, state, onSuccess, onFailure);
-            return new UniTask<TResult>(outcome);
+            if (completed) return new UniTask<TResult>(outcome);
+#endif
+            return AsyncCoreUniTask.Then<Result<T, E>, TResult, MatchStateStepUniTask<T, E, TResult, TState>>(
+                asyncResult, new MatchStateStepUniTask<T, E, TResult, TState> { State = state, OnSuccess = onSuccess, OnFailure = onFailure });
         }
 
-        private static async UniTask<TResult> MatchCore<T, E, TResult, TState>(
-            UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, TResult> onSuccess,
-            Func<E, TState, TResult> onFailure)
-#else
-        public static async UniTask<TResult> Match<T, E, TResult, TState>(
-            this UniTask<Result<T, E>> asyncResult,
-            TState state,
-            Func<T, TState, TResult> onSuccess,
-            Func<E, TState, TResult> onFailure)
-#endif
+        private struct MatchStateStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThen<Result<T, E>, TResult>
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? onSuccess(result._value, state)
-                : onFailure(result._error, state);
+            internal TState State;
+            internal Func<T, TState, TResult> OnSuccess;
+            internal Func<E, TState, TResult> OnFailure;
+
+            public TResult Invoke(Result<T, E> result)
+            {
+                return result.Match(State, OnSuccess, OnFailure);
+            }
         }
 
         /// <summary>
@@ -266,16 +261,33 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async UniTask<TResult> Match<T, E, TResult, TState>(
+        public static UniTask<TResult> Match<T, E, TResult, TState>(
             this UniTask<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, UniTask<TResult>> onSuccessAsync,
             Func<E, TState, UniTask<TResult>> onFailureAsync)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                return await onSuccessAsync(result._value, state);
-            return await onFailureAsync(result._error, state);
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepUniTask<T, E, TResult, TState>>(
+                asyncResult, true, default, new MatchStateAsyncStepUniTask<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAsync, OnFailure = onFailureAsync });
+        }
+
+        private struct MatchStateAsyncStepUniTask<T, E, TResult, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, TResult, TResult>
+        {
+            internal TState State;
+            internal Func<T, TState, UniTask<TResult>> OnSuccess;
+            internal Func<E, TState, UniTask<TResult>> OnFailure;
+
+            public bool Start(Result<T, E> result, out UniTask<TResult> pending, out TResult outcome)
+            {
+                outcome = default!;
+                pending = result.IsSuccess ? OnSuccess(result._value, State) : OnFailure(result._error, State);
+                return true;
+            }
+
+            public TResult Finish(Result<T, E> result, TResult value)
+            {
+                return value;
+            }
         }
 #endif
 
@@ -387,15 +399,14 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+        public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value, state);
-            return await onFailureAwaitable(result._error, state);
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
+                default!, false, result, new MatchStateAsyncStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAwaitable, OnFailure = onFailureAwaitable });
         }
 
         /// <summary>
@@ -403,16 +414,26 @@ namespace NOPE.Runtime.Core.Result
         /// handling failure. Both get <paramref name="state"/> as their second argument, so static lambdas can use it
         /// without capturing it (#212).
         /// </summary>
-        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+        public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, TResult> onSuccess,
             Func<E, TState, TResult> onFailure)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? onSuccess(result._value, state)
-                : onFailure(result._error, state);
+            return AsyncCoreAwaitable.Then<Result<T, E>, TResult, MatchStateStepAwaitable<T, E, TResult, TState>>(
+                asyncResult, new MatchStateStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccess, OnFailure = onFailure });
+        }
+
+        private struct MatchStateStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThen<Result<T, E>, TResult>
+        {
+            internal TState State;
+            internal Func<T, TState, TResult> OnSuccess;
+            internal Func<E, TState, TResult> OnFailure;
+
+            public TResult Invoke(Result<T, E> result)
+            {
+                return result.Match(State, OnSuccess, OnFailure);
+            }
         }
 
         /// <summary>
@@ -420,16 +441,33 @@ namespace NOPE.Runtime.Core.Result
         /// Both get <paramref name="state"/> as their second argument: static lambdas can use it, a CancellationToken for
         /// example, without capturing it (#105).
         /// </summary>
-        public static async Awaitable<TResult> Match<T, E, TResult, TState>(
+        public static Awaitable<TResult> Match<T, E, TResult, TState>(
             this Awaitable<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, Awaitable<TResult>> onSuccessAwaitable,
             Func<E, TState, Awaitable<TResult>> onFailureAwaitable)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
-                return await onSuccessAwaitable(result._value, state);
-            return await onFailureAwaitable(result._error, state);
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, TResult, TResult, MatchStateAsyncStepAwaitable<T, E, TResult, TState>>(
+                asyncResult, true, default, new MatchStateAsyncStepAwaitable<T, E, TResult, TState> { State = state, OnSuccess = onSuccessAwaitable, OnFailure = onFailureAwaitable });
+        }
+
+        private struct MatchStateAsyncStepAwaitable<T, E, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, TResult, TResult>
+        {
+            internal TState State;
+            internal Func<T, TState, Awaitable<TResult>> OnSuccess;
+            internal Func<E, TState, Awaitable<TResult>> OnFailure;
+
+            public bool Start(Result<T, E> result, out Awaitable<TResult> pending, out TResult outcome)
+            {
+                outcome = default!;
+                pending = result.IsSuccess ? OnSuccess(result._value, State) : OnFailure(result._error, State);
+                return true;
+            }
+
+            public TResult Finish(Result<T, E> result, TResult value)
+            {
+                return value;
+            }
         }
 #endif
 

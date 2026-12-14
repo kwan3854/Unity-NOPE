@@ -114,19 +114,54 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
-        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
-        /// changing the binding of any call that compiles.
+        /// If the Maybe has a value, awaits the given asynchronous function and wraps what it returns; otherwise returns
+        /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static UniTask<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this Maybe<TOriginal> maybe,
             TState state,
             Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return MaybeExtensions.Map<TOriginal, TNew, TState>(new UniTask<Maybe<TOriginal>>(maybe), state, asyncSelector);
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the given asynchronous function and wraps what it returns; otherwise returns
+        /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Maybe<TNew>> Map<TOriginal, TNew, TState>(
+            this UniTask<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<TNew>> asyncSelector)
+        {
+            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepUniTask<TOriginal, TNew, TState>>(
+                asyncMaybe, true, default, new MapStateAsyncStepUniTask<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+        }
+
+        private struct MapStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, UniTask<TNew>> AsyncSelector;
+
+            public bool Start(Maybe<TOriginal> maybe, out UniTask<TNew> pending, out Maybe<TNew> outcome)
+            {
+                outcome = default(Maybe<TNew>);
+                if (!maybe._hasValue)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncSelector(maybe._value, State);
+                return true;
+            }
+
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, TNew newValue)
+            {
+                return Maybe<TNew>.From(newValue);
+            }
         }
 #endif
 
@@ -176,19 +211,55 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a selector that returns a task would bind the synchronous Map(state, selector)
-        /// and carry the task as its new value; with it that call is CS0619, and #105 can replace this method without
-        /// changing the binding of any call that compiles.
+        /// If the Maybe has a value, awaits the given asynchronous function and wraps what it returns; otherwise returns
+        /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
             this Maybe<TOriginal> maybe,
             TState state,
             Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, new MapStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the given asynchronous function and wraps what it returns; otherwise returns
+        /// None. The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Maybe<TNew>> Map<TOriginal, TNew, TState>(
+            this Awaitable<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<TNew>> asyncSelector)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>, MapStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                asyncMaybe, true, default, new MapStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncSelector = asyncSelector });
+        }
+
+        private struct MapStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, TNew, Maybe<TNew>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Awaitable<TNew>> AsyncSelector;
+
+            public bool Start(Maybe<TOriginal> maybe, out Awaitable<TNew> pending, out Maybe<TNew> outcome)
+            {
+                outcome = default(Maybe<TNew>);
+                if (!maybe._hasValue)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncSelector(maybe._value, State);
+                return true;
+            }
+
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, TNew newValue)
+            {
+                return Maybe<TNew>.From(newValue);
+            }
         }
 #endif
 

@@ -48,3 +48,67 @@
             if (result.IsSuccess) return result;
             return await asyncFallbackFunc();
         }
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+@// #58: as the overload without a state, the UniTask overload returns the fallback's task as it is, without a state machine. #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
+@uniTask
+        public static UniTask<Result<T, E>> OrElse<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<TState, UniTask<Result<T, E>>> asyncFallbackFunc)
+        {
+            return result.IsSuccess ? UniTask.FromResult(result) : asyncFallbackFunc(state);
+        }
+@end
+@awaitable
+        public static Awaitable<Result<T, E>> OrElse<T, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<TState, Awaitable<Result<T, E>>> asyncFallbackFunc)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, new OrElseStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+        }
+@end
+
+        /// <summary>
+        /// Returns the result if it is `Success`; otherwise awaits what the `asyncFallbackFunc` returns. The fallback gets
+        /// <paramref name="state"/> as its argument: a static lambda can use it, a CancellationToken for example,
+        /// without capturing it (#238).
+        /// </summary>
+        public static $Task<Result<T, E>> OrElse<T, E, TState>(
+            this $Task<Result<T, E>> asyncResult,
+            TState state,
+            Func<TState, $Task<Result<T, E>>> asyncFallbackFunc)
+        {
+            return AsyncCore$Task.ThenAwait<Result<T, E>, Result<T, E>, Result<T, E>, OrElseStateAsyncStep$Task<T, E, TState>>(
+                asyncResult, true, default, new OrElseStateAsyncStep$Task<T, E, TState> { State = state, AsyncFallbackFunc = asyncFallbackFunc });
+        }
+
+        private struct OrElseStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, Result<T, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<TState, $Task<Result<T, E>>> AsyncFallbackFunc;
+
+            public bool Start(Result<T, E> result, out $Task<Result<T, E>> pending, out Result<T, E> outcome)
+            {
+                outcome = result;
+                if (result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncFallbackFunc(State);
+                return true;
+            }
+
+            public Result<T, E> Finish(Result<T, E> result, Result<T, E> value)
+            {
+                return value;
+            }
+        }

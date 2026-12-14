@@ -191,12 +191,12 @@ namespace NOPE.Runtime.Core.Result
         /// Flat-maps (binds) the value of a successful Result into another Result. The binder gets
         /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Result<TNew, E>> binder)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs.
             var completed = false;
             Result<TNew, E> outcome = default;
@@ -213,25 +213,21 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, binder);
-            return new UniTask<Result<TNew, E>>(outcome);
+            if (completed) return new UniTask<Result<TNew, E>>(outcome);
+#endif
+            return AsyncCoreUniTask.Then<Result<TOriginal, E>, Result<TNew, E>, BindStateStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, new BindStateStepUniTask<TOriginal, TNew, E, TState> { State = state, Binder = binder });
         }
 
-        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E, TState>(
-            UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, Result<TNew, E>> binder)
-#else
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
-            this UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, Result<TNew, E>> binder)
-#endif
+        private struct BindStateStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThen<Result<TOriginal, E>, Result<TNew, E>>
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? binder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            internal TState State;
+            internal Func<TOriginal, TState, Result<TNew, E>> Binder;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Bind(State, Binder);
+            }
         }
 
         /// <summary>
@@ -239,12 +235,12 @@ namespace NOPE.Runtime.Core.Result
         /// as its second argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// A failure is returned as it is, and the binder does not run.
         /// </summary>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         public static UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, UniTask<Result<TNew, E>>> asyncBinder)
         {
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
             // #82: the synchronous fast path of Bind(UniTask<Result>, asyncBinder) above, with the state (#105). A binder's
             // task that is still pending is returned as it is; one that has completed is read here.
             var completed = false;
@@ -273,25 +269,35 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return BindCore<TOriginal, TNew, E, TState>(asyncResult, state, asyncBinder);
-            return new UniTask<Result<TNew, E>>(outcome);
+            if (completed) return new UniTask<Result<TNew, E>>(outcome);
+#endif
+            return AsyncCoreUniTask.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepUniTask<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new BindStateAsyncStepUniTask<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
         }
 
-        private static async UniTask<Result<TNew, E>> BindCore<TOriginal, TNew, E, TState>(
-            UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, UniTask<Result<TNew, E>>> asyncBinder)
-#else
-        public static async UniTask<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
-            this UniTask<Result<TOriginal, E>> asyncResult,
-            TState state,
-            Func<TOriginal, TState, UniTask<Result<TNew, E>>> asyncBinder)
-#endif
+        private struct BindStateAsyncStepUniTask<TOriginal, TNew, E, TState> : AsyncCoreUniTask.IThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>>
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? await asyncBinder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            internal TState State;
+            internal Func<TOriginal, TState, UniTask<Result<TNew, E>>> AsyncBinder;
+
+            public bool Start(Result<TOriginal, E> result, out UniTask<Result<TNew, E>> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncBinder(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, Result<TNew, E> value)
+            {
+                return value;
+            }
         }
 #endif
 
@@ -339,29 +345,37 @@ namespace NOPE.Runtime.Core.Result
         /// as its second argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// A failure is returned as it is, and the binder does not run.
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            return result.IsSuccess
-                ? await asyncBinder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, new BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
         }
 
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result. The binder gets
         /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Result<TNew, E>> binder)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? binder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.Then<Result<TOriginal, E>, Result<TNew, E>, BindStateStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, new BindStateStepAwaitable<TOriginal, TNew, E, TState> { State = state, Binder = binder });
+        }
+
+        private struct BindStateStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Result<TNew, E>> Binder;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Bind(State, Binder);
+            }
         }
 
         /// <summary>
@@ -369,15 +383,38 @@ namespace NOPE.Runtime.Core.Result
         /// as its second argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// A failure is returned as it is, and the binder does not run.
         /// </summary>
-        public static async Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? await asyncBinder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Awaitable<Result<TNew, E>>> AsyncBinder;
+
+            public bool Start(Result<TOriginal, E> result, out Awaitable<Result<TNew, E>> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncBinder(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, Result<TNew, E> value)
+            {
+                return value;
+            }
         }
 #endif
     }

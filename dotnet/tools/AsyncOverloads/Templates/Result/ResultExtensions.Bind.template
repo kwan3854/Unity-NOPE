@@ -86,15 +86,15 @@
             return ResultExtensions.Bind<TOriginal, TNew, E, TState>(new UniTask<Result<TOriginal, E>>(result), state, asyncBinder);
         }
 @end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
-        public static async Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static Awaitable<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this Result<TOriginal, E> result,
             TState state,
             Func<TOriginal, TState, Awaitable<Result<TNew, E>>> asyncBinder)
         {
-            return result.IsSuccess
-                ? await asyncBinder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCoreAwaitable.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState>>(
+                default!, false, result, new BindStateAsyncStepAwaitable<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
         }
 @end
 
@@ -103,15 +103,24 @@
         /// <paramref name="state"/> as its second argument, so a static lambda can use it without capturing it (#212).
         /// </summary>
 @fastpath
-        public static async $Task<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static $Task<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, Result<TNew, E>> binder)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? binder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCore$Task.Then<Result<TOriginal, E>, Result<TNew, E>, BindStateStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, new BindStateStep$Task<TOriginal, TNew, E, TState> { State = state, Binder = binder });
+        }
+
+        private struct BindStateStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThen<Result<TOriginal, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Result<TNew, E>> Binder;
+
+            public Result<TNew, E> Invoke(Result<TOriginal, E> result)
+            {
+                return result.Bind(State, Binder);
+            }
         }
 
         /// <summary>
@@ -138,13 +147,36 @@
                     }
 
 @end
-        public static async $Task<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
+        public static $Task<Result<TNew, E>> Bind<TOriginal, TNew, E, TState>(
             this $Task<Result<TOriginal, E>> asyncResult,
             TState state,
             Func<TOriginal, TState, $Task<Result<TNew, E>>> asyncBinder)
         {
-            var result = await asyncResult;
-            return result.IsSuccess
-                ? await asyncBinder(result._value, state)
-                : new Result<TNew, E>(default, false, result._error);
+            return AsyncCore$Task.ThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>, BindStateAsyncStep$Task<TOriginal, TNew, E, TState>>(
+                asyncResult, true, default, new BindStateAsyncStep$Task<TOriginal, TNew, E, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct BindStateAsyncStep$Task<TOriginal, TNew, E, TState> : AsyncCore$Task.IThenAwait<Result<TOriginal, E>, Result<TNew, E>, Result<TNew, E>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, $Task<Result<TNew, E>>> AsyncBinder;
+
+            public bool Start(Result<TOriginal, E> result, out $Task<Result<TNew, E>> pending, out Result<TNew, E> outcome)
+            {
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    outcome = new Result<TNew, E>(default, false, result._error);
+                    return false;
+                }
+
+                outcome = default;
+                pending = AsyncBinder(result._value, State);
+                return true;
+            }
+
+            public Result<TNew, E> Finish(Result<TOriginal, E> result, Result<TNew, E> value)
+            {
+                return value;
+            }
         }

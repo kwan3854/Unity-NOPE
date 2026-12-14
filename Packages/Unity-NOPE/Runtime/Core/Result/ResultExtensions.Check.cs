@@ -139,6 +139,57 @@ namespace NOPE.Runtime.Core.Result
             }
             return result;
         }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
+        {
+            return ResultExtensions.Check<T, K, E, TState>(new UniTask<Result<T, E>>(result), state, asyncBinder);
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Result<T, E>> Check<T, K, E, TState>(
+            this UniTask<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, UniTask<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreUniTask.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepUniTask<T, K, E, TState>>(
+                asyncResult, true, default, new CheckStateAsyncStepUniTask<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct CheckStateAsyncStepUniTask<T, K, E, TState> : AsyncCoreUniTask.IThenAwait<Result<T, E>, Result<K, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<T, TState, UniTask<Result<K, E>>> AsyncBinder;
+
+            public bool Start(Result<T, E> result, out UniTask<Result<K, E>> pending, out Result<T, E> outcome)
+            {
+                outcome = result;
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncBinder(result._value, State);
+                return true;
+            }
+
+            public Result<T, E> Finish(Result<T, E> result, Result<K, E> checkResult)
+            {
+                return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.Check.template#Check
@@ -196,6 +247,58 @@ namespace NOPE.Runtime.Core.Result
                     return new Result<T, E>(default, false, checkResult._error);
             }
             return result;
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
+            this Result<T, E> result,
+            TState state,
+            Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                default!, false, result, new CheckStateAsyncStepAwaitable<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        /// <summary>
+        /// Awaits the given asynchronous check if the Result is successful, and returns the original Result unless the
+        /// check failed; then it returns the check's error. The check gets <paramref name="state"/> as its second
+        /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Result<T, E>> Check<T, K, E, TState>(
+            this Awaitable<Result<T, E>> asyncResult,
+            TState state,
+            Func<T, TState, Awaitable<Result<K, E>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, Result<K, E>, Result<T, E>, CheckStateAsyncStepAwaitable<T, K, E, TState>>(
+                asyncResult, true, default, new CheckStateAsyncStepAwaitable<T, K, E, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct CheckStateAsyncStepAwaitable<T, K, E, TState> : AsyncCoreAwaitable.IThenAwait<Result<T, E>, Result<K, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<T, TState, Awaitable<Result<K, E>>> AsyncBinder;
+
+            public bool Start(Result<T, E> result, out Awaitable<Result<K, E>> pending, out Result<T, E> outcome)
+            {
+                outcome = result;
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncBinder(result._value, State);
+                return true;
+            }
+
+            public Result<T, E> Finish(Result<T, E> result, Result<K, E> checkResult)
+            {
+                return checkResult.IsFailure ? new Result<T, E>(default, false, checkResult._error) : result;
+            }
         }
 #endif
     }

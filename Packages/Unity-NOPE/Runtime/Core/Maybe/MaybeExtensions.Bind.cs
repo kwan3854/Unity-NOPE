@@ -112,6 +112,57 @@ namespace NOPE.Runtime.Core.Maybe
 
             return await asyncBinder(maybe._value);
         }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder)
+        {
+            return MaybeExtensions.Bind<TOriginal, TNew, TState>(new UniTask<Maybe<TOriginal>>(maybe), state, asyncBinder);
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this UniTask<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, UniTask<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCoreUniTask.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepUniTask<TOriginal, TNew, TState>>(
+                asyncMaybe, true, default, new BindStateAsyncStepUniTask<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct BindStateAsyncStepUniTask<TOriginal, TNew, TState> : AsyncCoreUniTask.IThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, UniTask<Maybe<TNew>>> AsyncBinder;
+
+            public bool Start(Maybe<TOriginal> maybe, out UniTask<Maybe<TNew>> pending, out Maybe<TNew> outcome)
+            {
+                outcome = default(Maybe<TNew>);
+                if (!maybe._hasValue)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncBinder(maybe._value, State);
+                return true;
+            }
+
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, Maybe<TNew> bound)
+            {
+                return bound;
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeExtensions.Bind.template#Bind
@@ -156,6 +207,58 @@ namespace NOPE.Runtime.Core.Maybe
                 return default(Maybe<TNew>);
 
             return await asyncBinder(maybe._value);
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Maybe<TOriginal> maybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                default!, false, maybe, new BindStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        /// <summary>
+        /// If the Maybe has a value, awaits the Maybe the given asynchronous function returns; otherwise returns None.
+        /// The function gets <paramref name="state"/> as its second argument: a static lambda can use it, a
+        /// CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<Maybe<TNew>> Bind<TOriginal, TNew, TState>(
+            this Awaitable<Maybe<TOriginal>> asyncMaybe,
+            TState state,
+            Func<TOriginal, TState, Awaitable<Maybe<TNew>>> asyncBinder)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>, BindStateAsyncStepAwaitable<TOriginal, TNew, TState>>(
+                asyncMaybe, true, default, new BindStateAsyncStepAwaitable<TOriginal, TNew, TState> { State = state, AsyncBinder = asyncBinder });
+        }
+
+        private struct BindStateAsyncStepAwaitable<TOriginal, TNew, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<TOriginal>, Maybe<TNew>, Maybe<TNew>>
+        {
+            internal TState State;
+            internal Func<TOriginal, TState, Awaitable<Maybe<TNew>>> AsyncBinder;
+
+            public bool Start(Maybe<TOriginal> maybe, out Awaitable<Maybe<TNew>> pending, out Maybe<TNew> outcome)
+            {
+                outcome = default(Maybe<TNew>);
+                if (!maybe._hasValue)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncBinder(maybe._value, State);
+                return true;
+            }
+
+            public Maybe<TNew> Finish(Maybe<TOriginal> maybe, Maybe<TNew> bound)
+            {
+                return bound;
+            }
         }
 #endif
 

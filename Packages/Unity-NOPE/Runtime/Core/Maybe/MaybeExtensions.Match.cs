@@ -177,20 +177,51 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onValue, onNone) and return the task without awaiting it; with it that call is CS0619, and #105
-        /// can replace this method without changing the binding of any call that compiles.
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static UniTask<TResult> Match<T, TResult, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, UniTask<TResult>> onValueAsync,
             Func<TState, UniTask<TResult>> onNoneAsync)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return MaybeExtensions.Match<T, TResult, TState>(new UniTask<Maybe<T>>(maybe), state, onValueAsync, onNoneAsync);
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static UniTask<TResult> Match<T, TResult, TState>(
+            this UniTask<Maybe<T>> asyncMaybe,
+            TState state,
+            Func<T, TState, UniTask<TResult>> onValueAsync,
+            Func<TState, UniTask<TResult>> onNoneAsync)
+        {
+            return AsyncCoreUniTask.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepUniTask<T, TResult, TState>>(
+                asyncMaybe, true, default, new MatchStateAsyncStepUniTask<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+        }
+
+        private struct MatchStateAsyncStepUniTask<T, TResult, TState> : AsyncCoreUniTask.IThenAwait<Maybe<T>, TResult, TResult>
+        {
+            internal TState State;
+            internal Func<T, TState, UniTask<TResult>> OnValueAsync;
+            internal Func<TState, UniTask<TResult>> OnNoneAsync;
+
+            public bool Start(Maybe<T> maybe, out UniTask<TResult> pending, out TResult outcome)
+            {
+                outcome = default!;
+                pending = maybe._hasValue ? OnValueAsync(maybe._value, State) : OnNoneAsync(State);
+                return true;
+            }
+
+            public TResult Finish(Maybe<T> maybe, TResult value)
+            {
+                return value;
+            }
         }
 #endif
 
@@ -304,20 +335,52 @@ namespace NOPE.Runtime.Core.Maybe
         }
 
         /// <summary>
-        /// Reserved for #105, the asynchronous state overloads: obsolete as an error, so a call never compiles, and the
-        /// body only throws. Without it a callback that returns a task would bind the synchronous
-        /// Match(state, onValue, onNone) and return the task without awaiting it; with it that call is CS0619, and #105
-        /// can replace this method without changing the binding of any call that compiles.
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238; the overload reserved in 1.7.0).
         /// </summary>
-        [Obsolete(ThrowHelper.ReservedForIssue105, true)]
-        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static Awaitable<TResult> Match<T, TResult, TState>(
             this Maybe<T> maybe,
             TState state,
             Func<T, TState, Awaitable<TResult>> onValueAsync,
             Func<TState, Awaitable<TResult>> onNoneAsync)
         {
-            throw new NotSupportedException(ThrowHelper.ReservedForIssue105);
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                default!, false, maybe, new MatchStateAsyncStepAwaitable<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+        }
+
+        /// <summary>
+        /// Converts a Maybe to a single value by awaiting one of two asynchronous functions: one for when there is a
+        /// value, and one for when there is not. Each gets <paramref name="state"/> as its last argument: a static lambda
+        /// can use it, a CancellationToken for example, without capturing it (#238).
+        /// </summary>
+        public static Awaitable<TResult> Match<T, TResult, TState>(
+            this Awaitable<Maybe<T>> asyncMaybe,
+            TState state,
+            Func<T, TState, Awaitable<TResult>> onValueAsync,
+            Func<TState, Awaitable<TResult>> onNoneAsync)
+        {
+            return AsyncCoreAwaitable.ThenAwait<Maybe<T>, TResult, TResult, MatchStateAsyncStepAwaitable<T, TResult, TState>>(
+                asyncMaybe, true, default, new MatchStateAsyncStepAwaitable<T, TResult, TState> { State = state, OnValueAsync = onValueAsync, OnNoneAsync = onNoneAsync });
+        }
+
+        private struct MatchStateAsyncStepAwaitable<T, TResult, TState> : AsyncCoreAwaitable.IThenAwait<Maybe<T>, TResult, TResult>
+        {
+            internal TState State;
+            internal Func<T, TState, Awaitable<TResult>> OnValueAsync;
+            internal Func<TState, Awaitable<TResult>> OnNoneAsync;
+
+            public bool Start(Maybe<T> maybe, out Awaitable<TResult> pending, out TResult outcome)
+            {
+                outcome = default!;
+                pending = maybe._hasValue ? OnValueAsync(maybe._value, State) : OnNoneAsync(State);
+                return true;
+            }
+
+            public TResult Finish(Maybe<T> maybe, TResult value)
+            {
+                return value;
+            }
         }
 #endif
 

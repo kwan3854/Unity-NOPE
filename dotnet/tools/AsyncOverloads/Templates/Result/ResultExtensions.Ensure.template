@@ -84,20 +84,16 @@
             return ResultExtensions.Ensure<T, E, TState>(new UniTask<Result<T, E>>(result), state, asyncPredicate, error);
         }
 @end
+@// #238 (code size): the Awaitable overload is an entry of the shared core, with no task receiver to await.
 @awaitable
-        public static async Awaitable<Result<T, E>> Ensure<T, E, TState>(
+        public static Awaitable<Result<T, E>> Ensure<T, E, TState>(
             this Result<T, E> result,
             TState state,
             Func<T, TState, Awaitable<bool>> asyncPredicate,
             E error)
         {
-            if (result.IsSuccess)
-            {
-                bool valid = await asyncPredicate(result._value, state);
-                if (!valid)
-                    return new Result<T, E>(default, false, error);
-            }
-            return result;
+            return AsyncCoreAwaitable.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStepAwaitable<T, E, TState>>(
+                default!, false, result, new EnsureStateAsyncStepAwaitable<T, E, TState> { State = state, AsyncPredicate = asyncPredicate, Error = error });
         }
 @end
 
@@ -107,18 +103,26 @@
         /// static lambda can use it without capturing it (#212).
         /// </summary>
 @fastpath
-        public static async $Task<Result<T, E>> Ensure<T, E, TState>(
+        public static $Task<Result<T, E>> Ensure<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, bool> predicate,
             E error)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess && !predicate(result._value, state))
+            return AsyncCore$Task.Then<Result<T, E>, Result<T, E>, EnsureStateStep$Task<T, E, TState>>(
+                asyncResult, new EnsureStateStep$Task<T, E, TState> { State = state, Predicate = predicate, Error = error });
+        }
+
+        private struct EnsureStateStep$Task<T, E, TState> : AsyncCore$Task.IThen<Result<T, E>, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<T, TState, bool> Predicate;
+            internal E Error;
+
+            public Result<T, E> Invoke(Result<T, E> result)
             {
-                return new Result<T, E>(default, false, error);
+                return result.Ensure(State, Predicate, Error);
             }
-            return result;
         }
 
         /// <summary>
@@ -126,18 +130,37 @@
         /// error. Otherwise, returns the original Result. The predicate gets <paramref name="state"/> as its second
         /// argument: a static lambda can use it, a CancellationToken for example, without capturing it (#105).
         /// </summary>
-        public static async $Task<Result<T, E>> Ensure<T, E, TState>(
+        public static $Task<Result<T, E>> Ensure<T, E, TState>(
             this $Task<Result<T, E>> asyncResult,
             TState state,
             Func<T, TState, $Task<bool>> predicate$Async,
             E error)
         {
-            var result = await asyncResult;
-            if (result.IsSuccess)
+            return AsyncCore$Task.ThenAwait<Result<T, E>, bool, Result<T, E>, EnsureStateAsyncStep$Task<T, E, TState>>(
+                asyncResult, true, default, new EnsureStateAsyncStep$Task<T, E, TState> { State = state, AsyncPredicate = predicate$Async, Error = error });
+        }
+
+        private struct EnsureStateAsyncStep$Task<T, E, TState> : AsyncCore$Task.IThenAwait<Result<T, E>, bool, Result<T, E>>
+        {
+            internal TState State;
+            internal Func<T, TState, $Task<bool>> AsyncPredicate;
+            internal E Error;
+
+            public bool Start(Result<T, E> result, out $Task<bool> pending, out Result<T, E> outcome)
             {
-                bool valid = await predicate$Async(result._value, state);
-                if (!valid)
-                    return new Result<T, E>(default, false, error);
+                outcome = result;
+                if (!result.IsSuccess)
+                {
+                    pending = default!;
+                    return false;
+                }
+
+                pending = AsyncPredicate(result._value, State);
+                return true;
             }
-            return result;
+
+            public Result<T, E> Finish(Result<T, E> result, bool value)
+            {
+                return value ? result : new Result<T, E>(default, false, Error);
+            }
         }

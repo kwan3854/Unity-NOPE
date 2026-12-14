@@ -453,6 +453,50 @@ namespace NOPE.Tests.Suite.Allocation
                     .Zero("success, a ValueTuple state", () => Keep(Done(Completed(Ok).Match(TupleState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(248).AllocatesOnDebug()
                     .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Match(RefState, (x, s) => Completed(x + s.Bonus), (e, s) => Completed(-s.Bonus))))).OnDouble(248).AllocatesOnDebug());
         }
+
+        // ---- the state overloads of #238: OrElse, TapError and Check, with an asynchronous callback ----------------
+
+        [Test]
+        public void OrElseState_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("ResultExtensions.OrElse(Result<T, E>, TState, Func<TState, UniTask<Result<T, E>>>)")
+                    .Zero("failure, a reference state", () => Keep(Done(Err.OrElse(RefState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .Zero("failure, a ValueTuple state", () => Keep(Done(Err.OrElse(TupleState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(176).AllocatesOnDebugWithPooling()
+                    .Zero("success, a reference state", () => Keep(Done(Ok.OrElse(RefState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(88).AllocatesOnDebugWithPooling(),
+                Member("ResultExtensions.OrElse(UniTask<Result<T, E>>, TState, Func<TState, UniTask<Result<T, E>>>)")
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).OrElse(RefState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(264).AllocatesOnDebug()
+                    .Zero("failure, a ValueTuple state", () => Keep(Done(Completed(Err).OrElse(TupleState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(264).AllocatesOnDebug()
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).OrElse(RefState, s => Completed(Result<int, string>.Success(s.Bonus)))))).OnDouble(176).AllocatesOnDebug());
+        }
+
+        [Test]
+        public void TapErrorState_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("ResultExtensions.TapError(Result<T, E>, TState, Func<E, TState, UniTask>)")
+                    .Zero("failure, a reference state", () => Keep(Done(Err.TapError(RefState, (e, s) => Completed())))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("failure, a ValueTuple state", () => Keep(Done(Err.TapError(TupleState, (e, s) => Completed())))).OnDouble(160).AllocatesOnDebug()
+                    .Zero("success, a reference state", () => Keep(Done(Ok.TapError(RefState, (e, s) => Completed())))).OnDouble(88).AllocatesOnDebug(),
+                Member("ResultExtensions.TapError(UniTask<Result<T, E>>, TState, Func<E, TState, UniTask>)")
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).TapError(RefState, (e, s) => Completed())))).OnDouble(248).AllocatesOnDebug()
+                    .Zero("failure, a ValueTuple state", () => Keep(Done(Completed(Err).TapError(TupleState, (e, s) => Completed())))).OnDouble(248).AllocatesOnDebug()
+                    .Zero("success, a reference state", () => Keep(Done(Completed(Ok).TapError(RefState, (e, s) => Completed())))).OnDouble(176).AllocatesOnDebug());
+        }
+
+        [Test]
+        public void CheckState_UniTask_Allocation()
+        {
+            Check(Sections.UniTask,
+                Member("ResultExtensions.Check(Result<T, E>, TState, Func<T, TState, UniTask<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds, a reference state", () => Keep(Done(Ok.Check(RefState, (x, s) => Completed(Result<long, string>.Success(x + (long)s.Bonus)))))).OnDouble(184).AllocatesOnDebug()
+                    .Zero("success, the binder fails, a ValueTuple state", () => Keep(Done(Ok.Check(TupleState, (x, s) => Completed(Result<long, string>.Failure(s.Label)))))).OnDouble(184).AllocatesOnDebug()
+                    .Zero("failure, a reference state", () => Keep(Done(Err.Check(RefState, (x, s) => Completed(Result<long, string>.Success(x + (long)s.Bonus)))))).OnDouble(88).AllocatesOnDebug(),
+                Member("ResultExtensions.Check(UniTask<Result<T, E>>, TState, Func<T, TState, UniTask<Result<K, E>>>)")
+                    .Zero("success, the binder succeeds, a reference state", () => Keep(Done(Completed(Ok).Check(RefState, (x, s) => Completed(Result<long, string>.Success(x + (long)s.Bonus)))))).OnDouble(272).AllocatesOnDebug()
+                    .Zero("success, the binder fails, a ValueTuple state", () => Keep(Done(Completed(Ok).Check(TupleState, (x, s) => Completed(Result<long, string>.Failure(s.Label)))))).OnDouble(272).AllocatesOnDebug()
+                    .Zero("failure, a reference state", () => Keep(Done(Completed(Err).Check(RefState, (x, s) => Completed(Result<long, string>.Success(x + (long)s.Bonus)))))).OnDouble(176).AllocatesOnDebug());
+        }
     }
 }
 #endif
