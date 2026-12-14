@@ -348,6 +348,7 @@ jobs:
           python3 -B ../.github/scripts/test_check_test_sets.py
           python3 -B ../.github/scripts/test_check_baseline.py
           python3 -B ../.github/scripts/test_attempt_artifacts.py
+          python3 -B ../.github/scripts/test_code_size_retry.py
           python3 -B ../.github/scripts/test_prepare_sample_project.py
       - name: Gate 7, suite shape (no async test, no [UnityTest] outside UnitySmoke, no banned API, RS0030 stays on)
         if: ${{ !cancelled() }}

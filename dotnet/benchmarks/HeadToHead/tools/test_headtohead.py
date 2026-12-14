@@ -4254,6 +4254,7 @@ class SizeTests(unittest.TestCase):
             text = fh.read()
         scripts = sorted(set(re.findall(r"(?:\.\./)?(\.github/scripts/[A-Za-z0-9_-]+\.py)", text)))
         self.assertIn(".github/scripts/attempt_artifacts.py", scripts)
+        self.assertIn(".github/scripts/code_size_retry.py", scripts)
         seen = set()
         while scripts:
             script = scripts.pop()
@@ -4266,6 +4267,7 @@ class SizeTests(unittest.TestCase):
                     if os.path.exists(os.path.join(H.REPO, ".github", "scripts", name + ".py")):
                         scripts.append(".github/scripts/{}.py".format(name))
         self.assertFalse(H.gate_input(".github/scripts/test_attempt_artifacts.py"))
+        self.assertFalse(H.gate_input(".github/scripts/test_code_size_retry.py"))
 
     def test_every_folder_above_a_project_sizes_setup_evaluates_has_its_msbuild_imports_as_inputs(self):
         # #222 review: MSBuild imports Directory.Build.props, Directory.Build.targets and Directory.Packages.props from
@@ -4383,15 +4385,16 @@ class SizeTests(unittest.TestCase):
 
         text = workflow("code-size.yml")
         self.assertEqual(re.findall(r"^        config: \[(.*)\]$", text, re.MULTILINE), [", ".join(H.GATE_CONFIGS)])
-        # The size builds' levels in the job sizes, and the stripped players' (#224: also IL2CPP at High) in mono-players.
+        # The size builds' levels in the job sizes, and the stripped players' (#224: also IL2CPP at High) in
+        # mono-players, each with one il2cpp/UnityLinker segfault retry (#328: two unity-builder steps per build).
         counts = collections.Counter([H.size_build_config(lv) for lv in H.SIZE_LEVELS + H.STRIPPED_IL2CPP_LEVELS]
                                      + [H.stripped_build_config(lv) for lv in H.STRIPPED_LEVELS])
         self.assertEqual(counts["il2cpp-size-high"], 2)
         for config, n in counts.items():
-            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), n, config)
+            self.assertEqual(text.count("-regressionConfig {}\n".format(config)), 2 * n, config)
         job = text[text.index("\n  mono-players:\n"):text.index("\n  verdict:\n")]
         self.assertEqual(re.findall(r"sizes-setup --config (\S+)", job), [H.STRIPPED_CONFIG])
-        self.assertEqual(job.count("-regressionConfig il2cpp-size-high\n"), 1)
+        self.assertEqual(job.count("-regressionConfig il2cpp-size-high\n"), 2)
         self.assertEqual(re.findall(r"^  UNITY_VERSION: (\S+)$", text, re.MULTILINE),
                          re.findall(r"^  UNITY_VERSION: (\S+)$", workflow("benchmark-head-to-head.yml"), re.MULTILINE))
         self.assertIn(".github/workflows/code-size.yml", H.GATE_INPUTS)
