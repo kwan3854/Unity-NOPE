@@ -475,6 +475,223 @@ namespace NOPE.Analyzers.Tests
         }
 
         [Test]
+        public void GuardFix_AStatementOfAnyKind_IsHeldWhole()
+        {
+            // A return, a throw, a yield, and the statements whose head reads the value: the whole statement goes into the guard.
+            Assert.Multiple(() =>
+            {
+                Fixes.One(Id, Guard, @"
+    int Show(bool loud)
+    {
+        var result = Save();
+        if (loud)
+            return result.Value; // expect NOPE003
+        return 0;
+    }", @"
+    int Show(bool loud)
+    {
+        var result = Save();
+        if (loud)
+        {
+            if (result.IsSuccess)
+            {
+                return result.Value;
+            }
+        }
+        return 0;
+    }");
+                Fixes.One(Id, Guard, @"
+    void Show()
+    {
+        var result = Save();
+        throw new InvalidOperationException(result.Error); // expect NOPE003
+    }", @"
+    void Show()
+    {
+        var result = Save();
+        if (result.IsFailure)
+        {
+            throw new InvalidOperationException(result.Error);
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    IEnumerable<int> Show()
+    {
+        var result = Save();
+        yield return result.Value; // expect NOPE003
+    }", @"
+    IEnumerable<int> Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            yield return result.Value;
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    void Show()
+    {
+        var result = Save();
+        switch (result.Value) // expect NOPE003
+        {
+            case 0:
+                Work();
+                break;
+        }
+    }", @"
+    void Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            switch (result.Value)
+            {
+                case 0:
+                    Work();
+                    break;
+            }
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    void Show()
+    {
+        var result = Save();
+        while (result.Value > Count()) // expect NOPE003
+        {
+            Work();
+        }
+    }", @"
+    void Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            while (result.Value > Count())
+            {
+                Work();
+            }
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    void Show()
+    {
+        var result = Save();
+        foreach (var item in new int[result.Value]) // expect NOPE003
+        {
+            Log(item);
+        }
+    }", @"
+    void Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            foreach (var item in new int[result.Value])
+            {
+                Log(item);
+            }
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    IDisposable Hold(int value) => null;
+
+    void Show()
+    {
+        var result = Save();
+        using (Hold(result.Value)) // expect NOPE003
+        {
+            Work();
+        }
+    }", @"
+    IDisposable Hold(int value) => null;
+
+    void Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            using (Hold(result.Value))
+            {
+                Work();
+            }
+        }
+    }");
+                Fixes.One(Id, Guard, @"
+    object Gate(int value) => this;
+
+    void Show()
+    {
+        var result = Save();
+        lock (Gate(result.Value)) // expect NOPE003
+        {
+            Work();
+        }
+    }", @"
+    object Gate(int value) => this;
+
+    void Show()
+    {
+        var result = Save();
+        if (result.IsSuccess)
+        {
+            lock (Gate(result.Value))
+            {
+                Work();
+            }
+        }
+    }");
+            });
+        }
+
+        [Test]
+        public void Fix_OfATopLevelStatement_IsCheckedOnTheWholeFile()
+        {
+            // A top-level statement has no method around it, and the statement after it is another member of the
+            // file. So the file is what may not gain a compiler error, and the file is where a name can be taken.
+            var shown = FixCase.Of(World.Usings + @"
+var result = Game.SaveStatic();
+Console.WriteLine(result.Value);
+foreach (var value in new[] { 1, 2 })
+{
+    Console.WriteLine(value);
+}
+" + World.Declarations);
+            var assigned = FixCase.Of(World.Usings + @"
+var result = Game.SaveStatic();
+int level;
+level = result.Value;
+Console.WriteLine(level);
+" + World.Declarations);
+
+            Assert.Multiple(() =>
+            {
+                Fixes.SameText(World.Usings + @"
+var result = Game.SaveStatic();
+if (result.IsSuccess)
+{
+    Console.WriteLine(result.Value);
+}
+foreach (var value in new[] { 1, 2 })
+{
+    Console.WriteLine(value);
+}
+" + World.Declarations, shown.Fixed(shown.Diagnostics(Id)[0], Guard));
+                Fixes.SameText(World.Usings + @"
+var result = Game.SaveStatic();
+if (result.TryGetValue(out var value2))
+{
+    Console.WriteLine(value2);
+}
+foreach (var value in new[] { 1, 2 })
+{
+    Console.WriteLine(value);
+}
+" + World.Declarations, shown.Fixed(shown.Diagnostics(Id)[0], TryGet));
+                Assert.AreEqual(0, assigned.Offers(assigned.Diagnostics(Id)[0]).Count, "fixes that leave 'level' unassigned for the next statement");
+            });
+        }
+
+        [Test]
         public void TryGetFix_ANameThatIsTaken_GetsANumber()
         {
             Fixes.One(Id, TryGet, @"

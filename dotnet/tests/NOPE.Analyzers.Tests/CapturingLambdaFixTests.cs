@@ -667,13 +667,19 @@ namespace NOPE.Analyzers.Tests
         public void StateFix_AnotherLambdaWithACaptureAStateCannotReplace_IsNotOffered()
         {
             // The second lambda captures a variable that is written: the analyzer does not report it, and a state would be a copy.
-            Fixes.None(Id, @"
+            const string members = @"
     int Fold(int bonus)
     {
         var calls = 0;
         calls++;
         return Save().Match(x => x + bonus, e => calls); // expect NOPE004
-    }");
+    }";
+
+            Fixes.None(Id, members);
+
+            // C# 8 has no static lambda, so no compiler refuses a second lambda that takes the state and still
+            // captures: the fix is what leaves the call alone.
+            Fixes.None(Id, members, language: LanguageVersion.CSharp8);
         }
 
         [Test]

@@ -325,8 +325,8 @@ jobs:
     # on develop a4b6d8d) to 974 mutants and 526 tests. The batch's first job was cancelled at 40 minutes: the analyzers'
     # Stryker run started testing after 18 minutes and was not done 22 minutes later. Since then Measure gives Stryker every
     # core of the runner (--concurrency below; Stryker's default is half of them). #305 added a fourth target, the code
-    # fixes: 280 mutants and five more coverage runs of the analyzers' tests, on a job that took 34 to 37 minutes
-    # (develop, 2026-12-14).
+    # fixes: 276 mutants and five more coverage runs of the analyzers' tests (634 with those of the fixes), on a job
+    # that took 34 to 37 minutes (develop, 2026-12-14).
     timeout-minutes: 75
     permissions:
       contents: read

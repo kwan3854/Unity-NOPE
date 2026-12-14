@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
+using NOPE.Analyzers.CodeFixes;
 using NUnit.Framework;
 
 namespace NOPE.Analyzers.Tests.Kit
@@ -122,6 +124,24 @@ namespace NOPE.Analyzers.Tests.Kit
             var action = offers.SingleOrDefault(offer => offer.EquivalenceKey == key);
             if (action == null) Assert.Fail("No fix '" + key + "' for " + AnalyzerCase.Invariant(diagnostic) + "; offered: [" + string.Join(", ", offers.Select(offer => offer.EquivalenceKey)) + "]");
             return Applied(action)[diagnostic.Location.SourceTree.FilePath];
+        }
+
+        /// <summary>
+        /// Whether the check that every fix goes through before it is offered (NopeCodeFix.Checked) lets
+        /// <see cref="MainFile"/> through with the node that <paramref name="find"/> picks replaced by
+        /// <paramref name="replacement"/>. The check is not public and the shipped fixes build no tree that it
+        /// refuses for its text alone, so a test that wants to see it refuse one reaches it by its name.
+        /// </summary>
+        public bool PassesTheCheck(Func<SyntaxNode, SyntaxNode> find, SyntaxNode replacement)
+        {
+            var document = Document(MainFile);
+            var model = document.GetSemanticModelAsync().GetAwaiter().GetResult();
+            var touched = find(model.SyntaxTree.GetRoot());
+            var rewritten = model.SyntaxTree.GetRoot().ReplaceNode(touched, replacement);
+            var code = Activator.CreateInstance(ShippedFixes.Assembly.GetType("NOPE.Analyzers.CodeFixes.Code", true), document, model, CancellationToken.None);
+            var check = typeof(NopeCodeFix).GetMethod("Checked", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(check, "NopeCodeFix.Checked is the check of the fixes");
+            return check.Invoke(null, new[] { code, touched, rewritten, CancellationToken.None }) != null;
         }
 
         /// <summary>
