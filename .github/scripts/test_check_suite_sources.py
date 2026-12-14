@@ -1098,6 +1098,15 @@ class ThreadHopTests(Repo):
                 for needle in needles:
                     self.assertTrue(any(needle in p for p in problems), (needle, problems))
 
+    def assert_only_outside_names(self, problems, names):
+        """The green half of a #283 alias or type-argument test, since the review of #331: the rule under test (a
+        creation, a base list, typeof) reports nothing, and the only problems are the name rule's, which fails every
+        use of a context declared outside non-smoke Suite and TestKit (declared_name_sites)."""
+        named = [p for p in problems
+                 if any(": {}: {}".format(n, c.OUTSIDE_DERIVED_REF) in p for n in names)]
+        self.assertEqual([p for p in problems if p not in named], [])
+        self.assertTrue(named, problems)
+
     def test_issue_283_chained_and_namespace_scoped_aliases_resolve_to_a_fixpoint(self):
         # Delta review of PR #292 (B1): an alias is looked up in the namespace body around the name (a sibling body's
         # alias of the same name never applies), and an alias that names another alias is followed to the end, in the
@@ -1164,7 +1173,7 @@ class ThreadHopTests(Repo):
                  "namespace NOPE.Tests.Suite.Other\n{\n    using K = System.Object;\n"
                  "    internal sealed class Sibling : K { }\n}\n"
                  "namespace NOPE.Tests.Suite.Third\n{\n    using K = NOPE.Tests.Suite.ZProbeRegCtx;\n}\n")
-        self.assertEqual(c.check_shape(self.root), [])
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeRegCtx"})
 
     def test_issue_283_type_arguments_of_a_qualifier_hide_no_nested_type(self):
         # Delta review of PR #292 (B2): the type arguments of a qualifier are skipped, balanced, by the one skipper
@@ -1217,7 +1226,7 @@ class ThreadHopTests(Repo):
                  "  var e = new List<int>.Enumerator();\n"
                  "  var d = new Dictionary<int, ZProbeRegOuter<int>.ZProbeNestedCtx>();\n"
                  "  var o = new ZProbeRegOuter<int>();\n}"))
-        self.assertEqual(c.check_shape(self.root), [])
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeNestedCtx"})
 
     def test_issue_283_typeof_reads_every_name_an_alias_stands_for(self):
         # Delta review of PR #292 (B3): in typeof(...) an alias stands for every name on its right-hand side, type
@@ -1250,7 +1259,7 @@ class ThreadHopTests(Repo):
                  "using I = System.Collections.Generic.List<int>;\n" + SOURCE.format(
                      body="private sealed class Items : L { }\n"
                           "[Test] public void X() { _ = new L { }; _ = new L(); _ = typeof(I); }"))
-        self.assertEqual(c.check_shape(self.root), [])
+        self.assert_only_outside_names(c.check_shape(self.root), {"ZProbeRegCtx"})
 
     def test_issue_283_activator_timed_waits_and_indirect_reflection(self):
         # #283: Activator generic/multi-arg/CreateInstanceFrom, timed/multi-handle waits, Thread.CurrentThread,
