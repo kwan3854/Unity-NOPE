@@ -2,7 +2,7 @@
 
 <sub>[← 가이드](README.md) · [README](../../../../README-KR.md) · [English](../analyzers.md) · **한국어** · [日本語](../ja/analyzers.md) · [中文](../zh-CN/analyzers.md)</sub>
 
-패키지에는 Roslyn 분석기 여덟 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다.
+패키지에는 Roslyn 분석기 여덟 개가 들어 있습니다(`Runtime/Analyzers/NOPE.Analyzers.dll`). 따로 설치할 것은 없습니다. Unity가 `NOPE.Runtime`을 참조하는 어셈블리에서 분석기를 실행하며, Unity 2022.3, 6000.0, 6000.6, Unity 7 알파에서 로드됩니다. `NOPE.Runtime`은 자동으로 참조되므로, `Assembly-CSharp`와 `.asmdef`가 `NOPE.Runtime`을 참조하는 모든 어셈블리가 대상입니다. `NOPE.Runtime`을 참조하지 않는 어셈블리에서는 아무것도 보고하지 않고, DLL은 플레이어 빌드에 포함되지 않습니다. `NOPE003`, `NOPE004`, `NOPE005`에는 IDE용 코드 수정이 딸려 있습니다. 문서 끝의 **코드 수정**을 보세요.
 
 | 규칙 | 기본값 | 보고하는 것 |
 |---|---|---|
@@ -158,3 +158,30 @@ ruleset에서는 `<Rule Id="NOPE006" Action="Warning" />`이고, `NOPE007`과 `N
 - `-warnaserror+`로 컴파일하는 어셈블리에서는 같은 `csc.rsp`의 `-warnaserror-:NOPE001`이 `NOPE001`을 경고로 유지합니다. `-warnaserror+:NOPE002`는 규칙을 이름으로 지정하므로 `NOPE002`를 오류로 켭니다. `-warnaserror+:NOPE003`부터 `-warnaserror+:NOPE008`까지도 마찬가지입니다. 이 옵션은 일반 `-warnaserror+` 뒤에 쓰세요. 컴파일러는 일반 `-warnaserror+`보다 앞에 온 `-warnaserror+:<id>` 옵션을 버립니다.
 
 **한 곳만 억제하기.** 해당 줄을 `#pragma warning disable NOPE001`로 감싸거나 멤버에 `[SuppressMessage("NOPE", "NOPE001")]`을 붙입니다. `csc.rsp`의 `-nowarn:NOPE001`은 그 어셈블리에서 규칙을 끕니다.
+
+**코드 수정.** `NOPE003`, `NOPE004`, `NOPE005`는 IDE가 코드를 고쳐 쓰는 수정을 제안합니다. 전구 아이콘, Rider의 `Alt+Enter`, Visual Studio와 VS Code의 `Ctrl+.`에서 고릅니다. 수정은 두 번째 DLL인 `Runtime/Analyzers/NOPE.Analyzers.CodeFixes.dll`에 들어 있습니다. 수정은 규칙이 보고한 자리에 나타나므로 규칙이 켜져 있어야 합니다(**심각도** 참조). `suggestion`이면 충분합니다.
+
+| 규칙 | 수정 | 수정 전 | 수정 후 |
+|---|---|---|---|
+| `NOPE003` | 확인으로 감싸기 | `Show(level.Value);` | `if (level.IsSuccess) { Show(level.Value); }` |
+| `NOPE003` | `TryGetValue` 쓰기 | `Show(level.Value);` | `if (level.TryGetValue(out var value)) { Show(value); }` |
+| `NOPE004` | 람다가 캡처한 것을 상태로 넘기기 | `Map(x => x + bonus)` | `Map(bonus, static (x, bonus) => x + bonus)` |
+| `NOPE005` | `FromAlive` 쓰기 | `Maybe<Texture2D>.From(icon)` | `Maybe<Texture2D>.FromAlive(icon)` |
+
+- `NOPE003`: `Error`를 읽는 곳에는 `IsFailure`나 `TryGetError`를, `Maybe`에는 `HasValue`를 씁니다. 문장이 변수를 선언하면, 그 변수가 살아 있는 블록의 나머지까지 확인 안에 넣습니다. 읽기뿐인 선언(`var item = level.Value;`, `var item = Load(id).Value;`)은 `TryGetValue`의 `out` 변수가 됩니다. 두 수정 모두 실패했을 때의 동작을 바꿉니다. 전에는 예외가 났고, 이제는 확인 안의 코드를 건너뜁니다. 이것은 읽는 곳마다 따로 정할 일이므로 `NOPE003`에는 Fix All이 없습니다.
+- `NOPE004`: 캡처한 변수가 하나면 그 변수가 상태가 되고, 람다의 새 매개변수가 같은 이름을 쓰므로 본문은 그대로입니다. `this`만 캡처하면 `this`를 상태로 넘기고 람다 안에서는 `self`라고 부릅니다. 여러 개를 캡처하면 튜플이 됩니다: `Map((bonus, scale), static (x, state) => x * state.scale + state.bonus)`. 호출에서 상태를 받는 람다는 모두 매개변수를 얻고, 람다 안에서 같은 캡처를 넘겨받는 호출도 그것을 자기 상태로 받으며, C# 9부터는 람다가 `static`이 됩니다. 이 수정은 C# 8이 필요합니다.
+- `NOPE005`: 변환되는 값은 직접 쓴 `FromAlive`의 인자가 됩니다. `Maybe<Transform> anchor = transform;`은 `Maybe<Transform> anchor = Maybe<Transform>.FromAlive(transform);`이 됩니다.
+- `NOPE004`와 `NOPE005`에는 문서, 프로젝트, 솔루션 범위의 Fix All이 있습니다.
+- **고쳐 쓴 코드가 원래 코드와 다르게 동작하거나 컴파일되지 않는 곳에는 수정을 제안하지 않습니다.** `NOPE003`: 문장이 항상 평가하지는 않는 읽기(`&&`, `||`, `??` 뒤, `?:`의 분기, 람다 안), 다른 코드 한가운데서 바로 읽는 값(`Show(Load(id).Value)`), 상태가 틀린 쪽으로 정해진 곳의 읽기, 수정하면 반환값 없이 끝나게 되는 메서드. `NOPE004`: 인자에 이름을 붙이거나 형식 인자를 직접 쓴 호출, 같은 호출의 다른 콜백이 메서드이거나 나중에 쓰이는 변수를 캡처하는 경우, 튜플 요소가 될 수 없는 캡처 이름(`Item1`, `Rest`). 진단은 그대로 남으니 이런 곳은 직접 고치세요.
+
+Unity는 분석기와 마찬가지로 이 DLL을 자신이 생성하는 프로젝트 파일에 적어 넣으므로 따로 설치할 것이 없습니다. 패키지를 업데이트한 뒤 IDE가 수정을 제안하지 않으면 프로젝트 파일을 다시 생성하세요(Preferences > External Tools > Regenerate project files).
+
+| IDE | 확인한 것 |
+|---|---|
+| Rider | 생성된 프로젝트 파일에 DLL이 들어갑니다(Unity 2022.3, 6000.0, Unity 7 알파). Rider 2025.3에 들어 있는 Roslyn이 콘솔 호스트에서 수정을 로드하고 하나를 적용했습니다. Rider 창 자체는 실행해 보지 않았습니다. |
+| Visual Studio | 생성된 프로젝트 파일이 두 가지 프로젝트 형식 모두에서 DLL을 `<Analyzer>`로 적습니다. Visual Studio 자체는 실행해 보지 않았습니다. |
+| VS Code(C# Dev Kit) | 같은 프로젝트 파일을 읽습니다. 실행해 보지 않았습니다. |
+
+수정은 분석기와 같이 Roslyn 3.8을 대상으로 빌드했고, Roslyn 3.8, 4.3, 5.6에서 테스트합니다.
+
+**Unity 자체는 달라지지 않습니다.** 컴파일러는 분석기를 받듯이 이 DLL을 받지만, 그 안에서 분석기를 찾지 못하므로 로드하지 않습니다. DLL이 있을 때와 없을 때 진단과 컴파일 시간이 같습니다(Unity 2022.3, 6000.0, Unity 7 알파에서 측정). DLL은 플레이어 빌드에 포함되지 않습니다. 에디터 훅도 설정도 없으므로 끌 것이 없습니다. 수정은 IDE에서 직접 골랐을 때만 코드를 바꿉니다.

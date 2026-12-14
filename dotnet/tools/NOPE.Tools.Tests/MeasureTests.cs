@@ -641,12 +641,15 @@ namespace NOPE.Tools.Tests
                 new SourceKey("Maybe/Maybe.cs", BuildRegions.None),
                 new SourceKey("Maybe/Maybe.cs", BuildRegions.UniTask),
                 new SourceKey("Maybe/Maybe.cs", BuildRegions.Awaitable),
+                // In the order of the file: '.' sorts before '/'.
+                new SourceKey("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", BuildRegions.None),
                 new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None),
             };
 
-            Assert.That(Kept(keys, Target.Analyzers), Is.EqualTo(new[] { keys[0], keys[1], keys[2] }));
-            Assert.That(Kept(keys, Target.UniTask), Is.EqualTo(new[] { keys[2], keys[3] }));
-            Assert.That(Kept(keys, Target.Awaitable), Is.EqualTo(new[] { keys[0], keys[1], keys[3] }));
+            Assert.That(Kept(keys, Target.Analyzers), Is.EqualTo(new[] { keys[0], keys[1], keys[2], keys[3] }));
+            Assert.That(Kept(keys, Target.CodeFixes), Is.EqualTo(new[] { keys[0], keys[1], keys[2], keys[4] }));
+            Assert.That(Kept(keys, Target.UniTask), Is.EqualTo(new[] { keys[2], keys[3], keys[4] }));
+            Assert.That(Kept(keys, Target.Awaitable), Is.EqualTo(new[] { keys[0], keys[1], keys[3], keys[4] }));
             Assert.That(Kept(keys, Target.Kit), Is.EqualTo(keys), "the kit has no baseline entries");
         }
 
@@ -660,19 +663,22 @@ namespace NOPE.Tools.Tests
             Assert.That(Baseline.Load(text).ToJson(), Is.EqualTo(text));
         }
 
-        [Test]
-        public void Baseline_File_HasAnEntryForEverySourceOfTheAnalyzers()
+        [TestCase("analyzers", Target.AnalyzerFilePrefix)]
+        [TestCase("codefixes", Target.CodeFixFilePrefix)]
+        public void Baseline_File_HasAnEntryForEverySourceOfTheAnalyzersAndOfTheCodeFixes(string name, string prefix)
         {
+            var target = Target.Named(name);
             var baseline = Baseline.Load(File.ReadAllText(Path.Combine(Repository.Root, Baseline.RelativePath)));
-            var sources = Directory.GetFiles(Path.Combine(Repository.Root, Target.Analyzers.SourceRoot, "NOPE.Analyzers"), "*.cs")
+            var sources = Directory.GetFiles(Path.Combine(Repository.Root, target.SourceRoot, prefix.TrimEnd('/')), "*.cs")
                 .Select(Path.GetFileName)
-                .Where(name => name != "AssemblyInfo.cs")
-                .Select(name => Target.AnalyzerFilePrefix + name)
-                .OrderBy(name => name, System.StringComparer.Ordinal)
+                .Where(file => file != "AssemblyInfo.cs")
+                .Select(file => prefix + file)
+                .OrderBy(file => file, System.StringComparer.Ordinal)
                 .ToList();
 
-            Assert.That(baseline.Entries.Keys.Where(Target.Analyzers.Owns).Select(key => key.File), Is.EqualTo(sources), "AssemblyInfo.cs has only attributes: nothing to cover or mutate");
-            Assert.That(baseline.Entries.Where(pair => Target.Analyzers.Owns(pair.Key)).Select(pair => pair.Value.Lines.Max()), Is.All.GreaterThan(0));
+            Assert.That(sources, Is.Not.Empty);
+            Assert.That(baseline.Entries.Keys.Where(target.Owns).Select(key => key.File), Is.EqualTo(sources), "AssemblyInfo.cs has only attributes: nothing to cover or mutate");
+            Assert.That(baseline.Entries.Where(pair => target.Owns(pair.Key)).Select(pair => pair.Value.Lines.Max()), Is.All.GreaterThan(0));
         }
 
         [Test]
@@ -681,11 +687,29 @@ namespace NOPE.Tools.Tests
             var sources = SourceMap.Of(Repository.Root, Target.Analyzers);
 
             Assert.That(Target.Named("analyzers"), Is.SameAs(Target.Analyzers));
-            Assert.That(Baseline.Targets, Is.EqualTo(new[] { Target.UniTask, Target.Awaitable, Target.Analyzers }));
+            Assert.That(Baseline.Targets, Is.EqualTo(new[] { Target.UniTask, Target.Awaitable, Target.Analyzers, Target.CodeFixes }));
             Assert.That(sources.KeyOf(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers", "Rules.cs"), 1), Is.EqualTo(new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None)));
             Assert.That(sources.KeyOf("/_/NOPE.Analyzers/Rules.cs", 1), Is.EqualTo(new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None)), "the mapped path of the Release build");
             Assert.That(File.Exists(Path.Combine(Repository.Root, Target.Analyzers.TestProject, "NOPE.Analyzers.Tests.csproj")), Is.True);
             Assert.That(File.Exists(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers", Target.Analyzers.Project)), Is.True);
+        }
+
+        [Test]
+        public void Targets_CodeFixes_AreTheFixSourcesWithTheTestsOfTheAnalyzers()
+        {
+            var sources = SourceMap.Of(Repository.Root, Target.CodeFixes);
+
+            Assert.That(Target.Named("codefixes"), Is.SameAs(Target.CodeFixes));
+            Assert.That(sources.KeyOf(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers.CodeFixes", "NopeCodeFix.cs"), 1), Is.EqualTo(new SourceKey("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", BuildRegions.None)));
+            Assert.That(sources.KeyOf("/_/NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", 1), Is.EqualTo(new SourceKey("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", BuildRegions.None)), "the mapped path of the Release build");
+            Assert.That(Target.CodeFixes.TestProject, Is.EqualTo(Target.Analyzers.TestProject), "the fixes are tested where the diagnostics they fix are reported");
+            Assert.That(File.Exists(Path.Combine(Repository.Root, "dotnet", "src", "NOPE.Analyzers.CodeFixes", Target.CodeFixes.Project)), Is.True);
+
+            // One prefix starts with the other's name, and still no file is on both sides.
+            var fix = new SourceKey("NOPE.Analyzers.CodeFixes/NopeCodeFix.cs", BuildRegions.None);
+            var rule = new SourceKey("NOPE.Analyzers/Rules.cs", BuildRegions.None);
+            Assert.That(new[] { Target.CodeFixes.Owns(fix), Target.CodeFixes.Owns(rule), Target.Analyzers.Owns(fix), Target.Analyzers.Owns(rule) }, Is.EqualTo(new[] { true, false, false, true }));
+            Assert.That(new[] { Target.UniTask.Owns(fix), Target.Awaitable.Owns(fix), Target.Kit.Owns(fix) }, Is.All.False);
         }
 
         [Test]
@@ -695,6 +719,7 @@ namespace NOPE.Tools.Tests
             Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Awaitable), Is.EqualTo(NOPE.Tools.Measure.Program.SuiteFilter));
             Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Kit), Is.Null);
             Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.Analyzers), Is.Null);
+            Assert.That(NOPE.Tools.Measure.Program.FilterOf(Target.CodeFixes), Is.Null);
         }
 
         [Test]

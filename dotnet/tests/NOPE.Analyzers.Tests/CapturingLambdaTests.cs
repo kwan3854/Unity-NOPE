@@ -225,7 +225,9 @@ namespace NOPE.Analyzers.Tests
         int other;
         other = bonus;
         var copy = bonus;
-        Log(other + copy);
+        int left = 1, right = 2;
+        (bonus > 0 ? ref left : ref right) = 3;
+        Log(other + copy + left + right);
         Use(Save().Map(x => x + bonus)); // expect NOPE004
     }");
         }

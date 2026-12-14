@@ -16,8 +16,9 @@ namespace NOPE.Tools.BehaviorMutants
     /// mutant at a time to a snapshot of the runtime sources, runs dotnet/tests/NOPE.Tests (for regions
     /// none and NOPE_UNITASK) or dotnet/tests/NOPE.Tests.Awaitable (for region NOPE_AWAITABLE) on net9.0
     /// Release against it, and reports whether a test failed (killed) or not (survived). A mutant with
-    /// "target": "analyzers" is a defect of the analyzers of the package instead (dotnet/src/NOPE.Analyzers);
-    /// it is run against dotnet/tests/NOPE.Analyzers.Tests.
+    /// "target": "analyzers" is a defect of the analyzers of the package instead (dotnet/src/NOPE.Analyzers), and
+    /// one with "target": "codefixes" a defect of their code fixes (dotnet/src/NOPE.Analyzers.CodeFixes); both
+    /// are run against dotnet/tests/NOPE.Analyzers.Tests.
     ///
     ///   BehaviorMutants [--tests suite|alloc | --filter EXPRESSION] [--only A01,B07] [--rev COMMIT] [--keep]
     ///   BehaviorMutants --check
@@ -64,7 +65,7 @@ namespace NOPE.Tools.BehaviorMutants
         /// <summary>The test project that compiles and tests <paramref name="mutant"/>.</summary>
         internal static string TestProjectFor(Mutant mutant)
         {
-            return mutant.Target == Catalogue.Analyzers ? AnalyzerTestProject : TestProjectFor(mutant.Region);
+            return mutant.Target == Catalogue.Runtime ? TestProjectFor(mutant.Region) : AnalyzerTestProject;
         }
 
         private static int Main(string[] args)

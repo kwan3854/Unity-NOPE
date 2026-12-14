@@ -12,8 +12,8 @@ namespace NOPE.Tools.Measure
     /// <summary>
     /// The measurements of docs/testing, each summarized per source file and build region.
     ///
-    ///   Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]
-    ///   Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE] [--concurrency N]
+    ///   Measure coverage [--target unitask|awaitable|analyzers|codefixes] [--configuration Debug|Release] [--runs N]
+    ///   Measure mutation [--target unitask|awaitable|kit|analyzers|codefixes] [--survivors] [--report FILE] [--concurrency N]
     ///   Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only TARGET] [--output FILE]
     ///                    [--coverage-differences FILE] [--concurrency N]
     ///
@@ -24,13 +24,13 @@ namespace NOPE.Tools.Measure
     /// mutation   Runs Stryker.NET (pinned in dotnet/.config/dotnet-tools.json) and prints killed,
     ///            survived and uncovered mutants and the score. --survivors also lists every mutant that
     ///            no test noticed. --report summarizes an existing mutation-report.json instead of running.
-    /// baseline   Runs everything for the targets unitask, awaitable and analyzers and writes
+    /// baseline   Runs everything for the targets unitask, awaitable, analyzers and codefixes and writes
     ///            docs/testing/baseline.json. Coverage runs 20 times and mutation 3 times by default (--runs,
     ///            --mutation-runs); a number that differs between the runs is written as a range [lowest,
     ///            highest] of single runs. The CI gate compares the best single run of its 5 with the lowest
     ///            of these 20. The union of the runs is never written there (#139).
     ///            --reuse-mutation takes the Stryker reports of earlier runs from dotnet/artifacts/measure.
-    ///            --only measures one of the three targets again and keeps the entries of the others as
+    ///            --only measures one of the four targets again and keeps the entries of the others as
     ///            they are in the file, with the runs and the configuration the file was written with.
     ///            --output writes the file elsewhere (the CI gates write their measurement next to the
     ///            committed baseline and compare the two, .github/scripts/check_baseline.py).
@@ -42,7 +42,7 @@ namespace NOPE.Tools.Measure
     ///            not which mutants it tests.
     ///
     /// Runtime targets run every test of the test project except the kit's self-tests and the allocation
-    /// suite (SuiteFilter). The kit and the analyzers targets run all of their tests.
+    /// suite (SuiteFilter). The kit, the analyzers and the codefixes targets run all of their tests.
     /// Raw reports are kept under dotnet/artifacts/measure (not committed).
     /// </summary>
     internal static class Program
@@ -139,7 +139,7 @@ namespace NOPE.Tools.Measure
 
         private static int CoverageCommand(string repository, Target target, string filter, string configuration, int runs)
         {
-            if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable and analyzers");
+            if (target == Target.Kit) return Usage("coverage is measured for the targets unitask, awaitable, analyzers and codefixes");
             var sources = SourceMap.Of(repository, target);
             var results = new List<SortedDictionary<SourceKey, CoverageCount>>();
             var union = new CoverageHits();
@@ -353,9 +353,9 @@ namespace NOPE.Tools.Measure
         private static int Usage(string problem)
         {
             Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers] [--configuration Debug|Release] [--runs N]");
-            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers] [--survivors] [--report FILE] [--concurrency N]");
-            Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers] [--output FILE]");
+            Console.Error.WriteLine("usage: Measure coverage [--target unitask|awaitable|analyzers|codefixes] [--configuration Debug|Release] [--runs N]");
+            Console.Error.WriteLine("       Measure mutation [--target unitask|awaitable|kit|analyzers|codefixes] [--survivors] [--report FILE] [--concurrency N]");
+            Console.Error.WriteLine("       Measure baseline [--runs N] [--mutation-runs N] [--configuration Debug|Release] [--reuse-mutation] [--only unitask|awaitable|analyzers|codefixes] [--output FILE]");
             Console.Error.WriteLine("                        [--coverage-differences FILE] [--concurrency N]");
             return 2;
         }

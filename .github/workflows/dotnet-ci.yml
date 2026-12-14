@@ -55,8 +55,9 @@ jobs:
         run: dotnet build NOPE.sln -c Release --no-restore
       - name: Analyzer DLL in the package equals this build, byte for byte
         # Unity cannot build the analyzer, so Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll is
-        # committed (#146). The build above compiled the same project; a single differing byte fails, on
-        # every OS of the matrix. The second script is the one the Unity jobs use on their logs.
+        # committed (#146), and so is NOPE.Analyzers.CodeFixes.dll next to it (#305). The build above compiled
+        # the same projects; a single differing byte in either fails, on every OS of the matrix. The second
+        # script is the one the Unity jobs use on their logs.
         run: |
           python3 -B ../.github/scripts/test_check_analyzer_binary.py
           python3 -B ../.github/scripts/test_check_analyzer_probe.py
@@ -72,7 +73,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: analyzer-rebuilt-${{ matrix.os }}
-          path: dotnet/src/NOPE.Analyzers/bin/Release/netstandard2.0/NOPE.Analyzers.dll
+          path: |
+            dotnet/src/NOPE.Analyzers/bin/Release/netstandard2.0/NOPE.Analyzers.dll
+            dotnet/src/NOPE.Analyzers.CodeFixes/bin/Release/netstandard2.0/NOPE.Analyzers.CodeFixes.dll
           if-no-files-found: ignore
       - name: Test (every test project in NOPE.sln; net8.0 + net9.0)
         # The whole solution, so a new test project writes a TRX (and fails the gate without a floor).
@@ -321,7 +324,9 @@ jobs:
     # (NOPE003 to NOPE008) took the analyzers' Stryker run from 208 mutants and 294 tests (3.2 minutes of a 12.4-minute job
     # on develop a4b6d8d) to 974 mutants and 526 tests. The batch's first job was cancelled at 40 minutes: the analyzers'
     # Stryker run started testing after 18 minutes and was not done 22 minutes later. Since then Measure gives Stryker every
-    # core of the runner (--concurrency below; Stryker's default is half of them).
+    # core of the runner (--concurrency below; Stryker's default is half of them). #305 added a fourth target, the code
+    # fixes: 290 mutants and five more coverage runs of the analyzers' tests (638 with those of the fixes), taking the
+    # job from 34 to 37 minutes (develop, 2026-12-14) to 41m51s (PR #333, 2026-12-14).
     timeout-minutes: 75
     permissions:
       contents: read

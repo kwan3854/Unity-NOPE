@@ -33,10 +33,22 @@ namespace NOPE.Tools.Measure
             "analyzers", "dotnet/src/", "NOPE.Analyzers.csproj", "NOPE.Analyzers",
             "dotnet/tests/NOPE.Analyzers.Tests", "NOPE.Analyzers.Tests.dll", new[] { BuildRegions.None }, false);
 
-        public static readonly IReadOnlyList<Target> All = new[] { UniTask, Awaitable, Kit, Analyzers };
+        /// <summary>
+        /// The code fixes that ship next to the analyzers (#305): an assembly of their own, because a fix needs
+        /// Microsoft.CodeAnalysis.Workspaces and the analyzers must not reference it. The same source root and the
+        /// same tests as <see cref="Analyzers"/>; a file is named NOPE.Analyzers.CodeFixes/NopeCodeFix.cs.
+        /// </summary>
+        public static readonly Target CodeFixes = new Target(
+            "codefixes", "dotnet/src/", "NOPE.Analyzers.CodeFixes.csproj", "NOPE.Analyzers.CodeFixes",
+            "dotnet/tests/NOPE.Analyzers.Tests", "NOPE.Analyzers.Tests.dll", new[] { BuildRegions.None }, false);
+
+        public static readonly IReadOnlyList<Target> All = new[] { UniTask, Awaitable, Kit, Analyzers, CodeFixes };
 
         /// <summary>The prefix of every file of <see cref="Analyzers"/>, and of no runtime file.</summary>
         public const string AnalyzerFilePrefix = "NOPE.Analyzers/";
+
+        /// <summary>The prefix of every file of <see cref="CodeFixes"/>, and of no runtime or analyzer file.</summary>
+        public const string CodeFixFilePrefix = "NOPE.Analyzers.CodeFixes/";
 
         private Target(string name, string sourceRoot, string project, string assembly, string testProject, string testAssembly, IReadOnlyList<string> regions, bool hasRegions = true)
         {
@@ -69,7 +81,7 @@ namespace NOPE.Tools.Measure
         /// <summary>The build regions this target is the measurement for.</summary>
         public IReadOnlyList<string> Regions { get; }
 
-        /// <summary>False for sources that are not split into build regions (the kit, the analyzers): every line is in the region none.</summary>
+        /// <summary>False for sources that are not split into build regions (the kit, the analyzers, the code fixes): every line is in the region none.</summary>
         public bool HasRegions { get; }
 
         /// <summary>True for the runtime builds, whose public members are counted against the tests that reference them.</summary>
@@ -79,8 +91,10 @@ namespace NOPE.Tools.Measure
         public bool Owns(SourceKey key)
         {
             var analyzerFile = key.File.StartsWith(AnalyzerFilePrefix, StringComparison.Ordinal);
+            var codeFixFile = key.File.StartsWith(CodeFixFilePrefix, StringComparison.Ordinal);
             if (this == Analyzers) return analyzerFile;
-            return IsRuntime && !analyzerFile && Regions.Contains(key.Region);
+            if (this == CodeFixes) return codeFixFile;
+            return IsRuntime && !analyzerFile && !codeFixFile && Regions.Contains(key.Region);
         }
 
         public static Target Named(string name)
@@ -138,7 +152,7 @@ namespace NOPE.Tools.Measure
         private readonly bool _hasRegions;
 
         /// <param name="root">The absolute path of the source root.</param>
-        /// <param name="hasRegions">False for sources that are not split into build regions (the kit, the analyzers): every line is in the region none.</param>
+        /// <param name="hasRegions">False for sources that are not split into build regions (the kit, the analyzers, the code fixes): every line is in the region none.</param>
         public SourceMap(string root, bool hasRegions = true)
         {
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;

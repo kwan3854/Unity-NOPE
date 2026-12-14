@@ -55,7 +55,7 @@ namespace NOPE.Analyzers
                 var lambda = (argument.Value as IDelegateCreationOperation)?.Target as IAnonymousFunctionOperation;
                 if (lambda == null || !(lambda.Syntax is AnonymousFunctionExpressionSyntax)) continue;
                 if (!stated[argument.Parameter.Ordinal]) continue;
-                var captured = Captures.Of(lambda, invocation);
+                var captured = Captures.Of(lambda, invocation).Names;
                 if (captured.Count == 0) continue;
                 if (tests.Contains(context.ContainingSymbol)) return;
                 context.ReportDiagnostic(Diagnostic.Create(Rules.CapturingLambda, Head(lambda.Syntax), Names(captured), method.Name, State(captured)));
@@ -102,13 +102,18 @@ namespace NOPE.Analyzers
             return string.Join(", ", captured.Take(captured.Count - 1).Select(name => "'" + name + "'")) + " and '" + captured[captured.Count - 1] + "'";
         }
 
-        /// <summary>What a lambda captures, in the order of first use; nothing when it is not sure that a state could replace the captures.</summary>
-        private sealed class Captures
+        /// <summary>
+        /// What a lambda captures, in the order of first use; nothing when it is not sure that a state could replace the
+        /// captures. The code fix (#305) reads the same answer, so it rewrites exactly what the rule reports.
+        /// </summary>
+        internal sealed class Captures
         {
             private static readonly IReadOnlyList<string> Nothing = new string[0];
+            private static readonly IReadOnlyList<IOperation> NoUse = new IOperation[0];
 
             private readonly IMethodSymbol _lambda;
             private readonly List<string> _names = new List<string>();
+            private readonly List<IOperation> _uses = new List<IOperation>();
             private readonly HashSet<ISymbol> _variables = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             private bool _unsure;
 
@@ -117,12 +122,32 @@ namespace NOPE.Analyzers
                 _lambda = lambda;
             }
 
-            public static IReadOnlyList<string> Of(IAnonymousFunctionOperation lambda, IOperation call)
+            /// <summary>The names of the captured variables, <c>this</c> for the instance; empty when a state cannot replace them.</summary>
+            public IReadOnlyList<string> Names { get; private set; } = Nothing;
+
+            /// <summary>
+            /// Each use of a captured variable in the lambda: a reference to a local or a parameter, or the instance
+            /// (written as <c>this</c>, or implied by the name of a member). Empty when <see cref="Names"/> is.
+            /// </summary>
+            public IReadOnlyList<IOperation> Uses { get; private set; } = NoUse;
+
+            /// <summary>True when the lambda captures something that a state cannot replace: the rule and the fix leave the call alone.</summary>
+            public bool Unsure { get; private set; }
+
+            public static Captures Of(IAnonymousFunctionOperation lambda, IOperation call)
             {
                 var captures = new Captures(lambda.Symbol);
                 captures.Walk(lambda.Body);
-                if (captures._unsure || captures._names.Count == 0) return Nothing;
-                return captures.WrittenIn(Root(call)) ? Nothing : captures._names;
+                if (captures._names.Count == 0 && !captures._unsure) return captures;
+                if (captures._unsure || captures.WrittenIn(Root(call)))
+                {
+                    captures.Unsure = true;
+                    return captures;
+                }
+
+                captures.Names = captures._names;
+                captures.Uses = captures._uses;
+                return captures;
             }
 
             /// <summary>Walks the lambda body, skipping <c>nameof</c> expressions which never capture.</summary>
@@ -138,14 +163,15 @@ namespace NOPE.Analyzers
                 switch (operation)
                 {
                     case ILocalReferenceOperation local when !local.Local.IsConst && !Inside(local.Local):
-                        Capture(local.Local, local.Local.Type);
+                        Capture(local, local.Local, local.Local.Type);
                         break;
                     case IParameterReferenceOperation parameter when !Inside(parameter.Parameter):
-                        Capture(parameter.Parameter, parameter.Parameter.Type);
+                        Capture(parameter, parameter.Parameter, parameter.Parameter.Type);
                         break;
                     case IInstanceReferenceOperation instance when instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance:
                         if (instance.Syntax is BaseExpressionSyntax) _unsure = true;
                         else if (_variables.Add(_lambda.ContainingType)) _names.Add("this");
+                        _uses.Add(instance);
                         break;
                     case IInvocationOperation invocation when IsOuterLocalFunction(invocation.TargetMethod):
                     case IMethodReferenceOperation reference when IsOuterLocalFunction(reference.Method):
@@ -154,10 +180,11 @@ namespace NOPE.Analyzers
                 }
             }
 
-            private void Capture(ISymbol variable, ITypeSymbol type)
+            private void Capture(IOperation use, ISymbol variable, ITypeSymbol type)
             {
                 if (IsMutableStruct(type)) _unsure = true;
                 if (_variables.Add(variable)) _names.Add(variable.Name);
+                _uses.Add(use);
             }
 
             /// <summary>True for a symbol declared in the lambda, or in a lambda or local function inside it.</summary>
@@ -175,7 +202,7 @@ namespace NOPE.Analyzers
             private bool IsOuterLocalFunction(IMethodSymbol method) => method.MethodKind == MethodKind.LocalFunction && !method.IsStatic && !Inside(method);
 
             /// <summary>A copy of a struct is another variable: a state would not see what is done to the captured one.</summary>
-            private static bool IsMutableStruct(ITypeSymbol type)
+            internal static bool IsMutableStruct(ITypeSymbol type)
             {
                 if (type.IsReferenceType || type.TypeKind == TypeKind.Enum || type.SpecialType != SpecialType.None) return false;
                 if (type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) return IsMutableStruct(named.TypeArguments[0]);
@@ -216,6 +243,8 @@ namespace NOPE.Analyzers
                         return _variables.Contains(parameter.Parameter);
                     case ITupleOperation tuple:
                         return tuple.Elements.Any(Writes);
+                    case IConditionalOperation conditional:
+                        return Writes(conditional.WhenTrue) || Writes(conditional.WhenFalse);
                     default:
                         return false;
                 }

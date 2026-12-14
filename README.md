@@ -205,6 +205,8 @@ Eight Roslyn analyzers ship in the package and run in every assembly that refere
 | `NOPE007` | Off | `default(Result<T, E>)` or `new Result<T, E>()`: a failure that no code chose. |
 | `NOPE008` | Off | `Success(null)`, `Failure(null)` or a constant `null` converted to a `Result`. |
 
+`NOPE003`, `NOPE004` and `NOPE005` come with a code fix: Rider, Visual Studio and VS Code offer to rewrite the code, for example `Map(x => x + bonus)` into `Map(bonus, static (x, bonus) => x + bonus)`.
+
 ```csharp
 Save(data);       // NOPE001: the failure is lost
 _ = Save(data);   // fine: the discard is explicit
@@ -222,7 +224,7 @@ _ = Save(data);   // fine: the discard is explicit
 | <a id="maybet-usage"></a><a id="1-creating-a-maybe"></a><a id="2-key-maybe-methods"></a><a id="3-collection-helpers"></a><a id="4-linq-integration"></a><a id="5-unity-object-liveness-destroyed-objects"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/maybe.md) | Creating a maybe, its methods, collection helpers, LINQ, Unity object liveness |
 | <a id="async-support"></a><a id="nope_unitask-or-nope_awaitable"></a><a id="using-both-defines"></a><a id="sync--async-bridging"></a>[Async](Packages/Unity-NOPE/Documentation~/async.md) | UniTask or `Awaitable`, both defines at once, sync ↔ async bridging |
 | <a id="unity-adapters-unitywebrequest-and-jsonutility"></a>[Unity adapters](Packages/Unity-NOPE/Documentation~/unity-adapters.md) | `UnityWebRequest` and `JsonUtility` as results |
-| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001` to `NOPE008` report and skip, severity, suppression |
+| [Analyzers](Packages/Unity-NOPE/Documentation~/analyzers.md) | What `NOPE001` to `NOPE008` report and skip, severity, suppression, code fixes |
 | <a id="quick-before--after"></a><a id="without-nope"></a><a id="with-nope"></a><a id="usage-examples"></a>[Examples](Packages/Unity-NOPE/Documentation~/examples.md) | Before and after, and short recipes |
 | [Performance](Packages/Unity-NOPE/Documentation~/performance.md) | Every head-to-head number, the settings that matter more than the library, and Burst (types only) |
 | [When CFE is the better choice](Packages/Unity-NOPE/Documentation~/when-cfe-is-better.md) | Each case above, with its numbers |

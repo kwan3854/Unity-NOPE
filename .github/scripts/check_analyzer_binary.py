@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
-"""The analyzer DLL in the package is the build output of dotnet/src/NOPE.Analyzers, and nothing else (#146).
+"""The analyzer DLLs in the package are the build output of their sources, and nothing else (#146, #305).
 
-Unity does not build the analyzer: it hands Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll to the
-C# compiler as it is. A committed binary can go stale when its sources change, and nobody can review its
-bytes. So the build of dotnet/src/NOPE.Analyzers is deterministic (pinned compiler, no PDB, no generated
-attributes; see the project file), and this script
+Unity does not build an analyzer: it hands Packages/Unity-NOPE/Runtime/Analyzers/NOPE.Analyzers.dll to the
+C# compiler as it is, and NOPE.Analyzers.CodeFixes.dll, the code fixes next to it, to the IDE (through the
+project files; the compiler gets it too and finds nothing in it). A committed binary can go stale when its
+sources change, and nobody can review its bytes. So the builds of dotnet/src/NOPE.Analyzers and
+dotnet/src/NOPE.Analyzers.CodeFixes are deterministic (pinned compiler, no PDB, no generated attributes; see
+the project files), and this script
 
-  - builds the project in Release (or, with --no-build, takes the output of a build the caller ran) and
-    compares the output with the committed DLL, byte for byte;
-  - checks the DLL's .meta, because the import settings are what makes Unity treat the file as an analyzer
+  - builds the projects in Release (or, with --no-build, takes the output of a build the caller ran) and
+    compares each output with the committed DLL, byte for byte;
+  - checks each DLL's .meta, because the import settings are what makes Unity treat the file as an analyzer
     and keep it out of every player: label RoslynAnalyzer, "Any Platform" off, Editor off, no platform on.
     Unity's own view of the same settings is tested in Assets/Tests/AnalyzerProbe/Editor;
   - walks the whole package and fails on every other binary, and on every other .meta that makes Unity
-    treat a file as a plugin or as an analyzer. The byte comparison says nothing about a second DLL: Unity
+    treat a file as a plugin or as an analyzer. The byte comparison says nothing about a third DLL: Unity
     hands every DLL with the label RoslynAnalyzer to the compiler of the user's project, and loads every
-    other managed DLL. So the DLL above is the only binary the package may hold
+    other managed DLL. So the DLLs above are the only binaries the package may hold
     (`release.py package-check` runs the same walk over the tracked files).
 
-Usage: check_analyzer_binary.py              build, compare, check the .meta
+Usage: check_analyzer_binary.py              build, compare, check the .meta files
        check_analyzer_binary.py --no-build   compare with the output of an earlier `dotnet build -c Release`
-       check_analyzer_binary.py --write      build, then copy the output over the committed DLL
-                                             (after a change to the analyzer; commit the DLL with the change)
+       check_analyzer_binary.py --write      build, then copy the outputs over the committed DLLs
+                                             (after a change to their sources; commit the DLLs with the change)
 Standard library only.
 """
 import argparse
@@ -32,13 +34,30 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PROJECT = os.path.join("dotnet", "src", "NOPE.Analyzers", "NOPE.Analyzers.csproj")
-BUILT = os.path.join("dotnet", "src", "NOPE.Analyzers", "bin", "Release", "netstandard2.0", "NOPE.Analyzers.dll")
 PACKAGE = os.path.join("Packages", "Unity-NOPE")
-# The one binary of the package, relative to it. Everything below treats this path, and its .meta, as the allowlist.
-ALLOWED = "Runtime/Analyzers/NOPE.Analyzers.dll"
-COMMITTED = os.path.join(PACKAGE, *ALLOWED.split("/"))
 LABEL = "RoslynAnalyzer"
+
+
+class Binary:
+    """One DLL of the package and the project it is built from."""
+
+    def __init__(self, name):
+        self.name = name
+        # Relative to the package, with forward slashes.
+        self.allowed = "Runtime/Analyzers/{}.dll".format(name)
+        self.committed = os.path.join(PACKAGE, *self.allowed.split("/"))
+        self.source = "dotnet/src/{}".format(name)
+        self.project = os.path.join("dotnet", "src", name, name + ".csproj")
+        self.built = os.path.join("dotnet", "src", name, "bin", "Release", "netstandard2.0", name + ".dll")
+
+
+# The binaries of the package. Everything below treats their paths, and their .meta files, as the allowlist.
+# The code fixes reference the analyzers, so their project builds both.
+ANALYZERS = Binary("NOPE.Analyzers")
+CODE_FIXES = Binary("NOPE.Analyzers.CodeFixes")
+BINARIES = (ANALYZERS, CODE_FIXES)
+ALLOWED = tuple(binary.allowed for binary in BINARIES)
+ALLOWED_SHOWN = " and ".join(ALLOWED)
 
 # What Unity, a compiler or an operating system loads as code. A file is a binary by its name or by its first bytes.
 BINARY_EXTENSIONS = (".dll", ".exe", ".winmd", ".netmodule", ".so", ".dylib", ".bundle", ".a", ".lib", ".o", ".obj",
@@ -62,19 +81,19 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def compare(built, committed):
+def compare(built, committed, binary=ANALYZERS):
     """Problems (messages) when the two byte strings differ; [] when they are equal."""
     if built == committed:
         return []
     first = next((i for i, (a, b) in enumerate(zip(built, committed)) if a != b), min(len(built), len(committed)))
-    return ["the committed analyzer DLL is not the build output of its sources:\n"
+    return ["the committed {} is not the build output of its sources:\n"
             "  committed: {} bytes, sha256 {}\n"
             "  built:     {} bytes, sha256 {}\n"
             "  first difference at byte {}\n"
             "Run `python3 .github/scripts/check_analyzer_binary.py --write` and commit the DLL together with "
-            "the change to dotnet/src/NOPE.Analyzers. If the sources did not change, the build is no longer "
+            "the change to {}. If the sources did not change, the build is no longer "
             "deterministic: find out what changed (SDK, pinned packages) before committing anything.".format(
-                len(committed), sha256(committed), len(built), sha256(built), first)]
+                binary.allowed, len(committed), sha256(committed), len(built), sha256(built), first, binary.source)]
 
 
 def platform_blocks(meta):
@@ -98,7 +117,7 @@ def platform_blocks(meta):
 
 
 def meta_problems(meta):
-    """Problems of the DLL's .meta text: what Unity needs to treat the file as an analyzer and nothing else."""
+    """Problems of a DLL's .meta text: what Unity needs to treat the file as an analyzer and nothing else."""
     problems = []
     if not re.search(r"^guid:\s*[0-9a-f]{32}\s*$", meta, re.M):
         problems.append("no guid")
@@ -271,7 +290,7 @@ def package_files(package_dir):
 
 
 def stray_problems(package_dir, rels):
-    """Problems for every file of the package that Unity would load as code, other than the allowlisted DLL.
+    """Problems for every file of the package that Unity would load as code, other than the allowlisted DLLs.
 
     `rels` are paths relative to the package, with forward slashes. A problem is: a binary; a .meta with the
     label RoslynAnalyzer (Unity hands the file next to it to the compiler); a PluginImporter .meta (Unity
@@ -279,7 +298,7 @@ def stray_problems(package_dir, rels):
     """
     problems = []
     for rel in sorted(rels):
-        if rel in (ALLOWED, ALLOWED + ".meta"):
+        if rel in ALLOWED or rel in tuple(allowed + ".meta" for allowed in ALLOWED):
             continue
         path = os.path.join(package_dir, *rel.split("/"))
         shown = "{}/{}".format(PACKAGE.replace(os.sep, "/"), rel)
@@ -288,66 +307,79 @@ def stray_problems(package_dir, rels):
                 meta = fh.read()
             if PLUGIN_IMPORTER.search(meta):
                 problems.append("{} is a PluginImporter .meta: Unity imports the file next to it as a plugin. The only "
-                                "plugin of the package is {}".format(shown, ALLOWED))
+                                "plugins of the package are {}".format(shown, ALLOWED_SHOWN))
             label = stray_label_problem(meta)
             if label:
                 problems.append("{} {}: Unity hands the file next to it to the C# compiler of every "
-                                "project that installs the package. The only analyzer of the package is {}".format(
-                                    shown, label, ALLOWED))
+                                "project that installs the package. The only files of the package with that label "
+                                "are {}".format(shown, label, ALLOWED_SHOWN))
             continue
         with open(path, "rb") as fh:
             head = fh.read(4)
         kind = binary_kind(rel, head)
         if kind:
-            problems.append("{} is a binary ({}). The only binary the package may hold is {}: CI rebuilds it from "
-                            "dotnet/src/NOPE.Analyzers and compares the bytes, and nobody can review another "
-                            "one".format(shown, kind, ALLOWED))
+            problems.append("{} is a binary ({}). The only binaries the package may hold are {}: CI rebuilds them "
+                            "from their sources under dotnet/src and compares the bytes, and nobody can review "
+                            "another one".format(shown, kind, ALLOWED_SHOWN))
     return problems
 
 
 def build(repo):
-    cmd = ["dotnet", "build", os.path.join(repo, PROJECT), "-c", "Release", "--nologo"]
+    cmd = ["dotnet", "build", os.path.join(repo, CODE_FIXES.project), "-c", "Release", "--nologo"]
     print("+ " + " ".join(cmd), flush=True)
     return subprocess.call(cmd)
+
+
+def binary_problems(repo, binary, write):
+    """Problems of one committed DLL and its .meta against the build output; (problems, what the build made)."""
+    built_path = os.path.join(repo, binary.built)
+    committed_path = os.path.join(repo, binary.committed)
+    if not os.path.isfile(built_path):
+        return ["no build output at {}; run without --no-build, or build dotnet/NOPE.sln in Release first".format(
+            binary.built)], None
+    with open(built_path, "rb") as fh:
+        built = fh.read()
+
+    if write:
+        os.makedirs(os.path.dirname(committed_path), exist_ok=True)
+        shutil.copyfile(built_path, committed_path)
+        print("wrote {} ({} bytes, sha256 {})".format(binary.committed, len(built), sha256(built)))
+
+    problems = []
+    if not os.path.isfile(committed_path):
+        problems.append("{} does not exist; run with --write".format(binary.committed))
+    else:
+        with open(committed_path, "rb") as fh:
+            problems += compare(built, fh.read(), binary)
+    meta_path = committed_path + ".meta"
+    if not os.path.isfile(meta_path):
+        problems.append("{}.meta does not exist".format(binary.committed))
+    else:
+        with open(meta_path, encoding="utf-8") as fh:
+            problems += ["{}.meta: {}".format(binary.committed, p) for p in meta_problems(fh.read())]
+    return problems, built
 
 
 def main(argv=None, repo=REPO):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-build", action="store_true", help="compare with an existing Release build output")
-    parser.add_argument("--write", action="store_true", help="copy the build output over the committed DLL")
+    parser.add_argument("--write", action="store_true", help="copy the build outputs over the committed DLLs")
     args = parser.parse_args(argv)
 
-    built_path = os.path.join(repo, BUILT)
-    committed_path = os.path.join(repo, COMMITTED)
     if not args.no_build:
         code = build(repo)
         if code != 0:
-            print("error: the analyzer project does not build (exit code {})".format(code), file=sys.stderr)
+            print("error: the analyzer projects do not build (exit code {})".format(code), file=sys.stderr)
             return 1
-    if not os.path.isfile(built_path):
-        print("error: no build output at {}; run without --no-build, or build dotnet/NOPE.sln in Release first".format(
-            BUILT), file=sys.stderr)
-        return 1
-    with open(built_path, "rb") as fh:
-        built = fh.read()
-
-    if args.write:
-        os.makedirs(os.path.dirname(committed_path), exist_ok=True)
-        shutil.copyfile(built_path, committed_path)
-        print("wrote {} ({} bytes, sha256 {})".format(COMMITTED, len(built), sha256(built)))
 
     problems = []
-    if not os.path.isfile(committed_path):
-        problems.append("{} does not exist; run with --write".format(COMMITTED))
-    else:
-        with open(committed_path, "rb") as fh:
-            problems += compare(built, fh.read())
-    meta_path = committed_path + ".meta"
-    if not os.path.isfile(meta_path):
-        problems.append("{}.meta does not exist".format(COMMITTED))
-    else:
-        with open(meta_path, encoding="utf-8") as fh:
-            problems += ["{}.meta: {}".format(COMMITTED, p) for p in meta_problems(fh.read())]
+    made = []
+    for binary in BINARIES:
+        found, built = binary_problems(repo, binary, args.write)
+        problems += found
+        if built is not None:
+            made.append("{} is the build output of {} ({} bytes, sha256 {})".format(
+                binary.committed, binary.source, len(built), sha256(built)))
     package_dir = os.path.join(repo, PACKAGE)
     problems += stray_problems(package_dir, package_files(package_dir))
 
@@ -355,9 +387,10 @@ def main(argv=None, repo=REPO):
         print("error: " + problem, file=sys.stderr)
     if problems:
         return 1
-    print("ok: {} is the build output of dotnet/src/NOPE.Analyzers ({} bytes, sha256 {}); the .meta labels it {} and "
-          "enables no platform; the package holds no other binary, plugin or analyzer".format(
-              COMMITTED, len(built), sha256(built), LABEL))
+    for line in made:
+        print("ok: " + line)
+    print("ok: each .meta labels its DLL {} and enables no platform; the package holds no other binary, plugin or "
+          "analyzer".format(LABEL))
     return 0
 
 

@@ -106,6 +106,17 @@ namespace NOPE.Analyzers.Tests
         var nulled = """";
         Use(Save().Map(x => x + nulled.Length));
         nulled ??= ""none"";
+        var left = 1;
+        var right = 1;
+        var passed = 1;
+        var other = 1;
+        var flag = bonus > 0;
+        Use(Save().Map(x => x + left));
+        (flag ? ref left : ref other) = 2;
+        Use(Save().Map(x => x + right));
+        (flag ? ref other : ref right) = 2;
+        Use(Save().Map(x => x + passed));
+        Bump(ref (flag ? ref passed : ref other));
     }");
         }
 
