@@ -971,7 +971,8 @@ namespace NOPE.Tools.Tests
             var error = new StringWriter();
 
             Assert.That(AsyncOverloads.Program.List(Repository.Root, output, error), Is.EqualTo(0), error.ToString());
-            var text = output.ToString();
+            // List ends its lines as the system does; the last assertion reads the end of a line (an empty fast-path column).
+            var text = output.ToString().Replace("\r\n", "\n");
             var uniTask = Regex.Match(text, @"UniTask: (\d+) public overloads").Groups[1].Value;
             Assert.That(uniTask, Is.Not.Empty);
             Assert.That(text, Does.Contain("Awaitable: " + uniTask + " public overloads"), "the two backends have the same overloads");
