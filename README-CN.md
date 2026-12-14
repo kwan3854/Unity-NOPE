@@ -77,7 +77,7 @@ openupm add com.kwanjoong.nope
 https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE
 ```
 
-要固定版本，请附加标签，例如 `#v1.8.0`。这个包不依赖任何其他包。异步代码需要定义一个脚本符号：
+要固定版本，请附加标签，例如 `#v1.9.0`。这个包不依赖任何其他包。异步代码需要定义一个脚本符号：
 
 | 符号 | 增加的内容 | 需要的条件 |
 |---|---|---|

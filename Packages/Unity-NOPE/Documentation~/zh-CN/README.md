@@ -56,14 +56,14 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state。
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.8.0 起，**Map**、**Bind**、**Tap**、**Ensure** 和 **Match** 在异步管道中也接收 state；自 1.9.0 起，**OrElse**、**TapError** 和 **Check** 也可配合返回任务的回调接收 state。
 - **BindSafe**, **MapSafe**, **TapSafe**。传入 `CatchPolicy.PropagateCancellation` 时，它们和 **Of** 不会把取消变成失败，而是让它离开这次调用（[取消：失败还是取消](async.md#取消失败还是取消)）。
 - 用于同步→异步桥接的重载
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**, **GetValueOrDefault** 等（以及 `NOPE.Runtime.UnityKit` 中可选的 Unity 存活检查扩展 **WhereAlive** 和 **TryGetAlive**）
-- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](result.md#6-需要上下文的管道)）
+- 接收状态的重载：**Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[需要上下文的管道](result.md#6-需要上下文的管道)）。自 1.9.0 起，**Map**、**Bind**、**Tap** 和 **Match** 也可配合返回任务的回调接收 state。
 - 集合操作: **TryFind**, **TryFirst**, **TryLast**, **Choose**
 - **SerializableMaybe\<T\>**（`NOPE.Runtime.UnityKit`）：由开关和值组成的可选 Inspector 字段，用 **ToMaybe** 读取（[Inspector 字段](maybe.md#6-inspector-字段serializablemaybet)）。
 - LINQ操作符: **Select**, **SelectMany**, **Where**

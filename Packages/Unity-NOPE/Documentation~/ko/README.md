@@ -56,14 +56,14 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.8.0부터 **Map**, **Bind**, **Tap**, **Ensure**, **Match**는 비동기 파이프라인에서도 state를 받습니다.
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.8.0부터 **Map**, **Bind**, **Tap**, **Ensure**, **Match**는 비동기 파이프라인에서도 state를 받고, 1.9.0부터는 **OrElse**, **TapError**, **Check**도 태스크를 반환하는 콜백과 함께 받습니다.
 - **BindSafe**, **MapSafe**, **TapSafe**. `CatchPolicy.PropagateCancellation`을 넘기면 이 셋과 **Of**는 취소를 실패로 바꾸지 않고 호출 밖으로 내보냅니다([취소: 실패인가 취소인가](async.md#취소-실패인가-취소인가)).
 - 동기→비동기 브리징을 위한 오버로드.
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow** 등 (그리고 `NOPE.Runtime.UnityKit`에 있는, 선택해서 쓰는 Unity 생존 확인 확장 **WhereAlive**와 **TryGetAlive**)
-- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)).
+- state를 받는 오버로드: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith** ([컨텍스트가 필요한 파이프라인](result.md#6-컨텍스트가-필요한-파이프라인)). 1.9.0부터 **Map**, **Bind**, **Tap**, **Match**는 태스크를 반환하는 콜백과 함께도 state를 받습니다.
 - 컬렉션에서의 **TryFind**, **TryFirst**, **TryLast**, **Choose**.
 - **SerializableMaybe\<T\>** (`NOPE.Runtime.UnityKit`): 토글과 값으로 된 선택적 인스펙터 필드. **ToMaybe**로 읽습니다([인스펙터 필드](maybe.md#6-인스펙터-필드-serializablemaybet)).
 - LINQ 연산자: **Select**, **SelectMany**, **Where**.
