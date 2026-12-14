@@ -1,0 +1,3 @@
+NOPE.MemoryPack.NopeMemoryPack
+static NOPE.MemoryPack.NopeMemoryPack.RegisterMaybe<T>() -> void
+static NOPE.MemoryPack.NopeMemoryPack.RegisterResult<T, TError>() -> void
