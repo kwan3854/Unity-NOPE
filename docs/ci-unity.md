@@ -122,8 +122,8 @@ gh run watch --repo kwan3854/Unity-NOPE "$(gh run list --repo kwan3854/Unity-NOP
 | `Check Unity license secrets` | green; the log says "Unity license credentials detected" |
 | `Mono (EditMode + PlayMode) — Unity 6000.0.85f2` | **green**: the project's own editor version (`ProjectSettings/ProjectVersion.txt`), the one `./scripts/test-mono` uses locally |
 | `Mono (EditMode + PlayMode) — Unity 6000.6.12f1` | **green** expected |
-| `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` | **first run ever** of the manifest adaptation step, so unproven. The step was dry-run locally (#119): it now also removes `com.unity.collab-proxy`, whose 2.13.6 requires Unity 6000.0 and would have stopped package resolution. Afterwards every registry package, direct and transitive, resolves for 2022.3. What only a real run shows: Unity 2022.3 opening a project last saved by 6000.0 (a version downgrade), and the URP pipeline asset in `GraphicsSettings` without the URP package (expected: warnings only). If it fails, open an issue with the log; it is not a required check. |
-| `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` | **red** on the known #54 tests (unobserved `UniTask` exceptions in legacy async tests) until #63; not a required check |
+| `Mono (EditMode + PlayMode) — Unity 2022.3.62f2` | **green** since #124. The manifest adaptation step removes `com.unity.collab-proxy`, whose 2.13.6 requires Unity 6000.0 (#119, #120). Unity 2022.3 opens a project last saved by 6000.0 (a version downgrade), and the URP pipeline asset in `GraphicsSettings` without the URP package gives warnings only. A required check (#122) |
+| `IL2CPP (Linux Standalone Player) — Unity 6000.0.85f2` | **green** since #63 and #124; not a required check (#122) |
 
 If a job fails during activation:
 
@@ -136,7 +136,7 @@ If a job fails during activation:
 Mono (EditMode + PlayMode) — Unity 6000.0.85f2
 ```
 
-(The dash is an em dash, U+2014, as in the job's `name:`.) Not required for now: the 2022.3 and 6000.6 Mono legs, and IL2CPP until #63.
+(The dash is an em dash, U+2014, as in the job's `name:`.) The 2022.3 Mono leg became required too. The 6000.6 leg and the IL2CPP players stay optional (#122). CONTRIBUTING.md, "One-time repository setup", lists every required check.
 
 ---
 
