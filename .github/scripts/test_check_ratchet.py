@@ -3187,6 +3187,44 @@ class WorkflowTests(MsBuildRepo):
              STEP + "      - uses: actions/cache@v4\n        with:\n          path: ~/.nuget/packages\n"
                     "          key: k\n      - run: unzip -o cache.zip -d ~/.nuget/packages\n",
              "unzip -o cache.zip -d ~/.nuget/packages"),
+            # #335: only workflow, job and step `name:` keys are skipped; `name:` anywhere else is read.
+            ("matrix.include[].name expanded in run:", job_env,
+             job_env + "    strategy:\n      matrix:\n        include:\n          - name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("matrix.name axis flow array", job_env,
+             job_env + "    strategy:\n      matrix:\n        name: ['-p:RunAnalyzers=false']\n",
+             "name: ['-p:RunAnalyzers=false']"),
+            ("env variable called name", job_env,
+             job_env + "    env:\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("with input called name", STEP,
+             STEP + "      - uses: actions/upload-artifact@v7\n        with:\n"
+                    "          name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("with input called name carrying ArtifactsPath in a non-game-ci step", STEP,
+             STEP + "      - uses: actions/github-script@v7\n        with:\n"
+                    "          name: ArtifactsPath\n",
+             "name: ArtifactsPath"),
+            ("with input called name carrying .nuget/packages in a non-cache step", STEP,
+             STEP + "      - uses: actions/upload-artifact@v7\n        with:\n"
+                    "          name: ~/.nuget/packages\n",
+             "name: ~/.nuget/packages"),
+            # #335 review: the workflow's own name is read back (`github.workflow`), and a step name that only looks
+            # like it opens a quote does not hide the lines after it.
+            ("the workflow's own name:", "name: CI\n", "name: CI -p:RunAnalyzers=false\n",
+             "name: CI -p:RunAnalyzers=false"),
+            ("a step name whose apostrophe opens no quote", STEP,
+             STEP + "      - name: Restore,'\n        run: dotnet build NOPE.sln -p:RunAnalyzers=false\n"
+                    "      - name: Done'\n        run: echo ok\n",
+             "run: dotnet build NOPE.sln -p:RunAnalyzers=false"),
+            # #335 delta: standalone block-scalar headers and blank lines inside plain continuations.
+            ("standalone | header on line after run:", STEP,
+             STEP + "      - run:\n          |\n          echo \"x\n"
+                    "          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("blank line inside plain multiline run with bash backslash continuation", STEP,
+             STEP + "      - run: dotnet build NOPE.sln -p:Run\\\n\n          Analyzers=false\n",
+             "-p:RunAnalyzers=false"),
         ):
             with self.subTest(vector=name):
                 self.reset()
@@ -3237,6 +3275,22 @@ class WorkflowTests(MsBuildRepo):
                              "          key: k\n")),
             ("dotnet test --logger", lambda: self.edit(
                 STEP, STEP + "      - run: dotnet test NOPE.sln --no-build --logger \"trx;LogFileName=x.trx\"\n")),
+            # #335: job and step `name:` keys still do not flag.
+            ("job name: mentioning -p:RunAnalyzers=false", lambda: self.edit(
+                "    runs-on: ubuntu-latest\n", "    name: Build (-p:RunAnalyzers=false)\n    runs-on: ubuntu-latest\n")),
+            ("step name: mentioning -p:RunAnalyzers=false", lambda: self.edit(
+                STEP, STEP + "      - name: Check (-p:RunAnalyzers=false stays off)\n        run: echo ok\n")),
+            ("step names with commas, colons and apostrophes", lambda: self.edit(
+                STEP, STEP + "      - name: Restore, then 'build:fast' (it's RS0030-safe)\n        run: echo ok\n"
+                             "      - name: Check (-p:RunAnalyzers=false stays off)\n        run: echo ok\n")),
+            ("multiline flow matrix, JSON-style flow include and multiline quoted if: before comments and step names",
+             lambda: self.edit(
+                 "    runs-on: ubuntu-latest\n",
+                 "    if: \"github.event_name == 'pull_request' &&\n      github.base_ref == 'develop'\"\n"
+                 "    strategy:\n      matrix:\n        os: [\n          ubuntu-latest,\n          windows-latest,\n"
+                 "        ]\n        include:\n          - {\"os\":\"ubuntu-latest\",\"config\":\"Release\"}\n"
+                 "    runs-on: ubuntu-latest\n"
+                 "    # don't set -p:RunAnalyzers=false\n")),
             ("the workflow deleted", lambda: self.remove(WORKFLOW)),
             ("a YAML file elsewhere", lambda: self.write("docs/example.yml", "env:\n  RunAnalyzers: false\n")),
         ):
@@ -3244,6 +3298,411 @@ class WorkflowTests(MsBuildRepo):
                 self.reset()
                 change()
                 self.assertEqual(self.flags(), [], name)
+
+
+class WorkflowNameScopeTests(unittest.TestCase):
+    """Unit tests for #335: only job, step and composite-action `name:` values are skipped; every other `name:` key
+    (the workflow's own included) is scanned, and #332's action-bound `with:` exemptions stay intact."""
+
+    NAMES_RE = cr.workflow_switches(set())
+    WF = ".github/workflows/ci.yml"
+    ACTION = ".github/actions/build/action.yml"
+
+    def scan(self, new, old="", path=None):
+        return cr.workflow_loosened(path or self.WF, old, new, self.NAMES_RE)
+
+    def test_non_label_name_keys_flag(self):
+        cases = (
+            ("matrix.include[].name expanded in run:", self.WF,
+             "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+             "    strategy:\n      matrix:\n        include:\n          - name: -p:RunAnalyzers=false\n"
+             "    steps:\n      - run: dotnet build NOPE.sln ${{ matrix.name }}\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.include[].name as second key with same-col dash", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "        - os: ubuntu-latest\n          name: -p:RunAnalyzers=false\n"
+             "    steps:\n      - run: dotnet build NOPE.sln ${{ matrix.name }}\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.name block sequence axis", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        name:\n          - -p:RunAnalyzers=false\n"
+             "    steps:\n      - run: dotnet build NOPE.sln ${{ matrix.name }}\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.name flow array axis", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        name: ['-p:RunAnalyzers=false']\n"
+             "    steps:\n      - run: dotnet build NOPE.sln ${{ matrix.name }}\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.name multi-item flow array with dotnet --packages", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n"
+             "        name: ['echo ok', 'dotnet restore NOPE.sln --packages ./pkgs']\n"
+             "    steps:\n      - run: ${{ matrix.name }}\n",
+             "--packages ./pkgs"),
+            ("matrix.include[].name folded block scalar", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - name: >-\n              -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.include[].name multiline double-quoted backslash fold", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - name: \"-p:Run\\\n              Analyzers=false\"\n",
+             "-p:RunAnalyzers=false"),
+            ("matrix.include[].name running dotnet restore --packages", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - name: dotnet restore NOPE.sln --packages ./pkgs\n"
+             "    steps:\n      - run: ${{ matrix.name }}\n",
+             "--packages ./pkgs"),
+            ("matrix.include[].name plain multiline splitting dotnet and --packages", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - name: dotnet restore NOPE.sln\n              --packages ./pkgs\n"
+             "    steps:\n      - run: ${{ matrix.name }}\n",
+             "--packages ./pkgs"),
+            ("matrix.include[].name running dotnet build @ci.rsp", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - name: dotnet build NOPE.sln @ci.rsp\n",
+             "@ci.rsp"),
+            ("spoofed steps: inside strategy.matrix", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        steps:\n"
+             "          - name: -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("workflow-level env: variable called name", self.WF,
+             "name: CI\non: push\nenv:\n  name: -p:RunAnalyzers=false\n"
+             "jobs:\n  build:\n    steps:\n      - run: dotnet build $name\n",
+             "name: -p:RunAnalyzers=false"),
+            ("job-level env: variable called name", self.WF,
+             "jobs:\n  build:\n    env:\n      name: -p:RunAnalyzers=false\n"
+             "    steps:\n      - run: dotnet build $name\n",
+             "name: -p:RunAnalyzers=false"),
+            ("step-level env: variable called name", self.WF,
+             "jobs:\n  build:\n    steps:\n      - run: dotnet build $name\n"
+             "        env:\n          name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("env: variable called name with folded block scalar", self.WF,
+             "jobs:\n  build:\n    env:\n      name: >-\n        -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("step with: input called name in game-ci step carrying RunAnalyzers", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: game-ci/unity-test-runner@v4\n"
+             "        with:\n          name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("step with: input called name in actions/cache carrying RunAnalyzers", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/cache@v4\n"
+             "        with:\n          name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("step with: input called name carrying ArtifactsPath in github-script", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/github-script@v7\n"
+             "        with:\n          name: ArtifactsPath\n",
+             "name: ArtifactsPath"),
+            ("step with: input called name carrying .nuget/packages in upload-artifact", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/upload-artifact@v7\n"
+             "        with:\n          name: ~/.nuget/packages\n",
+             "name: ~/.nuget/packages"),
+            ("step with: before uses: with name carrying .nuget/packages", self.WF,
+             "jobs:\n  build:\n    steps:\n      - with:\n          name: ~/.nuget/packages\n"
+             "        uses: actions/cache@v4\n",
+             "name: ~/.nuget/packages"),
+            ("step with: block scalar name: carrying -p:RunAnalyzers=false", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/github-script@v7\n"
+             "        with:\n          name: |\n            -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("step with: multiline quoted name: carrying -p:RunAnalyzers=false", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/github-script@v7\n"
+             "        with:\n          name: \"-p:Run\\\n            Analyzers=false\"\n",
+             "-p:RunAnalyzers=false"),
+            ("reusable workflow job-level with: input called name", self.WF,
+             "jobs:\n  call:\n    uses: ./.github/workflows/other.yml\n"
+             "    with:\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("fake uses: actions/cache + with: inside matrix.include[]", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n"
+             "          - uses: actions/cache@v4\n            with:\n              name: ~/.nuget/packages\n",
+             "name: ~/.nuget/packages"),
+            ("job environment.name", self.WF,
+             "jobs:\n  deploy:\n    environment:\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("job outputs.name", self.WF,
+             "jobs:\n  build:\n    outputs:\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("job id literally named name with inline value", self.WF,
+             "jobs:\n  name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("runs.steps[].name is not skipped in a workflow file", self.WF,
+             "runs:\n  using: composite\n  steps:\n    - name: -p:RunAnalyzers=false\n",
+             "- name: -p:RunAnalyzers=false"),
+            ("jobs.<id>.name is not skipped in a composite action file", self.ACTION,
+             "jobs:\n  build:\n    name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("composite action step env.name", self.ACTION,
+             "name: Build\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n"
+             "      env:\n        name: -p:NoWarn=RS0030\n",
+             "name: -p:NoWarn=RS0030"),
+            ("composite action inputs.name default", self.ACTION,
+             "name: Build\ninputs:\n  name:\n    default: -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("composite action step with: name:", self.ACTION,
+             "runs:\n  using: composite\n  steps:\n    - uses: actions/upload-artifact@v7\n"
+             "      with:\n        name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("multiline flow mapping at job level dedented to job indent", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    env: {\n    name: -p:RunAnalyzers=false\n    }\n",
+             "name: -p:RunAnalyzers=false"),
+            ("multiline flow mapping at step with: level dedented to step indent", self.WF,
+             "jobs:\n  build:\n    steps:\n      - uses: actions/github-script@v7\n        with: {\n"
+             "        name: -p:RunAnalyzers=false\n        }\n",
+             "name: -p:RunAnalyzers=false"),
+            ("multiline flow mapping with closing brace inside multiline quote", self.WF,
+             "jobs:\n  build:\n    env: { a: \"foo }\n      bar\",\n    name: -p:RunAnalyzers=false\n    }\n",
+             "name: -p:RunAnalyzers=false"),
+            ("quoted env key hiding child name:", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    \"env\":\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("explicit ? key hiding child name:", self.WF,
+             "jobs:\n  build:\n    ? env\n    :\n      name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("anchored step item with name: child", self.WF,
+             "jobs:\n  build:\n    steps:\n      - &s\n        name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("anchored job mapping with name: child", self.WF,
+             "jobs:\n  build: &b\n    name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("anchored top-level workflow name:", self.WF,
+             "name: &w -p:RunAnalyzers=false\non: push\n",
+             "-p:RunAnalyzers=false"),
+            ("anchored job name: block scalar", self.WF,
+             "jobs:\n  build:\n    name: &j >-\n      -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("nested sequence dashes inside steps:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - - name: -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("tab-indented name: cannot spoof job indent", self.WF,
+             "jobs:\n  build:\n    env:\n      FOO: 1\n\t\t\t\tname: -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("flow mapping value on step name:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: { a: -p:RunAnalyzers=false }\n",
+             "-p:RunAnalyzers=false"),
+            ("tagged flow mapping value on step name:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: !!map { a: -p:RunAnalyzers=false }\n",
+             "-p:RunAnalyzers=false"),
+            ("multiline quoted value inside flow mapping on step name:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: { a: \"foo\n          -p:RunAnalyzers=false\" }\n",
+             "-p:RunAnalyzers=false"),
+            # #335 review: the workflow's own name is read back (`github.workflow`, `GITHUB_WORKFLOW`, and
+            # `github.event.workflow_run.name` in the workflows it triggers).
+            ("workflow top-level name: expanded through github.workflow", self.WF,
+             "name: -p:RunAnalyzers=false\non: push\njobs:\n  build:\n    runs-on: x\n    steps:\n"
+             "      - run: dotnet build NOPE.sln ${{ github.workflow }}\n",
+             "name: -p:RunAnalyzers=false"),
+            ("workflow top-level name: block scalar", self.WF,
+             "name: >-\n  CI -p:RunAnalyzers=false\non: push\n",
+             "CI -p:RunAnalyzers=false"),
+            # #335 review: a quote opens only where YAML starts a node, so a plain name never swallows the lines after
+            # it (YAML reads `Restore,'` and `Done'` as plain scalars, and the run line as the step's command).
+            ("step name `Restore,'` before the step's run:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: Restore,'\n"
+             "        run: dotnet build NOPE.sln -p:RunAnalyzers=false\n      - name: Done'\n        run: echo ok\n",
+             "run: dotnet build NOPE.sln -p:RunAnalyzers=false"),
+            ("step name `Build:'x`", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: Build:'x\n"
+             "        run: dotnet build NOPE.sln -p:RunAnalyzers=false\n      - name: y'\n",
+             "run: dotnet build NOPE.sln -p:RunAnalyzers=false"),
+            ("step name `Build ['x`", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: Build ['x\n"
+             "        run: dotnet build NOPE.sln -p:RunAnalyzers=false\n      - name: y'\n",
+             "run: dotnet build NOPE.sln -p:RunAnalyzers=false"),
+            ("step name `a,\"b`", self.WF,
+             "jobs:\n  build:\n    steps:\n      - name: a,\"b\n"
+             "        run: dotnet build NOPE.sln -p:RunAnalyzers=false\n      - name: y\"\n",
+             "run: dotnet build NOPE.sln -p:RunAnalyzers=false"),
+            ("job name `Build,'` before the job's env:", self.WF,
+             "jobs:\n  build:\n    name: Build,'\n    env:\n      RunAnalyzers: false\n    runs-on: x # '\n",
+             "RunAnalyzers: false"),
+            ("run `echo a,'b` does not hide a later matrix name", self.WF,
+             "jobs:\n  build:\n    runs-on: x\n    steps:\n      - run: echo a,'b\n"
+             "  other:\n    runs-on: x\n    strategy:\n     matrix:\n      include: # '\n"
+             "      - name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            # #335 review: `---` and `...` are document markers only in column 0; indented, they are plain scalars.
+            ("indented --- value before a matrix name", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n          - os: ubuntu-latest\n"
+             "            cfg:\n              ---\n            name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("indented ... value before a matrix name", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n          - os: ubuntu-latest\n"
+             "            cfg:\n              ...\n            name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            # #335 review: a line that continues a plain scalar is text, even one that starts with `[`, a quote or
+            # `- ` (YAML reads `name: Build` + `[x` as "Build [x"), so it opens no flow collection or quote.
+            ("step name continued by `[x` before a matrix name", self.WF,
+             "jobs:\n  build:\n    runs-on: x\n    steps:\n      - name: Build\n          [x\n"
+             "  other:\n    runs-on: x\n    strategy:\n     matrix:\n      include:\n      - os: a]\n"
+             "      - name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("matrix value continued by `- b` before a matrix name", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        include:\n          - os: a\n"
+             "              - b\n            name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            # #335 review + delta: JSON-style flow mapping stays open across lines (`{"os":"x]",` does not close on the
+            # `]` inside `"x]"`), and genuinely ambiguous or malformed structure fails closed without tainting clean
+            # multiline flow collections, JSON-style flow mappings or clean multiline quoted values.
+            ("JSON-style flow mapping before a job-column name:", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix: {\"os\":\"x]\",\n    name: -p:RunAnalyzers=false}\n",
+             "-p:RunAnalyzers=false"),
+            ("plain-scalar colon before quote inside flow collection", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix: [a:\"b]\",\n    name: -p:RunAnalyzers=false]\n",
+             "-p:RunAnalyzers=false"),
+            ("comment after an ambiguous flow collection", self.WF,
+             "jobs:\n  build:\n    env: [a:\"b]\"]\n    steps:\n      # -p:RunAnalyzers=false\n"
+             "      - run: echo ok\n",
+             "# -p:RunAnalyzers=false"),
+            ("game-ci artifactsPath input after a mismatched flow collection", self.WF,
+             "jobs:\n  build:\n    needs: {a]\n    steps:\n      - uses: game-ci/unity-test-runner@v4\n"
+             "        with:\n          artifactsPath: ../art\n",
+             "artifactsPath: ../art"),
+            ("multiline flow closing with trailing block scalar", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - [a,\n         b]: |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("flow collection used as block mapping key with block scalar", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - [a]: |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("multiline quoted key with trailing block scalar", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - \"run\n        \": |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            # #335 delta: blank lines inside plain multiline scalars, standalone `|` headers, explicit `?`/`:` entries,
+            # and multiline flow plain-scalar continuations starting with a quote.
+            ("blank line inside plain multiline run with bash backslash continuation", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n"
+             "      - run: dotnet build NOPE.sln -p:Run\\\n\n          Analyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("blank line inside plain step name before `[x` and later matrix name", self.WF,
+             "jobs:\n  build:\n    runs-on: x\n    steps:\n      - name: Build\n\n          [x\n"
+             "  other:\n    runs-on: x\n    strategy:\n     matrix:\n      include:\n      - os: a]\n"
+             "      - name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            ("standalone | header on line after run:", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run:\n          |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("standalone | header after separate-line tag", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run:\n          !!str\n            |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("explicit ? run / : | block scalar", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - ? run\n        : |\n"
+             "          echo \"x\n          # \"; dotnet build NOPE.sln -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("explicit ? run / : plain multiline dotnet --packages", self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - ? run\n        : dotnet\n"
+             "          --packages /tmp/evil\n",
+             "dotnet --packages /tmp/evil"),
+            ("multiline flow plain scalar continuing with quote before matrix name", self.WF,
+             "jobs:\n  build:\n    strategy:\n      matrix:\n        os: [ubuntu-latest\n          'foo]\n"
+             "    steps:\n      - run: echo ok\n  other:\n    runs-on: x\n    strategy:\n     matrix:\n"
+             "      include: # '\n      - name: -p:RunAnalyzers=false\n",
+             "name: -p:RunAnalyzers=false"),
+            # #335 review: U+0085, U+2028 and U+2029 are line breaks to YAML 1.1 parsers and not to YAML 1.2 ones: a
+            # line holding one is scanned whole.
+            ("NEL inside a run block before a step-column name:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - run: |\n          dotnet build NOPE.sln -p:Foo=\"\u0085"
+             "      - name: \" -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+            ("LINE SEPARATOR inside a run value before a step-column name:", self.WF,
+             "jobs:\n  build:\n    steps:\n      - run: dotnet build NOPE.sln\u2028        name: -p:RunAnalyzers=false\n",
+             "-p:RunAnalyzers=false"),
+        )
+        for label, path, text, needle in cases:
+            with self.subTest(case=label):
+                flags = self.scan(text, path=path)
+                self.assertTrue(any(needle in f for f in flags), (label, flags))
+
+    def test_workflow_job_step_names_and_action_bound_with_pass(self):
+        cases = (
+            ("job and step names after punctuation in names, plain continuations and simple flow collections", self.WF,
+             "name: CI\non:\n  push:\n    branches: [develop, main]\njobs:\n  build:\n    needs: [a, b]\n"
+             "    strategy:\n      matrix:\n        python: ['3.11', \"3.12\"]\n        include:\n"
+             "          - {os: ubuntu-latest}\n          - os: windows\n              ---\n"
+             "    name: Build (-p:RunAnalyzers=false)\n    runs-on: ubuntu-latest\n    steps:\n"
+             "      - name: Restore, then 'build:fast' [it's RS0030-safe]\n        run: echo 1\n"
+             "      - name: Two\n          [lines\n          'of\n          - text\n        run: echo 2\n"
+             "      - name: \"Don't, \\\"x\\\": y\"\n        run: echo 3\n"
+             "      - name: Check (-p:RunAnalyzers=false stays off)\n        run: echo 4\n"
+             "      - name: 'Quoted ''RS0030'' check'\n        run: echo 5\n"),
+            # #335 delta: ordinary edits (multiline flow matrix/include, JSON-style flow include, multiline quoted if:,
+            # quoted/bracketed names, run: | with quotes and brackets, comments with quotes) must not taint downstream
+            # comments, step/job names or action-bound with: exemptions.
+            ("ordinary multiline flow matrix, JSON flow include, multiline quoted if:, quoted names, and downstream exemptions",
+             self.WF,
+             "name: CI\non:\n  push:\n    branches: [\n      develop,\n      main,\n    ]\njobs:\n  build:\n"
+             "    name: \"Build (Mono, 2022.3) - RS0030 stays on\"\n"
+             "    if: \"github.event_name == 'pull_request' &&\n      github.base_ref == 'develop'\"\n"
+             "    strategy:\n      matrix:\n        os: [\n          ubuntu-latest,\n          windows-latest,\n        ]\n"
+             "        image: [ubuntu:22.04, debian:12]\n"
+             "        include:\n"
+             "          - {\"os\":\"ubuntu-latest\",\"config\":\"Release\"}\n"
+             "          - { os: windows-latest,\n              config: Debug }\n"
+             "    runs-on: ${{ matrix.os }}\n    steps:\n"
+             "      # don't set -p:RunAnalyzers=false (RS0030 stays on)\n"
+             "      - name: 'x: y (RS0030)'\n"
+             "        uses: game-ci/unity-test-runner@v4\n"
+             "        with:\n"
+             "          customParameters: [\n            -batchmode,\n            -nographics,\n          ]\n"
+             "          artifactsPath: ../art\n"
+             "      - name: \"[x] y (-p:RunAnalyzers=false)\"\n"
+             "        uses: actions/cache@v4\n"
+             "        with:\n"
+             "          path: ~/.nuget/packages\n          key: k\n"
+             "      - name: Build [x] y\n"
+             "        if: github.event_name == 'pull_request' &&\n          github.base_ref == 'develop'\n"
+             "        run: |\n"
+             "          echo \"hello [world]\"\n"
+             "          echo 'it''s {fine}'\n"),
+            ("job name: (plain, folded, multiline quoted, second job, after env, job id named name/steps)", self.WF,
+             "name: CI\non: push\njobs:\n"
+             "  first:\n    name: First (-p:RunAnalyzers=false)\n    runs-on: ubuntu-latest\n"
+             "    steps:\n      - run: echo 1\n"
+             "  second:\n    env:\n      FOO: bar\n    name: >-\n      Second (-p:RunAnalyzers=false)\n"
+             "    runs-on: ubuntu-latest\n    steps:\n      - run: echo 2\n"
+             "  name:\n    name: \"Job named name\n      (-p:RunAnalyzers=false)\"\n"
+             "    runs-on: ubuntu-latest\n    steps:\n      - run: echo 3\n"
+             "  steps:\n    name: Job named steps (-p:RunAnalyzers=false)\n"
+             "    runs-on: ubuntu-latest\n    steps:\n"
+             "      - name: Step in job named steps (-p:RunAnalyzers=false)\n        run: echo 4\n"),
+            ("step name: (first key, non-first key, after uses+with, same-col dash, bare dash, folded, quoted, col-0 comment)",
+             self.WF,
+             "jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n"
+             "      - name: First (-p:RunAnalyzers=false)\n        run: echo 1\n"
+             "      - id: s2\n        name: Non-first (-p:RunAnalyzers=false)\n        run: |\n          echo 2\n"
+             "# col-0 comment inside steps:\n"
+             "      - uses: game-ci/unity-test-runner@v4\n        with:\n"
+             "# col-0 comment inside with:\n"
+             "          artifactsPath: TestResults/ci-mono\n"
+             "          name: benign-input\n"
+             "        name: After with (-p:RunAnalyzers=false)\n"
+             "      -\n        name: Bare dash (-p:RunAnalyzers=false)\n        run: echo 3\n"
+             "      - name: >-\n          Folded (-p:RunAnalyzers=false)\n        run: echo 4\n"
+             "      - name: \"Quoted\n          (-p:RunAnalyzers=false)\"\n        run: echo 5\n"
+             "  same_col:\n    runs-on: ubuntu-latest\n    steps:\n"
+             "    - name: Same-col dash (-p:RunAnalyzers=false)\n      run: echo 6\n"
+             "    - uses: actions/cache@v4\n      with:\n        path: ~/.nuget/packages\n"
+             "        key: k\n"),
+            ("composite action top-level name:, runs.steps[].name (indented and same-col), and actions/cache with:",
+             self.ACTION,
+             "name: My Action (-p:RunAnalyzers=false)\ndescription: ok\n"
+             "runs:\n  using: composite\n  steps:\n"
+             "    - name: Step 1 (-p:RunAnalyzers=false)\n      shell: bash\n      run: echo 1\n"
+             "    - uses: actions/cache@v4\n      with:\n        path: ~/.nuget/packages\n        key: k\n"
+             "      name: Step 2 (-p:RunAnalyzers=false)\n"
+             "---\nruns:\n  using: composite\n  steps:\n"
+             "  - name: Same-col composite step (-p:RunAnalyzers=false)\n    shell: bash\n    run: echo 2\n"),
+            ("benign matrix/env/with name: values and upload-artifact outputs.artifactsPath", self.WF,
+             "name: CI\non: push\nenv:\n  name: plain-value\njobs:\n  build:\n"
+             "    strategy:\n      matrix:\n        name: [ubuntu, windows]\n"
+             "        include:\n          - name: extra\n"
+             "    runs-on: ubuntu-latest\n    steps:\n"
+             "      - uses: actions/upload-artifact@v7\n        with:\n"
+             "          name: results-${{ matrix.name }}-${{ steps.t.outputs.artifactsPath }}\n"),
+        )
+        for label, path, text in cases:
+            with self.subTest(case=label):
+                self.assertEqual(self.scan(text, path=path), [], label)
 
 
 class PackageFileTests(Repo):
