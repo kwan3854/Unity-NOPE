@@ -26,14 +26,22 @@
           SynchronizationContext.Post / new SynchronizationContext(...), TaskCompletionSource,
           RunContinuationsAsynchronously / TaskCreationOptions / TaskContinuationOptions / ConfigureAwaitOptions,
           Activator.CreateInstance / Activator.CreateInstanceFrom (1-arg Activator.CreateInstance(Type) is allowed
-          only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), Thread.CurrentThread,
+          only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), the BCL factories that build T
+          through Activator.CreateInstance<T>() (#334: `new Lazy<T>(...)` passes only with one type argument and a
+          factory as its first argument, `EnsureInitialized(...)` only with a factory as its last, with no conditional
+          directive splitting the call; a factory is a lambda, an anonymous method or the name of a non-explicit-interface
+          method of the enclosing type active in the call's #if branch that the file uses only as a
+          method), GetUninitializedObject / GetSafeUninitializedObject, the name BlockingCollection (#334: the text
+          cannot tell `queue.Add(x)` from `list.Add(x)`), Thread.CurrentThread,
           Type.GetType / Assembly.GetType (.GetType(...) and .GetType method groups), typeof(...) mentioning banned
           types (including arrays and generic arguments), references to type names declared in Suite/UnitySmoke, to
           their attribute classes by the short name (`[Hop]` for HopAttribute) and to their extension methods
           (compiler-lowered extension methods such as Deconstruct, GetEnumerator, GetAwaiter, Add and LINQ query
           operators are disallowed in Suite/UnitySmoke, #299), and any use (creating it, `RegTask.Run(...)`,
           `RegContext.Instance`) of the name of a SynchronizationContext or banned-base subclass declared outside
-          non-smoke Suite and TestKit (#299). An object creation is read with or without an argument list:
+          non-smoke Suite and TestKit, in a folder an assembly that runs the suite can see (Assets/, Packages/,
+          dotnet/src, dotnet/tests: SUITE_REFERENCE_PREFIXES, #299, #334). An object creation is read with or without
+          an argument list:
           `new X { ... }` creates X as `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
@@ -42,9 +50,11 @@
           still read (Task<Random>);
         - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
           or `typeof(...)`, and no type declaration deriving (directly or across files, including from any tracked
-          source outside non-smoke Suite and TestKit) from a banned type (such as Task, TaskScheduler,
-          TaskCompletionSource, Thread, Timer, WaitHandle, EventWaitHandle, Barrier, CountdownEvent, SemaphoreSlim,
-          ManualResetEventSlim, ReaderWriterLockSlim, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299). A
+          source of SUITE_REFERENCE_PREFIXES outside non-smoke Suite and TestKit; a source there that the reader cannot
+          parse fails closed) from a banned type (such as Task, TaskScheduler, TaskCompletionSource, Thread, Timer,
+          WaitHandle, EventWaitHandle, Barrier, CountdownEvent, SemaphoreSlim, ManualResetEventSlim,
+          ReaderWriterLockSlim, Lazy, BlockingCollection, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299,
+          #334). A
           `SynchronizationContext` subclass must override Post, Send and CreateCopy; parts of a `partial` type in the
           same file (and same conditional-compilation branch, with no #if splitting a type, enclosing-type or override
           header) are merged before the override check, while parts split across files are not merged, and an override
@@ -62,8 +72,8 @@
           CancellationTokenSource, ParallelEnumerable, ParallelQuery, BackgroundWorker, SynchronizationContext,
           TaskCreationOptions, TaskContinuationOptions, ConfigureAwaitOptions, Activator, WaitHandle, SpinWait,
           Barrier, Monitor, CountdownEvent, SpinLock, Type, Assembly, Stopwatch, DateTime, Random, UniTask, Awaitable,
-          Time or Assert: it hides the type's name from the patterns (`using static System.Threading.Tasks.Task;`, then
-          Run(...));
+          Time, Assert or Lazy: it hides the type's name from the patterns (`using static System.Threading.Tasks.Task;`,
+          then Run(...));
         - THREAD_HOPS (docs/testing/thread-hops.txt) allows one statement per line for a test whose purpose is the
           thread hop: the file, Namespace.Type.Method, pragma or unity-only, the statement, #issue and reason. The
           method must be the only declaration of its name in the file (no overload, no other or nested type of
@@ -230,6 +240,20 @@ UNITY_SMOKE_REF = ("Suite/UnitySmoke is exempt from gate 7 (#283, #299); non-smo
 OUTSIDE_DERIVED_REF = ("types declared outside the checked Suite and TestKit files are outside gate 7 (#283, #299); "
                        "non-smoke suite and kit code may not name a SynchronizationContext or banned-type subclass "
                        "declared there (create it, read its static members, call its static methods)")
+# #334: the BCL constructs T with its parameterless constructor (Activator.CreateInstance<T>()) in new Lazy<T>(),
+# Lazy<T>(bool), Lazy<T>(LazyThreadSafetyMode), the Lazy<T, TMetadata> constructors without a factory, and
+# LazyInitializer.EnsureInitialized(ref T) and (ref T, ref bool, ref object): `new Lazy<SynchronizationContext>().Value`
+# is a base context. The overloads that take a Func<T> construct nothing themselves.
+LAZY_CREATE = ("Lazy<T> and LazyInitializer.EnsureInitialized without a factory construct T through "
+               "Activator.CreateInstance<T>(), a base SynchronizationContext say (#334); pass the factory as a lambda, an "
+               "anonymous method or the name of a non-explicit-interface method of the enclosing type active in the call's "
+               "#if branch: the first argument of new Lazy<T>(...) (one type argument), the last of "
+               "EnsureInitialized(...), with no conditional directive splitting the call")
+UNINITIALIZED_OBJECT = ("GetUninitializedObject and GetSafeUninitializedObject create an object without running its "
+                        "constructor, a base SynchronizationContext say (#334); construct test types directly instead")
+BLOCKING_COLLECTION = ("BlockingCollection<T> blocks in Take, Add, TakeFromAny, AddToAny and GetConsumingEnumerable and "
+                       "waits in its timed TryTake and TryAdd (#334); the text half cannot tell `queue.Add(x)` from "
+                       "`list.Add(x)`, so it fails every use of the name; use a Queue<T> or a kit source instead")
 SYNC_CONTEXT_REQUIRED_OVERRIDES = ("Post", "Send", "CreateCopy")
 BANNED_TYPEOF_TYPES = (
     "Thread", "ThreadPool", "Timer", "SynchronizationContext", "Task", "TaskScheduler", "TaskFactory",
@@ -270,6 +294,9 @@ BANNED = [
     (re.compile(r"\b(?:Task|WaitHandle)\s*\.\s*(?:WaitAll|WaitAny)\b"), TIMED_WAIT),
     (re.compile(r"\bThread\s*\.\s*CurrentThread\b"), THREAD_CURRENT),
     (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]|\.\s*GetType\b(?!\s*\()"), DYNAMIC_GET_TYPE),
+    # Any use of the name, a method group and `using static` included: no receiver is needed (#334).
+    (re.compile(r"\bGetUninitializedObject\b|\bGetSafeUninitializedObject\b"), UNINITIALIZED_OBJECT),
+    (re.compile(r"\bBlockingCollection\b"), BLOCKING_COLLECTION),
 ]
 
 # The thread hops of the BCL (#179, #181), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
@@ -326,19 +353,23 @@ DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskSch
                    "CancellationTokenSource", "ParallelEnumerable", "ParallelQuery", "BackgroundWorker",
                    "SynchronizationContext", "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions",
                    "Activator", "WaitHandle", "SpinWait", "Barrier", "Monitor", "CountdownEvent", "SpinLock",
-                   "Type", "Assembly", "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
+                   "Type", "Assembly", "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert",
+                   "Lazy")
 # Declaring a type derived from one of these lets Unity-only code reach banned static/instance members through the
 # derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted here and
 # checked by `incomplete_sync_context_sites` instead: QueueContext legitimately derives from it to queue callbacks
 # synchronously on the test's thread, provided it overrides Post, Send and CreateCopy (and Post calls are still checked).
 # The unsealed waits of the BCL are here too (#299): inside `class W : ManualResetEventSlim` an unqualified `Wait(10)`
 # has no `.` before it, and EventWaitHandle is the unsealed WaitHandle whose subclass calls `WaitOne(10)` the same way
-# (ReaderWriterLockSlim: `TryEnterWriteLock(10)`).
+# (ReaderWriterLockSlim: `TryEnterWriteLock(10)`). Lazy<T> and BlockingCollection<T> are unsealed too (#334): a
+# subclass's constructor calls base() or base(true), which builds T through Activator.CreateInstance<T>(), and a
+# subclass calls `Take()` with no `.` before it.
 BANNED_BASE_TYPES = ("Task", "TaskScheduler", "TaskFactory", "TaskCompletionSource", "Thread", "ThreadPool", "Timer",
                      "PeriodicTimer", "ITimer", "TimeProvider", "BackgroundWorker", "CancellationTokenSource",
                      "WaitHandle", "EventWaitHandle", "Barrier", "CountdownEvent", "SemaphoreSlim",
                      "ManualResetEventSlim", "ReaderWriterLockSlim", "Parallel", "ParallelEnumerable", "ParallelQuery",
-                     "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
+                     "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert", "Lazy",
+                     "BlockingCollection")
 CONDITIONAL_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif)(?![\w\\])")
 # A line of THREAD_HOPS: the file, Namespace.Type.Method, pragma or unity-only, the statement in backquotes, #issue, reason.
 HOP_LINE = re.compile(r"^(\S+)\s+(\S+)\.(\w+)\s+(pragma|unity-only)\s+`([^`]+)`\s+#(\d+)\s+\S")
@@ -605,6 +636,165 @@ def activator_sites(tokens, code, rel=""):
     return sites
 
 
+def top_level_arguments(tl, open_index):
+    """[[Token]] of the arguments of the list that opens at tl[open_index], split at its top-level commas; [] for an
+    empty list. A comma inside type arguments splits too (`F<int, string>`): the caller then reads a part that is no
+    factory, and fails closed."""
+    args, part, depth = [], [], 0
+    for t in tl[open_index + 1:closing(tl, open_index)]:
+        if t.kind == "punct" and t.text in "([{":
+            depth += 1
+        elif t.kind == "punct" and t.text in ")]}":
+            depth -= 1
+        if depth == 0 and t.is_(","):
+            args.append(part)
+            part = []
+        else:
+            part.append(t)
+    if part or args:
+        args.append(part)
+    return args
+
+
+def type_argument_count(tl, k):
+    """The number of type arguments of the list that opens at tl[k] ('<'), counted at its top level: 2 for
+    <List<int>, (int, string)>; 0 when no list opens there."""
+    if not (k < len(tl) and tl[k].is_("<")):
+        return 0
+    close = type_arguments_end(tl, k)
+    if close is None:
+        return 0
+    count, depth = 1, 0
+    for t in tl[k + 1:close]:
+        if t.is_("<") or (t.kind == "punct" and t.text in "(["):
+            depth += 1
+        elif t.is_(">") or (t.kind == "punct" and t.text in ")]"):
+            depth -= 1
+        elif depth == 0 and t.is_(","):
+            count += 1
+    return count
+
+
+LAMBDA_MODIFIERS = ("async", "static")
+
+
+def written_factory(arg):
+    """What an argument is, read as the Func<T> of a Lazy<T> or LazyInitializer overload that constructs nothing itself
+    (#334): "lambda" for a lambda (`() => ...`, `x => ...`, after `async` or `static`), "delegate" for an anonymous
+    method, the token of a lone simple name (a method group, if the caller can show it), else None. Only the
+    `valueFactory:` named-argument label is read past."""
+    if len(arg) >= 2 and arg[0].kind == "ident" and arg[0].text == "valueFactory" and arg[1].is_(":"):
+        arg = arg[2:]
+    has_modifier = False
+    while len(arg) > 1 and arg[0].keyword_in(LAMBDA_MODIFIERS):
+        arg = arg[1:]
+        has_modifier = True
+    if not arg:
+        return None
+    if arg[0].is_("delegate"):
+        return "delegate"
+    if len(arg) >= 2 and arg[0].kind == "ident" and arg[1].is_("=>"):
+        return "lambda"  # x => ...: the body runs to the end of the argument
+    if arg[0].is_("("):
+        depth = 0
+        for i, t in enumerate(arg):
+            if t.kind == "punct" and t.text in "([{":
+                depth += 1
+            elif t.kind == "punct" and t.text in ")]}":
+                depth -= 1
+                if depth == 0:  # the ')' of the first '(': a parameter list when '=>' follows it
+                    return "lambda" if i + 1 < len(arg) and arg[i + 1].is_("=>") else None
+        return None
+    if (not has_modifier and len(arg) == 1 and arg[0].kind == "ident"
+            and (arg[0].verbatim or arg[0].text not in cs_source.KEYWORDS)):
+        return arg[0]
+    return None
+
+
+def innermost_type(declarations, tokens, offset):
+    """The innermost type declaration whose body holds the offset, or None."""
+    inner = None
+    for decl in cs_source.walk(declarations):
+        if (decl.kind == "type" and decl.body and tokens[decl.body[0]].start < offset < tokens[decl.body[1]].start
+                and (inner is None or tokens[decl.body[0]].start > tokens[inner.body[0]].start)):
+            inner = decl
+    return inner
+
+
+def lazy_sites(tokens, code, declarations=None, branch_regions=None, cond_dirs=()):
+    """[(offset, construct, why)] for the BCL factories that construct T with its parameterless constructor (#334):
+    `new Lazy<T>(...)` passes only with one type argument and a factory as its first argument, and
+    `EnsureInitialized(...)` (any receiver) only with a factory as its last argument of at least two; a method group of
+    EnsureInitialized fails. Any conditional directive (#if/#elif/#else/#endif) splitting the call (between `new` or
+    `EnsureInitialized` and its closing ')' or '{') fails closed: otherwise a Unity-only branch can drop the factory
+    or switch it to `true`. A factory is a lambda, an anonymous method, or the simple name X of a non-explicit-interface
+    method that the innermost type around the call declares (declarations, this file's) in a conditional branch that
+    covers the call, when every other X of the file is followed by '(' or '<': no local, parameter, field or property X
+    of the file can then stand for a bool or a LazyThreadSafetyMode, and a method of the type compiled in the call's
+    branch hides any X its base types or `using static` declare. Every other form fails: `new Lazy<T>()`, `new Lazy<T>
+    { }`, (true), (mode), a value, Lazy<T, TMetadata> (whose `(TMetadata, bool)` the text cannot tell from
+    `(Func<T>, TMetadata)`), and a type of the suite's own named Lazy."""
+    def split_by_cond(start, end):
+        return any(start <= d < end for d in cond_dirs)
+
+    candidates = []  # (offset, construct, the factory argument or None)
+    lists = token_lists(tokens)
+    for tl in lists:
+        for k, tok in enumerate(tl):
+            if tok.is_("new"):
+                last, j = qualified_type(tl, k + 1)
+                if last is None or last.text != "Lazy" or not (j < len(tl) and creation_follows(tl[j])):
+                    continue
+                at = next(i for i in range(k + 1, j) if tl[i] is last)
+                if tl[j].is_("("):
+                    end_end = tl[closing(tl, j)].end
+                    args = top_level_arguments(tl, j)
+                else:
+                    end_end = tl[j].end
+                    args = []
+                factory = (args[0] if args and type_argument_count(tl, at + 1) == 1
+                           and not split_by_cond(tok.start, end_end) else None)
+                candidates.append((tok.start, construct(code[tok.start:tl[j].end]), factory))
+            elif tok.kind == "ident" and tok.text == "EnsureInitialized":
+                j = skip_type_arguments(tl, k + 1)
+                if j < len(tl) and tl[j].is_("("):
+                    end_end = tl[closing(tl, j)].end
+                    args = top_level_arguments(tl, j)
+                    factory = args[-1] if len(args) >= 2 and not split_by_cond(tok.start, end_end) else None
+                    candidates.append((tok.start, construct(code[tok.start:tl[j].end]), factory))
+                else:
+                    candidates.append((tok.start, "EnsureInitialized", None))
+    shapes = [(pos, what, None if arg is None else written_factory(arg)) for pos, what, arg in candidates]
+    lone = {id(shape) for _, _, shape in shapes if isinstance(shape, cs_source.Token)}
+
+    def method_covers_call(member, call_branch):
+        if not (member.kind == "member" and member.is_method and member.return_type):
+            return False
+        # Explicit interface implementations (`void IFoo.Make()`) do not enter the type's member lookup scope (so they
+        # do not hide a base, outer or `using static` bool field of the same name), and destructors (`~T()`) are not
+        # factory methods.
+        if member.return_type[-1].is_(".") or member.return_type[0].is_("~"):
+            return False
+        if branch_regions is None:
+            return True
+        member_branch = header_branch(branch_regions, tokens, member.header)
+        return (member_branch is not None and len(member_branch) <= len(call_branch)
+                and call_branch[:len(member_branch)] == member_branch)
+
+    def method_group(name):
+        if declarations is None:
+            return False
+        inner = innermost_type(declarations, tokens, name.start)
+        call_branch = None if branch_regions is None else branch_at(branch_regions, name.start)
+        if inner is None or not any(m.name == name.text and method_covers_call(m, call_branch) for m in inner.children):
+            return False
+        return all(id(t) in lone or (i + 1 < len(tl) and (tl[i + 1].is_("(") or tl[i + 1].is_("<")))
+                   for tl in lists for i, t in enumerate(tl) if t.kind == "ident" and t.text == name.text)
+
+    return [(pos, what, LAZY_CREATE) for pos, what, shape in shapes
+            if shape is None or (isinstance(shape, cs_source.Token) and not method_group(shape))]
+
+
 def outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names=(), aliases=None):
     """[(offset, construct, why)] for `new <Derived>(...)` or `new <Derived> { ... }` instantiating a
     SynchronizationContext or banned-base subclass declared outside non-smoke Suite and TestKit, also as a nested
@@ -656,9 +846,12 @@ def declared_name_sites(tokens, smoke_declared_names, outside_derived_names=()):
     return sites
 
 
-def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), smoke_declared_names=(), rel=""):
+def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), smoke_declared_names=(), rel="",
+                 declarations=None, branch_regions=None, cond_dirs=()):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
-    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, instantiations of SynchronizationContext
+    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, Lazy<T> and EnsureInitialized without a
+    factory (lazy_sites; declarations, branch_regions and cond_dirs guard method groups and #if-split calls),
+    instantiations of SynchronizationContext
     or banned-base subclasses declared outside non-smoke Suite/TestKit (`new X(...)` or `new X { ... }`, also through a
     file-local alias) and every other use of their names, the names that reach Suite/UnitySmoke code (its type names,
     attribute short names and extension methods), `where T : new()` constraints, and every target-typed new(."""
@@ -667,6 +860,7 @@ def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), 
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
     sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
     sites += activator_sites(tokens, code, rel=rel)
+    sites += lazy_sites(tokens, code, declarations, branch_regions=branch_regions, cond_dirs=cond_dirs)
     sites += outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names, aliases)
     sites += declared_name_sites(tokens, smoke_declared_names, outside_derived_names)
     sites += [(pos, "new()", NEW_CONSTRAINT) for pos in new_constraint_sites(tokens)]
@@ -852,18 +1046,29 @@ def smoke_reachable_names(declarations, parser):
     return names
 
 
+# The folders whose declarations an assembly that runs the suite can see (#334): Unity compiles only Assets/ and
+# Packages/ (Packages/manifest.json names no local `file:` package), and the .NET projects that compile Suite and TestKit
+# (dotnet/build/NOPE.Suite.targets, dotnet/tests/NOPE.TestKit) compile Assets/Tests and reference only projects under
+# dotnet/src and dotnet/tests, which compile Packages/ and their own folders. A type declared anywhere else (docs/,
+# dotnet/benchmarks, dotnet/migration, dotnet/tools) can be neither a base of a suite type nor a name suite code reaches,
+# so collect_derived_types reads no file there. The benchmark hosts compile TestKit/AllocAssert.cs, but run no test of
+# the suite. test_check_suite_sources.py checks this against the build files of the repository.
+SUITE_REFERENCE_PREFIXES = ("Assets/", "Packages/", "dotnet/src/", "dotnet/tests/")
+
+
 def collect_derived_types(root, parsed_suite, suite_sources=()):
     """Cross-file transitive closure of types deriving from SynchronizationContext or BANNED_BASE_TYPES across
-    every tracked *.cs file (#283, #299). Also returns:
-      - outside_derived: SynchronizationContext or banned-base subclasses declared outside non-smoke Suite/TestKit;
+    every tracked *.cs file under SUITE_REFERENCE_PREFIXES (#283, #299, #334). Also returns:
+      - outside_derived: SynchronizationContext or banned-base subclasses declared there outside non-smoke Suite/TestKit;
       - smoke_declared: every name that reaches code declared inside exempt Suite/UnitySmoke (smoke_reachable_names);
-      - unreadable_problems: parse_types() errors on non-docs files whose lex() succeeded."""
+      - unreadable_problems: parse_types() errors on files there whose lex() succeeded (fail closed: a declaration the
+        reader cannot see could be a base or a name of the suite)."""
     suite_set = set(suite_sources) | set(parsed_suite)
     non_smoke_set = {rel for rel in suite_set if not rel.startswith(SMOKE_DIR)}
     all_types = []
     smoke_declared = set()
     unreadable_problems = []
-    for rel in [f for f in git_files(root, ["."]) if f.endswith(".cs")]:
+    for rel in [f for f in git_files(root, SUITE_REFERENCE_PREFIXES) if f.endswith(".cs")]:
         if rel in parsed_suite:
             declarations, parser = parsed_suite[rel]
         elif rel in suite_set:
@@ -873,13 +1078,12 @@ def collect_derived_types(root, parsed_suite, suite_sources=()):
             try:
                 declarations, parser = cs_source.parse_types(text)
             except cs_source.CsSyntaxError as e:
-                if not rel.startswith(SUPPRESS_SCAN_TEXT_ONLY_PREFIXES):
-                    try:
-                        cs_source.lex(text)
-                    except cs_source.CsSyntaxError:
-                        pass  # check_analyzer_switches reports the lex error once
-                    else:
-                        unreadable_problems.append(unreadable(rel, e))
+                try:
+                    cs_source.lex(text)
+                except cs_source.CsSyntaxError:
+                    pass  # check_analyzer_switches reports the lex error once
+                else:
+                    unreadable_problems.append(unreadable(rel, e))
                 continue
         aliases = UsingAliases(parser.tokens)
         is_outside = rel not in non_smoke_set
@@ -1130,9 +1334,14 @@ def sync_context_post_sites(declarations, tokens, known_sync_context_names=None)
     return sites
 
 
+def conditional_directive_offsets(text, lexer):
+    """Sorted start offsets of #if/#elif/#else/#endif directive lines in text."""
+    return sorted(a for a, b in lexer.trivia if text[a] == "#" and CONDITIONAL_DIRECTIVE.match(text, a, b))
+
+
 def split_access_sites(text, parser):
     """[(offset, what)] for #if/#elif/#else/#endif splitting a member access (., ?., ::), `new` or `typeof(...)` (#181)."""
-    cond_dirs = sorted(a for a, b in parser.lexer.trivia if text[a] == "#" and CONDITIONAL_DIRECTIVE.match(text, a, b))
+    cond_dirs = conditional_directive_offsets(text, parser.lexer)
     if not cond_dirs:
         return []
     sites = {}
@@ -1322,8 +1531,11 @@ def check_shape(root):
                                     rel, line(decl.name_token.start), decl.name, decl.name))
         if smoke:
             continue
+        branch_regions = conditional_branch_map(text, parser.lexer)
+        cond_dirs = conditional_directive_offsets(text, parser.lexer)
         for pos, what, why in banned_sites(
-                code, parser.tokens, extra_typeof_types, outside_derived, smoke_declared, rel=rel):
+                code, parser.tokens, extra_typeof_types, outside_derived, smoke_declared, rel=rel,
+                declarations=declarations, branch_regions=branch_regions, cond_dirs=cond_dirs):
             problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
         spans = []
         for hop in [h for h in hops if h.rel == rel]:
@@ -1357,7 +1569,6 @@ def check_shape(root):
             problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, tok.text, via))
-        branch_regions = conditional_branch_map(text, parser.lexer)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and header_branch(branch_regions, parser.tokens, decl.header) is None:
                 tok = decl.name_token or parser.tokens[decl.header[0]]
