@@ -56,14 +56,14 @@
 - **Combine** / **CombineValues**
 - **SuccessIf**, **FailureIf**, **Of**
 - **Bind**, **Map**, **MapError**, **Tap**, **TapError**, **Ensure**, **EnsureWith**, **Check**, **Match**, **Finally**, **Or**, **OrElse**, **GetValueOrDefault**
-- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。 1.8.0から、**Map**、**Bind**、**Tap**、**Ensure**、**Match**は非同期パイプラインでもstateを受け取ります。
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Ensure**, **EnsureWith**, **Match**, **MapError**, **OrElse**, **Finally**, **TapError**, **Check**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。 1.8.0から、**Map**、**Bind**、**Tap**、**Ensure**、**Match**は非同期パイプラインでもstateを受け取ります。1.9.0からは**OrElse**、**TapError**、**Check**も、タスクを返すコールバックと一緒に受け取ります。
 - **BindSafe**, **MapSafe**, **TapSafe**。`CatchPolicy.PropagateCancellation` を渡すと、これらと **Of** はキャンセルを失敗に変えず、呼び出しの外へ出します（[キャンセル：失敗かキャンセルか](async.md#キャンセル失敗かキャンセルか)）。
 - 同期→非同期ブリッジング用のオーバーロード。
 
 **Maybe\<T\>**
 - **Map**, **Bind**, **Tap**, **Match**, **Finally**
 - **Where**, **TryGetValue**, **FromAlive**, **Execute**, **Or**, **OrElse**, **ToResult**, **ToResultWith**, **GetValueOrThrow**など（さらに、`NOPE.Runtime.UnityKit`にあるオプトインのUnity生存確認拡張**WhereAlive**と**TryGetAlive**）
-- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。
+- ステートを受け取るオーバーロード: **Map**, **Bind**, **Tap**, **Where**, **Match**, **ToResultWith**（[コンテキストが必要なパイプライン](result.md#6-コンテキストが必要なパイプライン)）。1.9.0から、**Map**、**Bind**、**Tap**、**Match**はタスクを返すコールバックと一緒にもstateを受け取ります。
 - コレクションからの**TryFind**, **TryFirst**, **TryLast**, **Choose**。
 - **SerializableMaybe\<T\>**（`NOPE.Runtime.UnityKit`）：トグルと値からなる省略可能なInspectorのフィールド。**ToMaybe**で読みます（[Inspectorのフィールド](maybe.md#6-inspectorのフィールドserializablemaybet)）。
 - LINQ演算子: **Select**, **SelectMany**, **Where**。
