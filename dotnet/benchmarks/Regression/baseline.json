@@ -1,6 +1,6 @@
 {
-  "release": "v1.8.0",
-  "commit": "6b9f1d2d8748d48d65227b9814e7a80893ff23d0",
+  "release": "v1.9.0",
+  "commit": "2db4ce633a6c581555a3ed20b3c21f1a464ffffe",
   "catalogue": {
     "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S1.90": {"kind": "sync", "ops": 1000, "zero_allocation": true},
