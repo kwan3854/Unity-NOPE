@@ -1,6 +1,6 @@
 {
-  "release": "v1.7.0",
-  "commit": "5d68f381e1d0d74404a446edac6ec2d7b3313505",
+  "release": "v1.8.0",
+  "commit": "6b9f1d2d8748d48d65227b9814e7a80893ff23d0",
   "catalogue": {
     "S1.100": {"kind": "sync", "ops": 1000, "zero_allocation": true},
     "S1.90": {"kind": "sync", "ops": 1000, "zero_allocation": true},
@@ -26,7 +26,7 @@
     "A2": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
     "A3": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
     "A4": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
-    "A5": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"], "since": "v1.8.0"},
+    "A5": {"kind": "async", "ops": 1000, "zero_allocation": true, "defines": ["NOPE_UNITASK"]},
     "X1": {"kind": "exceptional", "ops": 100, "zero_allocation": false}
   },
   "allocation_ceilings": [],
