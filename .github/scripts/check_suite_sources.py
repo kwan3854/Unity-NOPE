@@ -12,42 +12,51 @@
         - none of the waits that only exist in Unity (UniTask.Delay, DelayFrame, NextFrame, ...;
           Awaitable.NextFrameAsync, WaitForSecondsAsync, ...) and none of the banned names of
           BannedSymbols.txt, outside Suite/UnitySmoke;
-        - nothing that hands work to another thread (#179, #181, #283), outside Suite/UnitySmoke: Task.Run, Task.Factory,
+        - nothing that hands work to another thread (#179, #181, #283, #299), outside Suite/UnitySmoke: Task.Run, Task.Factory,
           Factory.StartNew, TaskFactory, ThreadPool.QueueUserWorkItem, UnsafeQueueUserWorkItem,
           UnsafeQueueNativeOverlapped, (Unsafe)RegisterWaitForSingleObject, Parallel.For, ForEach, Invoke,
           ForAsync, ForEachAsync, TaskScheduler.Default, new Task(...), LongRunning, new Thread(...), Timer,
           TimeProvider, ITimer, PeriodicTimer, Task.Yield, YieldAwaitable, Task.ContinueWith,
           CancellationTokenSource.CancelAfter and delayed CancellationTokenSource(...) constructors,
-          Task.WaitAsync, timed/blocking waits (.Wait(...), .WaitOne(...), Task.WaitAll/WaitAny, WaitHandle.WaitAll/WaitAny),
+          Task.WaitAsync, timed/blocking/spinning waits (.Wait / .Wait(...), .WaitOne(...) / .WaitOne method groups,
+          Task.WaitAll/WaitAny, WaitHandle.WaitAll/WaitAny, .SpinUntil, .SignalAndWait, .TryEnter),
           PLINQ (ParallelEnumerable, ParallelQuery, .AsParallel), BackgroundWorker,
           SynchronizationContext.Post / new SynchronizationContext(...), TaskCompletionSource,
           RunContinuationsAsynchronously / TaskCreationOptions / TaskContinuationOptions / ConfigureAwaitOptions,
-          Activator.CreateInstance<T> / multi-arg CreateInstance / CreateInstanceFrom, Thread.CurrentThread,
-          Type.GetType / Assembly.GetType (.GetType(...)), typeof(...) mentioning banned types (including arrays and
-          generic arguments), and references to UnitySmoke outside Suite/UnitySmoke. An object creation is read with
-          or without an argument list: `new X { ... }` creates X as `new X(...)` does (#283).
+          Activator.CreateInstance / Activator.CreateInstanceFrom (1-arg Activator.CreateInstance(Type) is allowed
+          only in Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs, #299), Thread.CurrentThread,
+          Type.GetType / Assembly.GetType (.GetType(...) and .GetType method groups), typeof(...) mentioning banned
+          types (including arrays and generic arguments), references to type names declared in Suite/UnitySmoke (#299),
+          and instantiating a SynchronizationContext or banned-base subclass declared outside non-smoke Suite and
+          TestKit (#299). An object creation is read with or without an argument list: `new X { ... }` creates X as
+          `new X(...)` does (#283).
           Work on another thread races the test, and a branch that only some runs take makes the coverage of gate 4
           differ between runs. The patterns read the code with no '@' before a name (Task.@Run is Task.Run), and the
           tokens of Task<...>.Run, Task<...>.Factory, Task<...>.Delay, Task<...>.Yield, Task<...>.WaitAll/WaitAny and
           new Task<...>(...) are matched one by one, so the type arguments hide nothing and every name inside them is
           still read (Task<Random>);
         - no conditional preprocessor directive (#if/#elif/#else/#endif) splitting a member access (., ?., ::), `new`
-          or `typeof(...)`, and no type declaration deriving (directly or across files, including via Suite/UnitySmoke)
-          from a banned type (such as Task, TaskScheduler, TaskCompletionSource, Thread, Timer, WaitHandle, Time or
-          Assert), outside Suite/UnitySmoke (#181, #283). A `using` alias is resolved wherever a written type name is
-          looked up (base lists, `new`, `typeof`), in the file that declares a type and in the file that uses it, as
-          C# reads it: in the namespace body where the name is written, through an alias of an alias, and past the
-          type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias counts every name on
-          its right-hand side, type arguments included (#283);
-        - no target-typed new(...), outside Suite/UnitySmoke: it hides the type it creates (`Thread t = new(body);`,
-          an argument whose parameter another file declares); the one exception is the constructor constraint of
-          a type parameter, `where T : ..., new()` with nothing between the parentheses;
+          or `typeof(...)`, and no type declaration deriving (directly or across files, including from any tracked
+          source outside non-smoke Suite and TestKit) from a banned type (such as Task, TaskScheduler,
+          TaskCompletionSource, Thread, Timer, WaitHandle, Barrier, CountdownEvent, Time or Assert), outside
+          Suite/UnitySmoke (#181, #283, #299). A `SynchronizationContext` subclass must override Post, Send and
+          CreateCopy; parts of a `partial` type in the same file (and same conditional-compilation branch) are merged
+          before the override check, while parts split across files are not merged (#299). A `using` alias is resolved
+          wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that declares a type and
+          in the file that uses it, as C# reads it: in the namespace body where the name is written, through an alias of
+          an alias, and past the type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias
+          counts every name on its right-hand side, type arguments included (#283);
+        - no target-typed new(...) and no `where T : new()` constructor constraint outside Suite/UnitySmoke (#179,
+          #299): target-typed new( hides the type it creates (`Thread t = new(body);`, an argument whose parameter
+          another file declares), and a `new()` type constraint lets a generic factory construct a banned type via
+          `new T()` (emitted as Activator.CreateInstance<T>());
         - no using static or alias directive that names Task, Parallel, ThreadPool, Thread, Timer, TaskScheduler,
           TaskFactory, TaskCompletionSource, TimeProvider, ITimer, PeriodicTimer, YieldAwaitable, YieldAwaiter,
           CancellationTokenSource, ParallelEnumerable, ParallelQuery, BackgroundWorker, SynchronizationContext,
-          TaskCreationOptions, TaskContinuationOptions, ConfigureAwaitOptions, Activator, WaitHandle, Type, Assembly,
-          Stopwatch, DateTime, Random, UniTask, Awaitable, Time or Assert: it hides the type's name from the patterns
-          (`using static System.Threading.Tasks.Task;`, then Run(...));
+          TaskCreationOptions, TaskContinuationOptions, ConfigureAwaitOptions, Activator, WaitHandle, SpinWait,
+          Barrier, Monitor, CountdownEvent, SpinLock, Type, Assembly, Stopwatch, DateTime, Random, UniTask, Awaitable,
+          Time or Assert: it hides the type's name from the patterns (`using static System.Threading.Tasks.Task;`, then
+          Run(...));
         - THREAD_HOPS (docs/testing/thread-hops.txt) allows one statement per line for a test whose purpose is the
           thread hop: the file, Namespace.Type.Method, pragma or unity-only, the statement, #issue and reason. The
           method must be the only declaration of its name in the file (no overload, no other or nested type of
@@ -190,23 +199,28 @@ OPTION_TYPE = ("TaskCreationOptions and TaskContinuationOptions can pass RunCont
                "by value or indirectly (#181, #283); complete a kit source inline on the test's thread instead")
 TASK_COMPLETION_SOURCE = ("TaskCompletionSource can dispatch continuations on the thread pool via TaskCreationOptions "
                           "(#283); use ManualUniTask or ManualAwaitable instead")
-ACTIVATOR_CREATE = ("Activator.CreateInstance<T>(), multi-argument Activator.CreateInstance, and "
-                    "Activator.CreateInstanceFrom can construct banned types without new (#283); construct test types "
-                    "directly instead")
-TIMED_WAIT = ("a test never blocks on a timed or multi-handle wait (#283); complete a kit source on the test's thread "
-              "instead")
+ACTIVATOR_ONE_ARG_ALLOWED_FILE = "Assets/Tests/Suite/Allocation/AllocationCatalogueTests.cs"
+ACTIVATOR_CREATE = ("Activator.CreateInstance and Activator.CreateInstanceFrom can construct banned types without new "
+                    "(#283, #299); only 1-argument Activator.CreateInstance(Type) in " + ACTIVATOR_ONE_ARG_ALLOWED_FILE
+                    + " is allowed; construct test types directly instead")
+TIMED_WAIT = ("a test never blocks on a timed, spinning or multi-handle wait (#283, #299); complete a kit source on "
+              "the test's thread instead")
 THREAD_CURRENT = ("Thread.CurrentThread exposes a Thread instance for reflection (#283); use "
                   "Environment.CurrentManagedThreadId if a thread ID is needed")
 DYNAMIC_GET_TYPE = ("Type.GetType and Assembly.GetType resolve types by string and can reach banned "
-                    "Thread/Timer/SynchronizationContext types (#283)")
-UNITY_SMOKE_REF = ("Suite/UnitySmoke is exempt from gate 7 (#283); non-smoke suite and kit code may not reference "
-                   "UnitySmoke types or helpers")
+                    "Thread/Timer/SynchronizationContext types (#283, #299)")
+UNITY_SMOKE_REF = ("Suite/UnitySmoke is exempt from gate 7 (#283, #299); non-smoke suite and kit code may not "
+                   "reference types declared in Suite/UnitySmoke")
+OUTSIDE_DERIVED_REF = ("types declared outside the checked Suite and TestKit files are outside gate 7 (#283, #299); "
+                       "non-smoke suite and kit code may not instantiate a SynchronizationContext or banned-type "
+                       "subclass declared there")
 SYNC_CONTEXT_REQUIRED_OVERRIDES = ("Post", "Send", "CreateCopy")
 BANNED_TYPEOF_TYPES = (
     "Thread", "ThreadPool", "Timer", "SynchronizationContext", "Task", "TaskScheduler", "TaskFactory",
     "TaskCompletionSource", "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions",
     "PeriodicTimer", "TimeProvider", "ITimer", "BackgroundWorker", "CancellationTokenSource",
     "Parallel", "ParallelEnumerable", "ParallelQuery", "WaitHandle", "SemaphoreSlim", "ManualResetEventSlim",
+    "SpinWait", "Barrier", "Monitor", "CountdownEvent", "SpinLock",
     "Stopwatch", "Random",
 )
 BANNED = [
@@ -233,12 +247,12 @@ BANNED = [
     (re.compile(r"\bConfigureAwaitOptions\b"), CONFIGURE_AWAIT_OPTIONS),
     (re.compile(r"\bTaskCreationOptions\b|\bTaskContinuationOptions\b"), OPTION_TYPE),
     (re.compile(r"\bTaskCompletionSource\b"), TASK_COMPLETION_SOURCE),
-    (re.compile(r"\.\s*Wait\s*\("), TIMED_WAIT),
-    (re.compile(r"\.\s*WaitOne\s*\(\s*[^)\s]"), TIMED_WAIT),
+    (re.compile(r"\.\s*Wait\b(?:\s*\()?"), TIMED_WAIT),
+    (re.compile(r"\.\s*WaitOne\s*\(\s*[^)\s]|\.\s*WaitOne\b(?!\s*\()"), TIMED_WAIT),
+    (re.compile(r"\.\s*(?:SpinUntil|SignalAndWait|TryEnter)\b"), TIMED_WAIT),
     (re.compile(r"\b(?:Task|WaitHandle)\s*\.\s*(?:WaitAll|WaitAny)\b"), TIMED_WAIT),
     (re.compile(r"\bThread\s*\.\s*CurrentThread\b"), THREAD_CURRENT),
-    (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]"), DYNAMIC_GET_TYPE),
-    (re.compile(r"\bUnitySmoke\b"), UNITY_SMOKE_REF),
+    (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]|\.\s*GetType\b(?!\s*\()"), DYNAMIC_GET_TYPE),
 ]
 
 # The thread hops of the BCL (#179, #181), the same APIs as BannedSymbols.txt. Work that another thread runs races the test,
@@ -283,25 +297,27 @@ GENERIC_TASK_MEMBERS = {"Delay": (True, WAIT), "Yield": (True, YIELD_181), "Wait
 # A target-typed new( hides the type it creates from the text half: `Thread worker = new(body);`, `Random r = new(1);`,
 # `Thread[] all = { new(body) };`, a field, a return, an argument whose parameter another file declares. Every one fails
 # in Suite and TestKit outside the smoke set (test-architecture.md section 3 asks for the type), like a rule of BANNED:
-# THREAD_HOPS never allows one. The one exception is the constructor constraint of a type parameter, `where T : new()`
-# and `where T : class, IComparable<T>, new()`, with nothing between its parentheses (constructor_constraint).
+# THREAD_HOPS never allows one. A `where T : new()` constructor constraint also fails (#299): the compiler emits
+# `new T()` as Activator.CreateInstance<T>(), which lets a generic factory construct a base SynchronizationContext.
 TARGET_TYPED = "a target-typed new( hides the type it creates from the text half of gate 7 (#179); write the type, new X(...)"
+NEW_CONSTRAINT = ("a new() type constraint lets a generic factory construct a banned type via new T() "
+                  "(Activator.CreateInstance<T>(), #299); construct test types directly instead")
 # A using static or alias directive that names one of these hides it from the text half: after
 # `using static System.Threading.Tasks.Task;` a test calls Run(...) and Delay(...) with no `Task.` before them.
 DIRECTIVE_NAMES = ("Task", "Parallel", "ThreadPool", "Thread", "Timer", "TaskScheduler", "TaskFactory",
                    "TaskCompletionSource", "TimeProvider", "ITimer", "PeriodicTimer", "YieldAwaitable", "YieldAwaiter",
                    "CancellationTokenSource", "ParallelEnumerable", "ParallelQuery", "BackgroundWorker",
                    "SynchronizationContext", "TaskCreationOptions", "TaskContinuationOptions", "ConfigureAwaitOptions",
-                   "Activator", "WaitHandle", "Type", "Assembly", "Stopwatch", "DateTime", "Random", "UniTask",
-                   "Awaitable", "Time", "Assert")
+                   "Activator", "WaitHandle", "SpinWait", "Barrier", "Monitor", "CountdownEvent", "SpinLock",
+                   "Type", "Assembly", "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
 # Declaring a type derived from one of these lets Unity-only code reach banned static/instance members through the
 # derived type's name (`class Hop : Task`, then `Hop.Run(...)`, #181). SynchronizationContext is omitted here and
 # checked by `incomplete_sync_context_sites` instead: QueueContext legitimately derives from it to queue callbacks
 # synchronously on the test's thread, provided it overrides Post, Send and CreateCopy (and Post calls are still checked).
 BANNED_BASE_TYPES = ("Task", "TaskScheduler", "TaskFactory", "TaskCompletionSource", "Thread", "ThreadPool", "Timer",
                      "PeriodicTimer", "ITimer", "TimeProvider", "BackgroundWorker", "CancellationTokenSource",
-                     "WaitHandle", "Parallel", "ParallelEnumerable", "ParallelQuery", "Stopwatch", "DateTime", "Random",
-                     "UniTask", "Awaitable", "Time", "Assert")
+                     "WaitHandle", "Barrier", "CountdownEvent", "Parallel", "ParallelEnumerable", "ParallelQuery",
+                     "Stopwatch", "DateTime", "Random", "UniTask", "Awaitable", "Time", "Assert")
 CONDITIONAL_DIRECTIVE = re.compile(r"#[ \t]*(?:if|elif|else|endif)(?![\w\\])")
 # A line of THREAD_HOPS: the file, Namespace.Type.Method, pragma or unity-only, the statement in backquotes, #issue, reason.
 HOP_LINE = re.compile(r"^(\S+)\s+(\S+)\.(\w+)\s+(pragma|unity-only)\s+`([^`]+)`\s+#(\d+)\s+\S")
@@ -496,8 +512,14 @@ def constructor_constraint(tokens, k):
     return j >= 2 and tokens[j].is_(":") and tokens[j - 1].kind == "ident" and tokens[j - 2].is_("where")
 
 
+def new_constraint_sites(tokens):
+    """[offset] of each `where T : ..., new()` constructor constraint (#299)."""
+    return sorted(tok.start for tl in token_lists(tokens) for k, tok in enumerate(tl)
+                  if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and constructor_constraint(tl, k))
+
+
 def target_typed_new_sites(tokens):
-    """[offset] of each target-typed new( but a constructor constraint."""
+    """[offset] of each target-typed new( (excluding constructor constraints, reported by new_constraint_sites)."""
     return sorted(tok.start for tl in token_lists(tokens) for k, tok in enumerate(tl)
                   if tok.is_("new") and k + 1 < len(tl) and tl[k + 1].is_("(") and not constructor_constraint(tl, k))
 
@@ -522,9 +544,10 @@ def banned_typeof_sites(tokens, code, extra_types=(), aliases=None):
     return sites
 
 
-def activator_sites(tokens, code):
-    """[(offset, construct, why)] for Activator.CreateInstance<...>, multi-argument Activator.CreateInstance, and
-    Activator.CreateInstanceFrom (#283). Leaves 1-arg Activator.CreateInstance(Type) for AllocationCatalogueTests."""
+def activator_sites(tokens, code, rel=""):
+    """[(offset, construct, why)] for Activator.CreateInstance and Activator.CreateInstanceFrom (#283, #299).
+    Only 1-argument Activator.CreateInstance(Type) in ACTIVATOR_ONE_ARG_ALLOWED_FILE is allowed."""
+    allow_one_arg = rel.replace("\\", "/") == ACTIVATOR_ONE_ARG_ALLOWED_FILE
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
@@ -539,6 +562,8 @@ def activator_sites(tokens, code):
                     close = type_arguments_end(tl, k + 3)
                     if close is not None:
                         sites.append((tok.start, construct(code[tok.start:tl[close].end]), ACTIVATOR_CREATE))
+                    else:
+                        sites.append((tok.start, "Activator.CreateInstance", ACTIVATOR_CREATE))
                 elif k + 3 < len(tl) and tl[k + 3].is_("("):
                     end = closing(tl, k + 3)
                     args = tl[k + 4:end]
@@ -552,41 +577,62 @@ def activator_sites(tokens, code):
                         elif depth == 0 and t.is_(","):
                             has_comma = True
                             break
-                    if not args or has_comma:
+                    if not args or has_comma or not allow_one_arg:
                         sites.append((tok.start, "Activator.CreateInstance(...)", ACTIVATOR_CREATE))
+                else:
+                    sites.append((tok.start, "Activator.CreateInstance", ACTIVATOR_CREATE))
     return sites
 
 
-def smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases=None):
-    """[(offset, construct, why)] for `new <SmokeDerived>(...)` or `new <SmokeDerived> { ... }` instantiating a
-    SynchronizationContext or banned-base subclass declared inside exempt Suite/UnitySmoke, also as a nested type of a
-    generic type (`new Outer<int>.Ctx()`) and through a file-local `using` alias (#283)."""
-    if not smoke_derived_names:
+def outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names=(), aliases=None):
+    """[(offset, construct, why)] for `new <Derived>(...)` or `new <Derived> { ... }` instantiating a
+    SynchronizationContext or banned-base subclass declared outside non-smoke Suite and TestKit, also as a nested
+    type of a generic type (`new Outer<int>.Ctx()`) and through a file-local `using` alias (#283, #299)."""
+    if not outside_derived_names:
         return []
     if aliases is None:
         aliases = UsingAliases(tokens)
+    smoke_set = set(smoke_declared_names)
     sites = []
     for tl in token_lists(tokens):
         for k, tok in enumerate(tl):
             if not tok.is_("new"):
                 continue
             last, j = qualified_type(tl, k + 1)
-            if (last is not None and any(n in smoke_derived_names for n in aliases.names(last))
-                    and j < len(tl) and creation_follows(tl[j])):
-                sites.append((tok.start, construct(code[tok.start:tl[j].end]), UNITY_SMOKE_REF))
+            if last is not None and j < len(tl) and creation_follows(tl[j]):
+                matched = [n for n in aliases.names(last) if n in outside_derived_names]
+                if matched:
+                    why = UNITY_SMOKE_REF if any(n in smoke_set for n in matched) else OUTSIDE_DERIVED_REF
+                    sites.append((tok.start, construct(code[tok.start:tl[j].end]), why))
     return sites
 
 
-def banned_sites(code, tokens, extra_typeof_types=(), smoke_derived_names=()):
+def smoke_type_sites(tokens, smoke_declared_names):
+    """[(offset, construct, why)] for any reference to a type name declared inside exempt Suite/UnitySmoke (#299)."""
+    if not smoke_declared_names:
+        return []
+    sites = []
+    for tl in token_lists(tokens):
+        for tok in tl:
+            if tok.kind == "ident" and tok.text in smoke_declared_names:
+                sites.append((tok.start, tok.text, UNITY_SMOKE_REF))
+    return sites
+
+
+def banned_sites(code, tokens, extra_typeof_types=(), outside_derived_names=(), smoke_declared_names=(), rel=""):
     """[(offset, construct, why)] of the rules of BANNED, which no line of THREAD_HOPS allows: the patterns over scan_view,
-    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, UnitySmoke-derived instantiations
-    (`new X(...)` or `new X { ... }`, also through a file-local alias), and every target-typed new(."""
+    Task<...>.Delay/Yield/WaitAll/WaitAny, banned typeof(...), Activator creation, instantiations of SynchronizationContext
+    or banned-base subclasses declared outside non-smoke Suite/TestKit (`new X(...)` or `new X { ... }`, also through a
+    file-local alias), references to Suite/UnitySmoke-declared type names, `where T : new()` constraints, and every
+    target-typed new(."""
     aliases = UsingAliases(tokens)
     sites = [(m.start(), construct(m.group(0)), why) for pattern, why in BANNED for m in pattern.finditer(code)]
     sites += [(pos, what, why) for pos, what, banned, why, _ in generic_task_sites(tokens, code) if banned]
     sites += banned_typeof_sites(tokens, code, extra_typeof_types, aliases)
-    sites += activator_sites(tokens, code)
-    sites += smoke_instantiation_sites(tokens, code, smoke_derived_names, aliases)
+    sites += activator_sites(tokens, code, rel=rel)
+    sites += outside_instantiation_sites(tokens, code, outside_derived_names, smoke_declared_names, aliases)
+    sites += smoke_type_sites(tokens, smoke_declared_names)
+    sites += [(pos, "new()", NEW_CONSTRAINT) for pos in new_constraint_sites(tokens)]
     sites += [(pos, "new(", TARGET_TYPED) for pos in target_typed_new_sites(tokens)]
     return sites
 
@@ -738,21 +784,37 @@ def resolved_base_names(decl, tokens, aliases):
     return [(tok, name) for tok in base_type_tokens(decl, tokens) for name in aliases.names(tok)]
 
 
-def collect_derived_types(root, parsed_suite):
+def collect_derived_types(root, parsed_suite, suite_sources=()):
     """Cross-file transitive closure of types deriving from SynchronizationContext or BANNED_BASE_TYPES across
-    SUPPRESSION_SCOPE (including Suite/UnitySmoke, Regression and dotnet/tests, #283). Also returns the subset of
-    those derived type names declared inside exempt Suite/UnitySmoke."""
+    every tracked *.cs file (#283, #299). Also returns:
+      - outside_derived: SynchronizationContext or banned-base subclasses declared outside non-smoke Suite/TestKit;
+      - smoke_declared: every type name declared inside exempt Suite/UnitySmoke;
+      - unreadable_problems: parse_types() errors on non-docs files whose lex() succeeded."""
+    suite_set = set(suite_sources) | set(parsed_suite)
+    non_smoke_set = {rel for rel in suite_set if not rel.startswith(SMOKE_DIR)}
     all_types = []
     smoke_declared = set()
-    for rel in [f for f in git_files(root, SUPPRESSION_SCOPE) if f.endswith(".cs")]:
+    unreadable_problems = []
+    for rel in [f for f in git_files(root, ["."]) if f.endswith(".cs")]:
         if rel in parsed_suite:
             declarations, parser = parsed_suite[rel]
+        elif rel in suite_set:
+            continue  # already reported unreadable in check_shape
         else:
+            text = read(root, rel)
             try:
-                declarations, parser = cs_source.parse(read(root, rel))
-            except cs_source.CsSyntaxError:
-                continue  # check_shape fails on it anyway: the RS0030 suppression scan reads all of SUPPRESSION_SCOPE
+                declarations, parser = cs_source.parse_types(text)
+            except cs_source.CsSyntaxError as e:
+                if not rel.startswith(SUPPRESS_SCAN_TEXT_ONLY_PREFIXES):
+                    try:
+                        cs_source.lex(text)
+                    except cs_source.CsSyntaxError:
+                        pass  # check_analyzer_switches reports the lex error once
+                    else:
+                        unreadable_problems.append(unreadable(rel, e))
+                continue
         aliases = UsingAliases(parser.tokens)
+        is_outside = rel not in non_smoke_set
         is_smoke = rel.startswith(SMOKE_DIR)
         for decl in cs_source.walk(declarations):
             if decl.kind == "type" and decl.name:
@@ -760,24 +822,29 @@ def collect_derived_types(root, parsed_suite):
                     smoke_declared.add(decl.name)
                 bases = {name for _, name in resolved_base_names(decl, parser.tokens, aliases)}
                 if bases:
-                    all_types.append((decl.name, bases))
+                    all_types.append((decl.name, is_outside, bases))
     sync_context_names = {"SynchronizationContext"}
     banned_base_map = {name: name for name in BANNED_BASE_TYPES}
+    outside_derived = set()
     changed = True
     while changed:
         changed = False
-        for name, bases in all_types:
-            if name not in sync_context_names and (bases & sync_context_names):
-                sync_context_names.add(name)
-                changed = True
-            if name not in banned_base_map:
-                for b in sorted(bases):
-                    if b in banned_base_map:
+        for name, is_outside, bases in all_types:
+            if bases & sync_context_names:
+                if name not in sync_context_names:
+                    sync_context_names.add(name)
+                    changed = True
+                if is_outside and name not in outside_derived:
+                    outside_derived.add(name)
+            for b in sorted(bases):
+                if b in banned_base_map:
+                    if name not in banned_base_map:
                         banned_base_map[name] = banned_base_map[b]
                         changed = True
-                        break
-    smoke_derived = (sync_context_names | set(banned_base_map)) & smoke_declared
-    return sync_context_names, banned_base_map, smoke_derived
+                    if is_outside and name not in outside_derived:
+                        outside_derived.add(name)
+                    break
+    return sync_context_names, banned_base_map, outside_derived, smoke_declared, unreadable_problems
 
 
 def banned_base_sites(declarations, tokens, banned_base_map=None):
@@ -799,42 +866,151 @@ def banned_base_sites(declarations, tokens, banned_base_map=None):
     return sites
 
 
-def sync_context_subclasses(declarations, tokens, known_sync_context_names=None):
-    """Type declarations deriving from SynchronizationContext directly or through another type in the file or another
-    file of the suite/smoke/regression scope (#181, #283)."""
-    types = [decl for decl in cs_source.walk(declarations) if decl.kind == "type"]
+def conditional_branch_map(text, lexer):
+    """[(start, end, branch_path)] of conditional-compilation regions in text: two offsets with the same
+    branch_path share the exact #if/#elif/#else nesting and are always compiled together (#299)."""
+    regions = []
+    stack = []  # [if_id, branch_index]
+    next_id = 0
+    pos = 0
+    for start, end in sorted(lexer.trivia):
+        if text[start] != "#":
+            continue
+        span = text[start:end]
+        comment = span.find("//")
+        head = span[:comment] if comment >= 0 else span
+        if IF_DIRECTIVE.match(head):
+            regions.append((pos, start, tuple(tuple(f) for f in stack)))
+            next_id += 1
+            stack.append([next_id, 0])
+            pos = end
+        elif ELIF_DIRECTIVE.match(head) or ELSE_DIRECTIVE.match(head):
+            regions.append((pos, start, tuple(tuple(f) for f in stack)))
+            if stack:
+                stack[-1][1] += 1
+            pos = end
+        elif ENDIF_DIRECTIVE.match(head):
+            regions.append((pos, start, tuple(tuple(f) for f in stack)))
+            if stack:
+                stack.pop()
+            pos = end
+    regions.append((pos, len(text), tuple(tuple(f) for f in stack)))
+    return regions
+
+
+def branch_at(regions, offset):
+    for a, b, path in regions:
+        if a <= offset <= b:
+            return path
+    return ()
+
+
+def type_decl_info(decl, tokens):
+    """(is_partial, kind, arity) of a type declaration header."""
+    k, end = decl.header
+    is_partial = False
+    while k < end and not tokens[k].keyword_in(cs_source.TYPE_KEYWORDS):
+        if tokens[k].is_("partial"):
+            is_partial = True
+        k += 1
+    kind = tokens[k].text if k < end else ""
+    k += 1
+    if kind == "record":
+        if k < end and tokens[k].keyword_in(("class", "struct")):
+            kind = "record " + tokens[k].text
+            k += 1
+        else:
+            kind = "record class"
+    arity = 0
+    if k + 1 < end and tokens[k + 1].is_("<"):
+        arity = 1
+        depth = 0
+        inner = 0
+        for j in range(k + 1, end):
+            t = tokens[j]
+            if t.kind == "punct" and t.text in "([":
+                inner += 1
+            elif t.kind == "punct" and t.text in ")]":
+                inner = max(0, inner - 1)
+            elif inner == 0 and t.is_("<"):
+                depth += 1
+            elif inner == 0 and t.is_(">"):
+                depth -= 1
+                if depth == 0:
+                    break
+            elif depth == 1 and inner == 0 and t.is_(","):
+                arity += 1
+    return is_partial, kind, arity
+
+
+def sync_context_groups(declarations, tokens, known_sync_context_names=None, branch_regions=None):
+    """[[Declaration]] of type declarations (grouped by partial type within one file) deriving from
+    SynchronizationContext directly or through another type in the file or another tracked file (#181, #283, #299).
+    When branch_regions is provided, partial parts are merged only when they share the same #if/#elif/#else branch
+    context (failing closed when overrides live in a different conditional branch)."""
+    groups = []
+    by_key = {}
+    for decl, enclosing in declarations_with_types(declarations):
+        if decl.kind != "type":
+            continue
+        is_partial, kind, arity = type_decl_info(decl, tokens)
+        if is_partial:
+            enclosing_key = tuple((t.name, type_decl_info(t, tokens)[2]) for t in enclosing)
+            key = ("partial", decl.namespace, enclosing_key, kind, decl.name, arity)
+            if branch_regions is not None:
+                key = key + (branch_at(branch_regions, tokens[decl.header[0]].start),)
+        else:
+            key = ("single", id(decl))
+        if key not in by_key:
+            by_key[key] = []
+            groups.append(by_key[key])
+        by_key[key].append(decl)
     aliases = UsingAliases(tokens)
-    bases = {id(decl): {name for _, name in resolved_base_names(decl, tokens, aliases)} for decl in types}
+    group_bases = [
+        {name for decl in group for _, name in resolved_base_names(decl, tokens, aliases)}
+        for group in groups
+    ]
     derived_names = set(known_sync_context_names) if known_sync_context_names else {"SynchronizationContext"}
     derived = []
     seen = set()
     changed = True
     while changed:
         changed = False
-        for decl in types:
-            if id(decl) in seen:
+        for idx, group in enumerate(groups):
+            if idx in seen:
                 continue
-            if bases[id(decl)] & derived_names:
-                seen.add(id(decl))
-                derived.append(decl)
-                if decl.name:
-                    derived_names.add(decl.name)
+            if group_bases[idx] & derived_names:
+                seen.add(idx)
+                derived.append(group)
+                if group[0].name:
+                    derived_names.add(group[0].name)
                 changed = True
     return derived
 
 
-def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names=None):
-    """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy (#181, #283)."""
+def sync_context_subclasses(declarations, tokens, known_sync_context_names=None):
+    """Type declarations (including every partial part in the same file, across #if branches) deriving from
+    SynchronizationContext directly or through another type in the file or another tracked file (#181, #283, #299)."""
+    return [decl for group in sync_context_groups(declarations, tokens, known_sync_context_names) for decl in group]
+
+
+def incomplete_sync_context_sites(declarations, tokens, known_sync_context_names=None, branch_regions=None):
+    """[(token, derived_name, [missing])] for SynchronizationContext subclasses missing override Post/Send/CreateCopy
+    (#181, #283, #299). Parts of a partial type in one file (and same conditional branch) are merged; cross-file
+    partial types are not merged."""
     sites = []
-    for decl in sync_context_subclasses(declarations, tokens, known_sync_context_names):
+    for group in sync_context_groups(declarations, tokens, known_sync_context_names, branch_regions=branch_regions):
         overrides = {
             member.name
+            for decl in group
             for member in decl.children
             if member.kind == "member" and member.is_method and "override" in member.modifiers
         }
         missing = [name for name in SYNC_CONTEXT_REQUIRED_OVERRIDES if name not in overrides]
-        if missing and decl.name_token is not None:
-            sites.append((decl.name_token, decl.name, missing))
+        if missing:
+            token = next((d.name_token for d in group if d.name_token is not None), None)
+            if token is not None:
+                sites.append((token, group[0].name, missing))
     return sites
 
 
@@ -1017,8 +1193,9 @@ def check_shape(root):
             problems.append(unreadable(rel, e))
             continue
         parsed[rel] = (text, declarations, parser, code)
-    sync_context_names, banned_base_map, smoke_derived = collect_derived_types(
-        root, {rel: (decls, parser) for rel, (_, decls, parser, _) in parsed.items()})
+    sync_context_names, banned_base_map, outside_derived, smoke_declared, unreadable_outside = collect_derived_types(
+        root, {rel: (decls, parser) for rel, (_, decls, parser, _) in parsed.items()}, suite_sources=sources)
+    problems.extend(unreadable_outside)
     extra_typeof_types = (
         sync_context_names
         | {name for name, root_banned in banned_base_map.items() if root_banned in BANNED_TYPEOF_TYPES}
@@ -1049,7 +1226,8 @@ def check_shape(root):
                                             rel, line(attribute.token.start), attribute.name))
         if smoke:
             continue
-        for pos, what, why in banned_sites(code, parser.tokens, extra_typeof_types, smoke_derived):
+        for pos, what, why in banned_sites(
+                code, parser.tokens, extra_typeof_types, outside_derived, smoke_declared, rel=rel):
             problems.append("{}:{}: {}: {} (test-architecture.md section 3)".format(rel, line_of(code, pos), what, why))
         spans = []
         for hop in [h for h in hops if h.rel == rel]:
@@ -1083,7 +1261,9 @@ def check_shape(root):
             problems.append("{}:{}: `{} : {}`{}: deriving from a banned type hides its members under another name from "
                             "the text half of gate 7 (#181, #283) (test-architecture.md section 3)".format(
                                 rel, line(tok.start), derived, tok.text, via))
-        for tok, derived, missing in incomplete_sync_context_sites(declarations, parser.tokens, sync_context_names):
+        branch_regions = conditional_branch_map(text, parser.lexer)
+        for tok, derived, missing in incomplete_sync_context_sites(
+                declarations, parser.tokens, sync_context_names, branch_regions=branch_regions):
             problems.append("{}:{}: `{}` derives from SynchronizationContext without overriding {} (#181, #283): an "
                             "inherited Post, Send or CreateCopy can queue work to the thread pool or return a base "
                             "SynchronizationContext (test-architecture.md section 3)".format(
