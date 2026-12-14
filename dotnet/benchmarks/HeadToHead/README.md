@@ -615,7 +615,7 @@ stripping level and reads it back. The configuration's project defines come from
   with `Bind` and `Map`. `stripped-measure` compares each value with `ADAPTER_CHECKS` (an error by its kind: its
   message is Unity's), in order, and refuses a run in no frame, of another player, or with a crash line.
   - **What they allocate (#164).** The allocation suite measures calls that complete within one frame, so it measures
-    the requests on .NET only. After the checks, the same run measures them over frames
+    the requests on .NET only (the Editor cannot, #317). After the checks, the same run measures them over frames
     (`NopeAdapters.Allocation`): after a full collection `GarbageCollector.GCMode` is `Manual`, as the players measure
     heap B/op (`FrameSliced`, GcOff), and the growth of `GC.GetTotalMemory(false)` over a second phase is divided by its
     requests (the first phase refills what the collection freed). A phase ends after 4,096 requests (1,048,576 reads

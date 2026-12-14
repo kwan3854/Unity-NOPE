@@ -1,12 +1,10 @@
 // Generated from AdapterUniTaskAllocationTests.cs by dotnet/tools/FlavorTwins. Do not edit: change that file and run the tool with `write`.
-#if NOPE_AWAITABLE && NOPE_WEBREQUEST_SUPPORT
-using NUnit.Framework;
-#if !UNITY_5_3_OR_NEWER
+#if NOPE_AWAITABLE && NOPE_WEBREQUEST_SUPPORT && !UNITY_5_3_OR_NEWER
 using NOPE.ModuleDoubles;
 using NOPE.Runtime.UnityKit;
+using NUnit.Framework;
 using UnityEngine.Networking;
 using static NOPE.Tests.Suite.Allocation.AwaitableAllocationInputs;
-#endif
 
 namespace NOPE.Tests.Suite.Allocation
 {
@@ -14,21 +12,17 @@ namespace NOPE.Tests.Suite.Allocation
     /// The requests of the Unity adapters (#147) in the Awaitable flavor: one call that sends a request, which the
     /// UnityWebRequest double of .NET completes after the call, and its result (AllocationFixture explains a case).
     /// The rows in parentheses make the same request by hand, so where a member has their number, the adapter adds
-    /// nothing to what the request costs. In Unity a request completes in a later frame, and the allocation suite
-    /// measures calls that complete within one frame (test-architecture.md section 3): the test is skipped there,
-    /// with that reason.
+    /// nothing to what the request costs. .NET only (DotnetOnly): in Unity a request completes in a later frame, and the
+    /// allocation suite measures calls that complete within one frame (test-architecture.md section 3). The release players
+    /// of the code-size gate measure these requests in Unity, over frames and against the same request by hand (#281;
+    /// dotnet/benchmarks/HeadToHead/README.md, "NOPE's Unity adapters in stripped players"); the Editor cannot (#317).
     /// </summary>
     public sealed class AdapterAwaitableAllocationTests : AllocationFixture
     {
         [Test]
+        [Category("DotnetOnly")]
         public void Requests_Awaitable_Allocation()
         {
-#if UNITY_5_3_OR_NEWER
-            Assert.Ignore(
-                "Not measured in Unity: a request completes in a later frame, and the allocation suite measures calls that "
-                + "complete within one frame (test-architecture.md section 3). The release players of the code-size gate measure them "
-                + "over frames (#317: dotnet/benchmarks/HeadToHead/README.md, \"NOPE's Unity adapters in stripped players\").");
-#else
             // The double records what was created and sent unless told not to; that list would grow in the measurement.
             WebRequestDouble.Reset();
             WebRequestDouble.Recording = false;
@@ -102,17 +96,14 @@ namespace NOPE.Tests.Suite.Allocation
             {
                 WebRequestDouble.Reset();
             }
-#endif
         }
 
-#if !UNITY_5_3_OR_NEWER
         private const string Url = "http://127.0.0.1:9/nope";
         private const string Body = "body";
         private const string NotFoundText = "HTTP/1.1 404 Not Found";
         private const string ByHand = "the request by hand (the row in parentheses) and nothing of the adapter's own: its wait object is pooled";
         private const string DoubleAwaitable =
             "on .NET also what the Awaitable double allocates for the call (the Awaitable and the state machine of the async method); Unity takes Awaitables from a pool";
-#endif
     }
 }
 #endif
