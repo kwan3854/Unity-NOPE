@@ -87,6 +87,8 @@ var r6 = Result<int, SomeErrorEnum>.Failure(SomeErrorEnum.FileNotFound);
   → "条件为真时返回失败，否则返回成功"
 - **`Of(func, errorConverter)`**  
   → 包装try/catch块，如果无异常则返回成功，否则转换异常并返回失败
+- **`Of(func, errorConverter, CatchPolicy.PropagateCancellation)`**  
+  → 同上，但 `OperationCanceledException` 不会变成失败，而是离开这次调用。`MapSafe`、`BindSafe` 和 `TapSafe` 也接受这个策略：[取消：失败还是取消](async.md#取消失败还是取消)。
 
 ```csharp
 var x = 10;

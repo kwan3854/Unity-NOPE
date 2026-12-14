@@ -589,6 +589,10 @@ namespace NOPE.Tools.Tests
             // that had no catalogued mutant).
             // G81-G84: issue #103 (the array and List<T> paths of TryFirst(predicate) and TryLast(predicate), twins of
             // G03 and G04).
+            // CP01-CP77: issue #106 (the overloads with a CatchPolicy: the test of the policy, CP01-CP05; every catch
+            // that asks it, CP06-CP25 and CP30-CP42; the four UniTask overloads that pass it on, CP26-CP29; the 26
+            // overloads without a policy, which pass IncludeCancellation, CP43-CP68; the token, the instance and the
+            // handler of a cancellation that leaves, CP69-CP75; ToMaybe, CP76 and CP77).
             Assert.That(
                 added.Select(mutant => mutant.Id),
                 Is.EqualTo(new[]
@@ -634,6 +638,14 @@ namespace NOPE.Tools.Tests
                     "SV11", "SV12", "SV13", "SV14", "SV15", "SV16", "SV17", "SV18",
                     "FP01", "FP02", "FP03", "FP04", "FP05", "FP06", "FP07", "FP08", "FP09", "FP10",
                     "FP11", "FP12", "FP13", "FP14", "FP15", "FP16", "FP17", "FP18", "FP19", "FP20",
+                    "CP01", "CP02", "CP03", "CP04", "CP05", "CP06", "CP07", "CP08", "CP09", "CP10",
+                    "CP11", "CP12", "CP13", "CP14", "CP15", "CP16", "CP17", "CP18", "CP19", "CP20",
+                    "CP21", "CP22", "CP23", "CP24", "CP25", "CP26", "CP27", "CP28", "CP29", "CP30",
+                    "CP31", "CP32", "CP33", "CP34", "CP35", "CP36", "CP37", "CP38", "CP39", "CP40",
+                    "CP41", "CP42", "CP43", "CP44", "CP45", "CP46", "CP47", "CP48", "CP49", "CP50",
+                    "CP51", "CP52", "CP53", "CP54", "CP55", "CP56", "CP57", "CP58", "CP59", "CP60",
+                    "CP61", "CP62", "CP63", "CP64", "CP65", "CP66", "CP67", "CP68", "CP69", "CP70",
+                    "CP71", "CP72", "CP73", "CP74", "CP75", "CP76", "CP77",
                 }));
             Assert.That(added.Where(mutant => string.IsNullOrWhiteSpace(mutant.Added)).Select(mutant => mutant.Id), Is.Empty);
         }

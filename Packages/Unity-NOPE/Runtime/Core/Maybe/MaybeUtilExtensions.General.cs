@@ -118,6 +118,34 @@ namespace NOPE.Runtime.Core.Maybe
             var maybe = await asyncMaybe;
             return maybe._hasValue ? maybe : Maybe<T>.From(fallbackValue);
         }
+
+        /// <summary>
+        /// The value of a task whose cancellation UniTask's <c>SuppressCancellationThrow()</c> turned into a value:
+        /// "a value, unless canceled" (#106). <c>await LoadAsync(token).SuppressCancellationThrow().ToMaybe()</c> is
+        /// None when the task was canceled and Maybe.From(value) otherwise. A fault of the task is not a cancellation
+        /// and still faults the returned task.
+        /// <para>
+        /// Maybe.From turns <c>null</c> into None, so for a reference type (or a <c>Nullable</c>) a task that
+        /// completed with <c>null</c> gives None too, as a canceled one does. Code that has to tell the two apart
+        /// reads <c>IsCanceled</c> of the tuple instead.
+        /// </para>
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Maybe<T>> ToMaybe<T>(
+            this UniTask<(bool IsCanceled, T Result)> task)
+        {
+            return AsyncCoreUniTask.Then<(bool IsCanceled, T Result), byte, byte, byte, Maybe<T>, ToMaybeStepUniTask<T>>(
+                task, AsyncCoreUniTask.NoExtra, AsyncCoreUniTask.NoExtra, AsyncCoreUniTask.NoExtra);
+        }
+
+        private struct ToMaybeStepUniTask<T> : AsyncCoreUniTask.IThen<(bool IsCanceled, T Result), byte, byte, byte, Maybe<T>>
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public Maybe<T> Invoke((bool IsCanceled, T Result) outcome, byte state, byte callback, byte extra)
+            {
+                return outcome.IsCanceled ? Maybe<T>.None : Maybe<T>.From(outcome.Result);
+            }
+        }
 #endif
 
 #if NOPE_AWAITABLE // generated from dotnet/tools/AsyncOverloads/Templates/Maybe/MaybeUtilExtensions.General.template#General

@@ -94,6 +94,32 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 
 `NOPE_UNITASK`에서는 모든 핸들러가 기다린 태스크가 완료되는 곳에서 실행됩니다([메인 스레드로 돌아오기](when-cfe-is-better.md#메인-스레드로-돌아오는-동작에-기대고-있을-때)). 오버로드별 규칙: [동작 계약 A6a](../../../../docs/testing/behavior-contract.md#asynchronous-overloads).
 
+## 취소: 실패인가 취소인가
+
+`Result.Of`, `MapSafe`, `BindSafe`, `TapSafe`는 콜백이 던진 모든 예외를 실패로 바꿉니다. `OperationCanceledException`도 그중 하나입니다. 파괴된 오브젝트의 토큰이 다운로드를 취소하면 파이프라인은 실패를 들고 계속 진행되고, 오류 핸들러가 취소와 실제 오류를 구분해야 합니다.
+
+둘을 구분하려면 마지막 인수로 `CatchPolicy.PropagateCancellation`을 넘기세요:
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadAsync(int id, CancellationToken ct) =>
+    Result.Of(() => DownloadAsync(id, ct), static _ => GameError.Server, CatchPolicy.PropagateCancellation);
+```
+
+- 콜백의 취소는 호출 밖으로 나갑니다. 동기 오버로드는 예외를 다시 던지고, 비동기 오버로드는 `Map`과 `Bind`처럼 취소된 태스크를 반환합니다. 이때 오류 핸들러는 호출되지 않습니다.
+- 그 밖의 예외는 지금처럼 오류 핸들러를 거쳐 실패가 됩니다.
+- 취소는 모든 `OperationCanceledException`입니다. `TaskCanceledException` 같은 파생 타입도 포함하며, 토큰은 따지지 않습니다.
+- `CatchPolicy.IncludeCancellation`은 정책이 없는 오버로드의 동작입니다. 따라서 기존 코드는 전과 똑같이 동작합니다.
+
+네 메서드의 모든 오버로드에 이 형태가 있습니다. 동기와 비동기, UniTask와 `Awaitable` 모두입니다.
+
+**`SuppressCancellationThrow()`에서 `Maybe`로 (UniTask).** UniTask의 `SuppressCancellationThrow()`는 예외를 던지는 대신 `(bool IsCanceled, T Result)`를 반환합니다. `ToMaybe()`는 이것을 `Maybe<T>`로 바꿉니다. 태스크가 취소되었으면 `None`, 아니면 결과입니다.
+
+```csharp
+Maybe<Profile> profile = await DownloadAsync(id, ct).SuppressCancellationThrow().ToMaybe();
+```
+
+결과가 `null`이면 `Maybe<T>.From(null)`과 마찬가지로 `None`입니다. 그래서 `ToMaybe()`로는 취소된 태스크와 `null`로 완료된 태스크를 구분할 수 없습니다. 그 차이가 중요하면 `IsCanceled`를 직접 읽으세요.
+
 ## 예외: 실패마다 인스턴스 하나
 
 태스크가 실패하면 그 `async` 메서드나 NOPE의 비동기 연산자가 예외를 `ExceptionDispatchInfo`로 캡처하고, 태스크를 await하면 그 예외를 다시 던집니다. IL2CPP에서는 같은 인스턴스를 이렇게 다시 던질 때마다 스택 트레이스가 끝없이 길어집니다. 예외 하나를 필드에 두고 실패할 때마다 던지지 말고, 실패마다 새로 만들거나 `Result<T, E>`로 오류 값을 반환하세요. 숫자는 [성능](performance.md#il2cpp에서-예외-인스턴스-재사용)에 있습니다.

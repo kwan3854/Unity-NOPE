@@ -224,7 +224,7 @@ _ = Save(data);   // 괜찮음: 명시적으로 버림
 | <a id="예제-프로젝트"></a><a id="csharpfunctionalextensions에서-옮겨-오기"></a>[시작하기](Packages/Unity-NOPE/Documentation~/ko/getting-started.md) | 자세한 설치, 심볼, 스트리핑된 플레이어, 샘플, 같은 파일의 R3 |
 | <a id="resultte-사용법"></a><a id="1-result-생성하기"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-출력과-분해"></a><a id="6-컨텍스트가-필요한-파이프라인"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/ko/result.md) | Result 생성, 결합, 연결; 출력과 분해; 상태 전달 오버로드 |
 | <a id="maybet-사용법"></a><a id="1-maybe-생성하기"></a><a id="2-주요-maybe-메서드"></a><a id="3-컬렉션-헬퍼"></a><a id="4-linq-통합"></a><a id="5-unity-오브젝트-생존-확인-파괴된-오브젝트"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/ko/maybe.md) | Maybe 생성, 메서드, 컬렉션 헬퍼, LINQ, Unity 오브젝트 생존 확인 |
-| <a id="비동기-지원"></a><a id="nope_unitask-또는-nope_awaitable"></a><a id="두-심볼을-함께-정의하기"></a><a id="동기--비동기-브리징"></a>[비동기](Packages/Unity-NOPE/Documentation~/ko/async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징 |
+| <a id="비동기-지원"></a><a id="nope_unitask-또는-nope_awaitable"></a><a id="두-심볼을-함께-정의하기"></a><a id="동기--비동기-브리징"></a>[비동기](Packages/Unity-NOPE/Documentation~/ko/async.md) | UniTask 또는 `Awaitable`, 두 심볼을 함께 정의하기, 동기 ↔ 비동기 브리징, 취소를 취소로 남기기(`CatchPolicy`) |
 | <a id="unity-어댑터-unitywebrequest와-jsonutility"></a>[Unity 어댑터](Packages/Unity-NOPE/Documentation~/ko/unity-adapters.md) | `UnityWebRequest`와 `JsonUtility`를 Result로 |
 | [분석기](Packages/Unity-NOPE/Documentation~/ko/analyzers.md) | `NOPE001`~`NOPE008`이 보고하는 것과 건너뛰는 것, 심각도, 억제, 코드 수정 |
 | <a id="간단한-이전--이후-비교"></a><a id="nope-없이"></a><a id="nope-사용"></a><a id="사용-예제"></a>[예제](Packages/Unity-NOPE/Documentation~/ko/examples.md) | 이전과 이후, 그리고 짧은 레시피 |

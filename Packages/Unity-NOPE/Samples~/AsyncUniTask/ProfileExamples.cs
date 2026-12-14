@@ -2,7 +2,8 @@
 // - Synchronous steps take synchronous callbacks. When the task before them has already succeeded (a cache hit), they
 //   run at once, without an await (NOPE's fast path), and the whole pipeline allocates nothing.
 // - The CancellationToken, like any other context, goes in as the state, so the static lambdas capture nothing.
-// - A cancellation stays a cancellation: ProfileService.LoadAsync rethrows it instead of turning it into a failure.
+// - A cancellation stays a cancellation: ProfileService.LoadAsync lets it leave (CatchPolicy.PropagateCancellation)
+//   instead of turning it into a failure.
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NOPE.Runtime.Core.Result;

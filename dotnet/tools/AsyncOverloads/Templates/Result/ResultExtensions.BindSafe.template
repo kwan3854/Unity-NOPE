@@ -1,6 +1,7 @@
 @// The async overloads of Packages/Unity-NOPE/Runtime/Core/Result/ResultExtensions.BindSafe.cs, for both backends (#101).
 @// Syntax: dotnet/tools/AsyncOverloads/README.md. After a change, run in dotnet/: dotnet run -c Release --project tools/AsyncOverloads -- generate
 @block BindSafe
+@// #106 (code size): an overload without a policy is not a method of its own. It calls its overload with a CatchPolicy and IncludeCancellation, whose code is what it was, so the two share one state machine.
         /// <summary>
         /// Flat-maps (binds) the value of a successful Result into another Result,
         /// safely handling exceptions that may occur during the binding process.
@@ -8,19 +9,53 @@
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
 @// #307 (code size): the UniTask overload forwards to its task-receiver overload with a completed UniTask, which allocates nothing, so it has no state machine of its own; an Awaitable has no allocation-free completed task.
 @uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
             Func<Exception, E> errorHandler)
         {
-            return ResultExtensions.BindSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncBinder, errorHandler);
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncBinder, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+@awaitable
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(result, asyncBinder, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+@end
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result, as BindSafe without a policy does,
+        /// with a <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the binder, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+@// #307 (code size): as the overload without a policy, above.
+@uniTask
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, UniTask<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncBinder, errorHandler, policy);
         }
 @end
 @awaitable
         public static async Awaitable<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<Result<TNew, E>>> asyncBinder,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
@@ -30,6 +65,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -40,10 +76,29 @@
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this $Task<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Result<TNew, E>> binder,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(asyncResult, binder, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result, as BindSafe without a policy does,
+        /// with a <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the binder, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+        public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Result<TNew, E>> binder,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -54,6 +109,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -63,9 +119,27 @@
         /// safely handling exceptions that may occur during the binding process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
+            this $Task<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder,
+            Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.BindSafe<TOriginal, TNew, E>(asyncResult, asyncBinder, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Flat-maps (binds) the value of a successful Result into another Result, as BindSafe without a policy does,
+        /// with a <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the binder, thrown or as the end of its task, is not handed to
+        /// <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
 @fastpath
 @comment
-            // #82: as MapSafe(UniTask<Result>, async selector, errorHandler) in ResultExtensions.MapSafe.cs.
+            // #82: as MapSafe(UniTask<Result>, async selector, errorHandler, policy) in ResultExtensions.MapSafe.cs.
 @end
 @entry
                     var result = asyncResult.GetAwaiter().GetResult();
@@ -86,17 +160,19 @@
                         }
                         catch (Exception ex)
                         {
+                            if (policy.Propagates(ex)) throw;
                             outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
                         }
 
-                        if (pending) return AwaitBound(task, errorHandler);
+                        if (pending) return AwaitBound(task, errorHandler, policy);
                     }
 
 @end
         public static async $Task<Result<TNew, E>> BindSafe<TOriginal, TNew, E>(
             this $Task<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, $Task<Result<TNew, E>>> asyncBinder,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -112,6 +188,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
             }
 
@@ -121,6 +198,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
 @end
@@ -131,6 +209,7 @@
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
 @end

@@ -224,7 +224,7 @@ _ = Save(data);   // 没问题：明确地丢弃
 | <a id="示例项目"></a><a id="从-csharpfunctionalextensions-迁移"></a>[快速开始](Packages/Unity-NOPE/Documentation~/zh-CN/getting-started.md) | 详细的安装、定义符号、经过裁剪的播放器、示例（Samples）、在同一文件中使用 R3 |
 | <a id="resultte使用指南"></a><a id="1-创建result"></a><a id="2-combine--combinevalues"></a><a id="3-successif-failureif-of"></a><a id="4-bind-map-maperror-tap-ensure-match-finally"></a><a id="5-输出与解构"></a><a id="6-需要上下文的管道"></a>[Result\<T, E\>](Packages/Unity-NOPE/Documentation~/zh-CN/result.md) | 创建、组合与链接 Result；输出与解构；状态传递重载 |
 | <a id="maybet使用指南"></a><a id="1-创建maybe"></a><a id="2-核心maybe方法"></a><a id="3-集合辅助方法"></a><a id="4-linq集成"></a><a id="5-unity-对象存活检查已销毁的对象"></a>[Maybe\<T\>](Packages/Unity-NOPE/Documentation~/zh-CN/maybe.md) | 创建 Maybe、方法、集合辅助方法、LINQ、Unity 对象存活检查 |
-| <a id="异步支持"></a><a id="nope_unitask-与-nope_awaitable"></a><a id="同时定义两个符号"></a><a id="同步--异步桥接"></a>[异步](Packages/Unity-NOPE/Documentation~/zh-CN/async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接 |
+| <a id="异步支持"></a><a id="nope_unitask-与-nope_awaitable"></a><a id="同时定义两个符号"></a><a id="同步--异步桥接"></a>[异步](Packages/Unity-NOPE/Documentation~/zh-CN/async.md) | UniTask 或 `Awaitable`、同时定义两个符号、同步 ↔ 异步桥接、让取消保持为取消（`CatchPolicy`） |
 | <a id="unity-适配器-unitywebrequest-与-jsonutility"></a>[Unity 适配器](Packages/Unity-NOPE/Documentation~/zh-CN/unity-adapters.md) | 把 `UnityWebRequest` 和 `JsonUtility` 变成 Result |
 | [分析器](Packages/Unity-NOPE/Documentation~/zh-CN/analyzers.md) | `NOPE001` 至 `NOPE008` 报告与跳过的内容、严重级别、抑制、代码修复 |
 | <a id="快速对比"></a><a id="不使用nope"></a><a id="使用nope"></a><a id="使用示例"></a>[示例](Packages/Unity-NOPE/Documentation~/zh-CN/examples.md) | 前后对比和简短的用法 |

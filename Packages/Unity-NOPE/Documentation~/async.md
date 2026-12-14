@@ -94,6 +94,32 @@ var text = await Result.Of(load, ex => { label.text = ex.Message; return ex.Mess
 
 With `NOPE_UNITASK`, every handler runs where the awaited task completes ([returning to the main thread](when-cfe-is-better.md#you-rely-on-returning-to-the-main-thread)). The rule for each overload: [behavior contract, A6a](../../../docs/testing/behavior-contract.md#asynchronous-overloads).
 
+## Cancellation: failure or cancellation
+
+`Result.Of`, `MapSafe`, `BindSafe` and `TapSafe` turn every exception of their callback into a failure. An `OperationCanceledException` is one of them: when the token of a destroyed object cancels a download, the pipeline goes on with a failure, and the error handler has to tell a cancellation from a real error.
+
+To keep the two apart, pass `CatchPolicy.PropagateCancellation` as the last argument:
+
+```csharp
+UniTask<Result<Profile, GameError>> LoadAsync(int id, CancellationToken ct) =>
+    Result.Of(() => DownloadAsync(id, ct), static _ => GameError.Server, CatchPolicy.PropagateCancellation);
+```
+
+- A cancellation of the callback leaves the call. A synchronous overload rethrows it; an asynchronous one returns a canceled task, as `Map` and `Bind` do. The error handler is not called for it.
+- Every other exception still becomes a failure through the error handler.
+- A cancellation is any `OperationCanceledException`, also a derived one such as `TaskCanceledException`, whatever its token.
+- `CatchPolicy.IncludeCancellation` is what the overloads without a policy do, so existing code behaves as before.
+
+Every overload of the four methods has this form, synchronous and asynchronous, with UniTask and with `Awaitable`.
+
+**From `SuppressCancellationThrow()` to a `Maybe` (UniTask).** UniTask's `SuppressCancellationThrow()` returns `(bool IsCanceled, T Result)` instead of throwing. `ToMaybe()` makes a `Maybe<T>` of it: `None` when the task was canceled, otherwise the result.
+
+```csharp
+Maybe<Profile> profile = await DownloadAsync(id, ct).SuppressCancellationThrow().ToMaybe();
+```
+
+A `null` result is `None` too, as with `Maybe<T>.From(null)`, so `ToMaybe()` cannot tell a canceled task from one that completed with `null`. Where that difference matters, read `IsCanceled` yourself.
+
 ## Exceptions: one instance per failure
 
 When a task faults, its `async` method or NOPE's asynchronous operator captures the exception with `ExceptionDispatchInfo`, and awaiting the task rethrows it. On IL2CPP, every such rethrow of the same instance makes its stack trace longer, without bound. Do not keep one exception in a field and throw it on every failure: create one per failure, or return an error value with `Result<T, E>`. [Performance](performance.md#reusing-one-exception-on-il2cpp) has the numbers.

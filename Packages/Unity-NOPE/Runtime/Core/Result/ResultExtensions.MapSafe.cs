@@ -43,18 +43,65 @@ namespace NOPE.Runtime.Core.Result
             }
         }
 
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector is rethrown and <paramref name="errorHandler"/>
+        /// does not run; every other exception becomes Failure(errorHandler(ex)). With
+        /// <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        public static Result<TNew, E> MapSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, TNew> selector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
+            if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
+
+            try
+            {
+                return new Result<TNew, E>(selector(result._value), true, default);
+            }
+            catch (Exception ex)
+            {
+                if (policy.Propagates(ex)) throw;
+                return new Result<TNew, E>(default, false, errorHandler(ex));
+            }
+        }
+
 #if NOPE_UNITASK // generated from dotnet/tools/AsyncOverloads/Templates/Result/ResultExtensions.MapSafe.template#MapSafe
         /// <summary>
         /// Maps the value of a successful Result into a new form.
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
-            return ResultExtensions.MapSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector, errorHandler);
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(new UniTask<Result<TOriginal, E>>(result), asyncSelector, errorHandler, policy);
         }
 
         /// <summary>
@@ -62,10 +109,29 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(asyncResult, selector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -76,6 +142,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -85,18 +152,38 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
         {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(asyncResult, asyncSelector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+#if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
+        public static UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this UniTask<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, UniTask<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
+        {
             // #82: the synchronous fast path, see Map(UniTask<Result>, selector) in ResultExtensions.Map.cs. With a
             // receiver that has already succeeded, this is MapSafeCore after its await, without the state machine while
             // nothing is pending. A failure of the selector before its task is pending goes through
-            // FailedBeforeSuspension, as there; an exception that leaves it (the handler's, converted) faults the task
-            // through the outer catch, as the builder of MapSafeCore faults it. A selector's task that is still pending
-            // is awaited by AwaitSelected, where MapSafeCore would await it.
+            // FailedBeforeSuspension, as there; an exception that leaves it (the handler's, converted, or a
+            // cancellation that the policy propagates) ends the task through the outer catch, as the builder of
+            // MapSafeCore ends it. A selector's task that is still pending is awaited by AwaitSelected, where
+            // MapSafeCore would await it.
             var completed = false;
             Result<TNew, E> outcome = default;
             try
@@ -121,10 +208,11 @@ namespace NOPE.Runtime.Core.Result
                         }
                         catch (Exception ex)
                         {
+                            if (policy.Propagates(ex)) throw;
                             outcome = FailedBeforeSuspension<TNew, E>(ex, errorHandler);
                         }
 
-                        if (pending) return AwaitSelected(task, errorHandler);
+                        if (pending) return AwaitSelected(task, errorHandler, policy);
                     }
 
                     completed = true;
@@ -135,19 +223,21 @@ namespace NOPE.Runtime.Core.Result
                 return UniTask.FromException<Result<TNew, E>>(ex);
             }
 
-            if (!completed) return MapSafeCore<TOriginal, TNew, E>(asyncResult, asyncSelector, errorHandler);
+            if (!completed) return MapSafeCore<TOriginal, TNew, E>(asyncResult, asyncSelector, errorHandler, policy);
             return new UniTask<Result<TNew, E>>(outcome);
         }
 
         private static async UniTask<Result<TNew, E>> MapSafeCore<TOriginal, TNew, E>(
             UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
 #else
         public static async UniTask<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this UniTask<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, UniTask<TNew>> asyncSelector,
-            Func<Exception, E> errorHandler)
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
 #endif
         {
             var result = await asyncResult;
@@ -162,6 +252,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return FailedBeforeSuspension<TNew, E>(ex, errorHandler);
             }
 
@@ -171,6 +262,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -178,10 +270,10 @@ namespace NOPE.Runtime.Core.Result
 #if ENABLE_MONO || ENABLE_IL2CPP || NOPE_SYNC_FAST_PATH
         /// <summary>
         /// The end of MapSafeCore when the selector's task is pending (#82): awaits it, and hands its failure to the
-        /// handler. It suspends at that await as MapSafeCore does, so an exception of the handler leaves as the thrown
-        /// instance.
+        /// handler, or lets a cancellation leave when the policy propagates it (#106). It suspends at that await as
+        /// MapSafeCore does, so an exception of the handler, or that cancellation, leaves as the thrown instance.
         /// </summary>
-        private static async UniTask<Result<TNew, E>> AwaitSelected<TNew, E>(UniTask<TNew> task, Func<Exception, E> errorHandler)
+        private static async UniTask<Result<TNew, E>> AwaitSelected<TNew, E>(UniTask<TNew> task, Func<Exception, E> errorHandler, CatchPolicy policy)
         {
             try
             {
@@ -189,16 +281,17 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
 
         /// <summary>
         /// The end of BindSafeCore when the binder's task is pending (#82): awaits it, and hands its failure to the
-        /// handler. It suspends at that await as BindSafeCore does, so an exception of the handler leaves as the thrown
-        /// instance.
+        /// handler, or lets a cancellation leave when the policy propagates it (#106). It suspends at that await as
+        /// BindSafeCore does, so an exception of the handler, or that cancellation, leaves as the thrown instance.
         /// </summary>
-        private static async UniTask<Result<TNew, E>> AwaitBound<TNew, E>(UniTask<Result<TNew, E>> task, Func<Exception, E> errorHandler)
+        private static async UniTask<Result<TNew, E>> AwaitBound<TNew, E>(UniTask<Result<TNew, E>> task, Func<Exception, E> errorHandler, CatchPolicy policy)
         {
             try
             {
@@ -206,6 +299,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -256,10 +350,29 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Result<TOriginal, E> result,
             Func<TOriginal, Awaitable<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(result, asyncSelector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this Result<TOriginal, E> result,
+            Func<TOriginal, Awaitable<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
 
@@ -269,6 +382,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -278,10 +392,29 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, TNew> selector,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(asyncResult, selector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this Awaitable<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, TNew> selector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -292,6 +425,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
@@ -301,10 +435,29 @@ namespace NOPE.Runtime.Core.Result
         /// safely handling exceptions that may occur during the mapping process.
         /// </summary>
         /// <returns>A new Result containing the bound value or an error if an exception occurred.</returns>
-        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
             this Awaitable<Result<TOriginal, E>> asyncResult,
             Func<TOriginal, Awaitable<TNew>> asyncSelector,
             Func<Exception, E> errorHandler)
+        {
+            return ResultExtensions.MapSafe<TOriginal, TNew, E>(asyncResult, asyncSelector, errorHandler, CatchPolicy.IncludeCancellation);
+        }
+
+        /// <summary>
+        /// Maps the value of a successful Result into a new form, as MapSafe without a policy does, with a
+        /// <see cref="CatchPolicy"/> (#106). With <see cref="CatchPolicy.PropagateCancellation"/> an
+        /// <see cref="OperationCanceledException"/> of the selector, thrown or as the end of its task, is not handed
+        /// to <paramref name="errorHandler"/>: the returned task is canceled. Every other exception becomes
+        /// Failure(errorHandler(ex)). With <see cref="CatchPolicy.IncludeCancellation"/> this is the overload without
+        /// a policy.
+        /// </summary>
+        /// <returns>A new Result containing the mapped value or an error if an exception occurred.</returns>
+        public static async Awaitable<Result<TNew, E>> MapSafe<TOriginal, TNew, E>(
+            this Awaitable<Result<TOriginal, E>> asyncResult,
+            Func<TOriginal, Awaitable<TNew>> asyncSelector,
+            Func<Exception, E> errorHandler,
+            CatchPolicy policy)
         {
             var result = await asyncResult;
             if (!result.IsSuccess) return new Result<TNew, E>(default, false, result._error);
@@ -315,6 +468,7 @@ namespace NOPE.Runtime.Core.Result
             }
             catch (Exception ex)
             {
+                if (policy.Propagates(ex)) throw;
                 return new Result<TNew, E>(default, false, errorHandler(ex));
             }
         }
