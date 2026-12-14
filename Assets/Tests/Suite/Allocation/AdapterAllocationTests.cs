@@ -19,9 +19,9 @@ namespace NOPE.Tests.Suite.Allocation
 {
     /// <summary>
     /// The synchronous members of the Unity adapters (#147): NopeError in every build, NopeJson and
-    /// NopeWebRequest.ToResult where the module defines are set (AllocationFixture explains a case). On .NET,
-    /// JsonUtility and UnityWebRequest are the doubles of UnityEngine.ModuleDoubles, so a number there includes
-    /// what the double allocates; the rows in parentheses call the double directly. NopeErrorKind is an enum:
+    /// NopeWebRequest.ToResult where the module defines are set, ToResult on .NET only (AllocationFixture explains a
+    /// case). On .NET, JsonUtility and UnityWebRequest are the doubles of UnityEngine.ModuleDoubles, so a number there
+    /// includes what the double allocates; the rows in parentheses call the double directly. NopeErrorKind is an enum:
     /// its members are constants, which the catalogue does not measure.
     /// </summary>
     public sealed class AdapterAllocationTests : AllocationFixture
@@ -144,27 +144,23 @@ namespace NOPE.Tests.Suite.Allocation
         }
 #endif
 
-#if NOPE_WEBREQUEST_SUPPORT
+#if NOPE_WEBREQUEST_SUPPORT && !UNITY_5_3_OR_NEWER
+        // .NET only (DotnetOnly): ToResult reads a request that has finished, a request finishes in a later frame, and the
+        // allocation suite measures calls that complete within one frame (test-architecture.md section 3). The release players
+        // of the code-size gate measure ToResult in Unity, over frames, against the same reads by hand (#281;
+        // dotnet/benchmarks/HeadToHead/README.md, "NOPE's Unity adapters in stripped players"); the Editor cannot (#317).
         [Test]
+        [Category("DotnetOnly")]
         public void ToResult_Allocation()
         {
-#if UNITY_5_3_OR_NEWER
-            Assert.Ignore(
-                "Not measured in Unity: ToResult reads a request that has finished, a request finishes in a later frame, and the "
-                + "allocation suite does not wait for frames (test-architecture.md section 3). Measuring the requests of the "
-                + "adapters in Unity is done by the release players of the code-size gate over frames (#317: "
-                + "dotnet/benchmarks/HeadToHead/README.md, \"NOPE's Unity adapters in stripped players\").");
-#else
             Check(Sections.AdapterModules,
                 Member("NopeWebRequest.ToResult(UnityWebRequest)")
                     .Zero("a request that succeeded", () => Keep(Succeeded.ToResult()))
                     .Zero("a request that failed", () => Keep(Failed.ToResult()))
                     .Note("the .NET double returns the error text it stores; in Unity the text comes from the engine, which the code-size gate's release players measure (#164)")
                     .NotMeasured("a request that has not finished", Throws));
-#endif
         }
 
-#if !UNITY_5_3_OR_NEWER
         private const string Url = "http://127.0.0.1:9/nope";
 
         private static readonly UnityWebRequest Succeeded = Finished(true);
@@ -178,7 +174,6 @@ namespace NOPE.Tests.Suite.Allocation
             else WebRequestDouble.Fail(request, UnityWebRequest.Result.ProtocolError, NotFoundText, 404);
             return request;
         }
-#endif
 #endif
     }
 }

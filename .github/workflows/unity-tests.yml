@@ -442,7 +442,7 @@ jobs:
 
       - name: Executed-test gate (per platform, floors in dotnet/tests/test-floors.json)
         # Same gate as the Mono jobs (#122). Now that #162 runs the allocation cases on debug C#, the PlayMode floor
-        # matches ci-mono-6000.0.85f2, and unitySkipped pins only the two #164 Unity request tests.
+        # matches ci-mono-6000.0.85f2, and unitySkipped pins 0 skipped tests (the request tests run on .NET only, #317).
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         run: >-
           python3 -B .github/scripts/check_test_counts.py --floors dotnet/tests/test-floors.json

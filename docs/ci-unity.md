@@ -23,7 +23,7 @@ The floors are in the `unity` section of `dotnet/tests/test-floors.json` (the nu
 | Job (`artifactsPath` folder) | Platforms with a floor |
 |---|---|
 | `ci-mono-<version>`, one per Mono matrix version | `editmode`, `playmode` |
-| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (same PlayMode floor as `ci-mono-6000.0.85f2` now that #162 runs the allocation suite on debug C#; `unitySkipped` still pins the exact skipped count (#163), now covering only the two #164 Unity request tests that skip on every Unity job, and goes away when #164 un-skips those tests — *Ratchet* allows raising the debug PlayMode pin without a label only when `ci-mono-6000.0.85f2` PlayMode floor rises by at least the skip increase plus any debug floor increase, and allows lowering it; every other raise or removal is flagged) |
+| `ci-mono-debug-6000.0.85f2` | `editmode`, `playmode` (same PlayMode floor as `ci-mono-6000.0.85f2` now that #162 runs the allocation suite on debug C#; `unitySkipped` pins the exact skipped count (#163) at 0, since the two #164 Unity request tests it covered run on .NET only (#317) — *Ratchet* allows raising the debug PlayMode pin without a label only when `ci-mono-6000.0.85f2` PlayMode floor rises by at least the skip increase plus any debug floor increase, and allows lowering it; every other raise or removal is flagged) |
 | `ci-mono-awaitable-6000.0.85f2` | `editmode`, `playmode` |
 | `ci-il2cpp-6000.0.85f2`, `ci-il2cpp-awaitable-6000.0.85f2` | `standalone` |
 | `ci-coexistence-unitask-6000.0.85f2`, `ci-coexistence-awaitable-6000.0.85f2` | `editmode` (the coexistence project's tests) |
