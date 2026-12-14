@@ -16,14 +16,14 @@
 ```json
 {
   "dependencies": {
-    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.7.0"
+    "com.kwanjoong.nope": "https://github.com/kwan3854/Unity-NOPE.git?path=/Packages/Unity-NOPE#v1.8.0"
   }
 }
 ```
 
 ### 버전
 
-태그 없는 Git URL은 `main`의 최신 커밋을 설치하며, `main`은 항상 최신 릴리스입니다. Unity는 설치한 커밋을 `Packages/packages-lock.json`에 고정하므로, 새 릴리스는 패키지를 업데이트할 때만 들어옵니다. 버전을 고정하려면 위처럼 그 버전의 태그를 붙이세요. 태그에는 `v` 접두사가 있습니다(`#1.7.0`이 아니라 `#v1.7.0`). 모든 버전은 [Releases](https://github.com/kwan3854/Unity-NOPE/releases)에서 볼 수 있습니다.
+태그 없는 Git URL은 `main`의 최신 커밋을 설치하며, `main`은 항상 최신 릴리스입니다. Unity는 설치한 커밋을 `Packages/packages-lock.json`에 고정하므로, 새 릴리스는 패키지를 업데이트할 때만 들어옵니다. 버전을 고정하려면 위처럼 그 버전의 태그를 붙이세요. 태그에는 `v` 접두사가 있습니다(`#1.8.0`이 아니라 `#v1.8.0`). 모든 버전은 [Releases](https://github.com/kwan3854/Unity-NOPE/releases)에서 볼 수 있습니다.
 
 ### 심볼 정의
 
