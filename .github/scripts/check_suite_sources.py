@@ -42,14 +42,14 @@
           or `typeof(...)`, and no type declaration deriving (directly or across files, including from any tracked
           source outside non-smoke Suite and TestKit) from a banned type (such as Task, TaskScheduler,
           TaskCompletionSource, Thread, Timer, WaitHandle, EventWaitHandle, Barrier, CountdownEvent, SemaphoreSlim,
-          ManualResetEventSlim, ReaderWriterLockSlim, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299). A `SynchronizationContext`
-          subclass must override Post, Send and CreateCopy; parts of a `partial` type in the same file (and same
-          conditional-compilation branch) are merged before the override check, while parts split across files are not
-          merged, and an override inside an #if of the type body does not count (#299). A `using` alias is resolved
-          wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that declares a type and
-          in the file that uses it, as C# reads it: in the namespace body where the name is written, through an alias of
-          an alias, and past the type arguments of an outer type (Outer<int>.Inner names Inner); in typeof(...) an alias
-          counts every name on its right-hand side, type arguments included (#283);
+          ManualResetEventSlim, ReaderWriterLockSlim, Time or Assert), outside Suite/UnitySmoke (#181, #283, #299). A
+          `SynchronizationContext` subclass must override Post, Send and CreateCopy; parts of a `partial` type in the
+          same file (and same conditional-compilation branch) are merged before the override check, while parts split
+          across files are not merged, and an override inside an #if of the type body does not count (#299). A `using`
+          alias is resolved wherever a written type name is looked up (base lists, `new`, `typeof`), in the file that
+          declares a type and in the file that uses it, as C# reads it: in the namespace body where the name is
+          written, through an alias of an alias, and past the type arguments of an outer type (Outer<int>.Inner names
+          Inner); in typeof(...) an alias counts every name on its right-hand side, type arguments included (#283);
         - no target-typed new(...) and no `where T : new()` constructor constraint outside Suite/UnitySmoke (#179,
           #299): target-typed new( hides the type it creates (`Thread t = new(body);`, an argument whose parameter
           another file declares), and a `new()` type constraint lets a generic factory construct a banned type via
@@ -254,8 +254,8 @@ BANNED = [
     (re.compile(r"\bTaskCompletionSource\b"), TASK_COMPLETION_SOURCE),
     (re.compile(r"\.\s*Wait\b(?:\s*\()?"), TIMED_WAIT),
     (re.compile(r"\.\s*WaitOne\s*\(\s*[^)\s]|\.\s*WaitOne\b(?!\s*\()"), TIMED_WAIT),
-    (re.compile(r"\.\s*(?:SpinUntil|SignalAndWait|TryEnter|TryEnterReadLock|TryEnterWriteLock|TryEnterUpgradeableReadLock"
-                r"|AcquireReaderLock|AcquireWriterLock|UpgradeToWriterLock)\b"), TIMED_WAIT),
+    (re.compile(r"\.\s*(?:SpinUntil|SignalAndWait|TryEnter|TryEnterReadLock|TryEnterWriteLock"
+                r"|TryEnterUpgradeableReadLock|AcquireReaderLock|AcquireWriterLock|UpgradeToWriterLock)\b"), TIMED_WAIT),
     (re.compile(r"\b(?:Task|WaitHandle)\s*\.\s*(?:WaitAll|WaitAny)\b"), TIMED_WAIT),
     (re.compile(r"\bThread\s*\.\s*CurrentThread\b"), THREAD_CURRENT),
     (re.compile(r"\.\s*GetType\s*\(\s*[^)\s]|\.\s*GetType\b(?!\s*\()"), DYNAMIC_GET_TYPE),
